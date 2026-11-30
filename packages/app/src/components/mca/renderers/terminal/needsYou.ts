@@ -1,59 +1,25 @@
-/**
- * What a coding agent asks on a terminal screen, for the chat's needs-you
- * card: the question, the line it is about (the command it wants to run) and
- * its numbered options. Pure — parsed from the plain-text screen that
- * mca.teros.terminal returns with a blocked terminal-wait / terminal-prompt.
- */
+const SESSION_TOOLS = /terminal-(create|show|request-control)$/
+const HAND_OVER = "A person has to act here"
 
-interface TerminalResult {
-  terminalId?: string
-  reason?: string
-  message?: string | null
-  question?: string | null
-  screen?: string | null
+function idInText(output: string): string {
+  return (
+    /\b(term_[a-z0-9]+_[a-z0-9]+)\b/.exec(output)?.[1] ??
+    /Opened (?:shell )?session ([A-Za-z0-9_]+)/.exec(output)?.[1] ??
+    ""
+  )
 }
 
-const BLOCKED_TEXT = /is waiting for an answer(?::\s*"([^"]*)")?/
-const SCREEN_BLOCK = /--- screen \([^)]*\) ---\n([\s\S]*?)\n--- end of screen ---/
-
-function asResult(value: unknown): TerminalResult | null {
-  if (!value || typeof value !== "object") return null
-  const v = value as { structuredContent?: unknown }
-  if (v.structuredContent && typeof v.structuredContent === "object")
-    return v.structuredContent as TerminalResult
-  return value as TerminalResult
-}
-
-function fromText(output: string): TerminalResult | null {
-  const blocked = BLOCKED_TEXT.exec(output)
-  if (!blocked) return null
-  return { reason: "blocked", question: blocked[1] ?? null, screen: SCREEN_BLOCK.exec(output)?.[1] ?? null }
-}
-
-function resultOf(structured: unknown, output?: string): TerminalResult | null {
-  const direct = asResult(structured)
-  if (direct) return direct
-  if (!output) return null
-  try {
-    const parsed = asResult(JSON.parse(output))
-    if (parsed) return parsed
-  } catch {}
-  return fromText(output)
-}
-
-export function needsYouOf(props: {
+export function sessionOfToolCall(props: {
+  toolName: string
   status: string
-  output?: string
   input?: Record<string, unknown>
-  structuredContent?: unknown
-}): { terminalId: string; screen: string | null; hint: string | null } | null {
+  output?: string
+}): string | null {
   if (props.status !== "completed") return null
-  const r = resultOf(props.structuredContent, props.output)
-  if (!r) return null
-  const blocked = r.reason === "blocked" || (!!r.question && r.reason !== "done")
-  const terminalId = r.terminalId ?? (props.input?.terminalId as string | undefined)
-  if (!blocked || !terminalId) return null
-  return { terminalId, screen: r.screen ?? null, hint: r.question ?? r.message ?? null }
+  const output = typeof props.output === "string" ? props.output : ""
+  if (!SESSION_TOOLS.test(props.toolName) && !output.includes(HAND_OVER)) return null
+  const fromInput = typeof props.input?.terminalId === "string" ? props.input.terminalId : ""
+  return fromInput || idInText(output) || null
 }
 
 export interface TerminalOption {
@@ -89,22 +55,23 @@ export function parseTerminalQuestion(
   hint?: string | null,
 ): TerminalQuestion {
   const rows = (screen ?? "").split("\n").map(clean)
+  const menu = unnumberedMenu(rows)
   // The last run of numbered rows 1..n (the menu nearest the bottom).
   let end = -1
-  for (let i = rows.length - 1; i >= 0; i--) {
+  for (let i = rows.length - 1; i >= 0 && !menu; i--) {
     if (OPTION.test(rows[i])) {
       end = i
       break
     }
   }
-  const options: TerminalOption[] = []
-  let start = end
+  const options: TerminalOption[] = menu?.options ?? []
+  let start = menu?.start ?? end
   if (end >= 0) {
-    while (start - 1 >= 0 && (OPTION.test(rows[start - 1]) || isWrap(rows, start - 1))) start--
+    while (start - 1 >= 0 && (OPTION.test(rows[start - 1]) || isWrap(rows, start - 1) || ruleInMenu(rows, start - 1))) start--
     for (let i = start; i <= end; i++) {
       const m = rows[i].match(OPTION)
       if (m) options.push({ key: m[2], label: m[3].trim(), selected: !!m[1] })
-      else if (options.length && rows[i]) options[options.length - 1].label += ` ${rows[i]}`
+      else if (options.length && rows[i] && !RULE.test(rows[i])) options[options.length - 1].label += ` ${rows[i]}`
     }
     // A menu is numbered from 1 without gaps; anything else is output that looks like a list.
     if (!options.every((o, i) => Number(o.key) === i + 1)) options.length = 0
@@ -141,6 +108,29 @@ export function parseTerminalQuestion(
   return { question, detail, options }
 }
 
+function ruleInMenu(rows: string[], i: number): boolean {
+  return RULE.test(rows[i]) && OPTION.test(rows[i + 1] ?? "") && (OPTION.test(rows[i - 1] ?? "") || isWrap(rows, i - 1))
+}
+
+const SELECTOR = /^(❯|›)\s+(\S.*)$/
+
+function unnumberedMenu(rows: string[]): { start: number; options: TerminalOption[] } | null {
+  const at = rows.map((r) => SELECTOR.test(r)).lastIndexOf(true)
+  if (at < 0 || OPTION.test(rows[at]) || rows.slice(at).some((r) => RULE.test(r))) return null
+  const inMenu = (r: string | undefined) => !!r && !RULE.test(r) && !/\?$/.test(r)
+  let start = at
+  while (inMenu(rows[start - 1])) start--
+  let end = at
+  while (inMenu(rows[end + 1])) end++
+  if (end === start) return null
+  const options = rows.slice(start, end + 1).map((r, i) => ({
+    key: String(i + 1),
+    label: r.replace(SELECTOR, "$2"),
+    selected: start + i === at,
+  }))
+  return { start, options }
+}
+
 /** The wrapped tail of a long option: plain text with an option right above it. */
 function isWrap(rows: string[], i: number): boolean {
   const row = rows[i]
@@ -166,72 +156,4 @@ export function shortOptionLabel(
     return t("terminal.chat.noEllipsis", "No…")
   const plain = l.replace(/\s*\(esc\)$/i, "")
   return plain.length > 26 ? `${plain.slice(0, 25)}…` : plain
-}
-
-export function controlRequestOf(props: {
-  toolName: string
-  status: string
-  input?: Record<string, unknown>
-}): string | null {
-  if (!props.toolName.endsWith("terminal-request-control") || props.status === "failed") return null
-  const terminalId = props.input?.terminalId
-  return typeof terminalId === "string" && terminalId ? terminalId : null
-}
-
-export type ControlOutcome = "granted" | "approved" | "denied" | "pending" | "busy" | "ended"
-
-const CONTROL_OUTCOMES: readonly ControlOutcome[] = ["granted", "approved", "denied", "pending", "busy", "ended"]
-
-const CONTROL_TEXTS: Array<[RegExp, ControlOutcome]> = [
-  [/You have control of \S+: nobody was typing in it/, "granted"],
-  [/allowed it: you have control of/, "approved"],
-  [/kept it off\. Don't type into/, "denied"],
-  [/already asked for control of/, "busy"],
-  [/ended before anyone answered/, "ended"],
-  [/nobody has answered yet/, "pending"],
-]
-
-export function controlOutcomeOf(props: { structuredContent?: unknown; output?: string }): ControlOutcome | null {
-  const outcome = (props.structuredContent as { outcome?: unknown } | null | undefined)?.outcome
-  if (typeof outcome === "string" && (CONTROL_OUTCOMES as readonly string[]).includes(outcome))
-    return outcome as ControlOutcome
-  const text = props.output ?? ""
-  return CONTROL_TEXTS.find(([re]) => re.test(text))?.[1] ?? null
-}
-
-export interface ChatControlSeen {
-  agentId: string
-  ended: "approved" | "denied" | null
-}
-
-export function chatControlCard(p: {
-  request: { agent: { id: string }; at?: number } | null
-  driver: { kind: string; id?: string } | null
-  outcome: ControlOutcome | null
-  seen: ChatControlSeen | null
-  call?: { agentId?: string; at?: number } | null
-}): { show: boolean; answeredAs: "approved" | "denied" | null; seen: ChatControlSeen | null } {
-  if (p.outcome === "busy") return { show: false, answeredAs: null, seen: p.seen }
-  const own =
-    p.request &&
-    (!p.call?.agentId || p.request.agent.id === p.call.agentId) &&
-    (p.call?.at == null || (p.request.at ?? 0) >= p.call.at)
-      ? p.request
-      : null
-  const settled = p.seen?.ended || p.outcome === "approved" || p.outcome === "denied" || p.outcome === "granted"
-  if (own && !settled) return { show: true, answeredAs: null, seen: { agentId: own.agent.id, ended: null } }
-  if (p.seen) {
-    const ended =
-      p.seen.ended ?? (p.driver?.kind === "agent" && p.driver.id === p.seen.agentId ? "approved" : "denied")
-    return { show: true, answeredAs: ended, seen: { ...p.seen, ended } }
-  }
-  const after = answeredAfterReload(p.outcome)
-  if (!after) return { show: false, answeredAs: null, seen: null }
-  return { show: true, answeredAs: after === "answered" ? null : after, seen: null }
-}
-
-export function answeredAfterReload(outcome: ControlOutcome | null): "approved" | "denied" | "answered" | null {
-  if (outcome === "approved" || outcome === "granted") return "approved"
-  if (outcome === "denied") return "denied"
-  return outcome === "pending" ? "answered" : null
 }

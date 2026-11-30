@@ -36,12 +36,12 @@ import { useColors } from "../../components/mca/primitives/useColors"
 import { Ph, T } from "../../components/ui/ds"
 import type { BrowserSuggestResponse } from "../../services/desktopBridge"
 import { buildSuggestionRows, displayUrl, type SuggestionRow } from "./urlUtils"
+import { CLOUD_BROWSER_BOOKMARKS } from "../../cloud/BrowserExtras"
 
 /** Suggested bookmarks for the empty state — Teros-first (same as Plan A). */
 export const BOOKMARKS: { label: string; url: string }[] = [
   { label: "GitHub", url: "https://github.com" },
-  { label: "Teros OS", url: "https://raw-os.teros.ai" },
-  { label: "Teros", url: "https://os.teros.ai" },
+  ...CLOUD_BROWSER_BOOKMARKS,
   { label: "Teros Landing", url: "https://teros.ai" },
 ]
 

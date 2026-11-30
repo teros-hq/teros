@@ -97,6 +97,8 @@ export interface ToolContext {
       responseStyle?: string;
       avatarUrl?: string;
       context?: string;
+      /** CCR-REQ-1: 'claude-code' marks the agent a runner, null clears it. */
+      runner?: 'claude-code' | null;
     },
   ) => Promise<any>;
   agentDelete: (agentId: string) => Promise<any>;

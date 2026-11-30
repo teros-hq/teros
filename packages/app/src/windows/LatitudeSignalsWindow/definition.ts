@@ -22,6 +22,7 @@ const LatitudeSignalsWindowContent = lazyWithRetry(() =>
 export const latitudeSignalsWindowDefinition: WindowTypeDefinition<Record<string, never>> = {
   type: "latitude-signals",
   audience: "admin",
+  edition: "cloud",
   displayName: "Latitude Signals",
   icon: Zap,
   phIcon: "broadcast",

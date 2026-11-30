@@ -35,6 +35,7 @@ import {
   scrollStyle,
   listItems,
 } from './shared';
+import i18n from "i18next"
 
 // =============================================================================
 // list-issues + search-issues
@@ -98,7 +99,7 @@ function ListIssuesRendererImpl({
 
   const total = isSearch && isSearchPayload(parsed) ? parsed.total_count ?? items.length : items.length;
   const description = isSearch
-    ? actionLabel(toolName, status, 'issues', `${total} encontrados`)
+    ? actionLabel(toolName, status, 'issues', i18n.t("mca.github.found", { n: total }))
     : actionLabel(toolName, status, 'issues', `${items.length}`);
 
   return (

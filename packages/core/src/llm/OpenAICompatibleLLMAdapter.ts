@@ -15,6 +15,7 @@
  */
 
 import OpenAI from "openai"
+import { isCloudEdition } from "@teros/shared"
 import { LLMError } from "../errors/AgentError"
 import { createLogger, log } from "../logger"
 import type { MessageWithParts } from "../session/types"
@@ -39,7 +40,7 @@ import { uncachedInputTokens } from "./usage-normalize"
 import { countTokensForProvider } from "./token-counter"
 
 export interface OpenAICompatibleConfig {
-  /** Base URL of the OpenAI-compatible endpoint (e.g., 'https://tower.romerolabs.dev') */
+  /** Base URL of the OpenAI-compatible endpoint (e.g., 'https://llm.example.com') */
   baseUrl: string
   /** Model name to use */
   model: string
@@ -72,6 +73,21 @@ export interface OpenAICompatibleConfig {
    * or `deepseek-v4-flash` do not match any pattern). TPROV-REQ-7.
    */
   supportsVision?: boolean
+  discoveredModel?: boolean
+  temperature?: number
+}
+
+type TokenLimitParam = "max_tokens" | "max_completion_tokens"
+
+interface LearnedEndpointParams {
+  omit: string[]
+  tokenLimitParam: TokenLimitParam
+}
+
+const learnedEndpointParams = new Map<string, LearnedEndpointParams>()
+
+export function learnedParamsFor(baseUrl: string, model: string): LearnedEndpointParams | undefined {
+  return learnedEndpointParams.get(`${baseUrl}\u0000${model}`)
 }
 
 /**
@@ -105,6 +121,9 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
   private logger = createLogger("OpenAICompatibleLLM")
   private imagePipeline = new ImagePipeline()
   private supportsVision: boolean | undefined
+  private discoveredModel: boolean
+  private configuredTemperature: number | undefined
+  private apiBaseUrl: string
   /** Catalogue says, else the pipeline's name patterns (TPROV-REQ-7). */
   private modelSeesImages(): boolean {
     return this.supportsVision ?? this.imagePipeline.supportsVision(this.defaultModel)
@@ -136,6 +155,9 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
     this.actualProvider = config.actualProvider || "openai-compatible"
     this.reasoningEffort = config.reasoningEffort
     this.supportsVision = config.supportsVision
+    this.discoveredModel = config.discoveredModel === true
+    this.configuredTemperature = config.temperature
+    this.apiBaseUrl = apiBaseUrl
 
     log.info("OpenAICompatibleLLM", "Initialized adapter", {
       baseUrl: apiBaseUrl,
@@ -164,13 +186,22 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
       },
     }))
 
+    const createParams = this.buildRequest({
+      model: model || this.defaultModel,
+      temperature,
+      maxTokens: maxTokens || this.defaultMaxTokens,
+      messages: openaiMessages,
+      tools: openaiTools,
+    })
+
     log.info("OpenAICompatibleLLM", "Calling endpoint", {
       baseUrl: this.baseUrl,
       model: model || this.defaultModel,
       messageCount: openaiMessages.length,
       toolCount: openaiTools?.length || 0,
       maxTokens: maxTokens || this.defaultMaxTokens,
-      temperature: temperature ?? 0.7,
+      temperature: createParams.temperature,
+      ...(isCloudEdition() ? {} : { discoveredModel: this.discoveredModel }),
     })
 
     // Instrumentation (TER-615): wall-clock TTFT + E2E latency measured around
@@ -184,30 +215,14 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
     incInflight(this.actualProvider)
 
     try {
-      const createParams: any = {
-        model: model || this.defaultModel,
-        temperature: temperature ?? 0.7,
-        messages: openaiMessages,
-        tools: openaiTools?.length ? openaiTools : undefined,
-        stream: true,
-        // Without this, OpenAI-compatible streaming omits the final usage chunk,
-        // so `chunk.usage` (consumed below) never arrives and the turn records
-        // 0 tokens / $0 cost / no cache — the default Teros model (kimi via
-        // Fireworks) runs through here, so this silently zeroed usage & billing
-        // analytics for the primary path. Providers that don't support it ignore
-        // the flag; the reader below already guards on `chunk.usage` presence.
-        stream_options: { include_usage: true },
-        max_tokens: maxTokens || this.defaultMaxTokens,
-        // Thinking-model budget (only sent when configured; ignored otherwise)
-        ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort } : {}),
-      }
-
       // `.withResponse()` exposes the raw HTTP Response alongside the stream so
       // we can read provider perf headers (Fireworks serves TTFT as a header)
       // before consuming chunks. `data` is the async-iterable stream.
-      const { data: stream, response: httpResponse } = (await this.client.chat.completions
-        .create(createParams, { signal })
-        .withResponse()) as unknown as { data: AsyncIterable<any>; response: Response }
+      const { data: stream, response: httpResponse } = await this.openStream(
+        createParams,
+        model || this.defaultModel,
+        signal,
+      )
 
       // C3: Fireworks reports server-side TTFT (seconds) via this perf header.
       // Together / generic endpoints omit it → client-side `ttftMs` covers them.
@@ -349,6 +364,20 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
 
           await callbacks?.onToolCall?.(toolCall)
         }
+      }
+
+      if (
+        !isCloudEdition() &&
+        finishReason === null &&
+        contentCharCount === 0 &&
+        reasoningCharCount === 0 &&
+        !hasToolCalls &&
+        totalOutputTokens === 0 &&
+        !signal?.aborted
+      ) {
+        throw new Error(
+          "the endpoint sent no model reply (an empty or non-streaming answer); check that the base URL points at an OpenAI-compatible API",
+        )
       }
 
       let stopReason: LLMResponse["stopReason"] = "end_turn"
@@ -529,6 +558,109 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
     }
   }
 
+  private static readonly OPTIONAL_PARAMS = ["temperature", "top_p", "reasoning_effort", "stream_options"]
+
+  private buildRequest(input: {
+    model: string
+    temperature?: number
+    maxTokens: number
+    messages: OpenAI.ChatCompletionMessageParam[]
+    tools?: unknown[]
+  }): Record<string, any> {
+    if (!this.discoveredModel) {
+      return {
+        model: input.model,
+        temperature: input.temperature ?? this.configuredTemperature ?? 0.7,
+        messages: input.messages,
+        tools: input.tools?.length ? input.tools : undefined,
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: input.maxTokens,
+        ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort } : {}),
+      }
+    }
+    const learned = learnedParamsFor(this.apiBaseUrl, input.model)
+    const temperature = input.temperature ?? this.configuredTemperature
+    const params: Record<string, any> = {
+      model: input.model,
+      ...(temperature !== undefined ? { temperature } : {}),
+      messages: input.messages,
+      ...(input.tools?.length ? { tools: input.tools } : {}),
+      stream: true,
+      stream_options: { include_usage: true },
+      [learned?.tokenLimitParam ?? "max_tokens"]: input.maxTokens,
+      ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort } : {}),
+    }
+    for (const key of learned?.omit ?? []) delete params[key]
+    return params
+  }
+
+  private async openStream(
+    params: Record<string, any>,
+    model: string,
+    signal?: AbortSignal,
+  ): Promise<{ data: AsyncIterable<any>; response: Response }> {
+    const open = (p: Record<string, any>) =>
+      this.client.chat.completions.create(p as any, { signal }).withResponse() as unknown as Promise<{
+        data: AsyncIterable<any>
+        response: Response
+      }>
+    try {
+      return await open(params)
+    } catch (error: any) {
+      if (!this.isRetryableParamRejection(error)) throw error
+      return await this.retryWithoutOptionalParams(params, model, open, error)
+    }
+  }
+
+  private isRetryableParamRejection(error: any): boolean {
+    return (
+      this.discoveredModel &&
+      error instanceof OpenAI.APIError &&
+      error.status === 400 &&
+      !isContextLengthExceeded(400, error.message, this.extractUpstreamMessage(error) ?? error.code)
+    )
+  }
+
+  private async retryWithoutOptionalParams(
+    params: Record<string, any>,
+    model: string,
+    open: (p: Record<string, any>) => Promise<{ data: AsyncIterable<any>; response: Response }>,
+    firstError: unknown,
+  ): Promise<{ data: AsyncIterable<any>; response: Response }> {
+    const omitted = OpenAICompatibleLLMAdapter.OPTIONAL_PARAMS.filter((key) => key in params)
+    const bare: Record<string, any> = { ...params }
+    for (const key of omitted) delete bare[key]
+    const tokenLimitParam: TokenLimitParam = "max_completion_tokens" in params ? "max_completion_tokens" : "max_tokens"
+    const attempts: Array<{ request: Record<string, any>; learned: LearnedEndpointParams }> = []
+    if (omitted.length > 0) attempts.push({ request: bare, learned: { omit: omitted, tokenLimitParam } })
+    if (tokenLimitParam === "max_tokens" && "max_tokens" in bare) {
+      const { max_tokens, ...rest } = bare
+      attempts.push({
+        request: { ...rest, max_completion_tokens: max_tokens },
+        learned: { omit: omitted, tokenLimitParam: "max_completion_tokens" },
+      })
+    }
+    let lastError: unknown = firstError
+    for (const attempt of attempts) {
+      try {
+        const opened = await open(attempt.request)
+        learnedEndpointParams.set(`${this.apiBaseUrl}\u0000${model}`, attempt.learned)
+        log.warn("OpenAICompatibleLLM", "Endpoint rejected optional parameters; retried without them", {
+          baseUrl: this.baseUrl,
+          model,
+          omitted: attempt.learned.omit,
+          tokenLimitParam: attempt.learned.tokenLimitParam,
+        })
+        return opened
+      } catch (error: any) {
+        lastError = error
+        if (!this.isRetryableParamRejection(error)) throw error
+      }
+    }
+    throw lastError
+  }
+
   /**
    * Convert MessageWithParts[] to OpenAI messages format
    */
@@ -573,20 +705,7 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
       )
       let processedImages: Map<string, ProcessedImage> = new Map()
       if (imageParts.length > 0) {
-        if (!this.modelSeesImages()) {
-          log.warn(
-            "OpenAICompatibleLLM",
-            `Model ${this.defaultModel} does not support vision — skipping ${imageParts.length} image(s)`,
-          )
-        } else {
-          try {
-            processedImages = await this.imagePipeline.processImages(imageParts, "openai")
-          } catch (error: any) {
-            log.error("OpenAICompatibleLLM", "Failed to process images for message", undefined, {
-              reason: error.message,
-            })
-          }
-        }
+        processedImages = (await this.imagePipeline.prepareImages(this.defaultModel, imageParts, "openai", "user message", this.modelSeesImages())).images
       }
 
       // Extract text + embedded images from non-image documents (PPTX/DOCX/XLSX/ODT/PDF/RTF/plain text)
@@ -616,10 +735,7 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
               if (processed) documentEmbeddedImages.push(processed)
             }
           } else if (flat.length > 0) {
-            log.warn(
-              "OpenAICompatibleLLM",
-              `Model ${this.defaultModel} not vision-capable — skipping ${flat.length} embedded image(s) from document(s)`,
-            )
+            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images', this.modelSeesImages())
           }
         } catch (error: any) {
           log.error("OpenAICompatibleLLM", "Failed to extract documents for message", undefined, {
@@ -640,6 +756,7 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
         const images = toolResultImages(state)
         if (images.length === 0) return output
         if (!this.modelSeesImages()) {
+          this.imagePipeline.reportDroppedImages(this.defaultModel, images.length, 'tool result', this.modelSeesImages())
           return `${output}\n[${images.length} image(s) returned by this tool were not shown: the current model (${this.defaultModel}) has no vision]`
         }
         const kept = images.filter((img) => recentToolImages.has(img))

@@ -18,6 +18,7 @@
  *   MCA_CONTAINER_CPUS / MCA_CONTAINER_MEMORY_MB / MCA_HOST_GATEWAY as usual
  */
 
+import { resolveTerosEdition } from '@teros/shared';
 import { config as dotenvConfig } from 'dotenv';
 import { hostname } from 'os';
 import { dirname, resolve } from 'path';
@@ -29,9 +30,11 @@ const entryDir = dirname(resolve(process.argv[1] ?? '.'));
 dotenvConfig({ path: resolve(entryDir, '..', '.env') });
 dotenvConfig({ path: resolve(entryDir, '..', '..', '..', '.env') });
 
-import { createContainerAgentServer } from './services/container-agent-server';
+import { agentTokenProblem, createContainerAgentServer } from './services/container-agent-server';
 import { createDockerContainerBackend } from './services/docker-backend-factory';
-import { execDocker } from './services/docker-container-backend';
+import { appContainerFilter, execDocker } from './services/docker-container-backend';
+import { runtimeImageRef } from './services/install-scope';
+import { createLocalServiceRunners } from './services/local-services/agent-setup';
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -43,6 +46,15 @@ function requireEnv(name: string): string {
 }
 
 const token = requireEnv('CONTAINER_AGENT_TOKEN');
+const selfHostedAgent = resolveTerosEdition(process.env.TEROS_EDITION) !== 'cloud';
+const tokenProblem = selfHostedAgent ? agentTokenProblem(token) : null;
+if (tokenProblem) {
+  console.error(
+    `[ContainerAgent] ${tokenProblem}. Set CONTAINER_AGENT_TOKEN in .env to the output of ` +
+      '`openssl rand -hex 32` (docker/start.sh does it for you) and start again.',
+  );
+  process.exit(1);
+}
 const mcaBasePath = resolve(requireEnv('MCA_BASE_PATH'));
 const backendPort = parseInt(process.env.BACKEND_PORT || '3000', 10);
 const port = parseInt(process.env.CONTAINER_AGENT_PORT || '10011', 10);
@@ -54,7 +66,7 @@ const backend = createDockerContainerBackend({ mcaBasePath, backendPort });
 /** Live mca-* containers on this agent's Docker daemon (for GET /v1/status). */
 async function listContainers(): Promise<Array<{ name: string; status: string }>> {
   const result = await execDocker(
-    ['ps', '--filter', 'name=^mca-', '--format', '{{.Names}}\t{{.Status}}'],
+    ['ps', ...appContainerFilter(), '--format', '{{.Names}}\t{{.Status}}'],
     { timeoutMs: 15_000 },
   );
   if (result.status !== 0) return [];
@@ -68,7 +80,21 @@ async function listContainers(): Promise<Array<{ name: string; status: string }>
     });
 }
 
-const server = createContainerAgentServer({ backend, token, agentId, listContainers });
+async function hasImage(image: string): Promise<boolean> {
+  const result = await execDocker(['image', 'inspect', '--format', '{{.Id}}', runtimeImageRef(image)], { timeoutMs: 15_000 });
+  return result.status === 0;
+}
+
+const localServices = createLocalServiceRunners(process.env);
+
+const server = createContainerAgentServer({
+  backend,
+  token,
+  agentId,
+  listContainers,
+  hasImage: selfHostedAgent ? hasImage : undefined,
+  localServices,
+});
 
 server.listen(port, host, () => {
   console.log(`[ContainerAgent] ${agentId} listening on ${host}:${port} (mcas: ${mcaBasePath})`);

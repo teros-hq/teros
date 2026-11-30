@@ -14,8 +14,8 @@ import koKR from "../../i18n/locales/ko-KR.json"
 registerAllWindowTypes()
 const all = windowRegistry.getAll()
 const flagsOn = () => true
-const types = (role: string | undefined, devtools = false) =>
-  launcherTypes(all, { role, devtools }, flagsOn).map((d) => d.type)
+const types = (role: string | undefined, devtools = false, edition = "cloud") =>
+  launcherTypes(all, { role, devtools, edition }, flagsOn).map((d) => d.type)
 
 const ADMIN_WINDOWS = [
   "users",
@@ -24,13 +24,22 @@ const ADMIN_WINDOWS = [
   "monitoring",
   "model-health",
   "agent-usage",
-  "billing-requests",
-  "billing-teams",
-  "billing-audit",
   "feature-flags",
   "feedback-admin",
   "latitude-signals",
   "console",
+]
+
+const CLOUD_ONLY_WINDOWS = [
+  "agent-cores",
+  "feature-flags",
+  "monitoring",
+  "model-health",
+  "agent-usage",
+  "session-trace",
+  "feedback-admin",
+  "latitude-signals",
+  "teros-provider",
 ]
 
 describe("launcher model", () => {
@@ -38,7 +47,7 @@ describe("launcher model", () => {
     const seen = types("user")
     for (const t of ADMIN_WINDOWS) expect(seen).not.toContain(t)
     expect(seen).not.toContain("tool-gallery")
-    expect(seen).toEqual(expect.arrayContaining(["terminal", "file-browser", "board", "catalog"]))
+    expect(seen).toEqual(expect.arrayContaining(["terminal", "file-browser", "todo", "catalog"]))
   })
 
   // CLB-REQ-11 (3-nov): the Browser window is a launcher everywhere. On plain
@@ -57,6 +66,12 @@ describe("launcher model", () => {
 
   it("every window it offers has a section", () => {
     for (const t of types("admin", true)) expect(SECTION_OF[t]).toBeDefined()
+  })
+
+  it("on self-hosted an admin sees no cloud-only window, and still sees the both-edition ones", () => {
+    const seen = types("admin", false, "self-hosted")
+    for (const t of CLOUD_ONLY_WINDOWS) expect(seen).not.toContain(t)
+    for (const t of ADMIN_WINDOWS.filter((w) => !CLOUD_ONLY_WINDOWS.includes(w))) expect(seen).toContain(t)
   })
 
   it("every registered window declares an audience", () => {

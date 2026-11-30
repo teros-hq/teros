@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { request } from 'http'
 import type { Server } from 'http'
 import type { ContainerInfo, IContainerBackend } from '../../src/services/container-backend'
-import { createContainerAgentServer } from '../../src/services/container-agent-server'
+import { agentTokenProblem, createContainerAgentServer } from '../../src/services/container-agent-server'
 
 const TOKEN = 'secret-token-0123456789abcdef'
 
@@ -303,5 +303,63 @@ describe('other routes', () => {
     const url = await startAgent(makeBackend())
     const res = await httpRequest(`${url}/v1/nope`, authed())
     expect(res.status).toBe(404)
+  })
+
+  it('GET /v1/images says which images are present, behind the token, read-only', async () => {
+    const backend = makeBackend()
+    const asked: string[] = []
+    const url = await startAgent(backend, {
+      hasImage: async (image) => {
+        asked.push(image)
+        return image === 'teros/mca-runtime:latest'
+      },
+    })
+    const query = '?name=teros/mca-runtime:latest&name=teros/mca-runtime-bash:latest'
+
+    expect((await httpRequest(`${url}/v1/images${query}`)).status).toBe(401)
+
+    const res = await httpRequest(`${url}/v1/images${query}`, authed())
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      images: [
+        { name: 'teros/mca-runtime:latest', present: true },
+        { name: 'teros/mca-runtime-bash:latest', present: false },
+      ],
+    })
+    expect(asked).toEqual(['teros/mca-runtime:latest', 'teros/mca-runtime-bash:latest'])
+    expect(backend.start).not.toHaveBeenCalled()
+    expect(backend.cleanupOrphans).not.toHaveBeenCalled()
+  })
+
+  it('GET /v1/images refuses unsafe or missing names with 400, and is 404 when the agent cannot look', async () => {
+    const asked: string[] = []
+    const url = await startAgent(makeBackend(), {
+      hasImage: async (image) => {
+        asked.push(image)
+        return true
+      },
+    })
+    expect((await httpRequest(`${url}/v1/images?name=--format%3Dx`, authed())).status).toBe(400)
+    expect((await httpRequest(`${url}/v1/images?name=a;rm`, authed())).status).toBe(400)
+    expect((await httpRequest(`${url}/v1/images`, authed())).status).toBe(400)
+    expect(asked).toEqual([])
+
+    const plain = await startAgent(makeBackend())
+    expect((await httpRequest(`${plain}/v1/images?name=teros/mca-runtime`, authed())).status).toBe(404)
+  })
+})
+
+describe('agentTokenProblem', () => {
+  it('accepts a generated token', () => {
+    expect(agentTokenProblem('3f9a0c1b2d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8')).toBeNull()
+  })
+
+  it('refuses an empty token and the .env.example comment that compose used to read as the token', () => {
+    expect(agentTokenProblem('')).toContain('empty')
+    expect(agentTokenProblem(undefined)).toContain('empty')
+    expect(
+      agentTokenProblem('# Shared bearer token (generate: openssl rand -hex 32); required by both sides'),
+    ).toContain('placeholder')
+    expect(agentTokenProblem('change me')).toContain('placeholder')
   })
 })

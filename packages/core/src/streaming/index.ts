@@ -18,6 +18,7 @@ export {
 } from './tool-utils';
 export type {
   MessageCompleteMessage,
+  NoticeMessage,
   StreamEvent,
   StreamMessage,
   StreamPublisherConfig,

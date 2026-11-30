@@ -3,7 +3,8 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import { assertAppVisible, assertAppManageable } from './app-visibility'
+import { assertAppVisible, assertAppManageable, assertCredentialsChangeable } from './app-visibility'
+import { credentialUserOf } from '../../../auth/credential-owner'
 import type { AppAuthInfo } from '@teros/core'
 import type { WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
@@ -28,18 +29,22 @@ export function createDisconnectAuthHandler(
       throw new HandlerError('AUTH_NOT_CONFIGURED', 'MCA OAuth not configured')
     }
 
-    // MUW-REQ-13: only the owner (or a workspace admin) disconnects an app's credentials.
+    // MUW-REQ-29: only the installer disconnects an app's credentials, which
+    // are stored under them.
     const app = await mcaService.getApp(appId)
-    if (app) await assertAppManageable(mcaService, app, ctx.userId)
+    if (!app) {
+      throw new HandlerError('APP_NOT_FOUND', `App ${appId} not found`)
+    }
+    await assertAppManageable(mcaService, app, ctx.userId)
+    const mca = await mcaService.getMcaFromCatalog(app.mcaId)
+    assertCredentialsChangeable(app, ctx.userId)
+    const credentialUser = credentialUserOf(app) as string
 
-    await mcaOAuth.disconnect(ctx.userId, appId)
+    await mcaOAuth.disconnect(credentialUser, appId)
     let auth: AppAuthInfo = { status: 'needs_user_auth', authType: 'none' }
 
-    if (app) {
-      const mca = await mcaService.getMcaFromCatalog(app.mcaId)
-      if (mca) {
-        auth = await mcaOAuth.getAuthStatus(ctx.userId, appId, mca)
-      }
+    if (mca) {
+      auth = await mcaOAuth.getAuthStatus(credentialUser, appId, mca)
     }
 
     console.log(`✅ Disconnected auth for app ${appId} user ${ctx.userId}`)

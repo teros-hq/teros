@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, it } from 'bun:test'
-import { readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import type { McaToolAnnotations } from '@teros/shared'
 import {
   buildToolPermissionsView,
@@ -186,20 +186,18 @@ const MCAS_ROOT = '../../mcas'
 /** Tools that MUST seed 'allow' (safeWriteHint or readOnlyHint), per MCA. */
 const MUST_SEED_ALLOW: Record<string, string[]> = {
   'mca.teros.feedback': ['report-bug', 'report-suggestion'],
-  'mca.teros.board-manager': ['add-progress-note'],
   'mca.teros.todo-list': [
     'add-node', 'update-node', 'toggle-complete', 'toggle-collapse',
     'move-node', 'delete-node', 'add-log-entry',
     'set-state', 'set-kind', 'set-progress', 'set-input', 'set-output', 'toggle-instruction-item',
     'plan-node', 'assign-node',
-    // To Do autoplay (TODOAP): runners and the manual start; get-autoplay is a read.
-    'get-autoplay', 'set-agent-slots', 'set-agent-play', 'set-agent-scope', 'remove-agent', 'start-node',
+    // To Do autoplay (TODOAP): runners; get-autoplay is a read. No start-node (APO-REQ-1).
+    'get-autoplay', 'set-agent-slots', 'set-agent-play', 'set-agent-scope', 'remove-agent',
     // To Do output window (TODOOV): reading the caller's io share link.
     'get-io-share',
   ],
-  'mca.teros.board-runner': ['complete-my-task', 'block-my-task', 'cancel-my-task', 'add-progress-note'],
   'mca.teros.file-processor': ['file-to-markdown', 'file-to-markdown-async', 'cancel-job', 'audio-to-text', 'svg-to-png'],
-  'mca.teros.conversations': ['create-conversation', 'delegate-task', 'rename-channel', 'import-attachment'],
+  'mca.teros.conversations': ['create-conversation', 'rename-channel', 'import-attachment'], // no delegate-task (APO-REQ-3)
   'mca.teros.core': ['skill-list', 'workspace-app-list', 'workspace-agent-list', 'skill-get-agent-skills'],
   'mca.teros.messaging': ['notify-by-email'], // readOnlyHint — platform email to the user themselves
   // Playwright (Pablo 2026-10-01): every browser action acts on the agent's OWN
@@ -220,11 +218,6 @@ const MUST_SEED_ALLOW: Record<string, string[]> = {
 
 /** Tools that MUST stay 'ask' (owner said NO to safe-write), per MCA. */
 const MUST_SEED_ASK: Record<string, string[]> = {
-  'mca.teros.board-manager': [
-    'subscribe-to-board', 'unsubscribe-from-board',
-    'subscribe-to-events', 'unsubscribe-from-events',
-    'create-project', 'create-task', 'delete-task', 'move-task',
-  ],
   'mca.teros.core': ['skill-create', 'skill-update', 'skill-delete'],
   'mca.teros.conversations': ['send-message'],
   // TODOOV (2026-10-27): publishing or revoking a public link of a task's io
@@ -248,7 +241,7 @@ describe('safeWriteHint rollout (2026-10-01) — real tools.json manifests', () 
   }
 
   for (const mcaId of mcas) {
-    it(`${mcaId}: SÍ-list tools seed allow, NO-list tools stay ask`, () => {
+    it.skipIf(existsSync(MCAS_ROOT) && !existsSync(`${MCAS_ROOT}/${mcaId}`))(`${mcaId}: SÍ-list tools seed allow, NO-list tools stay ask`, () => {
       const seed = loadSeed(mcaId)
 
       for (const tool of MUST_SEED_ALLOW[mcaId] ?? []) {

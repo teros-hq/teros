@@ -8,7 +8,7 @@
 #   docker compose -f docker-compose.test.yml exec e2e yarn cucumber:ui
 #   docker compose -f docker-compose.test.yml exec e2e yarn cucumber:all
 
-FROM mcr.microsoft.com/playwright:v1.59.1-jammy@sha256:45b20531f82127c1d50feaf11cd90d0e1410e04af70014b3492eb3e2cbe20ec1
+FROM mcr.microsoft.com/playwright:v1.65.1-jammy@sha256:b0ee5ce5e14ac42c394c0564a0a30adbda052153c611561bb2d31263593d6dd8
 
 WORKDIR /app
 
@@ -37,6 +37,11 @@ RUN --mount=type=secret,id=github_token \
 RUN npx playwright install chromium
 
 COPY . .
+
+# The root package.json declares engines.node for the Node of .nvmrc (NODERT-REQ-2) and
+# yarn refuses root scripts (`yarn smoke`) on any other major. This image brings the
+# Node of the Playwright base image, so yarn skips that check here, as the install above does.
+ENV YARN_IGNORE_ENGINES=true
 
 WORKDIR /app/packages/e2e
 

@@ -29,6 +29,7 @@ export type AgentUsageWindowProps = AgentActivityProps
 export const agentUsageWindowDefinition: WindowTypeDefinition<AgentUsageWindowProps> = {
   type: "agent-usage",
   audience: "admin",
+  edition: "cloud",
   displayName: "Agent Activity",
   icon: Activity,
   phIcon: "pulse",

@@ -11,11 +11,12 @@
  */
 
 import { afterAll, afterEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { perPersonProviders } from "./_per-person-providers"
 import { LLMClientFactory } from "@teros/core"
-import type { WsHandlerContext } from "@teros/shared"
+import { isCloudEdition, type WsHandlerContext } from "@teros/shared"
 import { ProviderService } from "../../src/services/provider-service"
 import { createSetModelHandler } from "../../src/handlers/domains/agent/set-model"
-import { InMemoryDb } from "./_stripe-test-helpers"
+import { InMemoryDb } from "./_in-memory-db"
 
 const tagEntry = (name: string) => ({
   name,
@@ -135,7 +136,8 @@ describe("The onboarding probe offers a tool", () => {
 })
 
 describe("agent.set-model refuses models without tools", () => {
-  it("[ONB-AC-11] throws MODEL_WITHOUT_TOOLS and leaves the agent unchanged", async () => {
+  perPersonProviders()
+  it.if(!isCloudEdition())("[ONB-AC-11] throws MODEL_WITHOUT_TOOLS and leaves the agent unchanged", async () => {
     const providers = [
       {
         providerId: "oll",
@@ -152,7 +154,9 @@ describe("agent.set-model refuses models without tools", () => {
       collection: (name: string) =>
         name === "agents"
           ? { findOne: async () => ({ agentId: "ag", ownerId: "user_a" }), updateOne }
-          : {
+          : name === "models"
+            ? { findOne: async (f: any) => ({ modelId: f.modelId, status: "active" }) }
+            : {
               find: (filter: any) => ({
                 toArray: async () => providers.filter((p) => filter.providerId.$in.includes(p.providerId)),
               }),

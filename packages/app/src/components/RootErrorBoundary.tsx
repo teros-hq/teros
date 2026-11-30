@@ -3,6 +3,7 @@ import { Platform, Pressable, Text, View } from "react-native"
 import { captureException } from "../lib/sentry"
 import { colors as semantic, surface, type Theme } from "./mca/primitives/colors"
 import { FONT_SANS, FONT_SERIF } from "./mca/primitives/fonts"
+import i18n from "i18next"
 
 /**
  * Root error boundary (TER-418).
@@ -111,7 +112,7 @@ export class RootErrorBoundary extends React.Component<Props, State> {
               marginBottom: 10,
             }}
           >
-            Algo ha fallado
+            {i18n.t("errorBoundary.title")}
           </Text>
           <Text
             style={{
@@ -123,12 +124,12 @@ export class RootErrorBoundary extends React.Component<Props, State> {
               marginBottom: 24,
             }}
           >
-            La aplicación encontró un error inesperado. El equipo ha sido notificado.
+            {i18n.t("errorBoundary.body")}
           </Text>
           <Pressable
             onPress={this.handleReload}
             accessibilityRole="button"
-            accessibilityLabel="Recargar la aplicación"
+            accessibilityLabel={i18n.t("errorBoundary.reloadLabel")}
             style={({ pressed }) => [
               {
                 alignSelf: "flex-start",
@@ -146,7 +147,7 @@ export class RootErrorBoundary extends React.Component<Props, State> {
             <Text
               style={{ fontFamily: FONT_SANS, fontSize: 16, fontWeight: "400", color: "#FFFFFF" }}
             >
-              Recargar
+              {i18n.t("errorBoundary.reload")}
             </Text>
           </Pressable>
         </View>

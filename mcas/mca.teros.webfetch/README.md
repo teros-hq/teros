@@ -77,7 +77,6 @@ Fetch content from a URL and convert to the desired format.
 - Maximum response size: 5MB
 - Maximum timeout: 120 seconds
 - Only supports HTTP/HTTPS protocols
-- HTMLRewriter requires Bun or Cloudflare Workers runtime
 
 ## Error Handling
 

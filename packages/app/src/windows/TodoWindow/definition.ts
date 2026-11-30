@@ -1,13 +1,16 @@
 /**
- * To Do window — the tree of groups and tasks and the day plan. Task details
- * open in `todo-node` windows (node/definition.ts) as preview tabs beside it.
- * Uses the mca.teros.todo-list MCA for data operations.
+ * Tasks window (TASKW) — one window that shows a scope (the workspace, a
+ * project or a section) through a view. Uses the mca.teros.todo-list MCA for
+ * data operations. Task details open in a panel inside it, or pinned as their
+ * own `todo-node` tabs (node/definition.ts).
  */
 
 import { ListTodo } from "@tamagui/lucide-icons"
 import i18n from "../../i18n"
 import type { WindowTypeDefinition } from "../../services/windowRegistry"
 import { lazyWithRetry } from "../../lib/lazyWithRetry"
+import type { TasksView } from "./scope/scopeModel"
+import { scopeName } from "./scope/scopeNames"
 const TodoWindowContent = lazyWithRetry(() =>
   import("./TodoWindowContent").then((m) => ({ default: m.TodoWindowContent })),
 )
@@ -18,10 +21,34 @@ export interface TodoWindowProps {
   workspaceId?: string
   /** Resolved appId for the mca.teros.todo-list instance (set after backend lookup) */
   appId?: string
-  /** The view the window shows; a pin captures it so the widget and the reopened tab match (NAV-REQ-20). */
-  view?: "tree" | "day"
-  /** The tree node in focus, if any (NAV-REQ-20). A focused pin is bound to this workspace (NAV-REQ-21). */
-  focusId?: string
+  /**
+   * The scope shown: a project or group node id; absent = the workspace.
+   * A pin of this tab captures it (NAV-REQ-20) and a focused pin is bound to
+   * this workspace (NAV-REQ-21).
+   * @spec TASKW-REQ-1
+   */
+  scopeId?: string
+  /** The view of the scope; absent = the scope's opening view (TASKW-REQ-3). @spec TASKW-REQ-2 */
+  view?: TasksView
+  /**
+   * A way in asks this open window to show a scope (TASKW-REQ-12): `n` changes
+   * on every request. Never persisted; the window applies it once and clears
+   * it (TASKW-REQ-14).
+   */
+  nav?: { scopeId: string | null; view?: TasksView; n: number }
+}
+
+/**
+ * The props a saved Tasks window carried before TASKW: `view` tree / day /
+ * board and `focusId`, the tree's focused node. The focused node becomes the
+ * scope; By day is Today; a Board without a focus has no equivalent (there is
+ * no Board of the workspace) and opens on the workspace's opening view.
+ * @spec TASKW-REQ-12
+ */
+function viewOf(data: Record<string, any>): TasksView | undefined {
+  if (data.view === "day") return "today"
+  if (data.view === "board") return data.scopeId || data.focusId ? "board" : undefined
+  return data.view
 }
 
 export const todoWindowDefinition: WindowTypeDefinition<TodoWindowProps> = {
@@ -38,13 +65,24 @@ export const todoWindowDefinition: WindowTypeDefinition<TodoWindowProps> = {
 
   isLauncher: true,
 
-  getTitle: () => i18n.t("windows.todo"),
+  /**
+   * The scope's name, "Tasks" on the workspace. A scope no window has read yet
+   * (a reload, before the tree loads) shows "Tasks" until it has; the open
+   * window publishes the live name to its tab (renames follow).
+   * @spec TASKW-REQ-14
+   */
+  getTitle: (props) => (props.scopeId && scopeName(props.scopeId)) || i18n.t("windows.todo"),
 
-  serialize: (props) => ({ workspaceId: props.workspaceId, appId: props.appId, view: props.view, focusId: props.focusId }),
-  deserialize: (data) => ({ workspaceId: data.workspaceId, appId: data.appId, view: data.view, focusId: data.focusId }),
+  serialize: (props) => ({ workspaceId: props.workspaceId, appId: props.appId, scopeId: props.scopeId, view: props.view }),
+  deserialize: (data) => ({
+    workspaceId: data.workspaceId,
+    appId: data.appId,
+    scopeId: data.scopeId ?? data.focusId,
+    view: viewOf(data),
+  }),
 
   /** @spec NAV-REQ-20 */
   widget: TodoWidget,
-  /** @spec NAV-REQ-21 — a focused branch belongs to this workspace; the plain tree or day view travels. */
-  portable: (props) => (props.focusId ? null : { view: props.view }),
+  /** @spec NAV-REQ-21 — a scoped window belongs to this workspace; the workspace's views travel. */
+  portable: (props) => (props.scopeId ? null : { view: props.view }),
 }

@@ -61,8 +61,9 @@ Configured in `manifest.json` under `layers.auth` (provider `google`):
 
 ## Secrets
 
-This MCA uses the standard Teros OAuth split. Both system- and user-level
-secrets live together in **`.secrets/mcas/mca.google.analytics/credentials.json`**.
+This MCA uses the standard Teros OAuth split. System secrets live in
+**`.secrets/mcas/mca.google.analytics/credentials.json`**; user tokens are stored
+per user by the OAuth flow.
 
 | Kind | Keys | Set by |
 |------|------|--------|
@@ -83,7 +84,7 @@ can act on them: `[AUTH_EXPIRED]`, `[RATE_LIMITED]`, `[INSUFFICIENT_SCOPE]`,
 
 HTTP transport, `per-app` container (`runtime` in `manifest.json`). Each
 installed app instance runs its own process and fetches secrets on demand from
-the backend over the SDK WebSocket.
+the backend through the SDK.
 
 ## Development
 

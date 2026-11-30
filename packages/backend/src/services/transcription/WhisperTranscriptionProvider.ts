@@ -16,6 +16,8 @@ import type {
 export interface WhisperProviderConfig {
   apiKey: string;
   model?: string; // Default: 'whisper-1'
+  baseUrl?: string;
+  extraFields?: Record<string, string>;
 }
 
 /**
@@ -38,10 +40,14 @@ function getMimeTypeFromExtension(filename: string): string {
 export class WhisperTranscriptionProvider implements ITranscriptionProvider {
   private apiKey: string;
   private model: string;
+  private baseUrl: string;
+  private extraFields: Record<string, string>;
 
   constructor(config: WhisperProviderConfig) {
+    this.extraFields = config.extraFields ?? {};
     this.apiKey = config.apiKey;
     this.model = config.model || 'whisper-1';
+    this.baseUrl = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
   }
 
   async transcribe(filePath: string, options?: TranscriptionOptions): Promise<TranscriptionResult> {
@@ -59,6 +65,7 @@ export class WhisperTranscriptionProvider implements ITranscriptionProvider {
     formData.append('file', file);
     formData.append('model', this.model);
     formData.append('response_format', 'verbose_json');
+    for (const [key, value] of Object.entries(this.extraFields)) formData.append(key, value);
 
     // Add language if specified
     if (options?.languageCode) {
@@ -80,7 +87,7 @@ export class WhisperTranscriptionProvider implements ITranscriptionProvider {
     }
 
     // Call OpenAI Whisper API
-    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    const response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,

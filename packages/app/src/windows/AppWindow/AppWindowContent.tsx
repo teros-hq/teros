@@ -32,6 +32,10 @@ import { useToast } from "../../components/Toast"
 import type { AppWindowProps } from "./definition"
 import { AppSpinner, FullscreenLoader } from "../../components/ui"
 import { useWorkspaceStore } from "../../store/workspaceStore"
+import { useEdition } from "../../config/edition"
+import { useAuthStore } from "../../store/authStore"
+import { useTilingStore } from "../../store/tilingStore"
+import { isAdminRole } from "../../services/windowRegistry"
 import { McaIcon } from "../../components/mca/McaIcon"
 import {
   Badge,
@@ -196,6 +200,9 @@ type Tab = "overview" | "permissions" | "agents" | "settings"
 
 export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowContentProps) {
   const { t } = useTranslation()
+  const edition = useEdition()
+  const isAdmin = useAuthStore((s) => isAdminRole(s.user?.role))
+  const openWindow = useTilingStore((s) => s.openWindow)
   const c = useColors()
   const client = getTerosClient()
   const toast = useToast()
@@ -846,8 +853,18 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
   // Primary hero action mirrors the connection state. The actual work is still
   // done by the existing handlers / the AuthPanel below — this is the prominent
   // shortcut, placed where the eye lands first (hero, top-right).
+  const setupBlocked = edition !== "cloud" && backendAuthInfo?.status === "needs_system_setup"
+  const setupLine = setupBlocked
+    ? isAdmin
+      ? t(backendAuthInfo?.authType === "apikey" ? "setup.gate.appAdminKey" : "setup.gate.appAdminOAuth", {
+          app: app?.name ?? "",
+        })
+      : t("setup.gate.appOther", { app: app?.name ?? "" })
+    : undefined
   const heroAction: { label: string; kind: "connect" | "disconnect"; busy: boolean } | null =
-    conn.state === "connected"
+    setupBlocked && conn.state !== "connected"
+      ? null
+      : conn.state === "connected"
       ? {
           label: t("apps.disconnect", { defaultValue: "Disconnect" }),
           kind: "disconnect",
@@ -1066,9 +1083,25 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
                   onSaveCredentials={handleSaveCredentials}
                   defaultExpanded={true}
                   systemSetupMessage={
-                    backendAuthInfo?.status === "needs_system_setup"
-                      ? backendAuthInfo.message
-                      : undefined
+                    setupBlocked
+                      ? setupLine
+                      : backendAuthInfo?.status === "needs_system_setup"
+                        ? backendAuthInfo.message
+                        : undefined
+                  }
+                  systemSetupBlocksConnect={setupBlocked}
+                  systemSetupAction={
+                    setupBlocked && isAdmin && app ? (
+                      <Btn
+                        size="sm"
+                        variant="sec"
+                        icon="wrench"
+                        testID="app-open-agent-apps"
+                        onPress={() => openWindow("mcas", { focus: app.mcaId }, false)}
+                      >
+                        {t("setup.actions.openAgentApps")}
+                      </Btn>
+                    ) : undefined
                   }
                 />
               </View>

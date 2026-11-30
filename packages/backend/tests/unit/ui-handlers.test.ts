@@ -67,7 +67,7 @@ function makeDb(
     members?: Array<[string, string] | [string, string, "read" | "write" | "admin"]>
     channels?: Array<{ channelId: string; name?: string }>
     agents?: Array<{ agentId: string; name?: string }>
-    projects?: Array<{ projectId: string; name?: string }>
+    projectNodes?: Array<{ workspaceId: string; nodeId: string; kind: string; text: string }>
   } = {},
 ) {
   const workspaces = opts.ownerByWorkspace ?? { [WORKSPACE]: OWNER }
@@ -77,7 +77,7 @@ function makeDb(
     metadata: { name: c.name },
   }))
   const agents = opts.agents ?? []
-  const projects = opts.projects ?? []
+  const projectNodes = opts.projectNodes ?? []
 
   const matches = (doc: any, filter: any): boolean => {
     for (const [key, value] of Object.entries(filter)) {
@@ -101,7 +101,7 @@ function makeDb(
         }
         if (name === "channels") return channels.find((c) => matches(c, filter)) ?? null
         if (name === "agents") return agents.find((a) => matches(a, filter)) ?? null
-        if (name === "projects") return projects.find((p) => matches(p, filter)) ?? null
+        if (name === "todo_nodes") return projectNodes.find((p) => matches(p, filter)) ?? null
         return null
       },
       find: (filter: any) => ({
@@ -109,7 +109,7 @@ function makeDb(
           toArray: async () => {
             if (name === "channels") return channels.filter((c) => matches(c, filter))
             if (name === "agents") return agents.filter((a) => matches(a, filter))
-            if (name === "projects") return projects.filter((p) => matches(p, filter))
+            if (name === "todo_nodes") return projectNodes.filter((p) => matches(p, filter))
             return []
           },
         }),
@@ -248,7 +248,12 @@ const authDb = () =>
     ],
     channels: [{ channelId: "ch_1", name: "Chat con Alice" }],
     agents: [{ agentId: "agent_alice", name: "Alice" }],
-    projects: [{ projectId: "proj_1", name: "Platform Development" }],
+    // The project is a project node of the workspace (UTT-REQ-1); a node of the
+    // same id in another workspace is not it.
+    projectNodes: [
+      { workspaceId: WORKSPACE, nodeId: "proj_1", kind: "project", text: "Platform Development" },
+      { workspaceId: "ws_other", nodeId: "proj_x", kind: "project", text: "Elsewhere" },
+    ],
   })
 
 // ── Registro ─────────────────────────────────────────────────────────────────

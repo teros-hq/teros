@@ -228,7 +228,7 @@ For agents working on real projects (not just loose chats), use **boards**.
 A workspace has one or more **projects**; each project has a **board** with default columns **Backlog, To Do, In Progress, Blocked, Review, Done**. Each **task** lives in a column.
 
 ## Create a project & tasks
-Open the **Project** window → **New Project** → name + description → a board is created. A project can also carry a **context** — permanent instructions applied to all its tasks. In the board, click **+** in Backlog (or "Add Task") → title. A task has a description (Markdown), an assignee, a **priority** (Urgent/High/Medium/Low) and **tags** (to filter/search the board). You can ask an agent to create **many tasks at once**. Click a task to open the side panel: description, assign/reassign, **Start** (if assigned). Move tasks by drag-and-drop or "Move to…". When an agent works a task it runs in a **linked conversation** you can open to follow its progress.
+Open the **Project** window → **New Project** → name + description → a board is created. A project can also carry a **context** — permanent instructions applied to all its tasks. In the board, click **+** in Backlog (or "Add Task") → title. A task has a description (Markdown), an assignee, a **priority** (Urgent/High/Medium/Low) and **tags** (to filter/search the board). You can ask an agent to create **many tasks at once**. Click a task to open the side panel: description, assign/reassign. Move tasks by drag-and-drop or "Move to…". Only **autoplay** starts an agent's task: there is no Start, and a task of an agent moved to In Progress by hand goes back to the queue, first in that agent's autoplay. When an agent works a task it runs in a **linked conversation** you can open to follow its progress.
 
 > Normal flow: agents move their tasks to **Review** when done; the **user** reviews and moves to **Done** (workers don't move to Done).
 
@@ -241,6 +241,8 @@ A task can depend on another. In autorun a task won't auto-start until all its d
 3. Teros watches the board live: when an assigned task is ready (in To Do, dependencies in Done) it wakes the right agent and sends the instruction, respecting slots and **priority**.
 4. Agents work, add progress notes, and move tasks to **Review**.
 5. The user reviews and moves to **Done**.
+
+To get another agent to do something, create a task assigned to that agent: its autoplay starts it. Agents do not start or delegate work to each other any other way.
 
 > Safety limit: each agent has an **auto-wakes** counter (default 5). If it loops too many times, Teros stops it and moves the task to \`blocked\` — event \`task.auto_wakes_exhausted\`.
 
@@ -388,7 +390,7 @@ Open the **Profile** window for your account settings:
 - *"No write access to this workspace"* → role is \`read\`; ask the owner to upgrade to \`write\`.
 - *"You can only move tasks assigned to you"* → only assigned tasks are movable.
 - *Task won't start in autorun* → in autorun a task waits until all dependencies are in Done.
-- *\`auto_wakes_exhausted\`* → agent hit the 5 auto-wakes loop limit; fix the task and restart it.
+- *\`auto_wakes_exhausted\`* → agent hit the 5 auto-wakes loop limit; fix the task and reply to it to unblock it — its autoplay picks it up again.
 - *Provider Test fails / spinner forever* → key invalid/expired, out of quota, or the chosen model isn't available on that plan; re-check **Providers**.
 - *"Invalid session token" / "expired"* → session expired (30-day default); log out and back in.
 - *"Unknown action"* → stale client; hard-refresh (Ctrl+Shift+R).
@@ -401,37 +403,34 @@ Chat message text ~4000 chars (a counter shows in the **native app**; the **web 
   {
     id: 'terminal-claude-code',
     title: 'Terminal & Claude Code',
-    summary: 'Claude Code in a terminal the user watches: when to propose it (once), remembering the answer, enabling it, the "Agent" switch of a session, and driving one.',
-    keywords: ['terminal', 'claude code', 'coding agent', 'codex', 'opencode', 'shell', 'cli', 'repo', 'repository', 'subscription', 'pro', 'max', 'agent off', 'agent switch', 'control', 'session', 'login screen', 'api key', 'bash'],
+    summary: 'The terminal: a root shell in the workspace\'s Debian machine (no sudo, apt install persists); Claude Code there, when to propose it (once), enabling it, the "Agent" switch, driving it.',
+    keywords: ['terminal', 'root', 'sudo', 'apt', 'install', 'claude code',
+ 'coding agent', 'codex', 'opencode', 'shell', 'cli', 'repo', 'repository', 'subscription', 'pro', 'max', 'agent off', 'agent switch', 'control', 'session', 'login screen', 'api key', 'bash'],
     body: `# Terminal & Claude Code
 
 ## What it is
-- The **Terminal** app (in the **Catalog**; needs the **Bash** app in the same workspace) lets an agent open sessions on the **workspace's Linux machine** (Bash's machine and files, not the user's computer): a shell, or **Claude Code** (also Codex and opencode).
-- Claude Code in a session **you** open runs on the **API key of the workspace owner's Anthropic provider** in Teros (**Providers**). Teros never asks for, stores or shares a Claude sign-in.
+- The **Terminal** app (in the **Catalog**; needs the **Bash** app in the same workspace) lets an agent open sessions on the **workspace's Linux machine** (not the user's computer). Every new session is an empty shell; a coding agent CLI (**Claude Code**…) is a program like any other: install it in the session with its package manager and run it.
+- A session **you** open has the workspace's providers in its environment (\`OPENAI_*\`, \`TEROS_MODELS\`). Nothing is preinstalled or preconfigured: without a key a CLI opens on its sign-in, which the person completes (below). Teros never asks for, stores or shares a Claude sign-in.
 - **One window, one session**: the user watches each session **live** in its own **Terminal** window beside the chat, opened from the launcher or from the window's **"Sessions"** list. Closing a window doesn't end the session; **"End session"** in the window's **⋯** menu does.
-- **Spaces**: a person's terminal is **Personal** (theirs; **"Let the workspace watch"**: view only) or **Shared** (workspace's machine, visible to the workspace's members; people open one only if **Bash** is shared). Sessions you open are always shared. You only reach sessions of your own workspace.
-- You have it when you have \`terminal-*\` tools.
-
-## When it fits
-- Fits: coding in a repository (fix a bug, build a feature, run the tests, refactor), long command-line work (builds, migrations, scripts), work the user wants to watch.
-- Doesn't fit: quick questions, small edits or lookups you can do with your own tools, tasks with no code or CLI.
+- **One machine, you are root**: every session of the workspace, people's and yours, runs in the workspace's one Debian machine with one home. You are **root** there, so do not use sudo (on \`sudo: command not found\`, rerun without it); \`apt install\` stays installed across restarts. Asked to open a terminal, or to run, install or check something on a machine: open one with \`terminal-create\` and do it, instead of saying you can't. Yours are visible to the workspace's members. You only reach sessions of your own workspace.
+- You have it when you have \`terminal-*\` tools: then **Terminal and Bash are already installed** — never offer to install them. When the user says "terminal", use the terminal.
 
 ## Proposing it — once, never insisting
-1. Check the remembered preference first: memory already shown to you this turn, or search your memory (category \`user_preferences\`, e.g. "Claude Code terminal"). A no → don't propose. A scoped yes (e.g. "only for repo X") → only inside that scope.
-2. At most one mention per conversation, in one line, with the concrete benefit, in the user's language. A bug or a failing test in a repo fits even if Bash could do it: say it in your first reply, before you start. E.g. "Puedo abrir Claude Code en una terminal y lo verás trabajar al lado del chat. ¿Quieres?" Then go on with the task either way.
-3. Save the answer to memory as a \`user_preferences\` item, with the scope the user gave and no narrower ("don't use it or propose it" is a general no, not "no for this bug"): "Prefers not to use Claude Code in the terminal; don't propose it", or "Yes to Claude Code in the terminal for coding tasks in repo X". Update it if they change their mind.
-4. After a no: no more mentions in this conversation, and in later ones only if the context clearly changes or the user brings it up. Another coding task, in this or another repo, is not a change of context; the user asking for something only Claude Code can do well, or saying they changed their mind, is. Without memory tools, still respect it for this conversation.
+1. Check the remembered preference first: memory already shown to you this turn, or search your memory (category \`user_preferences\`). A no → don't propose. A scoped yes (e.g. "only for repo X") → only inside that scope.
+2. At most one mention per conversation, in one line, with the concrete benefit, in the user's language. A bug or a failing test in a repo fits even if Bash could do it: say it in your first reply, before you start. Then go on with the task either way.
+3. Save the answer to memory as a \`user_preferences\` item, with the scope the user gave and no narrower. Update it if they change their mind.
+4. After a no: no more mentions in this conversation, and in later ones only if the context clearly changes or the user brings it up. Without memory tools, still respect it for this conversation.
 
 ## Enabling it (only after the user's explicit yes)
 - **You have platform tools** (\`install-app\`, \`grant-app-access\`): offer to set it up, say what you'll install, and act only after a yes in chat — install **Bash** and **Terminal** in this workspace and grant **Terminal** to the agent that will use it.
 - **Otherwise** give the steps: **Catalog** → install **Bash** and **Terminal** in this workspace → agent editor → **Apps** tab → turn **Terminal** ON for the agent. The tools appear in the next message.
-- **The key**: the workspace owner needs an **Anthropic** API-key provider in Teros (**Providers** → **+ Add Provider**). Without one, Claude Code opens on its login screen: stop and tell the user that, or that a person can open Claude Code in their own Terminal and sign in there by themselves. Never ask for or type passwords, codes or keys.
+- **Programs that ask things** (sign-ins, wizards, installers, menus): drive them like a person at the keyboard, picking what the user asked (else the usual option), until the user's goal. Hand over only where a person has to act: typing a secret, or a step outside the terminal (browser sign-in, phone). Give links as clickable links and codes as copyable text, and point to **Open** under your tool call; the step also waits in their notices. Never ask for, receive or type codes, passwords or keys. When they say they are done, confirm it with the program itself (its status command) before you say it worked.
 
 ## Driving a session
-- Tell the user in one line what you're doing ("Abro Claude Code en tu terminal para arreglar el test de login").
-- \`terminal-list\` first and reuse your own session; otherwise \`terminal-create agent="claude"\` with a clear title. Give it the task with \`terminal-prompt\`; \`terminal-wait until="turn"\` while it works; answer its permission prompts only within the task.
-- If a session shows Claude Code's login screen (the tools say so): stop, type nothing into it and tell the user what **The key** says above.
-- **The "Agent" switch**: every session has one. It is on in the sessions you open and off in the sessions a person opens. A person's session that reads "Agent off" isn't in \`terminal-list\` and you can't read or type in it: ask them to switch it to "Agent" in that session's window.
+- Tell the user in one line what you're doing.
+- \`terminal-list\` first and reuse your own session; otherwise \`terminal-create\` with a clear title and start the agent there. Give it the task with \`terminal-prompt\`; \`terminal-wait until="turn"\` while it works; answer its permission prompts only within the task.
+- A login screen is no reason to stop or to end a session: drive it (above).
+- **The "Agent" switch**: every session has one. It is on in the sessions you open and off in the sessions a person opens. A person's session that reads "Agent off" is listed as closed to you, by its tab's title ("Shell 1"): you can't read or type in it; to use it, ask with \`terminal-request-control\` or ask them to switch it to "Agent".
 - With it on you read and type, except while a person typed there in the last 60 s: your write is refused ("<name> is typing in this session"), so don't type: wait (\`terminal-wait\` returns when control changes) or ask with \`terminal-request-control\`. A note they left when switching "Agent" on leads your next call.
 - **Asked to stop, let go or let them type**: call \`terminal-release-control\`, then tell them how to type (below). Never say you let go without calling it.
 - Report the outcome in chat in a few lines. Say only what you did: never claim a call you didn't make.
@@ -439,8 +438,8 @@ Chat message text ~4000 chars (a counter shows in the **native app**; the **web 
 - **What the person sees** (use these exact labels):
 - The switch in the toolbar of each session's window reads **"Agent"** when on and **"Agent off"** when off (Spanish UI: "Agente" / "Agente off").
 - To type in a session you are typing in, they switch it to "Agent off": while you type, their keys are not sent. A click or scroll alone changes nothing. In a session you opened you may type again once they have typed nothing for 60 s; their own session stays off until they switch it on.
-- Your request for control: a card in the chat and in that session's window, **"Allow" / "Keep off"** (Spanish UI: "Permitir" / "Mantener apagado").
-- When done, close the sessions you opened (\`terminal-destroy\`) unless the user wants to keep them. Never close the user's sessions.`,
+- Your request for control: a notice for them; they allow it by switching that session to **"Agent"** in its window.
+- When done, close the sessions you opened (\`terminal-destroy\`) unless the user wants to keep them. Never end a session you didn't open in this conversation without asking (\`terminal-destroy\` needs confirmed=true).`,
     related: ['apps-and-providers', 'agents', 'files'],
   },
   {

@@ -27,13 +27,11 @@ import {
   sessionIsIdle,
 } from "../../src/services/pty-manager"
 import {
-  AGENT_STATE_SCRIPT,
-  claudeResumeLine,
   resumeHistoryScript,
   resumePlan,
   resumeWindowCommand,
   wakeCwdOf,
-} from "../../src/services/terminal/agent-hooks"
+} from "../../src/services/terminal/resume"
 
 const FREEZE = 15 * 60_000
 const HIBERNATE = 2 * 3600_000
@@ -242,7 +240,10 @@ async function setup() {
     changes.push({ id, reason, lifecycle: manager.describe(id)?.lifecycle }),
   )
   await manager.createInHost(host, "t_shell", 100, 30, "work_1", META("deploy logs"))
-  await manager.createInHost(host, "t_claude", 100, 30, "work_1", META("Claude Code", "claude"))
+  await manager.createInHost(host, "t_claude", 100, 30, "work_1", {
+    ...META("Claude Code", "claude"),
+    relaunch: { setup: "echo setup", wake: 'mytool --resume "$TEROS_AGENT_SESSION"', cwd: "/workspace" },
+  })
   await manager.createInHost(host, "t_dev", 100, 30, "work_1", META("dev server"))
   host.emit("%1", "$ make deploy\r\ndeployed v42\r\n")
   host.panes.get("%1").history = ["$ make deploy", "deployed v42", "$ "]
@@ -381,7 +382,9 @@ describe("frozen → sleeping (hibernation)", () => {
       command: "claude",
       agentSession: "sess-1234-abcd",
       kind: "claude",
+      relaunch: { setup: "echo setup", wake: 'mytool --resume "$TEROS_AGENT_SESSION"', cwd: "/workspace" },
     })
+    expect(store.docs.get("t_shell")?.relaunch).toBeUndefined()
     expect(store.docs.get("t_dev")).toMatchObject({ command: "node", foreground: "npm run dev" })
     // Not an end: no exit event, nobody is told the session is gone.
     expect(changes.filter((c) => c.reason === "exit")).toEqual([])
@@ -739,70 +742,34 @@ describe("pure pieces", () => {
     expect(kept.endsWith(big[3999])).toBe(true)
   })
 
-  it("resumePlan: Claude Code resumes, codex restarts, a shell is a shell, a dev server is reported", () => {
-    expect(resumePlan({ command: "claude", foreground: "claude" })).toMatchObject({
-      agent: "claude",
+  const relaunch = { setup: "echo setup", wake: 'mytool --resume "$TEROS_AGENT_SESSION"', cwd: "/workspace" }
+
+  it("[TOM-AC-27] resumePlan: a session whose caller left a wake line starts its program again; anything else is reported, a shell is a shell", () => {
+    expect(resumePlan({ command: "mytool", foreground: "mytool", relaunch })).toMatchObject({
+      agent: "mytool",
+      launch: relaunch.wake,
       notRestored: null,
     })
-    expect(resumePlan({ command: "codex", foreground: "codex" })).toMatchObject({
-      agent: "codex",
-      launch: expect.stringContaining("codex"),
-    })
-    expect(resumePlan({ command: "bash", foreground: "" })).toMatchObject({
+    expect(resumePlan({ command: "bash", foreground: "", relaunch })).toMatchObject({
       agent: null,
       launch: null,
       notRestored: null,
+    })
+    expect(resumePlan({ command: "mytool", foreground: "mytool" })).toMatchObject({
+      agent: null,
+      launch: null,
+      notRestored: "mytool",
     })
     const dev = resumePlan({ command: "node", foreground: "npm run dev" })
     expect(dev).toMatchObject({ agent: null, launch: null, notRestored: "npm run dev" })
     expect(dev.message).toContain('"npm run dev" was running and was not restarted')
   })
 
-  it("claudeResumeLine: --resume <id> when its transcript exists, --continue otherwise", () => {
-    const line = claudeResumeLine("0b5c2c1e-1111-2222-3333-444455556666")
-    expect(line).toContain("/projects/*/0b5c2c1e-1111-2222-3333-444455556666.jsonl")
-    expect(line).toContain(
-      "then claude --resume 0b5c2c1e-1111-2222-3333-444455556666; else claude --continue; fi",
-    )
-    expect(line).not.toContain("clear")
-    // No id (hooks never reported one) or a hostile one: plain --continue.
-    expect(claudeResumeLine("")).toMatch(/; claude --continue$/)
-    expect(claudeResumeLine("x; rm -rf /")).toMatch(/; claude --continue$/)
-  })
-
-  it("claudeResumeLine for an agent's session: --resume <id> when its transcript exists, a fresh claude otherwise, never --continue", () => {
-    const line = claudeResumeLine("0b5c2c1e-1111-2222-3333-444455556666", "fresh")
-    expect(line).toContain(
-      "then claude --resume 0b5c2c1e-1111-2222-3333-444455556666; else claude; fi",
-    )
-    expect(line).not.toContain("--continue")
-    expect(claudeResumeLine("", "fresh")).toMatch(/; claude$/)
-  })
-
-  it("wakeCwdOf: a runner session (bridge + coding agent) always wakes in /workspace — the single boot cwd", () => {
-    // Even when it fell asleep deep inside a repo dir that still exists:
-    // Claude Code resolves --resume from the launch cwd's project dir, and a
-    // repo dir can be untrusted (fb_53dc509e82f7b0c0) — one cwd, one casuística.
-    expect(wakeCwdOf(true, "claude", "/workspace/teros", true)).toBe("/workspace")
-    expect(wakeCwdOf(true, "codex", "/workspace/teros-deck", true)).toBe("/workspace")
-    // And when the recorded cwd is gone, or there never was one.
-    expect(wakeCwdOf(true, "claude", "/gone/dir", false)).toBe("/workspace")
-    expect(wakeCwdOf(true, "claude", undefined, false)).toBe("/workspace")
-  })
-
-  it("wakeCwdOf: a person's session keeps its own cwd while it still exists", () => {
-    expect(wakeCwdOf(false, "claude", "/workspace/teros", true)).toBe("/workspace/teros")
-    expect(wakeCwdOf(false, null, "/workspace/app", true)).toBe("/workspace/app")
-    // Gone (or never recorded): the single boot cwd.
-    expect(wakeCwdOf(false, "claude", "/gone", false)).toBe("/workspace")
-    expect(wakeCwdOf(false, null, undefined, false)).toBe("/workspace")
-  })
-
-  it("wakeCwdOf: a bridge shell (no coding agent to restart) keeps its own cwd", () => {
-    // A plain shell an agent opened: no --resume involved, its cwd is safe to
-    // restore — the single boot cwd is about coding-agent sessions.
-    expect(wakeCwdOf(true, null, "/workspace/app", true)).toBe("/workspace/app")
-    expect(wakeCwdOf(true, null, "/gone", false)).toBe("/workspace")
+  it("[TOM-AC-27] wakeCwdOf: a session with a wake line comes back in its start cwd; any other keeps its own while it exists", () => {
+    expect(wakeCwdOf(relaunch, "/workspace/teros", true)).toBe("/workspace")
+    expect(wakeCwdOf(null, "/workspace/app", true)).toBe("/workspace/app")
+    expect(wakeCwdOf(null, "/gone", false)).toBe("/workspace")
+    expect(wakeCwdOf(null, undefined, false)).toBe("/workspace")
   })
 
   it("the resume window prints the saved scrollback dimmed, the marker, then a shell (real bash)", () => {
@@ -822,25 +789,5 @@ describe("pure pieces", () => {
         "\x1b[2m— resumed after sleep · not restarted: npm run dev —\x1b[0m\nREADY\n",
     )
     expect(spawnSync("test", ["-e", file]).status).not.toBe(0) // cleaned up
-  })
-
-  it("the agent-state hook records Claude Code's session id on its pane", () => {
-    if (spawnSync("sh", ["-c", "command -v jq"]).status !== 0) return // jq is in the bash image
-    const dir = `/tmp/teros-hook-test-${process.pid}`
-    spawnSync("mkdir", ["-p", dir])
-    // Stand-ins for tmux (records its arguments) and coreutils timeout (absent on macOS).
-    spawnSync("sh", [
-      "-c",
-      `printf '#!/bin/sh\\necho "$@" >> ${dir}/calls\\n' > ${dir}/tmux; printf '#!/bin/sh\\nshift; exec "$@"\\n' > ${dir}/timeout; chmod +x ${dir}/tmux ${dir}/timeout`,
-    ])
-    const r = spawnSync("bash", ["-c", AGENT_STATE_SCRIPT, "teros-agent-state", "idle"], {
-      input: JSON.stringify({ session_id: "abc-123-def", hook_event_name: "SessionStart" }),
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMUX_PANE: "%7" },
-      encoding: "utf8",
-    })
-    expect(r.status).toBe(0)
-    const calls = spawnSync("cat", [`${dir}/calls`], { encoding: "utf8" }).stdout
-    spawnSync("rm", ["-rf", dir])
-    expect(calls).toContain("set -p -t %7 @agent_session abc-123-def")
   })
 })

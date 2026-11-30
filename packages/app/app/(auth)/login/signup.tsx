@@ -17,8 +17,12 @@ import {
 import { useSocialAuth } from "../../../src/components/auth/useSocialAuth"
 import { SocialSignIn } from "../../../src/components/auth/SocialSignIn"
 import { useSignInMethods } from "../../../src/components/auth/useSignInMethods"
+import { useEmailSignUpAvailable } from "../../../src/components/setup/useSignUpStatus"
 import { peekInviteParams } from "../../../src/lib/inviteParams"
 import { wsUrl } from "../../../src/config/runtime"
+import { usePublicEdition } from "../../../src/config/edition"
+
+const LICENSE_URL = "https://github.com/teros-hq/teros/blob/main/LICENSE.md"
 
 export default function SignUp() {
   const [name, setName] = useState("")
@@ -37,10 +41,12 @@ export default function SignUp() {
   const client = getTerosClient()
   const { login: authLogin, isAuthenticated } = useAuthStore()
   const { t } = useTranslation()
+  const selfHosted = usePublicEdition() === "self-hosted"
 
   // The terms gate EVERY way in: a social button without the box ticked
   // shows the same error the email path does and opens nothing.
   const signInMethods = useSignInMethods()
+  const emailSignUp = useEmailSignUpAvailable()
   const social = useSocialAuth({
     intent: "signup",
     canStart: () => {
@@ -80,6 +86,7 @@ export default function SignUp() {
   }
 
   const handleSignUp = async () => {
+    if (!emailSignUp) return
     const validationError = validate()
     if (validationError) {
       setError(validationError)
@@ -196,6 +203,12 @@ export default function SignUp() {
             {t("auth.earlyAlphaDescription")}
           </T>
         </AuthBanner>
+
+        {!emailSignUp ? (
+          <AuthBanner tone="a" icon="envelope-simple" testID="signup-email-off">
+            {t("setup.gate.signupOff")}
+          </AuthBanner>
+        ) : null}
 
         {error ? (
           <AuthBanner icon="warning-circle" testID="signup-error">
@@ -315,23 +328,43 @@ export default function SignUp() {
             <Check on={acceptedTerms} />
           </View>
           <T step="sm" tone="text2" style={{ flex: 1, lineHeight: 19 }}>
-            <Trans
-              i18nKey="auth.termsCheckbox"
-              components={{
-                1: <T step="sm" tone="text" />,
-                2: (
-                  <T
-                    step="sm"
-                    tone="accent"
-                    style={{ textDecorationLine: "underline" }}
-                    onPress={(e: any) => {
-                      e.stopPropagation()
-                      Linking.openURL("https://teros.ai/terms")
-                    }}
-                  />
-                ),
-              }}
-            />
+            {selfHosted ? (
+              <Trans
+                i18nKey="auth.termsCheckboxSelfHosted"
+                components={{
+                  1: (
+                    <T
+                      step="sm"
+                      tone="accent"
+                      style={{ textDecorationLine: "underline" }}
+                      testID="signup-license-link"
+                      onPress={(e: any) => {
+                        e.stopPropagation()
+                        Linking.openURL(LICENSE_URL)
+                      }}
+                    />
+                  ),
+                }}
+              />
+            ) : (
+              <Trans
+                i18nKey="auth.termsCheckbox"
+                components={{
+                  1: <T step="sm" tone="text" />,
+                  2: (
+                    <T
+                      step="sm"
+                      tone="accent"
+                      style={{ textDecorationLine: "underline" }}
+                      onPress={(e: any) => {
+                        e.stopPropagation()
+                        Linking.openURL("https://teros.ai/terms")
+                      }}
+                    />
+                  ),
+                }}
+              />
+            )}
           </T>
         </Pressable>
 
@@ -341,7 +374,7 @@ export default function SignUp() {
           full
           icon="arrow-right"
           onPress={handleSignUp}
-          disabled={isLoading}
+          disabled={isLoading || !emailSignUp}
           loading={isLoading}
           style={{ marginTop: 14 }}
           testID="signup-submit"

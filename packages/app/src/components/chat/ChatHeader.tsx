@@ -89,13 +89,7 @@ interface ChatHeaderProps {
   onToggleScope?: () => void
   /** Whether a pre-publish scan is in progress (shows spinner on the menu item). */
   isScanningScope?: boolean
-  /**
-   * WS2: agent-hours used by THIS conversation in the current billing period,
-   * pre-formatted ("2.3h"). Fetched by the consumer via
-   * useChannelAgentHours — the header only renders. Null/undefined hides the
-   * chip (loading, no channel, or the feature is off).
-   */
-  agentHours?: string | null
+  headerExtra?: React.ReactNode
 }
 
 export function ChatHeader({
@@ -123,7 +117,7 @@ export function ChatHeader({
   isChannelOwner = false,
   onToggleScope,
   isScanningScope = false,
-  agentHours,
+  headerExtra,
 }: ChatHeaderProps) {
   const { t } = useTranslation()
   const c = useColors()
@@ -281,20 +275,7 @@ export function ChatHeader({
                 </T>
               </View>
             ) : null}
-            {/* WS2: agent-hours of this conversation in the billing period.
-                Quiet text3 chip — informational, never loud. Hidden while the
-                consumer hasn't provided a formatted value. */}
-            {agentHours && !pane.narrow ? (
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}
-                testID="chat-agent-hours"
-              >
-                <Ph name="clock" size={11} color={c.text3} />
-                <T step="codenote" tone="text3">
-                  {agentHours}
-                </T>
-              </View>
-            ) : null}
+            {headerExtra}
             {isWorking && (
               <View style={{ alignSelf: "center" }}>
                 <TerosLoading size={14} color={c.accent} />

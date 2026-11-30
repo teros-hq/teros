@@ -7,7 +7,6 @@
 
 import type { Transport } from './transport/types'
 import type {
-  AutomateQuota,
   AutomateStarter,
   CreateStarterInput,
   ParseScheduleResult,
@@ -37,11 +36,6 @@ export class AutomateApi {
   /** Execution history of a starter, newest first. */
   async listExecutions(starterId: string, opts: { limit?: number; cursor?: string } = {}): Promise<ListExecutionsResult> {
     return this.transport.request<ListExecutionsResult>('automate.list-executions', { starterId, ...opts })
-  }
-
-  /** The caller's daily Automate execution budget (plan cap, used today, reset, busiest automations). */
-  async getQuota(): Promise<AutomateQuota> {
-    return this.transport.request<AutomateQuota>('automate.quota', {})
   }
 
   /** Event catalog of the workspace (topics the installed apps declare). */

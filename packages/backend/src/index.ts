@@ -13,6 +13,7 @@
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { MongoClient } from 'mongodb'
+import { editionAtStart } from '@teros/shared'
 
 import { AuthManager } from './auth/auth-manager'
 import { initMcaOAuth } from './auth/mca-oauth'
@@ -21,6 +22,7 @@ import { createContainer } from './container'
 import { getSchemaWriteMode, withSchemaValidation } from './db/validated'
 import { captureException, flush as flushSentry, initSentry } from './lib/sentry'
 import { createLogger } from './lib/logger'
+import { startVisionCatalogSync } from './services/vision-catalog-sync'
 import { SecretsManager, secrets } from './secrets/secrets-manager'
 import { bootstrapServer } from './bootstrap'
 
@@ -31,6 +33,14 @@ const __dirname = dirname(__filename)
 
 async function main() {
   log.info('Teros Backend starting...')
+
+  // EDN-REQ-4, EDN-NFR-2: an unknown edition stops the start, before anything listens.
+  const edition = editionAtStart(process.env.TEROS_EDITION)
+  if (!edition.ok) {
+    log.fatal(edition.problem)
+    process.exit(1)
+  }
+  log.info(edition.line)
 
   // -------------------------------------------------------------------------
   // SENTRY ERROR TRACKING
@@ -90,6 +100,8 @@ async function main() {
   // (warn and continue) and writes (DB_SCHEMA_WRITES: warn | error) — GOV-2
   const db = withSchemaValidation(mongoClient.db(mongoDatabase))
   log.info({ database: mongoDatabase, schemaWrites: getSchemaWriteMode() }, 'MongoDB connected')
+
+  await startVisionCatalogSync(db)
 
   // -------------------------------------------------------------------------
   // AUTH SETUP

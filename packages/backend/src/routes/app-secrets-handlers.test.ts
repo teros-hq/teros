@@ -105,7 +105,7 @@ describe('app-secrets-handlers: set/get user secrets', () => {
     await db.collection('apps').insertOne({
       appId,
       workspaceId,
-      ownerType: 'workspace',
+      ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId,
       ownerId: workspaceId,
       mcaId: 'mca.make',
       name: 'Make (test)',
@@ -123,7 +123,7 @@ describe('app-secrets-handlers: set/get user secrets', () => {
     await db.collection('apps').insertOne({
       appId: targetAppId,
       workspaceId: workspaceId2,
-      ownerType: 'workspace',
+      ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId,
       ownerId: workspaceId2,
       mcaId: 'mca.make',
       name: 'Make (other workspace)',
@@ -132,7 +132,7 @@ describe('app-secrets-handlers: set/get user secrets', () => {
     await db.collection('apps').insertOne({
       appId: crossMcaAppId,
       workspaceId: workspaceId2,
-      ownerType: 'workspace',
+      ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId,
       ownerId: workspaceId2,
       mcaId: 'mca.teros.holded',
       name: 'Holded (other workspace)',
@@ -396,18 +396,18 @@ describe('app-secrets-handlers: copy-app-auth', () => {
     // Source instance (workspace 1) and same-MCA target (workspace 2) — the
     // cross-workspace pair. Plus a cross-MCA instance that must be rejected.
     await db.collection('apps').insertOne({
-      appId: sourceAppId, workspaceId, ownerType: 'workspace', ownerId: workspaceId, mcaId: 'mca.make', name: 'Make (src)',
+      appId: sourceAppId, workspaceId, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId, mcaId: 'mca.make', name: 'Make (src)',
     })
     await db.collection('apps').insertOne({
-      appId: targetAppId, workspaceId: workspaceId2, ownerType: 'workspace', ownerId: workspaceId2, mcaId: 'mca.make', name: 'Make (dst)',
+      appId: targetAppId, workspaceId: workspaceId2, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId2, mcaId: 'mca.make', name: 'Make (dst)',
     })
     await db.collection('apps').insertOne({
-      appId: crossMcaAppId, workspaceId: workspaceId2, ownerType: 'workspace', ownerId: workspaceId2, mcaId: 'mca.teros.holded', name: 'Holded (dst)',
+      appId: crossMcaAppId, workspaceId: workspaceId2, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId2, mcaId: 'mca.teros.holded', name: 'Holded (dst)',
     })
     // Same-MCA instance that EXISTS but has NO stored credential — the route's
     // access gate passes, the service must reject with NO_SOURCE_CREDENTIAL.
     await db.collection('apps').insertOne({
-      appId: unconnectedAppId, workspaceId, ownerType: 'workspace', ownerId: workspaceId, mcaId: 'mca.make', name: 'Make (never connected)',
+      appId: unconnectedAppId, workspaceId, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId, mcaId: 'mca.make', name: 'Make (never connected)',
     })
     await db.collection('mca_catalog').insertOne({
       mcaId: 'mca.make', auth: { type: 'api-key', userSecrets: ['MAKE_API_TOKEN', 'MAKE_REGION'] },

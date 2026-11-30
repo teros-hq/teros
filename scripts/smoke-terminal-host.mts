@@ -18,7 +18,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PtyManager } from "../packages/backend/src/services/pty-manager"
-import { claudeHooksSetupScript } from "../packages/backend/src/services/terminal/agent-hooks"
+import { claudeSetupScript } from "../packages/backend/src/services/terminal/claude-code-setup"
 import { runDocker, TermHostManager } from "../packages/backend/src/services/terminal/term-host"
 
 const IMAGE = process.env.IMAGE ?? "teros/mca-runtime-bash:terminal-gem"
@@ -178,7 +178,7 @@ try {
 
   // ── 5: agent-state hooks ────────────────────────────────────────────────
   const h2 = manager2.get(APP)!
-  const setup = await h2.runScript(claudeHooksSetupScript())
+  const setup = await h2.runScript(claudeSetupScript("/workspace"))
   check(setup.code === 0, "claude hooks installed", setup.stderr.trim())
   const settings = await runDocker([
     "exec",

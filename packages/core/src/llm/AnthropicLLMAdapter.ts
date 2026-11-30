@@ -32,12 +32,16 @@ function sanitizeToolId(id: string): string {
 }
 import type { ILLMClient, LLMResponse, StreamMessageOptions, ToolCall } from './ILLMClient';
 import { splitSystemPromptForCache } from './ILLMClient';
+import { resolveThinking } from './anthropic-thinking';
+import { anthropicTemperatureParam } from './anthropic-sampling';
 
 export interface AnthropicConfig {
   apiKey: string;
   /** Model string is required - no defaults */
   model: string;
   defaultMaxTokens?: number;
+  /** Default extended-thinking budget (tokens). 0/undefined = OFF (default). Per-request `thinkingBudgetTokens` overrides it. */
+  defaultThinkingBudgetTokens?: number;
   /** Override base URL for Anthropic-compatible APIs (e.g., MiniMax) */
   baseURL?: string;
   /** Override provider name for logging/metadata (defaults to 'Anthropic') */
@@ -54,6 +58,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
   private client: Anthropic;
   private defaultModel: string;
   private defaultMaxTokens: number;
+  private defaultThinkingBudgetTokens: number;
   private providerName: string;
   private logger = createLogger('AnthropicLLM');
   private imagePipeline = new ImagePipeline();
@@ -74,6 +79,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
     this.defaultModel = config.model;
     // Increased from 8192 to 16384 for complex coding tasks
     this.defaultMaxTokens = config.defaultMaxTokens || 16384;
+    this.defaultThinkingBudgetTokens = config.defaultThinkingBudgetTokens ?? 0;
   }
 
   /**
@@ -91,6 +97,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
       model,
       temperature,
       maxTokens,
+      thinkingBudgetTokens,
       signal,
       callbacks,
       cacheBreakpointIndex,
@@ -146,10 +153,20 @@ export class AnthropicLLMAdapter implements ILLMClient {
         : undefined;
 
       // Create streaming request with prompt caching enabled
+      const effectiveMaxTokens = maxTokens || this.defaultMaxTokens;
+      const think = resolveThinking({
+        requestedBudget: thinkingBudgetTokens,
+        adapterDefault: this.defaultThinkingBudgetTokens,
+        maxTokens: effectiveMaxTokens,
+        temperature: temperature ?? 0.7,
+        messages: anthropicMessages,
+        module: 'AnthropicLLM',
+      });
       const stream = await this.client.messages.stream({
         model: model || this.defaultModel,
-        max_tokens: maxTokens || this.defaultMaxTokens,
-        temperature: temperature ?? 0.7,
+        max_tokens: effectiveMaxTokens,
+        ...anthropicTemperatureParam(model || this.defaultModel, think.temperature),
+        ...(think.thinking ? { thinking: think.thinking } : {}),
         system: systemWithCache,
         messages: anthropicMessages,
         tools: toolsWithCache,
@@ -450,11 +467,15 @@ export class AnthropicLLMAdapter implements ILLMClient {
             const imageAttachments = attachments.filter(
               (a): a is FilePart => a.type === 'file' && a.mime?.startsWith('image/')
             );
-            if (imageAttachments.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+            // Silent image loss is what left agents designing blind: the export
+            // succeeded, the model never saw it, and nothing was logged. Never silent again.
+            if (imageAttachments.length > 0) {
               try {
-                const processedImages = await this.imagePipeline.processImages(
+                const { images: processedImages } = await this.imagePipeline.prepareImages(
+                  this.defaultModel,
                   imageAttachments,
                   this.providerName.toLowerCase(),
+                  `tool result (${part.tool})`,
                 );
                 for (const img of imageAttachments) {
                   const processed = processedImages.get(img.url);
@@ -525,15 +546,10 @@ export class AnthropicLLMAdapter implements ILLMClient {
 
     // Process images through the pipeline
     let processedImages: Map<string, ProcessedImage> = new Map();
-    if (imageParts.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
-      try {
-        processedImages = await this.imagePipeline.processImages(
-          imageParts,
-          this.providerName.toLowerCase(),
-        );
-      } catch (error: any) {
-        log.error('AnthropicLLM', 'Failed to process images for message', undefined, { reason: error.message });
-      }
+    // Silent image loss is what left agents designing blind: the export
+    // succeeded, the model never saw it, and nothing was logged. Never silent again.
+    if (imageParts.length > 0) {
+      processedImages = (await this.imagePipeline.prepareImages(this.defaultModel, imageParts, this.providerName.toLowerCase(), 'user message')).images;
     }
 
     // Extract text + embedded images from non-image documents (PPTX/DOCX/XLSX/ODT/PDF/RTF/plain text)
@@ -571,10 +587,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
             }
           }
         } else if (flat.length > 0) {
-          log.warn(
-            'AnthropicLLM',
-            `Model ${this.defaultModel} not vision-capable — skipping ${flat.length} embedded image(s) from document(s)`,
-          );
+          this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images');
         }
       } catch (error: any) {
         log.error('AnthropicLLM', 'Failed to extract documents for message', undefined, { reason: error.message });
@@ -608,11 +621,15 @@ export class AnthropicLLMAdapter implements ILLMClient {
             const imageAttachments = attachments.filter(
               (a): a is FilePart => a.type === 'file' && a.mime?.startsWith('image/')
             );
-            if (imageAttachments.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+            // Silent image loss is what left agents designing blind: the export
+            // succeeded, the model never saw it, and nothing was logged. Never silent again.
+            if (imageAttachments.length > 0) {
               try {
-                const processedImages = await this.imagePipeline.processImages(
+                const { images: processedImages } = await this.imagePipeline.prepareImages(
+                  this.defaultModel,
                   imageAttachments,
                   this.providerName.toLowerCase(),
+                  `tool result (${part.tool})`,
                 );
                 for (const img of imageAttachments) {
                   const processed = processedImages.get(img.url);

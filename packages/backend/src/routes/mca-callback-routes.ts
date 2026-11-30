@@ -26,6 +26,8 @@ import type {
   UpdateUserSecretsRequest,
   UpdateUserSecretsResponse,
 } from '@teros/shared';
+import { isCloudEdition } from '@teros/shared';
+import { emailSender } from '../services/email-service';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { Db } from 'mongodb';
 import { AgentMailboxService } from '../services/agent-mailbox-service';
@@ -50,6 +52,7 @@ import { CallbackHandlers } from '../services/agent-apps';
 import { AGENT_APPS_CALLBACK_ROUTES } from './agent-apps-callback-paths';
 import { handleMcaAction } from '../mca-actions';
 import { config } from '../config';
+import { pointCloudLinksAtThisInstall } from '../lib/self-hosted-links';
 import { createLogger } from '../lib/logger';
 import { isMcaCallGrantId, resolveMcaCallGrant } from '../services/mca-call-grants';
 import { fileURLToPath } from 'url';
@@ -143,6 +146,12 @@ interface McaCallbackContext {
   appId?: string;
   mcaId?: string;
   userId?: string;
+  /**
+   * The member who installed the authenticated app: the user its credentials
+   * are stored under, whoever uses it.
+   * @spec MUW-REQ-29
+   */
+  credentialUserId?: string;
   /** Workspace the authenticated app is installed in (its ownerId). */
   workspaceId?: string;
   /** User whose tool call opened this callback, from a backend-issued call grant. */
@@ -370,6 +379,8 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
       const app = await db.collection('apps').findOne({ appId: auth.headerAppId });
       if (app && app.mcaId === ctx.mcaId) {
         ctx.appId = auth.headerAppId; // trusted: token-verified container of this mca
+        // MUW-REQ-29: the credentials of an installation are its installer's.
+        if (typeof app.installedBy === 'string' && app.installedBy !== '') ctx.credentialUserId = app.installedBy;
         if (app.ownerId) {
           const workspace = await db.collection('workspaces').findOne({ workspaceId: app.ownerId });
           if (workspace?.ownerId) ctx.userId = workspace.ownerId;
@@ -1279,22 +1290,14 @@ export function shouldRefreshOAuthToken(credentials: Record<string, unknown>): b
   return expiry <= Date.now() + OAUTH_REFRESH_SKEW_MS;
 }
 
-async function isPerUserAuthMca(mcaId: string | undefined, mcaService?: McaService): Promise<boolean> {
-  if (!mcaId || !mcaService) return false;
-  const mca = await mcaService.getMcaFromCatalog(mcaId);
-  const auth = mca?.auth as { type?: string; userOAuth?: boolean } | undefined;
-  return auth?.type === 'github-app' && auth.userOAuth === true;
-}
-
-async function secretsOwnerUserId(
-  ctx: McaCallbackContext,
-  mcaService?: McaService,
-): Promise<{ userId?: string; error?: string }> {
-  if (!(await isPerUserAuthMca(ctx.mcaId, mcaService))) return { userId: ctx.userId };
-  if (!ctx.callerUserId) {
-    return { error: "This app uses each user's own connection and the request names no calling user" };
-  }
-  return { userId: ctx.callerUserId };
+/**
+ * The user whose stored credentials answer a user-secrets request: the member
+ * who installed the app — never the workspace owner, and never whoever
+ * happens to use the app.
+ * @spec MUW-REQ-29
+ */
+function secretsOwnerUserId(ctx: McaCallbackContext): { userId?: string; error?: string } {
+  return { userId: ctx.credentialUserId };
 }
 
 // ============================================================================
@@ -1396,7 +1399,7 @@ async function handleGetUserSecrets(
 ): Promise<boolean> {
   const body = await parseBody<GetUserSecretsRequest>(req);
 
-  const owner = await secretsOwnerUserId(callbackCtx, mcaService);
+  const owner = secretsOwnerUserId(callbackCtx);
   const ctx: McaCallbackContext = { ...callbackCtx, userId: owner.userId };
 
   log.info({ appId: ctx.appId, keys: body.keys, channelId: ctx.channelId, userId: ctx.userId, callerUserId: ctx.callerUserId }, 'User secrets request');
@@ -1422,7 +1425,7 @@ async function handleGetUserSecrets(
     const response: GetUserSecretsResponse = {
       secrets: null,
       authenticated: false,
-      error: 'No user ID available (app owner not found)',
+      error: 'No user ID available (the app has no installer on record)',
     };
     sendJson(res, 200, response);
     return true;
@@ -1509,7 +1512,7 @@ async function handleUpdateUserSecrets(
   mcaService?: McaService,
 ): Promise<boolean> {
   const body = await parseBody<UpdateUserSecretsRequest>(req);
-  const owner = await secretsOwnerUserId(callbackCtx, mcaService);
+  const owner = secretsOwnerUserId(callbackCtx);
   const ctx: McaCallbackContext = { ...callbackCtx, userId: owner.userId };
 
   log.info({ appId: ctx.appId, keys: Object.keys(body.secrets), channelId: ctx.channelId, userId: ctx.userId }, 'User secrets update');
@@ -1672,6 +1675,7 @@ async function handleEmailSend(
   } else {
     html = '<!DOCTYPE html>\n<html lang="es">\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1.0">\n  <meta http-equiv="X-UA-Compatible" content="IE=edge">\n</head>\n<body style="margin: 0; padding: 0;">\n' + body.content + '\n' + terosBanner + '\n</body>\n</html>';
   }
+  html = pointCloudLinksAtThisInstall(html);
 
   // Get Resend API key from system secrets
   const emailSecret = secretsManager.system('email');
@@ -1685,8 +1689,14 @@ async function handleEmailSend(
     const { Resend } = await import('resend');
     const resend = new Resend(emailSecret.resendApiKey);
 
-    const fromEmail = 'noreply@teros.ai';
-    const fromName = config.email?.fromName || 'Teros';
+    const sender = isCloudEdition()
+      ? { fromEmail: 'noreply@teros.ai', fromName: config.email?.fromName || 'Teros' }
+      : emailSender(secretsManager);
+    if (!sender) {
+      sendJson(res, 503, { error: 'Email has no sender address. An admin sets one in Setup > Email.' });
+      return true;
+    }
+    const { fromEmail, fromName } = sender;
 
     const resendResult = await resend.emails.send({
       from: `${fromName} <${fromEmail}>`,

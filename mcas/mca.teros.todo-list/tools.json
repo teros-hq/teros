@@ -18,7 +18,7 @@
     },
     {
       "name": "add-node",
-      "description": "Add a new node to the tree. If parentId is omitted or null, adds as a root-level node. If parentId is provided, it must be an existing node ID — a wrong or truncated parentId returns \"Parent node not found\" and no node is created. kind \"task\" (default) is completable and has a state (default \"planning\" — an idea not yet ready; pass \"pending\" when the task is ready to start); kind \"group\" is a non-completable container (Home, Work…) with no state. A task cannot contain groups (GROUP_IN_TASK). Returns: { node: { nodeId, parentId, text, description, instructions, kind, state, blockedReason, reportedProgress, completed, collapsed, position, createdAt, updatedAt }, parentText: string | null } — node.nodeId is the complete ID of the created node.",
+      "description": "Add a new node to the tree. If parentId is omitted or null, adds as a root-level node. If parentId is provided, it must be an existing node ID — a wrong or truncated parentId returns \"Parent node not found\" and no node is created. kind \"task\" (default) is completable and has a state (default \"planning\" — an idea not yet ready; pass \"pending\" when the task is ready to start); kind \"group\" is a non-completable container (Home, Work…) with no state; kind \"project\" is a container like a group that also carries a context — text is the project name, context is the text injected into the prompt of every conversation linked to the project or started for one of its tasks. A project goes at root level, inside a group or inside another project. A task cannot contain groups (GROUP_IN_TASK) or projects (PROJECT_IN_TASK). A task may carry tags (stored trimmed and lower-cased, each once). Returns: { node: { nodeId, parentId, text, description, instructions, kind, state, blockedReason, reportedProgress, context, tags, completed, collapsed, position, createdAt, updatedAt }, parentText: string | null } — node.nodeId is the complete ID of the created node.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -42,9 +42,10 @@
             "type": "string",
             "enum": [
               "task",
-              "group"
+              "group",
+              "project"
             ],
-            "description": "task (default, completable) or group (container without state). A group cannot go inside a task."
+            "description": "task (default, completable), group (container without state) or project (container without state that carries a context). Neither a group nor a project can go inside a task."
           },
           "state": {
             "type": "string",
@@ -55,7 +56,7 @@
               "review",
               "done"
             ],
-            "description": "Initial state of a task (default planning — an idea not yet ready; pass pending when the task is ready to start). Not for groups. To block a task use set-state with a reason."
+            "description": "Initial state of a task (default planning — an idea not yet ready; pass pending when the task is ready to start). Not for groups or projects. To block a task use set-state with a reason."
           },
           "expectedOutput": {
             "type": [
@@ -105,6 +106,17 @@
             "required": [
               "format"
             ]
+          },
+          "context": {
+            "type": "string",
+            "description": "kind=project only: the project context injected into the prompt of its conversations. Max 50000 chars."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tasks only: tags of the task (max 50, each max 100 chars). Stored trimmed and lower-cased, each once."
           }
         },
         "required": [
@@ -120,7 +132,7 @@
     },
     {
       "name": "get-node",
-      "description": "Get full detail of a single node, including instructions and the complete log. Use this when you need the full content of a task (get-tree only returns lightweight fields). Returns: { node: { nodeId, parentId, text, description, instructions, kind, state, blockedReason, allowedTransitions, progress, reportedProgress, input, output, hasInput, hasOutput, expectedOutput, completed, collapsed, position, log: [{ timestamp, text, actor }], createdAt, updatedAt } }. actor is who wrote the log entry ({ kind: user|agent|system, id? }), missing on older entries. progress is the effective % (reported, else 100 for review/done, else derived from the children); input/output are { format: markdown|form|file, ... } or null (a file carries objectId, url, name, mime, size); expectedOutput is the output the task must deliver ({ format, description?, fileType?, fields? }) or null.",
+      "description": "Get full detail of a single node, including instructions and the complete log. Use this when you need the full content of a task (get-tree only returns lightweight fields). Returns: { node: { nodeId, parentId, text, description, instructions, kind, project, context, tags, state, blockedReason, blockedFrom, allowedTransitions, progress, reportedProgress, input, output, hasInput, hasOutput, expectedOutput, completed, collapsed, position, log: [{ timestamp, text, actor }], createdAt, updatedAt } }. project is the nearest ancestor of kind project ({ nodeId, name }) or null; context is the context of a project (null for tasks and groups); tags are the tags of a task. actor is who wrote the log entry ({ kind: user|agent|system, id? }), missing on older entries. progress is the effective % (reported, else 100 for review/done, else derived from the children); input/output are { format: markdown|form|file, ... } or null (a file carries objectId, url, name, mime, size); expectedOutput is the output the task must deliver ({ format, description?, fileType?, fields? }) or null.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -142,7 +154,7 @@
     },
     {
       "name": "get-tree",
-      "description": "Get the tree of nodes for the current user as a nested hierarchy (Workflowy-style). Archived nodes are hidden by default (pass includeArchived: true to see them, subtrees under archived ancestors included). Returns: { tree: [{ nodeId, parentId, text, description, kind, state, blockedReason, completed, collapsed, position, progress, reportedProgress, hasInput, hasOutput, archived, archivedAt, completedAt, childCount, completedChildren, children?: [...] }] } — kind is task|group (groups have state null), progress is the effective % (reported, else 100 for review/done, else derived from the children), completedAt is when the task reached done/cancelled (null while open). Pass nodeId to get only the subtree rooted at that node. Pass depth=0 to get only root-level nodes without children (lazy loading — each node still reports childCount/completedChildren so the UI can show expand arrows). depth=-1 (default) returns the full nested tree. depth=N returns N levels of children. Tree nodes do NOT include instructions or log — use get-node for full detail.",
+      "description": "Get the tree of nodes for the current user as a nested hierarchy (Workflowy-style). Archived nodes are hidden by default (pass includeArchived: true to see them, subtrees under archived ancestors included). Pass tagsAny and/or tagsAll to get only the tasks carrying those tags, plus the path to them. Returns: { tree: [{ nodeId, parentId, text, description, kind, project, tags, state, blockedReason, completed, collapsed, position, progress, reportedProgress, hasInput, hasOutput, archived, archivedAt, completedAt, childCount, completedChildren, children?: [...] }] } — kind is task|group|project (groups and projects have state null), project is the nearest ancestor of kind project ({ nodeId, name }) or null, progress is the effective % (reported, else 100 for review/done, else derived from the children), completedAt is when the task reached done/cancelled (null while open). Pass nodeId to get only the subtree rooted at that node. Pass depth=0 to get only root-level nodes without children (lazy loading — each node still reports childCount/completedChildren so the UI can show expand arrows). depth=-1 (default) returns the full nested tree. depth=N returns N levels of children. Tree nodes do NOT include instructions or log — use get-node for full detail.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -158,19 +170,33 @@
           "includeArchived": {
             "type": "boolean",
             "description": "Include archived nodes and their subtrees (default false — they are hidden)."
+          },
+          "tagsAny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks carrying at least one of these tags (plus their ancestors)."
+          },
+          "tagsAll": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks carrying every one of these tags (plus their ancestors)."
           }
         }
       },
       "annotations": {
         "readOnlyHint": true,
-        "version": "2.3.0",
+        "version": "2.4.0",
         "stability": "stable",
         "idempotentHint": true
       }
     },
     {
       "name": "update-node",
-      "description": "Update the text, description, instructions and/or expected output definition of a node. Omitted fields are unchanged. Returns: { node: { nodeId, text, description, instructions, expectedOutput, updatedAt } }.",
+      "description": "Update the text, description, instructions, expected output definition, context (projects only) and/or tags (tasks only) of a node. Omitted fields are unchanged. For a project, text is its name and context is the text injected into the prompt of its conversations (NOT_A_PROJECT on any other node). tags replaces the whole list of a task (stored trimmed and lower-cased, each once; NOT_A_TASK on a group or a project). Returns: { node: { nodeId, text, description, instructions, expectedOutput, context, tags, updatedAt } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -238,6 +264,17 @@
             "required": [
               "format"
             ]
+          },
+          "context": {
+            "type": "string",
+            "description": "Projects only: the new project context. Max 50000 chars. Pass empty string to clear."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tasks only: the new list of tags (replaces the current one; [] clears it). Max 50, each max 100 chars."
           }
         },
         "required": [
@@ -247,7 +284,7 @@
       "annotations": {
         "readOnlyHint": false,
         "safeWriteHint": true,
-        "version": "2.0.0",
+        "version": "2.1.0",
         "stability": "stable",
         "idempotentHint": true
       }
@@ -353,7 +390,7 @@
     },
     {
       "name": "search-nodes",
-      "description": "Search nodes by text across all of the user's nodes. Case-insensitive. Archived nodes are hidden by default (pass includeArchived: true to find archived work too). Returns: { results: [{ nodeId, text, description, completed, path, updatedAt }] } where path is a breadcrumb like \"Parent / Child / Match\". Max 50 results.",
+      "description": "Search nodes by text across all of the user's nodes. Case-insensitive. Archived nodes are hidden by default (pass includeArchived: true to find archived work too). Pass tagsAny and/or tagsAll to keep only the tasks carrying those tags. Returns: { results: [{ nodeId, text, description, kind, project, tags, state, completed, path, updatedAt }] } where project is the nearest ancestor of kind project ({ nodeId, name }) or null and path is a breadcrumb like \"Parent / Child / Match\". Max 50 results.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -364,6 +401,20 @@
           "includeArchived": {
             "type": "boolean",
             "description": "Include archived nodes in the results (default false — they are hidden)."
+          },
+          "tagsAny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks carrying at least one of these tags."
+          },
+          "tagsAll": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks carrying every one of these tags."
           }
         },
         "required": [
@@ -372,14 +423,77 @@
       },
       "annotations": {
         "readOnlyHint": true,
-        "version": "2.1.0",
+        "version": "2.2.0",
+        "stability": "stable",
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "list-projects",
+      "description": "List the projects of the workspace in tree order. A project is a node of kind \"project\": create one with add-node (kind \"project\", text = name, description, context), read it with get-node, change its name/description/context with update-node, archive or restore it with set-archived, and list what it holds with get-tree (nodeId = the project). Archived projects are hidden by default (pass includeArchived: true). Returns: { projects: [{ nodeId, parentId, name, description, context, project, archived, archivedAt, counts: { planning, pending, working, blocked, review, done, cancelled }, total, createdAt, updatedAt }] } — context is the text injected into the prompt of the project's conversations, project is the project this one is nested in ({ nodeId, name }) or null, counts/total cover every non-archived task below it at any depth.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "includeArchived": {
+            "type": "boolean",
+            "description": "Include archived projects (default false — they are hidden)."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "version": "1.0.0",
+        "stability": "stable",
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get-project-status",
+      "description": "Read the status of a project: how many tasks it holds per state, which tasks are running (an agent turn in progress) and which are blocked (with the reason). Counts every non-archived task below the project at any depth, nested projects included. Fails with NOT_A_PROJECT when the node is not a project. Returns: { project: { nodeId, name, archived }, counts: { planning, pending, working, blocked, review, done, cancelled }, total, running: [{ nodeId, text, state, assignee, channelId }], blocked: [{ nodeId, text, blockedReason, assignee }] }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Node ID of the project (see list-projects)."
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "version": "1.0.0",
+        "stability": "stable",
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get-project-activity",
+      "description": "Read the recent activity and the daily statistics of a project: the 50 newest events recorded for the tasks of the project and of the projects nested in it (newest first), and the statistics of each of the last 7 UTC days (today last), added up over those projects. Fails with NOT_A_PROJECT when the node is not a project. Returns: { project: { nodeId, name }, events: [{ eventId, projectId, taskId, taskTitle, eventType, actor, timestamp, details }], daily: [{ date, tasksCreated, tasksMoved, tasksCompleted, tasksBlocked, tasksArchived, tasksStarted, progressNotesPosted, dependenciesAdded, dependenciesRemoved, assignmentsMade, unassignmentsMade }] }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Node ID of the project (see list-projects)."
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "version": "1.0.0",
         "stability": "stable",
         "idempotentHint": true
       }
     },
     {
       "name": "set-archived",
-      "description": "Archive or unarchive one node to keep the tree clean: archived nodes disappear from get-tree, get-day and search-nodes (pass includeArchived: true to see them) and are recoverable (archived: false). Does NOT cascade: only this node is archived, and a node with non-archived children fails with HAS_ACTIVE_CHILDREN — archive children first (bottom-up). Unarchiving does not touch the descendants; a node under an archived parent stays hidden until the ancestors are unarchived too. Groups can be archived. Adds a log entry \"archived\"/\"unarchived\". Idempotent. Returns: { node: { nodeId, archived, archivedAt, ... } }.",
+      "description": "Archive or unarchive one node to keep the tree clean: archived nodes disappear from get-tree, get-day and search-nodes (pass includeArchived: true to see them) and are recoverable (archived: false). Does NOT cascade: only this node is archived, and a node with non-archived children fails with HAS_ACTIVE_CHILDREN — archive children first (bottom-up). Unarchiving does not touch the descendants; a node under an archived parent stays hidden until the ancestors are unarchived too. Groups can be archived. A project is the exception to HAS_ACTIVE_CHILDREN: it archives as a whole — everything below it is hidden with it and comes back when it is unarchived. Adds a log entry \"archived\"/\"unarchived\". Idempotent. Returns: { node: { nodeId, archived, archivedAt, ... } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -400,7 +514,7 @@
       "annotations": {
         "readOnlyHint": false,
         "safeWriteHint": true,
-        "version": "1.0.0",
+        "version": "1.1.0",
         "stability": "stable",
         "idempotentHint": true
       }
@@ -460,7 +574,7 @@
     },
     {
       "name": "set-state",
-      "description": "Move a task to another state: planning (idea, not defined yet) · pending (defined, ready to start) · working (started) · blocked (cannot continue — reason required) · review (work finished, awaiting a check) · done · cancelled (this task is no longer happening — from any open state). Allowed moves: planning→pending|cancelled; pending→working|done|planning|cancelled; working→review|blocked|pending|done|cancelled; blocked→working|planning|cancelled; review→done|working|cancelled; done→working (reopen — give a reason); cancelled→pending (reopen). Anything else fails with INVALID_TRANSITION. Entering review or done sets progress to 100; leaving them for an open state clears a 100 (any other value is kept). Cancelling removes the task from the day plan and clears its progress; a cancelled task is ignored by autoplay and does not count for its parent's derived progress. Groups have no state (NOT_A_TASK). Adds a log entry \"from → to\". Returns: { node: { nodeId, parentId, text, kind, state, blockedReason, reportedProgress, completed, hasInput, hasOutput, updatedAt, ... }, transition: { from, to } }.",
+      "description": "Move a task to another state: planning (idea, not defined yet) · pending (defined, ready to start) · working (started) · blocked (cannot continue — reason required) · review (work finished, awaiting a check) · done · cancelled (this task is no longer happening — from any open state). Allowed moves: planning→pending|cancelled; pending→working|done|planning|cancelled; working→review|blocked|pending|done|cancelled; blocked→working|planning|cancelled for a task blocked while working, blocked→review|planning|cancelled for a task blocked while in review (unblocking returns it to review and its reviewer gets a new review round); review→done|working|blocked|cancelled; done→working (reopen — give a reason); cancelled→pending (reopen). Anything else fails with INVALID_TRANSITION. Entering review or done sets progress to 100; leaving them for an open state clears a 100 (any other value is kept). Cancelling removes the task from the day plan and clears its progress; a cancelled task is ignored by autoplay and does not count for its parent's derived progress. A person moving an agent's pending task to working leaves it pending, first in that agent's autoplay queue, which starts it (transition pending → pending). Groups have no state (NOT_A_TASK). Adds a log entry \"from → to\". Returns: { node: { nodeId, parentId, text, kind, state, blockedReason, reportedProgress, completed, hasInput, hasOutput, updatedAt, ... }, transition: { from, to } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -487,7 +601,7 @@
           },
           "reply": {
             "type": "string",
-            "description": "Only for blocked → working (the answer to the blocked question, logged as \"Reply: <text>\") or review → working (why the task is sent back, logged as \"Sent back: <text>\"). When the task has a conversation it is posted there (a send-back as \"Sent back from review: <text>\") and its agent continues. Max 2000 chars."
+            "description": "Only for unblocking (blocked → working, or blocked → review for a task blocked while in review: the answer to the blocked question, logged as \"Reply: <text>\") or review → working (why the task is sent back, logged as \"Sent back: <text>\"). When the task goes to working and has a conversation it is posted there (a send-back as \"Sent back from review: <text>\") and its agent continues. Max 2000 chars."
           }
         },
         "required": [
@@ -504,7 +618,7 @@
     },
     {
       "name": "set-kind",
-      "description": "Convert a node between task and group, keeping its children. A group is a non-completable container (no state, progress or output); a task can be completed and contains only tasks. To group: fails with GROUP_IN_TASK if its parent is a task and HAS_OUTPUT if it has an output. To task: fails with GROUP_IN_TASK if it contains groups; it starts pending. Adds a log entry. Returns: { node: { nodeId, parentId, text, kind, state, ... } }.",
+      "description": "Convert a node between task, group and project, keeping its children. A group is a non-completable container (no state, progress or output); a project is a group that also carries a context; a task can be completed and contains only tasks. To group or project: fails with GROUP_IN_TASK / PROJECT_IN_TASK if its parent is a task and HAS_OUTPUT if it is a task with an output; a new project starts with an empty context (set it with update-node), and a project turned into a group loses its context. To task: fails with GROUP_IN_TASK / PROJECT_IN_TASK if it contains groups or projects; it starts pending with no tags. Adds a log entry. Returns: { node: { nodeId, parentId, text, kind, state, ... } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -516,7 +630,8 @@
             "type": "string",
             "enum": [
               "task",
-              "group"
+              "group",
+              "project"
             ],
             "description": "Target kind."
           }
@@ -529,7 +644,7 @@
       "annotations": {
         "readOnlyHint": false,
         "safeWriteHint": true,
-        "version": "1.0.0",
+        "version": "1.1.0",
         "stability": "stable",
         "idempotentHint": true
       }
@@ -970,7 +1085,7 @@
     },
     {
       "name": "get-autoplay",
-      "description": "List the Tasks autoplay runners of this workspace and its global state: the agents that pick up their own tasks (pending and planned for today or earlier) with a number of parallel slots. activeSlots is how many of the agent's tasks are running now; globalPlaying is the workspace's autoplay play/pause (TODOAP-REQ-30); runningCount is how many todo tasks of the workspace have a live turn — the STOP control's visibility (TODOAP-REQ-31). Returns: { globalPlaying: boolean, runningCount: number, runners: [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing }] }.",
+      "description": "List the Tasks autoplay runners of this workspace and its global state: the agents that pick up their own tasks (pending and planned for today or earlier) with a number of parallel slots. activeSlots is how many of the agent's tasks are running now; globalPlaying is the workspace's autoplay play/pause (TODOAP-REQ-30); runningCount is how many todo tasks of the workspace have a live turn — the STOP control's visibility (TODOAP-REQ-31). Returns: { globalPlaying: boolean, runningCount: number, runners: [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned }] }.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -984,7 +1099,7 @@
     },
     {
       "name": "set-agent-slots",
-      "description": "Set how many tasks an agent of this workspace runs in parallel (makes it a runner if it is not one). 0 slots also pauses it. The agent must belong to the workspace (INVALID_ASSIGNEE). Read members cannot change runners (FORBIDDEN). Returns: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "Set how many tasks an agent of this workspace runs in parallel (makes it a runner if it is not one). 0 slots also pauses it. The agent must belong to the workspace (INVALID_ASSIGNEE). Read members cannot change runners (FORBIDDEN). Returns: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1013,7 +1128,7 @@
     },
     {
       "name": "set-agent-play",
-      "description": "Turn autoplay on or off for an agent (makes it a runner if it is not one). With play on, Teros starts the agent's pending tasks planned for today or earlier, honouring its slots. Enabling with 0 slots fails with INVALID_STATE. Pausing never interrupts a running turn. Read members cannot change runners (FORBIDDEN). Returns: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "Turn autoplay on or off for an agent (makes it a runner if it is not one). With play on, Teros starts the agent's pending tasks planned for today or earlier, honouring its slots. Enabling with 0 slots fails with INVALID_STATE. Pausing never interrupts a running turn. Read members cannot change runners (FORBIDDEN). Returns: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1079,7 +1194,7 @@
     },
     {
       "name": "set-agent-scope",
-      "description": "Set an agent runner's scope (makes it a runner if it is not one). With pickUnassigned true, the agent also picks up tasks with no assignee that are pending and planned for today or earlier, inside the scope group (any depth; the whole tree when scopeNodeId is null), after its own tasks; each one is assigned to the agent before it starts. Tasks assigned to the agent are picked wherever they are. scopeNodeId must be a group of this workspace (INVALID_INPUT). Read members cannot change runners (FORBIDDEN). Returns: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "Set an agent runner's scope (makes it a runner if it is not one). With pickUnassigned true, the agent also picks up tasks with no assignee that are pending and planned for today or earlier, inside the scope group (any depth; the whole tree when scopeNodeId is null), after its own tasks; each one is assigned to the agent before it starts. Tasks assigned to the agent are picked wherever they are. With pickUnplanned true, the agent also picks up pending tasks with no planned day (its own and, with pickUnassigned, the unassigned ones inside the scope), after every task planned for today or earlier; a task planned for a future day is never picked up. Leave pickUnplanned out to keep the runner's current value. scopeNodeId must be a group of this workspace (INVALID_INPUT). Read members cannot change runners (FORBIDDEN). Returns: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1097,6 +1212,10 @@
           "pickUnassigned": {
             "type": "boolean",
             "description": "true = also pick up unassigned planned tasks inside the scope."
+          },
+          "pickUnplanned": {
+            "type": "boolean",
+            "description": "true = also pick up pending tasks with no planned day. Omit to keep the current value."
           }
         },
         "required": [
@@ -1109,7 +1228,7 @@
         "readOnlyHint": false,
         "safeWriteHint": true,
         "idempotentHint": true,
-        "version": "1.0.0",
+        "version": "1.1.0",
         "stability": "stable"
       }
     },
@@ -1132,28 +1251,6 @@
         "readOnlyHint": false,
         "safeWriteHint": true,
         "idempotentHint": true,
-        "version": "1.0.0",
-        "stability": "stable"
-      }
-    },
-    {
-      "name": "start-node",
-      "description": "Start a task now: for a task assigned to an agent that is pending (or working without a conversation), whatever its planned day and the runner's play/slots. Moves it to working, opens (or reuses) its conversation with the agent and sends the agent the task. Not assigned to an agent: NOT_AGENT_TASK; any other state: INVALID_STATE. Returns: { node: { nodeId, state, channelId, running, ... }, channelId }.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "nodeId": {
-            "type": "string",
-            "description": "Task node ID."
-          }
-        },
-        "required": [
-          "nodeId"
-        ]
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "safeWriteHint": true,
         "version": "1.0.0",
         "stability": "stable"
       }
@@ -1441,7 +1538,7 @@
               "dependency_added",
               "dependency_removed"
             ],
-            "description": "Local event name (the app namespace is implicit). Valid: task_created — A task (or group) was created in the to-do list.; task_started — A task entered the working state (autoplay start, start-node, or manual set-state).; task_completed — A task reached done or review (work finished). Carries the output reference when one was delivered.; task_blocked — A task was blocked, with its reason.; task_state_changed — A task moved between states (generic transition not covered by started/completed/blocked).; task_assigned — A task was assigned to an agent or workspace member.; task_unassigned — A task lost its assignee.; task_planned — A task was planned for a day (or taken off its day), optionally with a time.; task_output_delivered — A task delivered its output (markdown, form or file).; task_progress — A task reported progress (percentage) or a log note was added.; task_updated — A task's text, description, instructions or expected output changed.; task_moved — A task was moved to another parent or position in the tree.; task_deleted — A task (and its subtree) was deleted.; agent_play_changed — An autoplay runner's play was toggled.; agent_slots_changed — An autoplay runner's parallel slots changed.; dependency_added — A task now waits on another task (add-dependency) - the day/tree rows show the waiting semaforo until the blocker reaches done or cancelled.; dependency_removed — A task stopped waiting on another task (remove-dependency) - it becomes autoplay-eligible again at once."
+            "description": "Local event name (the app namespace is implicit). Valid: task_created — A task (or group) was created in the to-do list.; task_started — A task entered the working state (autoplay start or set-state).; task_completed — A task reached done or review (work finished). Carries the output reference when one was delivered.; task_blocked — A task was blocked, with its reason.; task_state_changed — A task moved between states (generic transition not covered by started/completed/blocked).; task_assigned — A task was assigned to an agent or workspace member.; task_unassigned — A task lost its assignee.; task_planned — A task was planned for a day (or taken off its day), optionally with a time.; task_output_delivered — A task delivered its output (markdown, form or file).; task_progress — A task reported progress (percentage) or a log note was added.; task_updated — A task's text, description, instructions or expected output changed.; task_moved — A task was moved to another parent or position in the tree.; task_deleted — A task (and its subtree) was deleted.; agent_play_changed — An autoplay runner's play was toggled.; agent_slots_changed — An autoplay runner's parallel slots changed.; dependency_added — A task now waits on another task (add-dependency) - the day/tree rows show the waiting semaforo until the blocker reaches done or cancelled.; dependency_removed — A task stopped waiting on another task (remove-dependency) - it becomes autoplay-eligible again at once."
           },
           "filter": {
             "type": "object",

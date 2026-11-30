@@ -3,6 +3,7 @@
  * streams the LLM, dispatches tools, and finalizes.
  */
 
+import { runWithNoticeSink, type UserNotice } from "../llm/notice-context"
 import {
   type CompactionConfig,
   type CompactionService,
@@ -205,11 +206,28 @@ export class TurnDriver {
     // each call. A user abort on options.signal still propagates through the link
     // (→ aborted_by_user). The derived signal drives stream/tools/compaction/
     // memory hooks, so on expiry the in-flight work is cancelled too.
-    return withOperationTimeout(
-      "turn-deadline",
-      this.deps.turnDeadlineMs ?? DEFAULT_TURN_DEADLINE_MS,
-      (turnSignal) => this.runTurnInner(input, options, turnSignal),
-      options.signal,
+    // History is re-converted every step: tell the user once per turn per notice.
+    const seenNotices = new Set<string>()
+    const sink = (n: UserNotice) => {
+      if (seenNotices.has(n.text)) return
+      seenNotices.add(n.text)
+      this.deps.streamPublisher?.publishNotice(
+        input.sessionID,
+        input.channelId,
+        input.userId,
+        input.threadId,
+        n.level,
+        n.code,
+        n.text,
+      )
+    }
+    return runWithNoticeSink(sink, () =>
+      withOperationTimeout(
+        "turn-deadline",
+        this.deps.turnDeadlineMs ?? DEFAULT_TURN_DEADLINE_MS,
+        (turnSignal) => this.runTurnInner(input, options, turnSignal),
+        options.signal,
+      ),
     )
   }
 

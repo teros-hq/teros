@@ -18,7 +18,7 @@
  * - Responsive: drawers on mobile, inline sidebars on desktop
  */
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import {
   ReactFlow,
@@ -46,8 +46,7 @@ import { getTerosClient } from "../../services/terosClientSingleton"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import { useAuthStore } from "../../store/authStore"
 import type { AgentMapEntry } from "../BoardWindow/board-utils"
-import type { ProjectData } from "../../services/ProjectApi"
-import type { BoardColumn } from "../../services/BoardApi"
+import { useProjects } from "../TodoWindow/data/useProjects"
 
 import { FlowNodeComponent } from "./FlowNodeComponent"
 import { FlowEdge } from "./FlowEdge"
@@ -135,8 +134,9 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
   const [executeError, setExecuteError] = useState<ParsedFlowError | null>(null)
   const [showProjectPicker, setShowProjectPicker] = useState(false)
   const [flowProjectId, setFlowProjectId] = useState<string>("")
-  const [projects, setProjects] = useState<ProjectData[]>([])
-  const [projectsLoading, setProjectsLoading] = useState(false)
+  // The projects of the workspace's Tasks tree; archived ones cannot receive tasks (UTTX-REQ-4).
+  const { projects: treeProjects, loading: projectsLoading } = useProjects(activeWorkspaceId)
+  const projects = useMemo(() => treeProjects.filter((p) => !p.archived), [treeProjects])
 
   // Artifacts state (loaded from MCA for the gate selector)
   const [artifacts, setArtifacts] = useState<Artifact[]>([])
@@ -147,11 +147,6 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
 
   // Workspace members (agents + humans) for the assignee selector
   const [workspaceMembers, setWorkspaceMembers] = useState<Record<string, AgentMapEntry>>({})
-
-  // Board columns for the column selector (action nodes) — loaded for the
-  // currently relevant project (node override or flow default)
-  const [boardColumns, setBoardColumns] = useState<BoardColumn[]>([])
-  const [boardColumnsLoading, setBoardColumnsLoading] = useState(false)
 
   // Artifact editor state
   const [artifactEditorVisible, setArtifactEditorVisible] = useState(false)
@@ -439,24 +434,6 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
     },
     [activeWorkspaceId, executeTool, loadArtifacts],
   )
-
-  // Load workspace projects (for the flow project selector and node override)
-  useEffect(() => {
-    if (!activeWorkspaceId) return
-    let cancelled = false
-    const loadProjects = async () => {
-      try {
-        const { projects: wsProjects } = await client.project.list(activeWorkspaceId)
-        if (!cancelled) setProjects(wsProjects)
-      } catch (err) {
-        console.error("[FlowEditor] Failed to load projects:", err)
-      }
-    }
-    loadProjects()
-    return () => {
-      cancelled = true
-    }
-  }, [activeWorkspaceId, client])
 
   // Load workspace agents + current user (human) for the assignee selector
   useEffect(() => {
@@ -923,31 +900,21 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
 
   const loadProjectsAndShowPicker = useCallback(async () => {
     if (!activeWorkspaceId) return
-    setProjectsLoading(true)
     setExecuteError(null)
-    try {
-      const { projects: wsProjects } = await client.project.list(activeWorkspaceId)
-      setProjects(wsProjects)
-      if (wsProjects.length === 0) {
-        Alert.alert(
-          "No projects",
-          "Create a project on the board first — execution requires a target project.",
-        )
-        return
-      }
-      if (wsProjects.length === 1) {
-        // Auto-select if only one project
-        await doExecute(wsProjects[0].projectId)
-      } else {
-        setShowProjectPicker(true)
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setExecuteError({ code: "PROJECTS_LOAD_FAILED", message: msg, suggestion: null, raw: msg })
-    } finally {
-      setProjectsLoading(false)
+    if (projects.length === 0) {
+      Alert.alert(
+        "No projects",
+        "Create a project on the board first — execution requires a target project.",
+      )
+      return
     }
-  }, [activeWorkspaceId, client, doExecute])
+    if (projects.length === 1) {
+      // Auto-select if only one project
+      await doExecute(projects[0].nodeId)
+    } else {
+      setShowProjectPicker(true)
+    }
+  }, [activeWorkspaceId, projects, doExecute])
 
   const handleExecuteClick = useCallback(async () => {
     if (!flowData?.flowId) {
@@ -986,50 +953,6 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null
   const selectedNodeData = selectedNode ? (selectedNode.data as FlowNodeData) : null
-
-  // ========================================================================
-  // BOARD COLUMNS — load columns for the column selector (action nodes)
-  // ========================================================================
-
-  // Determine which project's columns to load: the selected node's override,
-  // or the flow's default project.
-  const columnSourceProjectId = selectedNodeData?.projectId || flowProjectId || ""
-
-  useEffect(() => {
-    if (!columnSourceProjectId || !activeWorkspaceId) {
-      setBoardColumns([])
-      return
-    }
-    let cancelled = false
-    const loadColumns = async () => {
-      setBoardColumnsLoading(true)
-      try {
-        const result = await client.board.getBoard(columnSourceProjectId)
-        if (cancelled) return
-        // The board.get handler returns { board } where board has columns
-        // (BoardColumn[] with columnId, name, slug, position)
-        const board = (result as any)?.board
-        if (board?.columns && Array.isArray(board.columns)) {
-          // Sort by position to match board order
-          const sorted = [...board.columns].sort(
-            (a: any, b: any) => (a.position ?? 0) - (b.position ?? 0),
-          )
-          setBoardColumns(sorted as BoardColumn[])
-        } else {
-          setBoardColumns([])
-        }
-      } catch (err) {
-        console.error("[FlowEditor] Failed to load board columns:", err)
-        if (!cancelled) setBoardColumns([])
-      } finally {
-        if (!cancelled) setBoardColumnsLoading(false)
-      }
-    }
-    loadColumns()
-    return () => {
-      cancelled = true
-    }
-  }, [columnSourceProjectId, activeWorkspaceId, client])
 
   // ========================================================================
   // RENDER
@@ -1405,8 +1328,6 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
               artifacts={selectedNodeId ? artifacts : []}
               artifactsLoading={artifactsLoading}
               projects={projects}
-              boardColumns={boardColumns}
-              boardColumnsLoading={boardColumnsLoading}
               workspaceMembers={workspaceMembers}
               variant="drawer"
               onClose={() => setPropertiesOpen(false)}
@@ -1456,8 +1377,8 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {projects.map((proj) => (
                 <button
-                  key={proj.projectId}
-                  onClick={() => doExecute(proj.projectId)}
+                  key={proj.nodeId}
+                  onClick={() => doExecute(proj.nodeId)}
                   style={{
                     display: "flex",
                     alignItems: "center",

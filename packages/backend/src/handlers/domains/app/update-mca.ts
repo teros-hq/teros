@@ -6,7 +6,7 @@ import type { Db } from 'mongodb'
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import { requireSystemAdmin } from '../../../auth/auth-helpers'
-import type { McaService } from '../../../services/mca-service'
+import { type McaService, TASKS_APP_REQUIRED } from '../../../services/mca-service'
 
 interface UpdateMcaData {
   mcpId: string
@@ -25,7 +25,16 @@ export function createUpdateMcaHandler(mcaService: McaService, db: Db) {
       throw new HandlerError('INVALID_REQUEST', 'mcpId is required')
     }
 
-    const updatedMca = await mcaService.updateMcaAvailability(mcpId, updates)
+    let updatedMca: Awaited<ReturnType<McaService['updateMcaAvailability']>>
+    try {
+      updatedMca = await mcaService.updateMcaAvailability(mcpId, updates)
+    } catch (e) {
+      if (e instanceof Error && e.message === TASKS_APP_REQUIRED) {
+        // UTT-REQ-25: the Tasks app is part of every workspace.
+        throw new HandlerError(TASKS_APP_REQUIRED, 'The Tasks app cannot be disabled')
+      }
+      throw e
+    }
     if (!updatedMca) {
       throw new HandlerError('MCA_NOT_FOUND', `MCA ${mcpId} not found`)
     }

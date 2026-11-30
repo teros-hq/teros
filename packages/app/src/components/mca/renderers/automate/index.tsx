@@ -20,7 +20,6 @@ import {
   DisableAutomationRenderer,
   EnableAutomationRenderer,
   GetAutomationRenderer,
-  GetQuotaRenderer,
   HealthCheckRenderer,
   ListAutomationsRenderer,
   ListEventTopicsRenderer,
@@ -35,6 +34,7 @@ import {
   UpdateAutomationRenderer,
 } from './AutomationRenderers';
 import { getShortToolName, useAutomateDescription } from './shared';
+import { cloudAutomateRenderers } from '../../../../cloud/AutomateToolExtras';
 
 const RENDERERS: Record<string, React.ComponentType<ToolCallRendererProps>> = {
   '-health-check': HealthCheckRenderer,
@@ -42,7 +42,7 @@ const RENDERERS: Record<string, React.ComponentType<ToolCallRendererProps>> = {
   'list-automations': ListAutomationsRenderer,
   'get-automation': GetAutomationRenderer,
   'list-executions': ListExecutionsRenderer,
-  'get-quota': GetQuotaRenderer,
+  ...cloudAutomateRenderers,
   'list-webhook-calls': ListWebhookCallsRenderer,
   'list-upcoming': ListUpcomingRenderer,
   'list-event-topics': ListEventTopicsRenderer,

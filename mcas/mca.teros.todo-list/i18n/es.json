@@ -21,10 +21,12 @@
     },
     "get-tree": {
       "name": "get-tree",
-      "description": "Obtiene el árbol completo de nodos de una lista como jerarquía anidada (estilo Workflowy). Retorna: { list: { listId, name, nodeCount, completedCount }, tree: [{ nodeId, text, note, completed, collapsed, position, childCount, completedChildren, children?: [...] }] }. Pasa nodeId para obtener solo el subárbol bajo ese nodo.",
+      "description": "Obtiene el árbol completo de nodos de una lista como jerarquía anidada (estilo Workflowy). Retorna: { list: { listId, name, nodeCount, completedCount }, tree: [{ nodeId, text, note, completed, collapsed, position, childCount, completedChildren, children?: [...] }] }. Pasa nodeId para obtener solo el subárbol bajo ese nodo. Pasa tagsAny y/o tagsAll para obtener solo las tareas con esas etiquetas, más el camino hasta ellas. Cada nodo incluye project (el ancestro más cercano de tipo proyecto, { nodeId, name }, o null) y tags; kind puede ser task, group o project.",
       "params": {
         "listId": "ID de la lista a obtener.",
-        "nodeId": "Opcional: obtener solo el subárbol bajo este nodo."
+        "nodeId": "Opcional: obtener solo el subárbol bajo este nodo.",
+        "tagsAny": "Solo las tareas que lleven al menos una de estas etiquetas (más sus ancestros).",
+        "tagsAll": "Solo las tareas que lleven todas estas etiquetas (más sus ancestros)."
       }
     },
     "rename-list": {
@@ -44,25 +46,29 @@
     },
     "add-node": {
       "name": "add-node",
-      "description": "Añade un nuevo elemento/nodo a una lista. Si parentId se omite o es null, añade como nodo raíz de nivel superior. Si parentId se proporciona, añade como hijo de ese nodo. Retorna: { node: { nodeId, listId, parentId, text, note, completed, collapsed, position, createdAt, updatedAt } }.",
+      "description": "Añade un nuevo elemento/nodo a una lista. Si parentId se omite o es null, añade como nodo raíz de nivel superior. Si parentId se proporciona, añade como hijo de ese nodo. Retorna: { node: { nodeId, listId, parentId, text, note, completed, collapsed, position, createdAt, updatedAt } }. kind \"project\" es un contenedor como un grupo que además lleva un contexto: text es el nombre del proyecto y context el texto que se inyecta en el prompt de toda conversación enlazada al proyecto o iniciada para una de sus tareas. Un proyecto va en la raíz, dentro de un grupo o dentro de otro proyecto; una tarea no puede contener proyectos (PROJECT_IN_TASK). Una tarea puede llevar etiquetas (tags), guardadas sin espacios sobrantes, en minúsculas y sin repetir. El nodo devuelto incluye context y tags.",
       "params": {
         "listId": "ID de la lista a la que añadir el nodo.",
         "parentId": "ID del nodo padre bajo el que anidar. Omitir o null para nodo raíz.",
         "text": "Texto del elemento. Máx 2000 caracteres.",
         "note": "Nota/descripción opcional bajo el elemento. Máx 2000 caracteres.",
-        "kind": "task (por defecto, completable) o group (contenedor sin estado). Un grupo no puede ir dentro de una tarea.",
+        "kind": "task (por defecto, completable), group (contenedor sin estado) o project (contenedor sin estado que lleva un contexto). Ni un grupo ni un proyecto pueden ir dentro de una tarea.",
         "state": "Estado inicial de una tarea (por defecto pending). No aplica a grupos. Para bloquear una tarea usa set-state con un motivo.",
-        "expectedOutput": "Salida que debe entregar la tarea: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (solo file: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (solo form: 1–40 campos [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null la quita. set-output rechaza una salida que no la cumpla (OUTPUT_MISMATCH). No para grupos."
+        "expectedOutput": "Salida que debe entregar la tarea: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (solo file: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (solo form: 1–40 campos [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null la quita. set-output rechaza una salida que no la cumpla (OUTPUT_MISMATCH). No para grupos.",
+        "context": "Solo kind=project: el contexto del proyecto, que se inyecta en el prompt de sus conversaciones. Máx 50000 caracteres.",
+        "tags": "Solo tareas: etiquetas de la tarea (máx 50, cada una máx 100 caracteres). Se guardan sin espacios sobrantes, en minúsculas y sin repetir."
       }
     },
     "update-node": {
       "name": "update-node",
-      "description": "Actualiza el texto y/o nota de un nodo. Los campos omitidos no cambian. Retorna: { node: { nodeId, text, note, updatedAt } }.",
+      "description": "Actualiza el texto y/o nota de un nodo. Los campos omitidos no cambian. Retorna: { node: { nodeId, text, note, updatedAt } }. También actualiza context (solo proyectos; NOT_A_PROJECT en cualquier otro nodo) y tags (solo tareas; sustituye la lista completa; NOT_A_TASK en un grupo o un proyecto). En un proyecto, text es su nombre. El nodo devuelto incluye context y tags.",
       "params": {
         "nodeId": "ID del nodo a actualizar.",
         "text": "Nuevo texto del elemento. Máx 2000 caracteres.",
         "note": "Nueva nota. Máx 2000 caracteres. Pasar string vacío para limpiar.",
-        "expectedOutput": "Salida que debe entregar la tarea: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (solo file: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (solo form: 1–40 campos [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null la quita. set-output rechaza una salida que no la cumpla (OUTPUT_MISMATCH). No para grupos."
+        "expectedOutput": "Salida que debe entregar la tarea: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (solo file: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (solo form: 1–40 campos [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null la quita. set-output rechaza una salida que no la cumpla (OUTPUT_MISMATCH). No para grupos.",
+        "context": "Solo proyectos: el nuevo contexto del proyecto. Máx 50000 caracteres. Pasa cadena vacía para borrarlo.",
+        "tags": "Solo tareas: la nueva lista de etiquetas (sustituye a la actual; [] la vacía). Máx 50, cada una máx 100 caracteres."
       }
     },
     "toggle-complete": {
@@ -97,10 +103,12 @@
     },
     "search-nodes": {
       "name": "search-nodes",
-      "description": "Busca nodos por texto en todas las listas (o en una lista específica). Insensible a mayúsculas. Retorna: { results: [{ nodeId, listId, text, note, completed, path, updatedAt }] } donde path es una ruta como \"Padre / Hijo / Coincidencia\". Máx 50 resultados.",
+      "description": "Busca nodos por texto en todas las listas (o en una lista específica). Insensible a mayúsculas. Retorna: { results: [{ nodeId, listId, text, note, completed, path, updatedAt }] } donde path es una ruta como \"Padre / Hijo / Coincidencia\". Máx 50 resultados. Pasa tagsAny y/o tagsAll para quedarte solo con las tareas que lleven esas etiquetas. Cada resultado incluye kind, project (el ancestro más cercano de tipo proyecto o null), tags y state.",
       "params": {
         "query": "Texto de búsqueda (insensible a mayúsculas). Mín 1 carácter, máx 500.",
-        "listId": "Opcional: restringir búsqueda a una lista específica."
+        "listId": "Opcional: restringir búsqueda a una lista específica.",
+        "tagsAny": "Solo las tareas que lleven al menos una de estas etiquetas.",
+        "tagsAll": "Solo las tareas que lleven todas estas etiquetas."
       }
     },
     "set-state": {
@@ -115,10 +123,10 @@
     },
     "set-kind": {
       "name": "set-kind",
-      "description": "Convierte un nodo entre tarea y grupo, conservando sus hijos. Un grupo es un contenedor no completable (sin estado, progreso ni salida); una tarea se puede completar y solo contiene tareas. A grupo: falla con GROUP_IN_TASK si su padre es una tarea y con HAS_OUTPUT si tiene salida. A tarea: falla con GROUP_IN_TASK si contiene grupos; empieza en pending. Añade una entrada al log. Retorna: { node: { nodeId, parentId, text, kind, state, ... } }.",
+      "description": "Convierte un nodo entre tarea y grupo, conservando sus hijos. Un grupo es un contenedor no completable (sin estado, progreso ni salida); una tarea se puede completar y solo contiene tareas. A grupo: falla con GROUP_IN_TASK si su padre es una tarea y con HAS_OUTPUT si tiene salida. A tarea: falla con GROUP_IN_TASK si contiene grupos; empieza en pending. Añade una entrada al log. Retorna: { node: { nodeId, parentId, text, kind, state, ... } }. También convierte a y desde proyecto (kind \"project\"): un proyecto es un grupo que además lleva un contexto; falla con PROJECT_IN_TASK si su padre es una tarea, empieza con el contexto vacío (ponlo con update-node) y un proyecto convertido en grupo pierde su contexto. A tarea: falla con PROJECT_IN_TASK si contiene proyectos y empieza sin etiquetas.",
       "params": {
         "nodeId": "ID del nodo a convertir.",
-        "kind": "Tipo destino."
+        "kind": "Tipo de destino: task, group o project."
       }
     },
     "set-progress": {
@@ -191,11 +199,11 @@
     },
     "get-autoplay": {
       "name": "get-autoplay",
-      "description": "Lista los runners de autoplay de Tareas de este espacio: los agentes que recogen solos sus tareas (pendientes y planificadas para hoy o antes) con un número de slots en paralelo. activeSlots es cuántas tareas del agente están en marcha ahora. Retorna: { runners: [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing }] }."
+      "description": "Lista los runners de autoplay de Tareas de este espacio: los agentes que recogen solos sus tareas (pendientes y planificadas para hoy o antes) con un número de slots en paralelo. activeSlots es cuántas tareas del agente están en marcha ahora. Retorna: { runners: [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned }] }."
     },
     "set-agent-slots": {
       "name": "set-agent-slots",
-      "description": "Fija cuántas tareas ejecuta en paralelo un agente del espacio (lo hace runner si no lo es). 0 slots también lo pausa. El agente debe pertenecer al espacio (INVALID_ASSIGNEE). Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "Fija cuántas tareas ejecuta en paralelo un agente del espacio (lo hace runner si no lo es). 0 slots también lo pausa. El agente debe pertenecer al espacio (INVALID_ASSIGNEE). Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "params": {
         "agentId": "ID del agente.",
         "slots": "Ejecuciones en paralelo (0 = listado pero no puede ejecutar)."
@@ -203,7 +211,7 @@
     },
     "set-agent-play": {
       "name": "set-agent-play",
-      "description": "Activa o pausa el autoplay de un agente (lo hace runner si no lo es). Con play activo, Teros empieza las tareas pendientes del agente planificadas para hoy o antes, respetando sus slots. Activarlo con 0 slots falla con INVALID_STATE. Pausar nunca interrumpe un turno en marcha. Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "Activa o pausa el autoplay de un agente (lo hace runner si no lo es). Con play activo, Teros empieza las tareas pendientes del agente planificadas para hoy o antes, respetando sus slots. Activarlo con 0 slots falla con INVALID_STATE. Pausar nunca interrumpe un turno en marcha. Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "params": {
         "agentId": "ID del agente.",
         "enabled": "true = play, false = pausa."
@@ -211,11 +219,12 @@
     },
     "set-agent-scope": {
       "name": "set-agent-scope",
-      "description": "Fija el ámbito de un runner (lo hace runner si no lo es). Con pickUnassigned a true, el agente también recoge las tareas sin asignar que están pendientes y planificadas para hoy o antes, dentro del grupo del ámbito (a cualquier profundidad; todo el árbol si scopeNodeId es null), después de sus propias tareas; cada una se asigna al agente antes de empezar. Las tareas asignadas al agente se recogen estén donde estén. scopeNodeId debe ser un grupo del espacio (INVALID_INPUT). Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "Fija el ámbito de un runner (lo hace runner si no lo es). Con pickUnassigned a true, el agente también recoge las tareas sin asignar que están pendientes y planificadas para hoy o antes, dentro del grupo del ámbito (a cualquier profundidad; todo el árbol si scopeNodeId es null), después de sus propias tareas; cada una se asigna al agente antes de empezar. Las tareas asignadas al agente se recogen estén donde estén. Con pickUnplanned a true, el agente también recoge las tareas pendientes sin día planificado (las suyas y, con pickUnassigned, las sin asignar dentro del ámbito), después de todas las planificadas para hoy o antes; una tarea planificada para un día futuro nunca se recoge. Omite pickUnplanned para mantener el valor actual del runner. scopeNodeId debe ser un grupo del espacio (INVALID_INPUT). Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "params": {
         "agentId": "ID del agente.",
         "scopeNodeId": "ID del grupo que delimita la recogida de tareas sin asignar, o null para todo el árbol.",
-        "pickUnassigned": "true = recoger también las tareas planificadas sin asignar dentro del ámbito."
+        "pickUnassigned": "true = recoger también las tareas planificadas sin asignar dentro del ámbito.",
+        "pickUnplanned": "true = recoger también las tareas pendientes sin día planificado. Omítelo para mantener el valor actual."
       }
     },
     "remove-agent": {
@@ -223,13 +232,6 @@
       "description": "Quita un agente de los runners de autoplay. Sus turnos en marcha no se interrumpen y sus tareas conservan sus conversaciones. Los miembros de solo lectura no pueden cambiar runners (FORBIDDEN). Retorna: { removed: true, agentId }.",
       "params": {
         "agentId": "ID del agente."
-      }
-    },
-    "start-node": {
-      "name": "start-node",
-      "description": "Empieza una tarea ahora: una tarea asignada a un agente que está pendiente (o en curso sin conversación), sea cual sea su día planificado y el play/slots del runner. La pasa a working, abre (o reutiliza) su conversación con el agente y le envía la tarea. Sin agente asignado: NOT_AGENT_TASK; cualquier otro estado: INVALID_STATE. Retorna: { node: { nodeId, state, channelId, running, ... }, channelId }.",
-      "params": {
-        "nodeId": "ID del nodo tarea."
       }
     },
     "share-io": {
@@ -253,6 +255,27 @@
       "description": "Revoca un enlace público a la salida o la entrada de una tarea; desde entonces el enlace responde 404. Solo quien lo creó puede revocarlo (FORBIDDEN). Retorna: { ok: true }.",
       "params": {
         "shareId": "ID del enlace devuelto por share-io."
+      }
+    },
+    "list-projects": {
+      "name": "list-projects",
+      "description": "Lista los proyectos del espacio de trabajo en el orden del árbol. Un proyecto es un nodo de tipo \"project\": créalo con add-node (kind \"project\", text = nombre, description, context), léelo con get-node, cambia su nombre, descripción o contexto con update-node, archívalo o restáuralo con set-archived y lista lo que contiene con get-tree (nodeId = el proyecto). Los proyectos archivados se ocultan por defecto (pasa includeArchived: true). Retorna: { projects: [{ nodeId, parentId, name, description, context, project, archived, archivedAt, counts: { planning, pending, working, blocked, review, done, cancelled }, total, createdAt, updatedAt }] } — context es el texto que se inyecta en el prompt de las conversaciones del proyecto, project es el proyecto en el que está anidado ({ nodeId, name }) o null, y counts/total cuentan todas las tareas no archivadas que hay debajo, a cualquier profundidad.",
+      "params": {
+        "includeArchived": "Incluir los proyectos archivados (por defecto false: se ocultan)."
+      }
+    },
+    "get-project-status": {
+      "name": "get-project-status",
+      "description": "Lee el estado de un proyecto: cuántas tareas tiene en cada estado, cuáles se están ejecutando (un turno de agente en curso) y cuáles están bloqueadas (con el motivo). Cuenta todas las tareas no archivadas que hay debajo del proyecto, a cualquier profundidad, incluidas las de los proyectos anidados. Falla con NOT_A_PROJECT si el nodo no es un proyecto. Retorna: { project: { nodeId, name, archived }, counts: { planning, pending, working, blocked, review, done, cancelled }, total, running: [{ nodeId, text, state, assignee, channelId }], blocked: [{ nodeId, text, blockedReason, assignee }] }.",
+      "params": {
+        "projectId": "ID del nodo del proyecto (ver list-projects)."
+      }
+    },
+    "get-project-activity": {
+      "name": "get-project-activity",
+      "description": "Lee la actividad reciente y las estadísticas diarias de un proyecto: los 50 eventos más recientes registrados para las tareas del proyecto y de los proyectos anidados en él (el más reciente primero) y las estadísticas de cada uno de los últimos 7 días UTC (hoy el último), sumadas sobre esos proyectos. Falla con NOT_A_PROJECT si el nodo no es un proyecto. Retorna: { project: { nodeId, name }, events: [{ eventId, projectId, taskId, taskTitle, eventType, actor, timestamp, details }], daily: [{ date, tasksCreated, tasksMoved, tasksCompleted, tasksBlocked, tasksArchived, tasksStarted, progressNotesPosted, dependenciesAdded, dependenciesRemoved, assignmentsMade, unassignmentsMade }] }.",
+      "params": {
+        "projectId": "ID del nodo del proyecto (ver list-projects)."
       }
     }
   }

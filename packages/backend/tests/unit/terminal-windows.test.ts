@@ -106,7 +106,7 @@ async function setup(idleTakeoverMs = 60_000) {
   const call = (action: string, ctx: WsHandlerContext, data: Record<string, unknown> = {}) =>
     handlers.get(action)!(ctx, data)
   const ids = async (ctx: WsHandlerContext) =>
-    (await call("terminal.list", ctx)).sessions.map((s: any) => s.terminalId).sort()
+    (await call("terminal.list", ctx)).sessions.filter((s: any) => !s.closed).map((s: any) => s.terminalId).sort()
   return { manager, call, ids, sent, subscriptions }
 }
 
@@ -133,7 +133,6 @@ describe("agent control: one flag per session", () => {
       ["terminal.wait", { until: "quiet", quietMs: 100, timeoutMs: 200 }],
       ["terminal.update", { title: "mine now" }],
       ["terminal.destroy", {}],
-      ["terminal.requestWheel", {}],
     ] as Array<[string, Record<string, unknown>]>) {
       expect(await code(call(action, agent(), { terminalId: "t_ada", ...data }))).toBe(
         "FORBIDDEN_TERMINAL",
@@ -177,15 +176,6 @@ describe("agent control: one flag per session", () => {
     expect(await code(call("terminal.read", agent(), { terminalId: "t_ada" }))).toBe(
       "FORBIDDEN_TERMINAL",
     )
-    expect(manager.describe("t_ada")?.agentControl).toBe(false)
-  })
-
-  it("[TW-AC-12] in a person's session only its opener switches the flag: a member who watches it cannot", async () => {
-    const { call, manager } = await setup()
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
-    expect(
-      await code(call("terminal.agentControl", quinn(), { terminalId: "t_ada", enabled: true })),
-    ).toBe("TERMINAL_VIEW_ONLY")
     expect(manager.describe("t_ada")?.agentControl).toBe(false)
   })
 
@@ -242,11 +232,10 @@ describe("agent control: one flag per session", () => {
   it("[TW-AC-9] the flag survives a restart: it is part of what the session saves", async () => {
     const { call, manager } = await setup()
     await call("terminal.agentControl", ada(), { terminalId: "t_ada", enabled: true })
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
     const saved = JSON.parse(
       JSON.stringify((manager as any).sessions.get("t_ada").lease.snapshot()),
     )
-    expect(saved).toMatchObject({ agentControl: true, watchable: true })
+    expect(saved).toMatchObject({ agentControl: true })
     const other = new PtyManager({ broadcastToTopic() {} } as any)
     await other.createInHost(makeHost(), "t_ada", 80, 24, WORKSPACE, {
       title: "Shell 1",
@@ -254,77 +243,31 @@ describe("agent control: one flag per session", () => {
       createdBy: "u_ada",
     })
     ;(other as any).sessions.get("t_ada").lease.restore(saved)
-    expect(other.describe("t_ada")).toMatchObject({ agentControl: true, watchable: true })
+    expect(other.describe("t_ada")).toMatchObject({ agentControl: true })
   })
 })
 
-describe("sessions are private to the person who opened them", () => {
-  it("[TW-AC-14] another write member does not list, read, type in or rename a private session", async () => {
+describe("every write member sees a person's session; agents only through the flag", () => {
+  it("[TOM-AC-5] another write member lists, reads, types in and renames a person's session", async () => {
     const { call, ids } = await setup()
-    expect(await ids(ada())).toEqual(["t_ada", "t_agent"])
-    expect(await ids(quinn())).toEqual(["t_agent"])
+    expect(await ids(quinn())).toEqual(["t_ada", "t_agent"])
     for (const [action, data] of [
       ["terminal.read", {}],
       ["terminal.screen", {}],
       ["terminal.input", { data: "x" }],
       ["terminal.update", { title: "hi" }],
-      ["terminal.destroy", {}],
       ["terminal.subscribe", {}],
-      ["terminal.agentControl", { enabled: true }],
     ] as Array<[string, Record<string, unknown>]>) {
-      expect(await code(call(action, quinn(), { terminalId: "t_ada", ...data }))).toBe(
-        "FORBIDDEN_TERMINAL",
-      )
+      expect(await code(call(action, quinn(), { terminalId: "t_ada", ...data }))).toBe("ok")
     }
   })
 
-  it("[TW-AC-14] a private session's events reach only its opener's topic", async () => {
-    const { call, sent, subscriptions } = await setup()
-    await call("terminal.watch", quinn(), { workspaceId: WORKSPACE })
-    expect(subscriptions.filter((s) => s.session === "sess_quinn").map((s) => s.topic)).toEqual([
-      "terminals:work_a",
-      "terminals:work_a:u_quinn",
-    ])
+  it("[TOM-AC-5] a person's session's events reach the workspace's topic", async () => {
+    const { call, sent } = await setup()
     sent.length = 0
     await call("terminal.update", ada(), { terminalId: "t_ada", title: "Deploy" })
     expect(sent.length).toBeGreaterThan(0)
-    expect([...new Set(sent.map((s) => s.topic))]).toEqual(["terminals:work_a:u_ada"])
-  })
-
-  it("[TW-AC-15] the opener lets the workspace watch it: members list it, read it and get its events", async () => {
-    const { call, ids, sent, manager } = await setup()
-    sent.length = 0
-    expect(await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })).toEqual({
-      ok: true,
-      watchable: true,
-    })
-    expect(manager.describe("t_ada")?.watchable).toBe(true)
-    expect(await ids(quinn())).toEqual(["t_ada", "t_agent"])
-    expect(await code(call("terminal.screen", quinn(), { terminalId: "t_ada" }))).toBe("ok")
-    expect(sent.at(-1)).toMatchObject({
-      topic: "terminals:work_a",
-      event: { reason: "watchable", session: { terminalId: "t_ada", watchable: true } },
-    })
-  })
-
-  it("[TW-AC-15] only the opener lets the workspace watch, and stopping takes it away from the others", async () => {
-    const { call, ids, sent } = await setup()
-    expect(
-      await code(call("terminal.watchable", quinn(), { terminalId: "t_agent", enabled: true })),
-    ).toBe("NOT_WATCHABLE")
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
-    expect(
-      await code(call("terminal.watchable", quinn(), { terminalId: "t_ada", enabled: false })),
-    ).toBe("TERMINAL_VIEW_ONLY")
-    sent.length = 0
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: false })
-    expect(await ids(quinn())).toEqual(["t_agent"])
-    expect(sent.map((s) => [s.topic, s.event.reason, s.event.session?.terminalId ?? null])).toEqual(
-      [
-        ["terminals:work_a", "unwatchable", null],
-        ["terminals:work_a:u_ada", "watchable", "t_ada"],
-      ],
-    )
+    expect([...new Set(sent.map((s) => s.topic))]).toEqual(["terminals:work_a"])
   })
 
   it("[TW-AC-16] a session an agent opened is visible to the workspace's write members", async () => {
@@ -333,9 +276,8 @@ describe("sessions are private to the person who opened them", () => {
     expect(await code(call("terminal.screen", quinn(), { terminalId: "t_agent" }))).toBe("ok")
   })
 
-  it("[TW-AC-17] sharing with members does not open a session to agents: that is the agent flag", async () => {
+  it("[TW-AC-17] members seeing a session does not open it to agents: that is the agent flag", async () => {
     const { call, ids } = await setup()
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
     expect(await ids(agent())).toEqual(["t_agent"])
     expect(await code(call("terminal.read", agent(), { terminalId: "t_ada" }))).toBe(
       "FORBIDDEN_TERMINAL",
@@ -347,33 +289,15 @@ describe("access is checked on every way in, and again when it is taken away", (
   const outputOf = (subscriptions: Array<{ session: string; topic: string }>, topic: string) =>
     subscriptions.filter((x) => x.topic === topic).map((x) => x.session)
 
-  it("[TW-AC-14] opening a session by its id is refused to another member and to an agent", async () => {
+  it("[TOM-AC-5] opening a session by its id: another member attaches, an agent with the flag off is refused", async () => {
     const { call, subscriptions } = await setup()
-    for (const ctx of [quinn(), agent()]) {
-      expect(
-        await code(call("terminal.create", ctx, { terminalId: "t_ada", appId: "app_bash_a" })),
-      ).toBe("FORBIDDEN_TERMINAL")
-    }
-    expect(outputOf(subscriptions, "terminal:t_ada")).toEqual([])
-  })
-
-  it("[TW-AC-12] the old give-back action cannot switch the flag on for someone who may not", async () => {
-    const { call, manager } = await setup()
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
-    expect(await code(call("terminal.giveBack", quinn(), { terminalId: "t_ada" }))).toBe(
-      "TERMINAL_VIEW_ONLY",
-    )
-    expect(manager.describe("t_ada")?.agentControl).toBe(false)
-  })
-
-  it("[TW-AC-15] when sharing stops, the others stop receiving the session's output", async () => {
-    const { call, subscriptions } = await setup()
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
-    await call("terminal.subscribe", quinn(), { terminalId: "t_ada" })
-    await call("terminal.subscribe", ada(), { terminalId: "t_ada" })
-    expect(outputOf(subscriptions, "terminal:t_ada")).toEqual(["sess_quinn", "sess_ada"])
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: false })
-    expect(outputOf(subscriptions, "terminal:t_ada")).toEqual(["sess_ada"])
+    expect(
+      await code(call("terminal.create", quinn(), { terminalId: "t_ada", appId: "app_bash_a" })),
+    ).toBe("ok")
+    expect(
+      await code(call("terminal.create", agent(), { terminalId: "t_ada", appId: "app_bash_a" })),
+    ).toBe("FORBIDDEN_TERMINAL")
+    expect(outputOf(subscriptions, "terminal:t_ada")).toEqual(["sess_quinn"])
   })
 
   it("[TW-AC-10] when Agent is switched off, the agent stops receiving the session's output", async () => {
@@ -385,11 +309,11 @@ describe("access is checked on every way in, and again when it is taken away", (
     expect(outputOf(subscriptions, "terminal:t_ada")).toEqual([])
   })
 
-  it("[TW-AC-15] a wait that was running when access went away returns nothing of the session", async () => {
+  it("[TW-AC-10] a wait that was running when Agent was switched off returns nothing of the session", async () => {
     const { call } = await setup()
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: true })
+    await call("terminal.agentControl", ada(), { terminalId: "t_ada", enabled: true })
     const waiting = code(
-      call("terminal.wait", quinn(), {
+      call("terminal.wait", agent(), {
         terminalId: "t_ada",
         until: "text",
         text: "never shown",
@@ -397,7 +321,7 @@ describe("access is checked on every way in, and again when it is taken away", (
       }),
     )
     const waitingFor = code(
-      call("terminal.waitFor", quinn(), {
+      call("terminal.waitFor", agent(), {
         terminalId: "t_ada",
         pattern: "never shown",
         timeoutMs: 250,
@@ -405,7 +329,7 @@ describe("access is checked on every way in, and again when it is taken away", (
       }),
     )
     await new Promise((r) => setTimeout(r, 40))
-    await call("terminal.watchable", ada(), { terminalId: "t_ada", enabled: false })
+    await call("terminal.agentControl", ada(), { terminalId: "t_ada", enabled: false })
     expect(await waiting).toBe("FORBIDDEN_TERMINAL")
     expect(await waitingFor).toBe("FORBIDDEN_TERMINAL")
   })

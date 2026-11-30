@@ -1,0 +1,806 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-tools.json",
+  "mcaId": "mca.splitwise",
+  "tools": [
+    {
+      "name": "-health-check",
+      "description": "Internal health check tool. Verifies the Splitwise API key and connectivity with a get_current_user call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get-current-user",
+      "description": "Get the authenticated Splitwise user (GET /get_current_user): id, name, email, default currency, locale, notification settings. Call this first to learn your own user id (needed to build expense shares).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get-user",
+      "description": "Get information about another Splitwise user by id (GET /get_user/{id}). Only users you share a group or friendship with are visible (403 otherwise).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Splitwise user id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "update-user",
+      "description": "Update a Splitwise user profile (POST /update_user/{id}). Only send the fields that change. Normally you can only update yourself (use the id from get-current-user). WARNING: `password` changes the account password — only set it when the user explicitly asks. Splitwise can answer HTTP 200 while rejecting the change; failures are raised as errors.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "User id to update (your own id from get-current-user)"
+          },
+          "first_name": {
+            "type": "string",
+            "description": "New first name"
+          },
+          "last_name": {
+            "type": "string",
+            "description": "New last name"
+          },
+          "email": {
+            "type": "string",
+            "description": "New email address"
+          },
+          "password": {
+            "type": "string",
+            "description": "New password. Sensitive — only when explicitly requested."
+          },
+          "locale": {
+            "type": "string",
+            "description": "Locale code, e.g. \"en\""
+          },
+          "default_currency": {
+            "type": "string",
+            "description": "Default currency code (see get-currencies), e.g. \"EUR\""
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "alwaysAsk": true
+      }
+    },
+    {
+      "name": "list-groups",
+      "description": "List the current user's groups (GET /get_groups), with members and balances. NOTE: expenses that belong to no group are listed under a pseudo-group with id 0.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get-group",
+      "description": "Get a group by id (GET /get_group/{id}): members, balances and simplified debts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Group id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "create-group",
+      "description": "Create a group (POST /create_group). The current user is added automatically. Members go in `users`; each needs user_id OR email (first_name/last_name optional, used when the email is not yet a Splitwise user). Prefer group_type \"home\" over \"house\"/\"apartment\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Group name"
+          },
+          "group_type": {
+            "type": "string",
+            "enum": [
+              "home",
+              "trip",
+              "couple",
+              "other",
+              "apartment",
+              "house"
+            ],
+            "description": "What the group is for. Prefer \"home\" over \"house\"/\"apartment\"."
+          },
+          "simplify_by_default": {
+            "type": "boolean",
+            "description": "Turn on \"simplify debts\" for this group"
+          },
+          "users": {
+            "type": "array",
+            "description": "Extra members. Flattened internally to users__{index}__{property}.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "number"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "first_name": {
+                  "type": "string"
+                },
+                "last_name": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "delete-group",
+      "description": "Delete a group (POST /delete_group/{id}). DESTRUCTIVE: destroys all associated records (expenses, etc.). It can be undone with restore-group. Check the returned success flag — Splitwise may answer HTTP 200 for a failure (raised as an error here).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Group id to delete"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "alwaysAsk": true
+      }
+    },
+    {
+      "name": "restore-group",
+      "description": "Restore a previously deleted group (POST /undelete_group/{id}). Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Group id to restore"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "add-user-to-group",
+      "description": "Add a user to a group (POST /add_user_to_group). Identify the user EITHER by user_id, OR by first_name + last_name + email (all three required). Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "number",
+            "description": "Group id"
+          },
+          "user_id": {
+            "type": "number",
+            "description": "Existing user id (alternative to first_name/last_name/email)"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "remove-user-from-group",
+      "description": "Remove a user from a group (POST /remove_user_from_group). Fails if the user has a non-zero balance in the group. Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "number",
+            "description": "Group id"
+          },
+          "user_id": {
+            "type": "number",
+            "description": "User id to remove"
+          }
+        },
+        "required": [
+          "group_id",
+          "user_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "list-friends",
+      "description": "List the current user's friends (GET /get_friends) with balances. NOTE: the `groups` entries only contain the balances shared with that friend.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get-friend",
+      "description": "Get details about a friend by their user id (GET /get_friend/{id}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "User id of the friend"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "create-friend",
+      "description": "Add a friend (POST /create_friend). If the other person is not on Splitwise yet, user_first_name is required; if they already exist, the name fields are ignored.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "user_email": {
+            "type": "string",
+            "description": "Email of the person to add"
+          },
+          "user_first_name": {
+            "type": "string",
+            "description": "First name (required when the user does not exist yet)"
+          },
+          "user_last_name": {
+            "type": "string",
+            "description": "Last name"
+          }
+        },
+        "required": [
+          "user_email"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "create-friends",
+      "description": "Add several friends at once (POST /create_friends). Each entry needs an email; first_name is required for people who are not on Splitwise yet. Entries are flattened internally to users__{index}__{property}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "description": "People to add",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "first_name": {
+                  "type": "string"
+                },
+                "last_name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "email"
+              ]
+            }
+          }
+        },
+        "required": [
+          "users"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "delete-friend",
+      "description": "Break the friendship with a user (POST /delete_friend/{id}). Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "User id of the friend"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get-expense",
+      "description": "Get one expense by id (GET /get_expense/{id}): shares, repayments, category, comments count, receipt URLs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Expense id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "list-expenses",
+      "description": "List the current user's expenses (GET /get_expenses). If group_id is given, friend_id is IGNORED. group_id 0 = expenses outside any group. Dates are ISO 8601. Paginate with limit (server default 20) and offset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "number",
+            "description": "Only expenses in this group (0 = outside any group). Overrides friend_id."
+          },
+          "friend_id": {
+            "type": "number",
+            "description": "Only expenses between you and this user"
+          },
+          "dated_after": {
+            "type": "string",
+            "description": "Expense date >= this ISO 8601 date-time"
+          },
+          "dated_before": {
+            "type": "string",
+            "description": "Expense date < this ISO 8601 date-time"
+          },
+          "updated_after": {
+            "type": "string",
+            "description": "Last updated after this ISO 8601 date-time"
+          },
+          "updated_before": {
+            "type": "string",
+            "description": "Last updated before this ISO 8601 date-time"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Max results (server default 20)"
+          },
+          "offset": {
+            "type": "number",
+            "description": "Pagination offset (default 0)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "create-expense",
+      "description": "Create an expense (POST /create_expense). Two split modes: (1) split_equally=true with a group_id > 0 — you are the payer and the cost is split equally among the group members; (2) explicit `users` shares, each with paid_share and owed_share (group_id 0 = expense outside any group). The two modes are mutually exclusive. Splitwise answers HTTP 200 even when it created nothing: a non-empty `errors` is raised as an error here. category_id must be a SUBcategory id (see get-categories); currency_code must be in get-currencies; paid_shares must sum to cost and owed_shares must sum to cost. Receipts: the Splitwise API v3.0 documents receipts only as a read-only field of the expense object (expense.receipt.original/large); it has no documented upload parameter, so receipts cannot be attached through this tool.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cost": {
+            "type": "string",
+            "description": "Total cost as a decimal string with at most 2 decimals, e.g. \"25.00\""
+          },
+          "description": {
+            "type": "string",
+            "description": "Short description of the expense"
+          },
+          "details": {
+            "type": "string",
+            "description": "Notes"
+          },
+          "date": {
+            "type": "string",
+            "description": "When the expense happened (ISO 8601 date-time). May differ from created_at."
+          },
+          "repeat_interval": {
+            "type": "string",
+            "enum": [
+              "never",
+              "weekly",
+              "fortnightly",
+              "monthly",
+              "yearly"
+            ],
+            "description": "Recurrence"
+          },
+          "currency_code": {
+            "type": "string",
+            "description": "Currency code; must be in get-currencies"
+          },
+          "category_id": {
+            "type": "number",
+            "description": "Category id from get-categories. MUST be a SUBcategory id, not a parent category (use the \"Other\" subcategory for a generic parent)."
+          },
+          "group_id": {
+            "type": "number",
+            "description": "Group id; 0 = expense outside any group (explicit shares only)"
+          },
+          "split_equally": {
+            "type": "boolean",
+            "description": "Split equally among the group members (requires group_id > 0, no users)"
+          },
+          "users": {
+            "type": "array",
+            "description": "Explicit shares (flattened internally to users__{index}__{property})",
+            "items": {
+              "type": "object",
+              "description": "One participant. Identify with user_id OR (email + first_name + last_name). paid_share/owed_share are decimal strings with 2 decimals.",
+              "properties": {
+                "user_id": {
+                  "type": "number"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "first_name": {
+                  "type": "string"
+                },
+                "last_name": {
+                  "type": "string"
+                },
+                "paid_share": {
+                  "type": "string",
+                  "description": "Amount this user paid, e.g. \"25.00\""
+                },
+                "owed_share": {
+                  "type": "string",
+                  "description": "Amount this user owes, e.g. \"12.50\""
+                }
+              },
+              "required": [
+                "paid_share",
+                "owed_share"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cost",
+          "description",
+          "group_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "update-expense",
+      "description": "Update an expense (POST /update_expense/{id}). Send only the fields that change. WARNING: if `users` is provided, ALL existing shares of the expense are OVERWRITTEN with the list you send — include every participant. group_id 0 = outside any group. category_id must be a SUBcategory id. Splitwise answers HTTP 200 even on failure: a non-empty `errors` is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Expense id to update"
+          },
+          "cost": {
+            "type": "string",
+            "description": "Total cost as a decimal string with at most 2 decimals, e.g. \"25.00\""
+          },
+          "description": {
+            "type": "string",
+            "description": "Short description of the expense"
+          },
+          "details": {
+            "type": "string",
+            "description": "Notes"
+          },
+          "date": {
+            "type": "string",
+            "description": "When the expense happened (ISO 8601 date-time). May differ from created_at."
+          },
+          "repeat_interval": {
+            "type": "string",
+            "enum": [
+              "never",
+              "weekly",
+              "fortnightly",
+              "monthly",
+              "yearly"
+            ],
+            "description": "Recurrence"
+          },
+          "currency_code": {
+            "type": "string",
+            "description": "Currency code; must be in get-currencies"
+          },
+          "category_id": {
+            "type": "number",
+            "description": "Category id from get-categories. MUST be a SUBcategory id, not a parent category (use the \"Other\" subcategory for a generic parent)."
+          },
+          "group_id": {
+            "type": "number",
+            "description": "Group id; 0 = outside any group"
+          },
+          "users": {
+            "type": "array",
+            "description": "Replacement shares — OVERWRITES ALL existing shares",
+            "items": {
+              "type": "object",
+              "description": "One participant. Identify with user_id OR (email + first_name + last_name). paid_share/owed_share are decimal strings with 2 decimals.",
+              "properties": {
+                "user_id": {
+                  "type": "number"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "first_name": {
+                  "type": "string"
+                },
+                "last_name": {
+                  "type": "string"
+                },
+                "paid_share": {
+                  "type": "string",
+                  "description": "Amount this user paid, e.g. \"25.00\""
+                },
+                "owed_share": {
+                  "type": "string",
+                  "description": "Amount this user owes, e.g. \"12.50\""
+                }
+              },
+              "required": [
+                "paid_share",
+                "owed_share"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "delete-expense",
+      "description": "Delete an expense (POST /delete_expense/{id}). Reversible with restore-expense. Splitwise answers HTTP 200 even on failure (e.g. already deleted): success=false is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Expense id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "restore-expense",
+      "description": "Restore a deleted expense (POST /undelete_expense/{id}). Splitwise answers HTTP 200 even on failure: success=false is raised as an error here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Expense id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get-comments",
+      "description": "Get the comments of an expense (GET /get_comments?expense_id=).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expense_id": {
+            "type": "number",
+            "description": "Expense id"
+          }
+        },
+        "required": [
+          "expense_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "create-comment",
+      "description": "Post a comment on an expense (POST /create_comment). Visible to everyone involved in the expense, who may be notified.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expense_id": {
+            "type": "number",
+            "description": "Expense id"
+          },
+          "content": {
+            "type": "string",
+            "description": "Comment text"
+          }
+        },
+        "required": [
+          "expense_id",
+          "content"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "delete-comment",
+      "description": "Delete a comment (POST /delete_comment/{id}). IRREVERSIBLE — there is no restore. Returns the deleted comment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Comment id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "irreversible": true
+      }
+    },
+    {
+      "name": "get-notifications",
+      "description": "Get recent activity on the account, newest first (GET /get_notifications). `content` is HTML (only <strong>, <strike>, <small>, <br>, <font>). `type` codes (incomplete list — new ones may appear without warning): 0 expense added, 1 expense updated, 2 expense deleted, 3 comment added, 4 added to group, 5 removed from group, 6 group deleted, 7 group settings changed, 8 added as friend, 9 removed as friend, 10 news (URL included), 11 debt simplification, 12 group undeleted, 13 expense undeleted, 14 group currency conversion, 15 friend currency conversion. limit 0/omitted = server maximum (large for old updated_after on busy accounts).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "updated_after": {
+            "type": "string",
+            "description": "Only notifications after this ISO 8601 date-time"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Max notifications; omit or 0 for the maximum"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get-currencies",
+      "description": "List the currencies Splitwise supports (GET /get_currencies). Mostly ISO 4217, but also pending/colloquial codes (e.g. BTC). Use these codes for currency_code on expenses.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get-categories",
+      "description": "List expense categories with their subcategories (GET /get_categories). Expenses MUST use a SUBcategory id, not a parent category id; for a generic parent use its \"Other\" subcategory.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

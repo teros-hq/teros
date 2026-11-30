@@ -2,7 +2,7 @@
   "tools": {
     "bash": {
       "name": "bash",
-      "description": "Ejecuta un comando bash con soporte de timeout y directorio de trabajo. Devuelve stdout, stderr y código de salida.",
+      "description": "Shell de fondo, no el terminal: si el mensaje del usuario dice \"terminal\" (\"en el terminal\", \"abre un terminal\") o quiere verlo, no uses esta tool: usa terminal-create y terminal-run (la app Terminal) si las tienes. La tool Bash es para comandos rápidos; un terminal es para programas interactivos o largos, pasos que hace la persona y lo que la persona mira. Ambos comparten los archivos y el home del workspace, y los paquetes del sistema instalados en uno aparecen en el otro al primer uso. Los comandos corren como root, así que no uses sudo; si un comando o un script de instalación falla con `sudo: command not found`, vuelve a ejecutarlo sin sudo, o ejecuta tú los pasos del script. Si el usuario nombra un programa para hacer el trabajo (un agente de código por CLI o cualquier herramienta), lo hace ese programa: instálalo (si no conoces su paquete, búscalo con el buscador del gestor de paquetes: `npm search <nombre>`, `apt-cache search <nombre>`, `pip index versions <nombre>`), ejecútalo y nunca hagas tú su trabajo en su lugar; si no consigues que funcione, dilo y pregunta. El usuario no lo ve. Usa siempre un terminal para un programa que vaya a pedirle a la persona una contraseña o passphrase (ssh-keygen, un login): ejecútalo en un terminal para que la escriba ahí. Nunca omitas, dejes en blanco ni te inventes un secreto que el usuario pidió. Nunca borres, sobrescribas ni pares lo que no creaste en esta conversación sin preguntar antes.",
       "params": {
         "command": "El comando bash a ejecutar",
         "description": "Una descripción de 5-10 palabras de lo que hace este comando",
@@ -14,6 +14,18 @@
   "name": "Bash",
   "description": "Ejecuta comandos bash en el sistema. Proporciona acceso shell para automatización y tareas del sistema.",
   "changelog": [
+    {
+      "notes": "La tool Bash vuelve a ejecutarse en su propio contenedor, como antes: es para comandos rápidos, y un terminal para programas interactivos o largos, pasos que hace la persona y lo que la persona mira. Ambos comparten los archivos y el home del workspace, y los paquetes del sistema instalados en uno aparecen en el otro al primer uso. Un enlace impreso por un comando que ya terminó lleva una nota para ejecutar el programa en un terminal."
+    },
+    {
+      "notes": "Los comandos corren como root: la tool dice que no se use sudo, y que un comando o script de instalación que falle con `sudo: command not found` se vuelva a ejecutar sin sudo. Si el usuario nombra un programa para hacer el trabajo, lo hace ese programa."
+    },
+    {
+      "notes": "La tool bash ejecuta sus comandos en la máquina de terminal del workspace (los mismos archivos y paquetes que el terminal, al instante), y solo en su propio contenedor mientras esa máquina arranca o si el backend no la alcanza; dice que el usuario no lo ve y que use un terminal cuando se lo pidan."
+    },
+    {
+      "notes": "La tool bash dice que corre como root en un contenedor de fondo que el usuario no ve, y que no es el terminal: si le piden abrir un terminal o instalar o ejecutar algo, el agente usa terminal-create y terminal-run."
+    },
     {
       "notes": "Versión inicial — ejecuta comandos shell en el sistema, con timeouts y un directorio de trabajo seleccionado, y captura la salida"
     }

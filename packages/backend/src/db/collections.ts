@@ -12,6 +12,10 @@
  * document and prefix their unique indexes with it; query them through
  * `workspaceFilter` (./helpers) so a missing workspaceId fails loudly.
  */
+// The old board collections (`projects`, `boards`, `tasks`,
+// `agent_project_relationships`) are not listed: after the unified task tree
+// nothing but its migrations reads them (UTT-REQ-1), and migrations name them
+// by literal.
 export const COLLECTIONS = {
   migrations: '_migrations',
   agentAppAccess: 'agent_app_access',
@@ -20,7 +24,6 @@ export const COLLECTIONS = {
   /** Legacy (MOD-2): no longer written; kept for its index and the deletion cascade. */
   agentConfigs: 'agent_configs',
   agentCores: 'agent_cores',
-  agentProjectRelationships: 'agent_project_relationships',
   agentSkillAccess: 'agent_skill_access',
   agentUsageAccessLog: 'agent_usage_access_log',
   agentUsageEventApplications: 'agent_usage_event_applications',
@@ -55,7 +58,6 @@ export const COLLECTIONS = {
   boardDailyStats: 'board_daily_stats',
   boardEvents: 'board_events',
   boardSubscriptions: 'board_subscriptions',
-  boards: 'boards',
   channelMessages: 'channel_messages',
   channelSubscriptions: 'channel_subscriptions',
   channels: 'channels',
@@ -82,6 +84,9 @@ export const COLLECTIONS = {
   flowWebhookInvocations: 'flow_webhook_invocations',
   flows: 'flows',
   githubWebhookDeliveries: 'github_webhook_deliveries',
+  installSettings: 'install_settings',
+  /** Community telemetry identity and state, one document (services/telemetry/telemetry-store.ts). */
+  installTelemetry: 'install_telemetry',
   latitudeSignalIndex: 'latitude_signal_index',
   latitudeWebhookDeliveries: 'latitude_webhook_deliveries',
   leaderLocks: 'leader_locks',
@@ -99,7 +104,6 @@ export const COLLECTIONS = {
   oauthStates: 'oauth_states',
   passwordResets: 'password_resets',
   pendingForms: 'pending_forms',
-  projects: 'projects',
   rateLimitCounters: 'rate_limit_counters',
   remoteDevices: 'remote_devices',
   remoteDeviceBindings: 'remote_device_bindings',
@@ -114,7 +118,6 @@ export const COLLECTIONS = {
   subscriptionsChannel: 'subscriptions_channel',
   subscriptionsCorrelation: 'subscriptions_correlation',
   systemBackfills: 'system_backfills',
-  tasks: 'tasks',
   /** Terminal sessions saved to sleep (services/terminal/sleep-store.ts). */
   terminalSleepingSessions: 'terminal_sleeping_sessions',
   /** Teros Guard verdict telemetry, one document per reviewed tool call (services/mca-tool-executor.ts). */

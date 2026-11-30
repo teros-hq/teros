@@ -11,6 +11,7 @@ import type { WsHandlerContext } from '@teros/shared'
 import { isProviderTypeAllowedInEdition } from '@teros/shared'
 import type { Db } from 'mongodb'
 import { assertOwnProviders } from './provider-ownership'
+import { assertModelInCatalog, catalogOrProviderLookup } from './assert-model-in-catalog'
 
 interface SetModelData {
   agentId: string
@@ -39,6 +40,13 @@ export function createSetModelHandler(db: Db) {
 
     // Only the caller's own providers (MOD-8)
     await assertOwnProviders(db, ctx.userId, [providerId])
+
+    // A model absent from the catalog is a configuration error, not a guess.
+    await assertModelInCatalog(
+      catalogOrProviderLookup(db, providerId, ctx.userId),
+      modelId,
+      agent.selectedModelId,
+    )
 
     if (providerId) {
       // Edition gate (TER-EDITION): a cloud deployment must never accept a NEW

@@ -240,3 +240,7 @@ export function initGoogleAuth(db: Db, config: GoogleOAuthConfig): GoogleAuth {
 export function getGoogleAuth(): GoogleAuth | null {
   return googleAuthInstance;
 }
+
+export function clearGoogleAuth(): void {
+  googleAuthInstance = null;
+}

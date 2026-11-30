@@ -2,38 +2,52 @@ import {
   type AccessAction,
   actionsFor,
   type MemberRole,
-  type Space,
   TERMINAL_SESSION_POLICY,
-  terminalSessionSpace,
   terminalSessionThing,
 } from "@teros/shared"
 import { agentControlOf, someoneElseTyping, type Typist, typistOf } from "./sessionText"
+import { defaultTitle } from "./terminalLayout"
 import { newTerminalId, type TerminalSession } from "./terminalSessions"
 
 export interface TerminalWindowState {
   workspaceId?: string
   terminalId?: string
   pendingCreate?: boolean
-  space?: Space
 }
 
 export function nextWindowProps(
   props: TerminalWindowState,
   workspaceId: string,
-  space: Space = "personal",
-): { workspaceId: string; terminalId: string; pendingCreate: true; space: Space } | null {
+): { workspaceId: string; terminalId: string; pendingCreate: true } | null {
   if (props.terminalId || !workspaceId) return null
-  return { workspaceId, terminalId: newTerminalId(), pendingCreate: true, space }
+  return { workspaceId, terminalId: newTerminalId(), pendingCreate: true }
+}
+
+export function createPayloadOf(input: {
+  terminalId: string
+  appId: string
+  mcaId: string | null
+  sessions: readonly TerminalSession[]
+  cwd?: string
+}) {
+  return {
+    terminalId: input.terminalId,
+    appId: input.appId,
+    mcaId: input.mcaId,
+    cols: 120,
+    rows: 36,
+    title: defaultTitle(input.sessions),
+    cwd: input.cwd,
+    subscribe: false,
+  }
 }
 
 export function opensOnPicker(props: {
   terminalId?: string
-  preset?: string
   initialCwd?: string
-  space?: string
   [other: string]: unknown
 }): boolean {
-  return !props.terminalId && !props.preset && !props.initialCwd && !props.space
+  return !props.terminalId && !props.initialCwd
 }
 
 export function pickerTarget(
@@ -45,10 +59,6 @@ export function pickerTarget(
     (w) => w.id !== windowId && w.type === "terminal" && w.props?.terminalId === terminalId,
   )
   return other ? { focus: other.id } : { attach: terminalId }
-}
-
-export function needsSpaceChoice(props: TerminalWindowState, others: number | null): boolean {
-  return !props.terminalId && !props.space && (others ?? 0) > 0
 }
 
 export function sessionActions(
@@ -65,7 +75,7 @@ export function sessionActions(
   )
 }
 
-export type SessionGroupKey = "mine" | "shared" | "agents" | "watching"
+export type SessionGroupKey = "people" | "agents"
 
 export interface SessionRow {
   session: TerminalSession
@@ -103,28 +113,22 @@ export interface SessionGroup {
   rows: SessionRow[]
 }
 
-function groupOf(session: TerminalSession, me: string | undefined): SessionGroupKey {
-  if (terminalSessionSpace(session) === "personal")
-    return session.createdBy === me ? "mine" : "watching"
-  return (session.createdBy ?? "").startsWith("agent:") ? "agents" : "shared"
+function groupOf(session: TerminalSession): SessionGroupKey {
+  return session.openedBy === "agent" || (session.createdBy ?? "").startsWith("agent:")
+    ? "agents"
+    : "people"
 }
 
-const GROUP_ORDER: readonly SessionGroupKey[] = ["mine", "shared", "agents", "watching"]
+const GROUP_ORDER: readonly SessionGroupKey[] = ["people", "agents"]
 
 export function sessionGroups(
   sessions: readonly TerminalSession[],
-  me: string | undefined,
   openIds: ReadonlySet<string>,
   elsewhere?: ReadonlyMap<string, string>,
 ): SessionGroup[] {
-  const rows: Record<SessionGroupKey, SessionRow[]> = {
-    mine: [],
-    shared: [],
-    agents: [],
-    watching: [],
-  }
+  const rows: Record<SessionGroupKey, SessionRow[]> = { people: [], agents: [] }
   for (const session of sessions)
-    rows[groupOf(session, me)].push({
+    rows[groupOf(session)].push({
       session,
       open: openIds.has(session.terminalId),
       desktop: elsewhere?.get(session.terminalId),
@@ -137,14 +141,7 @@ export function sessionGroups(
 export interface ToolbarState {
   consent: boolean
   canToggle: boolean
-  canLetWatch: boolean
   canManage: boolean
-  space: Space
-  mine: boolean
-  watchable: boolean
-  watching: boolean
-  agentOpened: boolean
-  viewOnly: boolean
   typist: Typist
 }
 
@@ -155,45 +152,10 @@ export function toolbarOf(
   now: number = Date.now(),
 ): ToolbarState {
   const actions = sessionActions(session, me, role)
-  const space = terminalSessionSpace(session)
-  const typist = typistOf(session, me)
-  const mine = space === "personal" && session.createdBy === me
-  const watching = space === "personal" && !mine
   return {
     consent: agentControlOf(session),
     canToggle: actions.includes("control") && !someoneElseTyping(session, me, now),
-    canLetWatch: mine && actions.includes("manage"),
     canManage: actions.includes("manage"),
-    space,
-    mine,
-    watchable: space === "personal" && session.watchable === true,
-    watching,
-    agentOpened: (session.createdBy ?? "").startsWith("agent:"),
-    viewOnly: typist?.kind === "agent" || !actions.includes("use"),
-    typist,
+    typist: typistOf(session, me),
   }
-}
-
-export function inheritedSpace(session: TerminalSession | undefined): Space {
-  if (!session || (session.createdBy ?? "").startsWith("agent:")) return "personal"
-  return terminalSessionSpace(session)
-}
-
-export interface BashAppInfo {
-  scope?: Space | null
-  installedBy?: string | null
-}
-
-export type SharedOffer = { kind: "ready" } | { kind: "personal-bash"; mine: boolean }
-
-export function sharedOfferOf(bash: BashAppInfo | null, me: string | undefined): SharedOffer {
-  if (!bash || bash.scope !== "personal") return { kind: "ready" }
-  return { kind: "personal-bash", mine: !!me && bash.installedBy === me }
-}
-
-export function offersPersonalAfter(
-  failure: { code: string } | null,
-  space: Space | undefined,
-): boolean {
-  return space === "shared" || failure?.code === "PERSONAL_APP"
 }

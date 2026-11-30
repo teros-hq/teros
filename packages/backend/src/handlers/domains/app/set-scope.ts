@@ -7,7 +7,7 @@
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
-import type { McaService } from '../../../services/mca-service'
+import { type McaService, TASKS_APP_REQUIRED } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
 
 interface SetScopeData {
@@ -41,6 +41,10 @@ export function createSetScopeHandler(
         // MUW-REQ-27: the name would collide with another member's private app
         // once shared. Nothing about that app is revealed — rename first.
         throw new HandlerError('NAME_COLLISION', 'Another app in this workspace already uses this name — rename it before sharing')
+      }
+      if (e instanceof Error && e.message === TASKS_APP_REQUIRED) {
+        // UTT-REQ-25: the Tasks app is shared with the whole workspace.
+        throw new HandlerError(TASKS_APP_REQUIRED, 'The Tasks app is part of every workspace and stays shared')
       }
       if (e instanceof Error && e.message === 'ACCESS_DENIED') {
         // MUW-REQ-11 / MUW-AC-5: only the app owner (installer) changes the scope.

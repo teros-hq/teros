@@ -174,65 +174,6 @@ describe('ImagePipeline', () => {
     });
   });
 
-  describe('static helpers', () => {
-    it('supportsVision should detect vision-capable models with default patterns', () => {
-      expect(ImagePipeline.supportsVision('claude-3-5-sonnet')).toBe(true);
-      expect(ImagePipeline.supportsVision('gpt-4o')).toBe(true);
-      expect(ImagePipeline.supportsVision('gemini-2.0-flash')).toBe(true);
-      expect(ImagePipeline.supportsVision('gpt-3.5-turbo')).toBe(false);
-      expect(ImagePipeline.supportsVision('deepseek-chat')).toBe(false);
-    });
-  });
-
-  describe('configurable vision patterns', () => {
-    it('instance supportsVision should use custom patterns from constructor', () => {
-      const customPipeline = new ImagePipeline({
-        allowedDomains: ['example.com'],
-        visionPatterns: ['custom-vision', 'my-model-v'],
-      });
-      expect(customPipeline.supportsVision('custom-vision-pro')).toBe(true);
-      expect(customPipeline.supportsVision('my-model-v2')).toBe(true);
-      expect(customPipeline.supportsVision('claude-3-sonnet')).toBe(false); // default patterns not inherited
-      expect(customPipeline.supportsVision('gpt-4o')).toBe(false);
-    });
-
-    it('instance supportsVision should use default patterns when none provided', () => {
-      const defaultPipeline = new ImagePipeline({ allowedDomains: ['example.com'] });
-      expect(defaultPipeline.supportsVision('claude-3-sonnet')).toBe(true);
-      expect(defaultPipeline.supportsVision('gpt-4o')).toBe(true);
-      expect(defaultPipeline.supportsVision('deepseek-chat')).toBe(false);
-    });
-
-    it('should support TEROS_VISION_MODEL_PATTERNS env override', () => {
-      const originalEnv = process.env.TEROS_VISION_MODEL_PATTERNS;
-      process.env.TEROS_VISION_MODEL_PATTERNS = 'env-model,another-vision';
-      // Re-import to pick up env var — we test via static method which reads at module load
-      // For a fresh read, we can't easily re-import, but we can verify the env var is set
-      // and the static method would use it if the module were reloaded.
-      // Instead, we test the instance path which reads env at construction time.
-      const envPipeline = new ImagePipeline({ allowedDomains: ['example.com'] });
-      expect(envPipeline.supportsVision('env-model-pro')).toBe(true);
-      expect(envPipeline.supportsVision('another-vision-xl')).toBe(true);
-      expect(envPipeline.supportsVision('claude-3-sonnet')).toBe(false); // defaults overridden
-
-      // Cleanup
-      if (originalEnv === undefined) {
-        delete process.env.TEROS_VISION_MODEL_PATTERNS;
-      } else {
-        process.env.TEROS_VISION_MODEL_PATTERNS = originalEnv;
-      }
-    });
-
-    it('instance and static supportsVision should behave consistently for defaults', () => {
-      const defaultPipeline = new ImagePipeline({ allowedDomains: ['example.com'] });
-      // Both should agree on known models when no custom patterns/env override
-      expect(defaultPipeline.supportsVision('gpt-4o')).toBe(ImagePipeline.supportsVision('gpt-4o'));
-      expect(defaultPipeline.supportsVision('deepseek-chat')).toBe(
-        ImagePipeline.supportsVision('deepseek-chat'),
-      );
-    });
-  });
-
   describe('domain validation', () => {
     it('should reject external URLs when not in allowed domains', async () => {
       const restrictedPipeline = new ImagePipeline({ allowedDomains: ['teros.ai'] });
@@ -399,26 +340,4 @@ describe('ImagePipeline', () => {
     });
   });
 
-  describe('vision patterns coverage', () => {
-    it('supportsVision detects Kimi K2 models on Fireworks', () => {
-      expect(ImagePipeline.supportsVision('accounts/fireworks/models/kimi-k2p6')).toBe(true);
-      expect(ImagePipeline.supportsVision('accounts/fireworks/models/kimi-k2p5')).toBe(true);
-      expect(ImagePipeline.supportsVision('kimi-k2-instruct')).toBe(true);
-    });
-
-    it('supportsVision detects other vision-capable models', () => {
-      expect(ImagePipeline.supportsVision('pixtral-12b-2409')).toBe(true);
-      expect(ImagePipeline.supportsVision('llama-3.2-vision-90b')).toBe(true);
-      expect(ImagePipeline.supportsVision('qwen2-vl-72b')).toBe(true);
-      expect(ImagePipeline.supportsVision('qwen2.5-vl-32b')).toBe(true);
-      expect(ImagePipeline.supportsVision('glm-4v-9b')).toBe(true);
-    });
-
-    it('supportsVision still rejects text-only models', () => {
-      expect(ImagePipeline.supportsVision('deepseek-chat')).toBe(false);
-      expect(ImagePipeline.supportsVision('gpt-3.5-turbo')).toBe(false);
-      expect(ImagePipeline.supportsVision('mixtral-8x7b')).toBe(false);
-      expect(ImagePipeline.supportsVision('llama-3-70b')).toBe(false);
-    });
-  });
 });

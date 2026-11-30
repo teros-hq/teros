@@ -11,15 +11,6 @@ export {
   type OpenWindowOptions,
   useWorkspaceStore,
 } from './workspaceStore';
-export {
-  type Board,
-  type BoardColumn,
-  type Project,
-  type Task,
-  getTasksByColumn,
-  PRIORITY_CONFIG,
-  useBoardStore,
-} from './boardStore';
 export { type Channel, type Message, useChatStore } from './chatStore';
 export { useConnectionStore } from './connectionStore';
 export { type PendingAudio, useAudioStore, getPendingAudio } from './audioStore';

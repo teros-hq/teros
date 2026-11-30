@@ -442,6 +442,7 @@ const categoryBadgesDark: Record<MCACategory, CategoryBadge> = {
   utility: { text: "#FBBF24", bg: "rgba(251,191,36,0.12)" },
   google: { text: "#5E6AD2", bg: "rgba(94,106,210,0.14)" },
   microsoft: { text: "#4A9EFF", bg: "rgba(74,158,255,0.14)" },
+  atlassian: { text: "#4C9AFF", bg: "rgba(76,154,255,0.14)" },
   other: { text: "#94A3B8", bg: "rgba(148,163,184,0.10)" },
 }
 
@@ -458,6 +459,7 @@ const categoryBadgesLight: Record<MCACategory, CategoryBadge> = {
   utility: { text: "#A16207", bg: "rgba(161,98,7,0.10)" },
   google: { text: "#4A56C0", bg: "rgba(94,106,210,0.12)" },
   microsoft: { text: "#1E6FD9", bg: "rgba(74,158,255,0.12)" },
+  atlassian: { text: "#0052CC", bg: "rgba(0,82,204,0.10)" },
   other: { text: "#64748B", bg: "rgba(100,116,139,0.10)" },
 }
 

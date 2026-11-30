@@ -10,6 +10,7 @@ Microsoft Outlook email management via Microsoft Graph API.
 - **Organization**: Mark read/unread, set importance, categorize, flag, move messages
 - **Attachments**: Download and store email attachments
 - **Rules**: List inbox rules
+- **Signature**: Get and set the mailbox signature
 - **Auto Markdown**: Automatically converts Markdown to styled HTML emails
 
 ## Setup
@@ -20,7 +21,7 @@ Microsoft Outlook email management via Microsoft Graph API.
 2. Click **New registration**
 3. Set name (e.g., "Teros Outlook Integration")
 4. Set **Supported account types** to "Accounts in any organizational directory and personal Microsoft accounts"
-5. Set **Redirect URI** to your callback URL (e.g., `https://your-domain/api/oauth/callback`)
+5. Set **Redirect URI** to `https://<your-backend>/auth/mca/callback` (e.g., `https://teros.example.com/auth/mca/callback`)
 6. Click **Register**
 
 ### 2. Configure API Permissions
@@ -87,3 +88,6 @@ Set the following system secrets for the MCA:
 | `get-attachment` | Get attachment content |
 | `store-attachment` | Download attachment to filesystem |
 | `list-rules` | List inbox rules |
+| `get-signature` | Get the mailbox signature |
+| `set-signature` | Set the mailbox signature |
+| `-health-check` | Verify credentials and Graph connectivity |

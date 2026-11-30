@@ -19,7 +19,7 @@
 # ─────────────────────────────────────────────────────────────────
 # Stage 1 — builder: bake @teros packages + bash's external deps
 # ─────────────────────────────────────────────────────────────────
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS builder
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS builder
 
 # Toolchain some native modules need to build (node-gyp etc.)
 RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
@@ -32,9 +32,9 @@ COPY packages/shared  /opt/teros-sdk/shared
 COPY packages/mca-sdk /opt/teros-sdk/mca-sdk
 
 RUN cd /opt/teros-sdk/shared && \
-    npm install --no-audit --no-fund && \
+    npm install --no-audit --no-fund --legacy-peer-deps && \
     npm run build && \
-    npm prune --omit=dev
+    npm prune --omit=dev --legacy-peer-deps
 
 # mca-sdk depends on @teros/shared (a workspace file: link that can't resolve
 # standalone) → strip it, install the rest, symlink to the built shared, build,
@@ -63,7 +63,7 @@ RUN cd /opt/mca-deps && npm install --omit=dev --no-audit --no-fund && \
 # ─────────────────────────────────────────────────────────────────
 # Stage 2 — runtime
 # ─────────────────────────────────────────────────────────────────
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -95,6 +95,8 @@ COPY --from=builder /opt/mca-deps  /opt/mca-deps
 COPY docker/mca-runtime/entrypoint.sh       /entrypoint-base.sh
 COPY docker/mca-runtime-bash/entrypoint.sh  /entrypoint.sh
 COPY docker/mca-runtime-bash/apt-wrapper.sh /usr/local/bin/apt-get
+COPY docker/mca-runtime-bash/apt-sync.sh    /usr/local/bin/teros-apt-sync
+COPY docker/mca-runtime-bash/bash-env.sh    /etc/teros/bash-env.sh
 # Persistence bootstrap shared with the workspace terminal host, whose
 # containers (teros-term-*) run this same image with term-host.sh as entry
 # point and host the workspace's tmux server (terminal sessions).
@@ -106,9 +108,12 @@ COPY docker/mca-runtime-bash/term-host.sh         /usr/local/bin/teros-term-host
 # → /app-data/home/.ssh: ssh resolves `~` via /etc/passwd, not $HOME).
 COPY docker/mca-runtime-bash/ssh_known_hosts /etc/ssh/ssh_known_hosts
 COPY docker/mca-runtime-bash/ssh_config      /etc/ssh/ssh_config.d/teros.conf
-RUN chmod +x /entrypoint.sh /entrypoint-base.sh /usr/local/bin/apt-get \
+RUN chmod +x /entrypoint.sh /entrypoint-base.sh /usr/local/bin/apt-get /usr/local/bin/teros-apt-sync \
       /usr/local/lib/teros/persist-bootstrap.sh /usr/local/bin/teros-term-host && \
-    ln -sf /usr/local/bin/apt-get /usr/local/bin/apt
+    ln -sf /usr/local/bin/apt-get /usr/local/bin/apt && \
+    sed -i '1i . /etc/teros/bash-env.sh' /etc/bash.bashrc
+
+ENV BASH_ENV=/etc/teros/bash-env.sh
 
 ENV MCA_TRANSPORT=http
 ENV MCA_HTTP_PORT=3000

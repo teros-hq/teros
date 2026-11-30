@@ -39,6 +39,7 @@ import {
 } from "../../components/ui/ds"
 import type { CatalogWindowProps } from "./definition"
 import { CAT_ORDER, CAT_ICONS, categoryLabel } from "./catalogCategories"
+import { requirementReason } from "../../components/setup/requirementText"
 
 interface CatalogMca {
   mcaId: string
@@ -55,6 +56,7 @@ interface CatalogMca {
     hidden: boolean
     role: "user" | "admin" | "super"
   }
+  setup?: { state: "missing"; reason: { code: string; params?: Record<string, string> } }
   i18n?: Record<
     string,
     {
@@ -487,6 +489,16 @@ function CatalogCard({
       <T step="sm" tone="text2" numberOfLines={2} style={{ marginTop: 4, flex: 1 }}>
         {trDescription}
       </T>
+      {mca.setup ? (
+        <View testID={`catalog-setup-${mca.mcaId}`} style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+          <Badge tone="a" dot sm pill>
+            {t("setup.catalog.needsSetup")}
+          </Badge>
+          <T step="12" tone="text3" numberOfLines={1} style={{ flex: 1 }}>
+            {requirementReason(t, mca.setup)}
+          </T>
+        </View>
+      ) : null}
       {availChips.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 8 }}>
           {availChips.map((b) => (

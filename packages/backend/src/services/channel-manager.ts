@@ -39,6 +39,8 @@ interface Workspace {
 
 import { InternalLLMService } from './internal-llm-service';
 import type { ProviderService } from './provider-service';
+import { findDefaultProvider, instanceEdition, providerOwnerFilter } from './instance-providers';
+import { collection } from '../db/helpers';
 import type { ListChannelsResult } from './interfaces/IChannelManager';
 
 import { createLogger } from '../lib/logger';
@@ -106,13 +108,15 @@ export class ChannelManager {
   }
 
   /**
-   * Create a new channel
+   * Create a new channel. A new channel is never the child of another
+   * (APO-REQ-3): `originChannelId` is only read on channels created before.
+   * @spec APO-REQ-3
    */
   async createChannel(
     userId: UserId,
     agentId: AgentId,
     metadata: Partial<ChannelMetadata> = {},
-    options?: { workspaceId?: string; headless?: boolean; originChannelId?: string },
+    options?: { workspaceId?: string; headless?: boolean },
   ): Promise<Channel> {
     const channelId = this.createChannelId();
     const now = new Date().toISOString();
@@ -163,7 +167,6 @@ export class ChannelManager {
       updatedAt: now,
       lastMessageAt: now,
       ...(options?.headless && { headless: true }),
-      ...(options?.originChannelId && { originChannelId: options.originChannelId }),
     };
 
     await this.channels.insertOne(channel as any);
@@ -526,8 +529,15 @@ export class ChannelManager {
     let modelString: string | undefined;
     let modelName: string | undefined;
     let providerName: string | undefined;
-    
-    if (agent.selectedModelId) {
+    const strayPin =
+      !instanceEdition.isCloud() &&
+      !!agent.selectedProviderId &&
+      !(await collection(this.db, COLLECTIONS.userProviders).findOne({
+        providerId: agent.selectedProviderId,
+        ...(await providerOwnerFilter(this.db, agent.ownerId ?? "")),
+      }));
+
+    if (agent.selectedModelId && !strayPin) {
       // Explicit model selected — resolve from global models collection
       const model = await this.models.findOne({ modelId: agent.selectedModelId } as any);
       if (model) {
@@ -556,9 +566,7 @@ export class ChannelManager {
         // System Default = the user's default provider (2-level model,
         // 2026-10-21). No silent fallback to "first by priority": if there is
         // no default the display stays empty, mirroring the runtime resolver.
-        const defaultProvider = await this.db.collection('user_providers').findOne(
-          { userId, isDefault: true, status: 'active' },
-        );
+        const defaultProvider = await findDefaultProvider<any>(this.db, userId);
 
         if (defaultProvider) {
           providerName = defaultProvider.displayName;
@@ -807,22 +815,11 @@ export class ChannelManager {
   /**
    * Rename a channel.
    *
-   * A channel linked to a board task (task.channelId) CANNOT be renamed:
-   * its title is the task's title by invariant — rename the task instead
-   * (BoardService.updateTask syncs the linked channel). Enforced here so
-   * every rename path is covered: MCA tool, WS handler, autoname.
+   * The block on channels linked to a board task went with the board
+   * (UTT-REQ-1: nothing reads the old `tasks` collection; the tree does not
+   * keep a task's title and its conversation's title in step).
    */
   async renameChannel(channelId: ChannelId, name: string): Promise<void> {
-    // Block task-linked channels — the task owns the title. Strict: any task
-    // (active or archived) holding the channelId link blocks the rename, so the
-    // "task title = conversation title" invariant can never drift.
-    const linkedTask = await this.db.collection('tasks').findOne({ channelId });
-    if (linkedTask) {
-      throw new Error(
-        `This conversation is linked to the task "${linkedTask.title || linkedTask.taskId}" — rename the task, not the conversation`,
-      );
-    }
-
     const now = new Date().toISOString();
     await this.channels.updateOne({ channelId } as any, {
       $set: {
@@ -883,7 +880,7 @@ export class ChannelManager {
 
     try {
       // Use InternalLLMService (configurable model)
-      const generatedName = await this.internalLLM.generateChannelName(messageContext);
+      const generatedName = await this.internalLLM.forUser(channel.userId).generateChannelName(messageContext);
 
       if (!generatedName) {
         return null;
@@ -1414,18 +1411,6 @@ export class ChannelManager {
             `workspace-scoped resources (apps, files, etc.) in the new workspace.`,
         );
       }
-    }
-
-    // Check if there is a board task linked to this channel (tasks live in
-    // `tasks`; `board_tasks` never existed, so this warning could never fire — MOD-1)
-    const tasks = this.db.collection('tasks');
-    const linkedTask = await tasks.findOne({ channelId });
-    if (linkedTask) {
-      warnings.push(
-        `This conversation is linked to board task "${linkedTask.title || linkedTask.taskId}". ` +
-          `The task remains in its original board. Consider unlinking it if the task ` +
-          `should follow the conversation to the new workspace.`,
-      );
     }
 
     // Update the channel's workspaceId

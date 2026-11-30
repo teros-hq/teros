@@ -279,8 +279,13 @@ class UiEnricher {
     return out
   }
 
-  /** Enrich one device's windows. Unknown ids resolve to null and are omitted. */
-  async enrich(windows: Record<string, UiWindow>): Promise<Record<string, UiEnrichedWindow>> {
+  /**
+   * Enrich one device's windows. Unknown ids resolve to null and are omitted.
+   * A board window's project is a project node of the device's workspace
+   * (UTT-REQ-1). Scope: { workspaceId, nodeId } on todo_nodes.
+   * @spec UTT-REQ-1
+   */
+  async enrich(workspaceId: string, windows: Record<string, UiWindow>): Promise<Record<string, UiEnrichedWindow>> {
     const channelIds = new Set<string>()
     const agentIds = new Set<string>()
     const projectIds = new Set<string>()
@@ -317,15 +322,15 @@ class UiEnricher {
           .toArray()
         return new Map(docs.map((d) => [d.agentId, d.name ?? null]))
       }),
-      this.resolve("project", [...projectIds], async (ids) => {
-        const docs = await collection<{ projectId: string; name?: string }>(
+      this.resolve(`project:${workspaceId}`, [...projectIds], async (ids) => {
+        const docs = await collection<{ nodeId: string; text: string }>(
           this.db,
-          COLLECTIONS.projects,
+          COLLECTIONS.todoNodes,
         )
-          .find({ projectId: { $in: ids } })
-          .project({ projectId: 1, name: 1 })
+          .find({ workspaceId, nodeId: { $in: ids }, kind: "project" })
+          .project({ nodeId: 1, text: 1 })
           .toArray()
-        return new Map(docs.map((d) => [d.projectId, d.name ?? null]))
+        return new Map(docs.map((d) => [d.nodeId, d.text]))
       }),
     ])
 
@@ -603,7 +608,7 @@ export function register(router: WsRouter, deps: UiDomainDeps): void {
       ...(entry.userAgent !== undefined ? { userAgent: entry.userAgent } : {}),
       desktops: entry.report.desktops,
       activeDesktopId: entry.report.activeDesktopId,
-      windows: await enricher.enrich(entry.report.windows),
+      windows: await enricher.enrich(entry.report.workspaceId, entry.report.windows),
       focusedWindowId: entry.report.focusedWindowId,
       windowTypes: entry.report.windowTypes,
       lastSeen: new Date(entry.lastSeen).toISOString(),

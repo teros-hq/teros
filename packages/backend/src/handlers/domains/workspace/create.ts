@@ -28,9 +28,6 @@ export function createCreateWorkspaceHandler(
       throw new HandlerError('MISSING_NAME', 'name is required')
     }
 
-    // Billing gate is enforced inside workspaceService.createWorkspace —
-    // no need to duplicate it here. UpgradeRequiredError propagates to the
-    // WS error handler which formats it for the client.
     const workspace = await workspaceService.createWorkspace(ctx.userId, {
       name: data.name,
       description: data.description,

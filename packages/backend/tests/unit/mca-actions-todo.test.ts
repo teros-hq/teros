@@ -28,6 +28,7 @@ import {
   MAX_IO_FILE_BYTES,
   NODE_STATES,
   STATE_TRANSITIONS,
+  allowedTransitionsOf,
   todoCapability,
 } from '../../src/mca-actions/todo';
 
@@ -504,13 +505,14 @@ describe('todo — add-log-entry', () => {
 // =============================================================================
 
 describe('todo — set-state', () => {
-  it('follows the human transition table of task-states §7 exactly (cancelled, Pablo 2026-10-30)', () => {
+  it('follows the human transition table of task-states §7 exactly (cancelled, Pablo 2026-10-30; review → blocked and back, APO-REQ-8)', () => {
     expect(STATE_TRANSITIONS).toEqual({
       planning: ['pending', 'cancelled'],
       pending: ['working', 'done', 'planning', 'cancelled'],
       working: ['review', 'blocked', 'pending', 'done', 'cancelled'],
-      blocked: ['working', 'planning', 'cancelled'],
-      review: ['done', 'working', 'cancelled'],
+      // A blocked task returns only to the state it was blocked from (allowedTransitionsOf).
+      blocked: ['working', 'review', 'planning', 'cancelled'],
+      review: ['done', 'working', 'blocked', 'cancelled'],
       done: ['working'],
       cancelled: ['pending'],
     });
@@ -519,14 +521,17 @@ describe('todo — set-state', () => {
   for (const from of NODE_STATES) {
     for (const to of NODE_STATES) {
       if (from === to) continue;
-      const allowed = STATE_TRANSITIONS[from].includes(to);
+      // A blocked task here was blocked while working (APO-REQ-8: it unblocks to working only).
+      const seeded = {
+        nodeId: 'n',
+        state: from,
+        completed: from === 'done',
+        blockedReason: from === 'blocked' ? 'why' : null,
+        blockedFrom: from === 'blocked' ? ('working' as const) : null,
+      };
+      const allowed = allowedTransitionsOf(seeded).includes(to);
       it(`${from} → ${to} is ${allowed ? 'allowed' : 'rejected'}`, async () => {
-        await seed({
-          nodeId: 'n',
-          state: from,
-          completed: from === 'done',
-          blockedReason: from === 'blocked' ? 'why' : null,
-        });
+        await seed(seeded);
         const body = { nodeId: 'n', state: to, ...(to === 'blocked' ? { reason: 'missing tax ID' } : {}) };
         if (!allowed) {
           const err = await failure('set-state', body);

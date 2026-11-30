@@ -7,9 +7,11 @@ import type { WsHandlerContext } from '@teros/shared'
 import { isValidWorkspaceColor, isValidWorkspaceIcon } from '@teros/shared'
 import type { Collection, Db } from 'mongodb'
 import { assertOwnProviders } from './provider-ownership'
+import { assertModelInCatalog, catalogOrProviderLookup } from './assert-model-in-catalog'
 import { canAccessAgent } from '../../../auth/workspace-access'
 import { broadcastAgentUpdated, buildAgentUpdatedPayload } from '../../../lib/agent-payload'
 import { toStoredAvatarValue } from '../../../lib/avatar-url'
+import type { McaService } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
 
 interface Agent {
@@ -29,6 +31,9 @@ interface Agent {
   appearance?: { color?: string; icon?: string }
   disabledSystemApps?: string[]
   enabledSystemApps?: string[]
+  /** CCR-REQ-1: a runner agent has no LLM core — its tasks are worked by a
+   * Claude Code session in the workspace's terminal host. */
+  runner?: 'claude-code'
   updatedAt?: string
 }
 
@@ -57,9 +62,20 @@ interface UpdateAgentData {
    */
   disabledSystemApps?: string[]
   enabledSystemApps?: string[]
+  /**
+   * CCR-REQ-1: mark/unmark this agent as a Claude Code runner. `'claude-code'`
+   * makes its To Do tasks be worked by a Claude Code session in the
+   * workspace's terminal host instead of a conversation turn; `null` clears
+   * it back to a normal LLM-backed agent.
+   */
+  runner?: 'claude-code' | null
 }
 
-export function createUpdateAgentHandler(db: Db, pubSubService?: PubSubService | null) {
+export function createUpdateAgentHandler(
+  db: Db,
+  pubSubService?: PubSubService | null,
+  mcaService?: Pick<McaService, 'ensureProvisionedApps'> | null,
+) {
   const agents: Collection<Agent> = db.collection('agents')
   const agentCores: Collection<AgentCore> = db.collection('agent_cores')
 
@@ -81,6 +97,7 @@ export function createUpdateAgentHandler(db: Db, pubSubService?: PubSubService |
       appearance,
       disabledSystemApps,
       enabledSystemApps,
+      runner,
     } = data
 
     if (!agentId) {
@@ -102,6 +119,13 @@ export function createUpdateAgentHandler(db: Db, pubSubService?: PubSubService |
     // GONE (2026-10-21): a pin is a single (provider, model) pair — the list is
     // neither an input nor an anchor of resolution anymore.
     await assertOwnProviders(db, ctx.userId, [selectedProviderId])
+
+    // A model absent from the catalog is a configuration error, not a guess.
+    await assertModelInCatalog(
+      catalogOrProviderLookup(db, selectedProviderId ?? existingAgent.selectedProviderId, ctx.userId),
+      selectedModelId,
+      existingAgent.selectedModelId,
+    )
 
     const updateFields: Partial<Agent> = {
       updatedAt: new Date().toISOString(),
@@ -152,7 +176,28 @@ export function createUpdateAgentHandler(db: Db, pubSubService?: PubSubService |
       if (enabledSystemApps !== undefined) updateFields.enabledSystemApps = enabledSystemApps
     }
 
-    await agents.updateOne({ agentId }, { $set: updateFields })
+    // CCR-REQ-1: the runner flag. A single accepted value today
+    // ('claude-code'); anything else is a typo, never a silent no-op.
+    const unsetFields: Record<string, ''> = {}
+    if (runner !== undefined) {
+      if (runner === null) {
+        unsetFields.runner = ''
+      } else if (runner === 'claude-code') {
+        updateFields.runner = 'claude-code'
+      } else {
+        throw new HandlerError(
+          'INVALID_REQUEST',
+          `Unsupported runner: ${String(runner)}. Accepted values: 'claude-code' or null.`,
+        )
+      }
+    }
+
+    await agents.updateOne(
+      { agentId },
+      Object.keys(unsetFields).length
+        ? { $set: updateFields, $unset: unsetFields }
+        : { $set: updateFields },
+    )
 
     const updatedAgent = await agents.findOne({ agentId })
     if (!updatedAgent) {
@@ -160,6 +205,14 @@ export function createUpdateAgentHandler(db: Db, pubSubService?: PubSubService |
     }
 
     console.log(`[agent.update] Updated agent: ${agentId} for user ${ctx.userId}`)
+
+    if (mcaService && (disabledSystemApps !== undefined || enabledSystemApps !== undefined)) {
+      await mcaService
+        .ensureProvisionedApps(agentId, updatedAgent.workspaceId ?? undefined)
+        .catch((err: unknown) =>
+          console.warn(`[agent.update] provisioning ${agentId} failed: ${String(err)}`),
+        )
+    }
 
     const core = await agentCores.findOne({ coreId: updatedAgent.coreId })
 

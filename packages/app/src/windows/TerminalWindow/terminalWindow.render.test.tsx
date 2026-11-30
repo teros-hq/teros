@@ -30,7 +30,6 @@ import { terminalWindowDefinition } from "./definition"
 import { SessionsList } from "./SessionsList"
 import type { TFunction } from "i18next"
 import { TerminalCornerPill } from "./TerminalCornerPill"
-import { TerminalSpaceCard } from "./TerminalSpaceCard"
 import {
   agentReason,
   terminalMenu,
@@ -39,7 +38,6 @@ import {
 } from "./terminalChrome"
 import { markFinished, useSessionMarks } from "./sessionStatus"
 import {
-  endsSessionFor,
   floatTerminalSession,
   showTerminalSession,
   type TerminalSession,
@@ -64,7 +62,6 @@ const session = (extra: Partial<TerminalSession>): TerminalSession => ({
   watchers: [],
   driver: { kind: "none", since: 0 },
   agentControl: false,
-  watchable: false,
   openedBy: "person",
   ...extra,
 })
@@ -188,9 +185,9 @@ const actions = () => ({
   end: vi.fn(),
 })
 const menuOf = (s: TerminalSession, a = actions(), extra: Record<string, unknown> = {}) =>
-  terminalMenu(s, toolbarOf(s, ME), t, a, { me: ME, mac: true, sideSpace: "personal", ...extra })
+  terminalMenu(s, toolbarOf(s, ME), t, a, { me: ME, mac: true, ...extra })
 const pillOf = (s: TerminalSession, now?: number) => {
-  const spies = { onToggleAgent: vi.fn(), onSpace: vi.fn(), onReason: vi.fn() }
+  const spies = { onToggleAgent: vi.fn(), onReason: vi.fn() }
   const state = toolbarOf(s, ME, "write", now)
   const view = ui(
     <TerminalCornerPill
@@ -204,20 +201,13 @@ const pillOf = (s: TerminalSession, now?: number) => {
     ...spies,
     view,
     pill: view.getByTestId("terminal-pill"),
-    space: view.getByTestId("terminal-space"),
     agent: view.getByTestId("terminal-agent"),
     toggle: view.getByTestId("terminal-agent-toggle"),
   }
 }
-const cardOf = (s: TerminalSession) => {
-  const spies = { onLetWatch: vi.fn(), onNewShared: vi.fn(), onClose: vi.fn() }
-  const view = ui(
-    <TerminalSpaceCard session={s} state={toolbarOf(s, ME)} me={ME} top={50} {...spies} />,
-  )
-  return { ...spies, view }
-}
 const entry = (s: TerminalSession, id: string, a = actions(), extra: Record<string, unknown> = {}) =>
   menuOf(s, a, extra).find((e) => e.id === id)
+const SPACE_WORDS = /personal|shared|watch|view only/i
 
 describe("the Terminal draws no bar; over the terminal there is only the corner pill", () => {
   it("[TW-AC-25] the window has no toolbar of its own: no such file, and the content imports none", () => {
@@ -228,14 +218,13 @@ describe("the Terminal draws no bar; over the terminal there is only the corner 
     expect(content).toMatch(/<TerminalCornerPill/)
   })
 
-  it("[TW-AC-25] the pill holds exactly two controls, the space and the Agent switch, in that order, and the switch is the Browser's", () => {
-    const { pill, toggle } = pillOf(session({}))
+  it("[TOM-AC-7] the pill holds only the Agent switch, and the switch is the Browser's", () => {
+    const { pill, toggle, view } = pillOf(session({}))
     const controls = Array.from(pill.querySelectorAll('[role="button"], [role="switch"]'))
-    expect(controls.map((el) => el.getAttribute("data-testid"))).toEqual([
-      "terminal-space",
-      "terminal-agent-toggle",
-    ])
+    expect(controls.map((el) => el.getAttribute("data-testid"))).toEqual(["terminal-agent-toggle"])
+    expect(view.queryByTestId("terminal-space")).toBeNull()
     expect(toggle.textContent).toBe("Agent off")
+    expect(pill.textContent).not.toMatch(SPACE_WORDS)
     const source = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "TerminalCornerPill.tsx"),
       "utf8",
@@ -256,61 +245,25 @@ describe("the Terminal draws no bar; over the terminal there is only the corner 
     expect(pill.getAttribute("data-quiet")).toBe("true")
   })
 
-  it("[TW-AC-25] at rest only a plain personal space and Agent off are dimmed; Agent on, Shared, watched and view only keep full strength", () => {
+  it("[TW-AC-25] at rest Agent off is dimmed; Agent on keeps full strength", () => {
     const strength = (s: TerminalSession) => {
       const p = pillOf(s)
-      const of = (el: HTMLElement) => Number((el.parentElement as HTMLElement).style.opacity || 1)
       const out = {
-        space: of(p.space),
         agent: Number(p.agent.style.opacity || 1),
         surface: Number(p.view.getByTestId("terminal-pill-surface").style.opacity || 1),
       }
       p.view.unmount()
       return out
     }
-    expect(strength(session({}))).toEqual({ space: 0.82, agent: 0.55, surface: 0.62 })
-    expect(strength(session({ agentControl: true }))).toMatchObject({ agent: 1, surface: 0.97 })
-    expect(strength(session({ space: "shared" })).space).toBe(1)
-    expect(strength(session({ watchable: true })).space).toBe(1)
-    expect(strength(session({ createdBy: "u_quinn", watchable: true })).space).toBe(1)
+    expect(strength(session({}))).toEqual({ agent: 0.55, surface: 0.62 })
+    expect(strength(session({ agentControl: true }))).toEqual({ agent: 1, surface: 0.97 })
   })
 
-  it("[TW-AC-25] the space chip opens the card; a personal terminal's card offers to let the workspace watch and a shared terminal, the others only explain", () => {
-    const p = pillOf(session({}))
-    fireEvent.click(p.space)
-    expect(p.onSpace).toHaveBeenCalledTimes(1)
-    p.view.unmount()
-    const mine = cardOf(session({}))
-    fireEvent.click(mine.view.getByTestId("terminal-space-card-watch"))
-    expect(mine.onLetWatch).toHaveBeenCalledTimes(1)
-    fireEvent.click(mine.view.getByTestId("terminal-space-card-shared"))
-    expect(mine.onNewShared).toHaveBeenCalledTimes(1)
-    mine.view.unmount()
-    const watched = cardOf(session({ watchable: true }))
-    expect(watched.view.getByTestId("terminal-space-card-watch").textContent).toContain(
-      "Stop letting them watch",
-    )
-    watched.view.unmount()
-    const shared = cardOf(
-      session({ space: "shared", watchers: [{ id: "u_quinn", kind: "human", name: "Quinn QA" }] }),
-    )
-    expect(shared.view.getByTestId("terminal-space-card-text").textContent).toContain("workspace")
-    expect(shared.view.getByTestId("terminal-space-card-here").textContent).toContain("Quinn")
-    expect(shared.view.queryByTestId("terminal-space-card-watch")).toBeNull()
-    expect(shared.view.queryByTestId("terminal-space-card-shared")).toBeNull()
-    shared.view.unmount()
-    const theirs = cardOf(session({ createdBy: "u_quinn", watchable: true }))
-    expect(theirs.view.getByTestId("terminal-space-card-text").textContent).toContain(
-      "cannot type",
-    )
-    expect(theirs.view.queryByTestId("terminal-space-card-watch")).toBeNull()
-  })
-
-  it("[TW-AC-25] a personal terminal with Agent off is quiet: no icon of its own, no marks, no ring", () => {
+  it("[TW-AC-25] a terminal with Agent off and nobody else in it is quiet: no icon of its own, no marks, no ring", () => {
     const mine = session({})
     const state = toolbarOf(mine, ME)
     expect(terminalTabIcon(mine, state, t)).toBeNull()
-    expect(terminalTabMarks(mine, state, ME, t)).toEqual([])
+    expect(terminalTabMarks(mine, ME, t)).toEqual([])
     expect(state.consent).toBe(false)
   })
 
@@ -322,7 +275,7 @@ describe("the Terminal draws no bar; over the terminal there is only the corner 
     expect(state.consent).toBe(true)
   })
 
-  it("[TW-AC-25] while an agent types the icon is that agent's face, pulsing, and the tooltip names it", () => {
+  it("[TOM-AC-24] while an agent types the tab shows the plain agent icon, pulsing, never a face; the tooltip names it", () => {
     const typing = session({
       agentControl: true,
       driver: {
@@ -334,15 +287,15 @@ describe("the Terminal draws no bar; over the terminal there is only the corner 
       },
     })
     expect(terminalTabIcon(typing, toolbarOf(typing, ME), t)).toEqual({
-      face: { id: "agent:ada", name: "Ada", imageUrl: "/a.png", agent: true },
+      icon: "robot",
+      tone: "accent",
       pulse: true,
       tooltip: "Ada is typing",
     })
   })
 
-  it("[TW-AC-25] a shared terminal is marked on its tab with the people in it besides me; alone, with the shared glyph", () => {
+  it("[TOM-AC-7] the tab counts the others in the terminal besides me, with no faces", () => {
     const busy = session({
-      space: "shared",
       watchers: [
         { id: ME, kind: "human", name: "Me" },
         { id: "u_quinn", kind: "human", name: "Quinn QA" },
@@ -350,66 +303,44 @@ describe("the Terminal draws no bar; over the terminal there is only the corner 
         "u_legacy",
       ],
     })
-    const [mark] = terminalTabMarks(busy, toolbarOf(busy, ME), ME, t)
-    expect(mark).toMatchObject({ id: "shared", icon: "users" })
-    expect(mark.faces?.map((f) => f.id)).toEqual(["u_quinn", "agent:ada", "u_legacy"])
+    const [mark] = terminalTabMarks(busy, ME, t)
+    expect(mark).toMatchObject({ id: "people", icon: "users" })
+    expect(mark.count).toBe(3)
+    expect(mark.faces).toBeUndefined()
     expect(mark.label).toContain("Quinn")
-    const alone = session({ space: "shared" })
-    expect(terminalTabMarks(alone, toolbarOf(alone, ME), ME, t)).toEqual([
-      { id: "shared", icon: "users", faces: [], label: "Shared" },
-    ])
+    expect(mark.label).not.toMatch(SPACE_WORDS)
   })
 
-  it("[TW-AC-25] a personal terminal others may watch carries an eye with how many are watching; one I only watch, an eye that says view only", () => {
-    const watched = session({
-      watchable: true,
-      watchers: [
-        { id: ME, kind: "human", name: "Me" },
-        { id: "u_quinn", kind: "human", name: "Quinn" },
-      ],
-    })
-    expect(terminalTabMarks(watched, toolbarOf(watched, ME), ME, t)).toMatchObject([
-      { id: "watched", icon: "eye", count: 1 },
+  it("[TOM-AC-7] no tab carries an eye, a view-only or a shared mark, whoever opened the terminal", () => {
+    for (const s of [
+      session({}),
+      session({ createdBy: "u_quinn" }),
+      session({ createdBy: "agent:app_1", openedBy: "agent", agentControl: true }),
     ])
-    const theirs = session({ createdBy: "u_quinn", watchable: true })
-    const [mark] = terminalTabMarks(theirs, toolbarOf(theirs, ME), ME, t)
-    expect(mark).toMatchObject({ id: "view-only", icon: "eye" })
-    expect(mark.label).toContain("not type")
+      expect(terminalTabMarks(s, ME, t)).toEqual([])
   })
 })
 
 describe("the Terminal's section of the window menus", () => {
-  it("[TW-AC-25] my personal terminal offers, in order: go to session, rename, the three new terminals, then End session apart; nothing the pill already offers", () => {
+  it("[TOM-AC-7] the menu offers, in order: Go to session, Rename, New terminal, New terminal to the side, then End session apart; nothing the pill offers", () => {
     const entries = menuOf(session({}))
-    expect(entries.map((e) => e.id)).toEqual([
-      "go-session",
-      "rename",
-      "new-personal",
-      "new-shared",
-      "new-side",
-      "end",
+    expect(entries.map((e) => e.id)).toEqual(["go-session", "rename", "new", "new-side", "end"])
+    expect(entries.map((e) => e.label)).toEqual([
+      "Go to session…",
+      "Rename",
+      "New terminal",
+      "New terminal to the side",
+      "End session",
     ])
     expect(entries.at(-1)).toMatchObject({ danger: true, separated: true, label: "End session" })
+    for (const e of entries) {
+      expect(e.trailing ?? "").not.toMatch(SPACE_WORDS)
+      expect(e.detail ?? "").not.toMatch(SPACE_WORDS)
+      expect(e.disabled).toBeFalsy()
+    }
     expect(entry(session({}), "go-session")?.shortcut).toBe("⌘⇧O")
     expect(menuOf(session({}), actions(), { mac: false })[0].shortcut).toBe("Ctrl+Shift+Alt+O")
-    for (const s of [session({ agentControl: true }), session({ watchable: true })])
-      expect(menuOf(s).filter((e) => e.id === "agent" || e.id === "watch")).toEqual([])
-  })
-
-  it("[TW-AC-25] the pill's chip says the space, and what is true of it", () => {
-    const said = (s: TerminalSession) => {
-      const p = pillOf(s)
-      const text = p.space.textContent
-      p.view.unmount()
-      return text
-    }
-    expect(said(session({}))).toBe("Personal")
-    expect(said(session({ space: "shared" }))).toBe("Shared")
-    expect(said(session({ watchable: true }))).toBe("Personal · others can watch")
-    expect(said(session({ createdBy: "u_quinn", watchable: true }))).toBe("Personal · view only")
-    expect(said(session({ createdBy: "agent:app_1", openedBy: "agent", space: "shared" }))).toBe(
-      "Shared · agent session",
-    )
+    expect(menuOf(session({ agentControl: true })).filter((e) => e.id === "agent")).toEqual([])
   })
 
   it("[TW-AC-25] each entry does its one thing", () => {
@@ -417,38 +348,40 @@ describe("the Terminal's section of the window menus", () => {
     const press = (id: string) => entry(session({}), id, a)?.onPress()
     press("go-session")
     press("rename")
-    press("new-personal")
-    press("new-shared")
+    press("new")
     press("new-side")
     press("end")
     expect(a.goToSession).toHaveBeenCalledTimes(1)
     expect(a.rename).toHaveBeenCalledTimes(1)
-    expect(a.openNew.mock.calls).toEqual([["personal"], ["shared"]])
+    expect(a.openNew).toHaveBeenCalledTimes(1)
     expect(a.openToSide).toHaveBeenCalledTimes(1)
     expect(a.end).toHaveBeenCalledTimes(1)
   })
 
-  it("[TW-AC-25] a terminal I only watch offers no rename, no watch and no End session", () => {
-    const theirs = session({ createdBy: "u_quinn", watchable: true })
-    expect(menuOf(theirs).map((e) => e.id)).toEqual([
-      "go-session",
-      "new-personal",
-      "new-shared",
-      "new-side",
+  it("[TOM-AC-5] a terminal another member opened, or an agent, offers me the same entries as my own", () => {
+    for (const s of [
+      session({ createdBy: "u_quinn" }),
+      session({ createdBy: "agent:app_1", openedBy: "agent", agentControl: true }),
     ])
+      expect(menuOf(s).map((e) => e.id)).toEqual(["go-session", "rename", "new", "new-side", "end"])
   })
 })
 
 describe("the quick switcher", () => {
   const rows = [
     session({ terminalId: "t_mine", title: "Shell 1" }),
-    session({ terminalId: "t_deploy", title: "Deploy", space: "shared" }),
-    session({ terminalId: "t_build", title: "Build and test", space: "shared" }),
+    session({
+      terminalId: "t_deploy",
+      title: "Deploy",
+      createdBy: "u_quinn",
+      watchers: [{ id: "u_quinn", kind: "human", name: "Quinn" }],
+    }),
+    session({ terminalId: "t_build", title: "Build and test", createdBy: "u_quinn" }),
   ]
   const list = (extra: Record<string, unknown> = {}) =>
     ui(
       <SessionsList
-        groups={sessionGroups(rows, ME, new Set())}
+        groups={sessionGroups(rows, new Set())}
         currentId="t_mine"
         me={ME}
         onPick={() => {}}
@@ -482,17 +415,20 @@ describe("the quick switcher", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("[TW-AC-25] Enter on a new-terminal row asks for that terminal; each session row carries the marks of its tab", () => {
+  it("[TOM-AC-7] one New terminal row, which Enter opens; each session row carries the marks of its tab", () => {
     const onNew = vi.fn()
-    const { getByTestId } = list({ onNew })
+    const { getByTestId, queryByTestId } = list({ onNew })
+    expect(getByTestId("terminal-sessions-new").textContent).toContain("New terminal")
+    expect(queryByTestId("terminal-sessions-new-shared")).toBeNull()
+    expect(getByTestId("terminal-sessions").textContent).not.toMatch(SPACE_WORDS)
     const search = getByTestId("terminal-sessions-search")
-    fireEvent.change(search, { target: { value: "new shared" } })
+    fireEvent.change(search, { target: { value: "new term" } })
     fireEvent.keyDown(search, { key: "Enter" })
-    expect(onNew).toHaveBeenCalledWith("shared")
+    expect(onNew).toHaveBeenCalledTimes(1)
     fireEvent.change(search, { target: { value: "" } })
     expect(
       getByTestId("terminal-sessions-row-t_deploy").querySelector(
-        '[data-testid="window-mark-shared"]',
+        '[data-testid="window-mark-people"]',
       ),
     ).toBeTruthy()
     expect(
@@ -501,21 +437,10 @@ describe("the quick switcher", () => {
   })
 })
 
-describe("a session leaving my list", () => {
-  it("[TW-AC-15] when I stop letting the workspace watch my session it stays in my list; for the others it goes", () => {
-    const mine = session({ terminalId: "t1", createdBy: ME })
-    const unshared = { reason: "unwatchable", session: null }
-    expect(endsSessionFor(unshared, mine, ME)).toBe(false)
-    expect(endsSessionFor(unshared, mine, "u_quinn")).toBe(true)
-    expect(endsSessionFor({ reason: "exit", session: null }, mine, ME)).toBe(true)
-    expect(endsSessionFor({ reason: "title", session: mine }, mine, ME)).toBe(false)
-  })
-})
-
 describe("the sessions list", () => {
   const sessions = [
     session({ terminalId: "t_mine", title: "Shell 1" }),
-    session({ terminalId: "t_shared_mine", title: "Deploy", watchable: true }),
+    session({ terminalId: "t_deploy", title: "Deploy" }),
     session({
       terminalId: "t_agent",
       title: "Build",
@@ -523,24 +448,40 @@ describe("the sessions list", () => {
       openedBy: "agent",
       agentControl: true,
     }),
-    session({ terminalId: "t_theirs", title: "Quinn's", createdBy: "u_quinn", watchable: true }),
+    session({ terminalId: "t_theirs", title: "Quinn's", createdBy: "u_quinn" }),
   ]
 
-  it("[TW-AC-4] groups my sessions, the agents' and the ones others let me watch, and marks those with a window", () => {
-    const groups = sessionGroups(sessions, ME, new Set(["t_mine"]))
+  it("[TOM-AC-7] two groups: the sessions people opened, mine and the others', then the ones agents opened; those with a window are marked", () => {
+    const groups = sessionGroups(sessions, new Set(["t_mine"]))
     expect(groups.map((g) => [g.key, g.rows.map((r) => r.session.terminalId)])).toEqual([
-      ["mine", ["t_mine", "t_shared_mine"]],
+      ["people", ["t_mine", "t_deploy", "t_theirs"]],
       ["agents", ["t_agent"]],
-      ["watching", ["t_theirs"]],
     ])
-    expect(groups[0].rows.map((r) => r.open)).toEqual([true, false])
+    expect(groups[0].rows.map((r) => r.open)).toEqual([true, false, false])
   })
 
-  it("[TW-AC-4] picking a row asks for that session; the current one is marked", () => {
+  it("[TOM-AC-7] the two groups are headed by who opened them, with no space in their words", () => {
+    const { getByTestId } = ui(
+      <SessionsList
+        groups={sessionGroups(sessions, new Set())}
+        currentId={null}
+        me={ME}
+        onPick={() => {}}
+        onNew={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    const text = getByTestId("terminal-sessions").textContent ?? ""
+    expect(text).toContain("Opened by people")
+    expect(text).toContain("Opened by agents")
+    expect(text).not.toMatch(SPACE_WORDS)
+  })
+
+  it("[TOM-AC-7] picking a row asks for that session; the current one is marked", () => {
     const onPick = vi.fn()
     const { getByTestId } = ui(
       <SessionsList
-        groups={sessionGroups(sessions, ME, new Set(["t_mine"]))}
+        groups={sessionGroups(sessions, new Set(["t_mine"]))}
         currentId="t_mine"
         onPick={onPick}
         onNew={() => {}}
@@ -568,7 +509,7 @@ describe("the sessions list", () => {
     ]
     const { getByTestId } = ui(
       <SessionsList
-        groups={sessionGroups(rows, ME, new Set())}
+        groups={sessionGroups(rows, new Set())}
         currentId={null}
         me={ME}
         onPick={() => {}}
@@ -610,13 +551,11 @@ describe("the toolbar", () => {
     expect(toolbarOf(session({}), ME)).toMatchObject({
       consent: false,
       canToggle: true,
-      space: "personal",
-      mine: true,
-      viewOnly: false,
+      canManage: true,
     })
   })
 
-  it("[TW-AC-9] an agent's session shows Agent on, and is view-only while the agent types", () => {
+  it("[TW-AC-9] an agent's session shows Agent on, and says which agent types", () => {
     const s = session({
       createdBy: "agent:app_1",
       openedBy: "agent",
@@ -626,19 +565,16 @@ describe("the toolbar", () => {
     expect(toolbarOf(s, ME)).toMatchObject({
       consent: true,
       canToggle: true,
-      space: "shared",
-      agentOpened: true,
-      viewOnly: true,
       typist: { kind: "agent", name: "Rex" },
     })
   })
 
-  it("[TW-AC-12] in a personal session someone lets me watch, I never switch the flag", () => {
-    const theirs = session({ createdBy: "u_quinn", watchable: true })
-    expect(toolbarOf(theirs, ME).canToggle).toBe(false)
+  it("[TOM-AC-6] in a session another member opened I switch Agent while nobody else types", () => {
+    const theirs = session({ createdBy: "u_quinn" })
+    expect(toolbarOf(theirs, ME)).toMatchObject({ canToggle: true, canManage: true })
     expect(
       toolbarOf({ ...theirs, driver: { kind: "human", id: ME, since: 1 } }, ME).canToggle,
-    ).toBe(false)
+    ).toBe(true)
   })
 
   it("[TW-AC-9] the pill's switch says the state and one click sends the opposite value; its tooltip carries the shortcut while it is on", () => {
@@ -655,40 +591,33 @@ describe("the toolbar", () => {
     expect(on.onToggleAgent).toHaveBeenLastCalledWith(false)
   })
 
-  it("[TW-AC-15] a session the workspace may watch is marked at all times; a personal one says Personal and nothing else", () => {
-    const watched = session({ watchable: true })
-    expect(terminalTabMarks(watched, toolbarOf(watched, ME), ME, t).map((m) => m.id)).toEqual([
-      "watched",
-    ])
-    const said = pillOf(watched)
-    expect(said.space.textContent).toContain("others can watch")
-    said.view.unmount()
-    expect(pillOf(session({})).space.textContent).toBe("Personal")
-  })
-
-  it("[TW-AC-12] someone who may not switch the flag gets a disabled switch that says why, on hover and on a press", () => {
-    const theirs = pillOf(session({ createdBy: "u_quinn", watchable: true }))
-    expect(theirs.toggle.getAttribute("aria-disabled")).toBe("true")
-    expect(theirs.agent.getAttribute("title")).toBe("Only its person switches Agent here")
-    fireEvent.click(theirs.toggle)
-    expect(theirs.onToggleAgent).not.toHaveBeenCalled()
-    fireEvent.click(theirs.agent)
-    expect(theirs.onReason).toHaveBeenCalledWith("Only its person switches Agent here")
-  })
-
-  it("[TW-AC-12] in a shared terminal a colleague who typed within the minute keeps the switch: it is disabled and names them", () => {
+  it("[TOM-AC-6] a colleague who typed within the minute keeps the switch: it is disabled and names them, on hover and on a press; a minute later it is free", () => {
     const NOW = 1_800_000_000_000
-    const shared = session({
-      space: "shared",
+    const busy = session({
+      createdBy: ME,
       driver: { kind: "human", id: "u_quinn", name: "Quinn QA", since: NOW - 5 * 60_000 },
       lastInput: { kind: "human", id: "u_quinn", at: NOW - 10_000 },
     })
-    const busy = pillOf(shared, NOW)
-    expect(busy.toggle.getAttribute("aria-disabled")).toBe("true")
-    expect(busy.agent.getAttribute("title")).toBe("Quinn typed here in the last minute")
-    busy.view.unmount()
-    const free = pillOf(shared, NOW + 61_000)
+    const held = pillOf(busy, NOW)
+    expect(held.toggle.getAttribute("aria-disabled")).toBe("true")
+    expect(held.agent.getAttribute("title")).toBe("Quinn typed here in the last minute")
+    fireEvent.click(held.toggle)
+    expect(held.onToggleAgent).not.toHaveBeenCalled()
+    fireEvent.click(held.agent)
+    expect(held.onReason).toHaveBeenCalledWith("Quinn typed here in the last minute")
+    held.view.unmount()
+    const free = pillOf(busy, NOW + 61_000)
     expect(free.toggle.getAttribute("aria-disabled")).not.toBe("true")
     expect(free.agent.getAttribute("title")).toContain("Agent off")
+  })
+
+  it("[TOM-AC-6] a colleague who typed within the minute keeps the switch even after I take the keyboard", () => {
+    const NOW = 1_800_000_000_000
+    const s = session({
+      driver: { kind: "human", id: ME, since: NOW - 1_000 },
+      watchers: [{ id: "u_quinn", kind: "human", name: "Quinn", typingAt: NOW - 5_000 }],
+    })
+    expect(toolbarOf(s, ME, "write", NOW).canToggle).toBe(false)
+    expect(toolbarOf(s, ME, "write", NOW + 61_000).canToggle).toBe(true)
   })
 })

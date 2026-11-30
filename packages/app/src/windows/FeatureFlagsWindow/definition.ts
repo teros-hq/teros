@@ -20,6 +20,7 @@ export type FeatureFlagsWindowProps = {
 
 export const featureFlagsWindowDefinition: WindowTypeDefinition<FeatureFlagsWindowProps> = {
   type: "feature-flags",
+  edition: "cloud",
   audience: "admin",
   displayName: "Feature Flags",
   icon: Flag,

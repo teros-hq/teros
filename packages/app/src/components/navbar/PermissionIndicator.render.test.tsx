@@ -21,7 +21,7 @@ vi.mock("../../services/terosClientSingleton", () => ({
 vi.mock("../needsYou/useTerminalNeeds", () => ({ useTerminalNeeds: () => [] }))
 // Terminal notices are not the subject here (and their card pulls modules jsdom
 // cannot parse).
-vi.mock("../needsYou/TerminalNeedCard", () => ({ TerminalNeedCard: () => null }))
+vi.mock("../needsYou/TerminalNeedRow", () => ({ TerminalNeedRow: () => null }))
 // The mca barrel registers every renderer (Flow-typed deps jsdom cannot parse).
 // The registry's own fallback for an unregistered mcaId is the default renderer
 // — the same `withPermissionSupport`-wrapped card the chat draws.

@@ -8,7 +8,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import type { WsHandlerContext } from '@teros/shared'
+import { isCloudEdition, type WsHandlerContext } from '@teros/shared'
 import type { WorkspaceService } from '../../../services/workspace-service'
 import type { UserService } from '../../../auth/user-service'
 import type { WorkspaceMember } from '../../../types/database'
@@ -124,6 +124,7 @@ export function createGetWorkspaceHandler(
         settings: workspace.settings,
         appearance: workspace.appearance,
         role,
+        ...(isCloudEdition() ? {} : { type: workspace.type }),
         status: workspace.status,
         createdAt: workspace.createdAt,
         updatedAt: workspace.updatedAt,

@@ -9,7 +9,7 @@
  *
  * Groups (Pablo, 30-oct — confirmed):
  * - ambient:     always on, no toggle (messaging, conversations, guide, …)
- * - toggleable:  default ON, user can disable (memory, tasks, boards, …)
+ * - toggleable:  default ON, user can disable (memory, tasks, …)
  * - power:       default OFF, explicit activation (terminal, filesystem, …)
  *
  * The power group lives INSIDE System capabilities (not third-party apps):
@@ -21,6 +21,8 @@
  * mca.teros.core, datetime→Context rename.
  */
 
+import type { EditionAvailability } from '../edition';
+
 /** Capability group kinds, in UI display order. */
 export type SystemCapabilityGroup = 'ambient' | 'toggleable' | 'power';
 
@@ -30,6 +32,7 @@ export interface SystemCapabilityDef {
   /** All MCAs backing this capability. */
   mcaIds: string[];
   group: SystemCapabilityGroup;
+  edition?: EditionAvailability;
 }
 
 /**
@@ -45,12 +48,11 @@ export const SYSTEM_CAPABILITIES: Record<string, SystemCapabilityDef> = {
   guide: { id: 'guide', mcaIds: ['mca.teros.guide'], group: 'ambient' },
   'file-processor': { id: 'file-processor', mcaIds: ['mca.teros.file-processor'], group: 'ambient' },
   datetime: { id: 'datetime', mcaIds: ['mca.teros.datetime'], group: 'ambient' },
-  feedback: { id: 'feedback', mcaIds: ['mca.teros.feedback'], group: 'ambient' },
+  feedback: { id: 'feedback', mcaIds: ['mca.teros.feedback'], group: 'ambient', edition: 'cloud' },
 
   // ── Toggleable (default ON, user can disable) ───────────────────────────
   memory: { id: 'memory', mcaIds: ['mca.teros.memory'], group: 'toggleable' },
   tasks: { id: 'tasks', mcaIds: ['mca.teros.todo-list'], group: 'toggleable' },
-  boards: { id: 'boards', mcaIds: ['mca.teros.board-manager', 'mca.teros.board-runner'], group: 'toggleable' },
   automate: { id: 'automate', mcaIds: ['mca.teros.automate'], group: 'toggleable' },
   workflows: { id: 'workflows', mcaIds: ['mca.teros.workflows'], group: 'toggleable' },
 

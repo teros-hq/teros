@@ -1,16 +1,13 @@
 /**
- * Unit tests for ChannelManager.renameChannel — task-linked channel block.
+ * Unit tests for ChannelManager.renameChannel.
  *
- * A channel linked to a board task (task.channelId) cannot be renamed:
- * the task owns the title (invariant: task title = linked conversation
- * title). Renames of unlinked channels keep working.
+ * The block on channels linked to a board task went with the board
+ * (UTT-REQ-1): the old `tasks` collection is not read.
  *
  * Coverage:
- *   1. Unlinked channel → rename succeeds (metadata.name updated).
- *   2. Task-linked channel → rename REJECTED with a clear error that
- *      includes the task title.
- *   3. Task-linked channel (archived task) → still rejected (strict block).
- *   4. Missing channel → no-op (updateOne on a missing doc does not throw).
+ *   1. Channel → rename succeeds (metadata.name updated), whatever the old
+ *      `tasks` collection holds.
+ *   2. Missing channel → no-op (updateOne on a missing doc does not throw).
  *
  * Uses a mock Db with in-memory storage — no real MongoDB needed.
  */
@@ -89,7 +86,7 @@ function makeManager(collections: Record<string, ReturnType<typeof createMockCol
 
 // ─── Tests ─────────────────────────────────────────────────────────────────────
 
-describe('ChannelManager.renameChannel — task-linked block', () => {
+describe('ChannelManager.renameChannel', () => {
   let channels: ReturnType<typeof createMockCollection>;
   let tasks: ReturnType<typeof createMockCollection>;
 
@@ -109,48 +106,15 @@ describe('ChannelManager.renameChannel — task-linked block', () => {
     expect(doc.updatedAt).toBeString();
   });
 
-  test('rejects renaming a task-linked channel with the task title in the error', async () => {
+  test('[UTT-AC-1] renames a channel an old board task points at, without reading the old tasks collection', async () => {
     channels.store.set('ch_task', { channelId: 'ch_task', metadata: { name: 'Task conv' } } as any);
     tasks.store.set('task_1', { taskId: 'task_1', channelId: 'ch_task', title: 'Fix the login bug' } as any);
 
     const { manager } = makeManager({ channels, tasks });
+    await manager.renameChannel('ch_task', 'Another name');
 
-    let error: Error | undefined;
-    try {
-      await manager.renameChannel('ch_task', 'Another name');
-    } catch (e) {
-      error = e as Error;
-    }
-
-    expect(error).toBeDefined();
-    expect(error!.message).toContain('Fix the login bug');
-    expect(error!.message).toContain('rename the task');
-
-    // The channel must NOT have been renamed
-    const doc = channels.store.get('ch_task') as any;
-    expect(doc.metadata.name).toBe('Task conv');
-  });
-
-  test('rejects even when the linked task is archived (strict block)', async () => {
-    channels.store.set('ch_arch', { channelId: 'ch_arch', metadata: { name: 'Archived task conv' } } as any);
-    tasks.store.set('task_2', {
-      taskId: 'task_2',
-      channelId: 'ch_arch',
-      title: 'Old archived task',
-      archived: true,
-    } as any);
-
-    const { manager } = makeManager({ channels, tasks });
-
-    let error: Error | undefined;
-    try {
-      await manager.renameChannel('ch_arch', 'Another name');
-    } catch (e) {
-      error = e as Error;
-    }
-
-    expect(error).toBeDefined();
-    expect(error!.message).toContain('Old archived task');
+    expect((channels.store.get('ch_task') as any).metadata.name).toBe('Another name');
+    expect(tasks.findOne).not.toHaveBeenCalled();
   });
 
   test('rename of a missing channel is a no-op (no throw)', async () => {

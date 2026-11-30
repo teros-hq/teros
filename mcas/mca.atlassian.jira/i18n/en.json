@@ -1,0 +1,899 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Internal health check tool. Verifies the Atlassian token, lists the accessible Jira sites and calls GET /myself. Reports AUTH_REQUIRED, AUTH_INVALID, NO_SITES or OK."
+    },
+    "create-issue": {
+      "name": "create-issue",
+      "description": "Create an issue (POST /rest/api/3/issue). `fields` must contain at least project ({\"key\":\"PROJ\"} or {\"id\":\"10000\"}), issuetype ({\"id\":\"10001\"} or {\"name\":\"Task\"}) and summary, plus whatever the project's create screen requires. Never invent customfield_* ids or value shapes: read them from get-create-meta-fields (create) or get-edit-meta (edit) first, or list-fields. description/environment: plain string (converted to ADF) or an ADF document object. Assignee/reporter use {\"accountId\":\"...\"} (get accountIds with search-users or find-assignable-users). Parent/epic link: {\"parent\":{\"key\":\"PROJ-1\"}}. Field-level validation errors come back verbatim as `errors` ({field: message}); fix those fields and retry. Creates a visible record and may notify people. Returns {id, key, self}.",
+      "params": {
+        "fields": "Issue fields, e.g. {\"project\":{\"key\":\"PROJ\"},\"issuetype\":{\"name\":\"Task\"},\"summary\":\"Fix login\",\"description\":\"Steps...\",\"labels\":[\"backend\"]}",
+        "update": "Optional update operations on create, e.g. {\"issuelinks\":[{\"add\":{\"type\":{\"name\":\"Blocks\"},\"outwardIssue\":{\"key\":\"PROJ-2\"}}}]}",
+        "updateHistory": "Add the issue to the user's \"recently viewed\" list",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-issue": {
+      "name": "get-issue",
+      "description": "Get one issue (GET /rest/api/3/issue/{issueIdOrKey}). By default returns ALL navigable fields, which is large: pass `fields` (e.g. [\"summary\",\"status\",\"assignee\",\"labels\"]). Rich-text fields (description, comments) come back as ADF documents. Use expand [\"changelog\"] for history inline, [\"renderedFields\"] for HTML. Custom fields appear as customfield_NNNNN — get their names with list-fields. Returns 404 when the issue does not exist OR you cannot see it.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "fields": "Fields to return, e.g. [\"summary\",\"status\",\"assignee\"]. Also \"*all\", \"*navigable\" (default), \"-description\" to exclude. Request only what you need — full issues are large.",
+        "expand": "Optional expansions (renderedFields, names, schema, transitions, editmeta, changelog, versionedRepresentations)",
+        "properties": "Issue property keys to return",
+        "fieldsByKeys": "Treat `fields` entries as field keys instead of ids",
+        "updateHistory": "Add the issue to the \"recently viewed\" list",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-issue": {
+      "name": "update-issue",
+      "description": "Edit an issue (PUT /rest/api/3/issue/{issueIdOrKey}). `fields` REPLACES a field value; `update` applies operations (add/remove/set/edit) so list-like fields (labels, components, fixVersions, comment, issuelinks) can be appended to or trimmed without resending them. Do not put the same field in both. Send ONLY what changes. Never invent customfield_* ids or value shapes: read them from get-create-meta-fields (create) or get-edit-meta (edit) first, or list-fields. description/environment/comment bodies: plain string (converted to ADF) or ADF object. To change status use do-transition, to change assignee prefer assign-issue. Field-level errors come back verbatim as `errors` ({field: message}). Jira answers 204 with no body: this tool returns {success:true,status:204} (or the issue when returnIssue=true).",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "fields": "Fields to REPLACE, e.g. {\"summary\":\"New title\",\"labels\":[\"a\",\"b\"]} (labels here replaces the whole list)",
+        "update": "Operations per field, e.g. {\"labels\":[{\"add\":\"urgent\"},{\"remove\":\"old\"}],\"comment\":[{\"add\":{\"body\":\"Done\"}}]}",
+        "notifyUsers": "Send notifications to watchers (default true)",
+        "overrideScreenSecurity": "Skip screen security (admin only)",
+        "overrideEditableFlag": "Skip the editable flag (admin only)",
+        "returnIssue": "Return the updated issue instead of an empty confirmation",
+        "expand": "Expansions for the returned issue (requires returnIssue)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-issue": {
+      "name": "delete-issue",
+      "description": "Delete an issue (DELETE /rest/api/3/issue/{issueIdOrKey}). IRREVERSIBLE: the issue, its comments, worklogs and attachments are gone, there is no trash or restore. `deleteSubtasks` is REQUIRED and explicit: true deletes the subtasks too; false makes Jira refuse (400) when the issue has subtasks. Jira answers 204 with no body: returns {success:true,status:204}.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "deleteSubtasks": "REQUIRED. true = also delete subtasks; false = fail if the issue has subtasks",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "bulk-create-issues": {
+      "name": "bulk-create-issues",
+      "description": "Create up to 50 issues in one call (POST /rest/api/3/issue/bulk). Each entry has the same shape as create-issue: {fields:{...}, update?:{...}}. Never invent customfield_* ids or value shapes: read them from get-create-meta-fields (create) or get-edit-meta (edit) first, or list-fields. Partial success is possible: Jira returns {issues:[created...], errors:[{status, elementErrors:{errorMessages, errors}, failedElementNumber}...]}. The result is returned intact and a `warning` is added when `errors` is non-empty — check it before assuming all were created. Creates visible records.",
+      "params": {
+        "issueUpdates": "Up to 50 entries: [{\"fields\":{\"project\":{\"key\":\"PROJ\"},\"issuetype\":{\"name\":\"Task\"},\"summary\":\"One\"}}, ...]",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "bulk-fetch-issues": {
+      "name": "bulk-fetch-issues",
+      "description": "Fetch up to 100 issues by id or key in one call (POST /rest/api/3/issue/bulkfetch). Returns {issues, issueErrors}: ids that could not be fetched are reported in issueErrors, not thrown. Pass `fields` to keep the payload small.",
+      "params": {
+        "issueIdsOrKeys": "Up to 100 issue ids or keys",
+        "fields": "Fields to return, e.g. [\"summary\",\"status\",\"assignee\"]. Also \"*all\", \"*navigable\" (default), \"-description\" to exclude. Request only what you need — full issues are large.",
+        "expand": "Optional expansions (names, schema, changelog, renderedFields…)",
+        "properties": "Issue property keys to return",
+        "fieldsByKeys": "Treat `fields` entries as field keys instead of ids",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "assign-issue": {
+      "name": "assign-issue",
+      "description": "Assign an issue (PUT /rest/api/3/issue/{issueIdOrKey}/assignee). Provide EXACTLY ONE of: `accountId` (a real accountId from search-users / find-assignable-users; \"-1\" = the project's default assignee) or `unassign: true`. Returns {success:true,status:204}. Fails (400) if the user is not assignable in that project — check with find-assignable-users first. Notifies the new assignee.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "accountId": "Atlassian accountId of the new assignee, or \"-1\" for the project default assignee",
+        "unassign": "true = remove the assignee",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-transitions": {
+      "name": "get-transitions",
+      "description": "List the transitions the current user can apply to an issue right now (GET /rest/api/3/issue/{issueIdOrKey}/transitions). Transition ids are WORKFLOW-SPECIFIC and differ per project/issue type/current status: always call this before do-transition and use the returned `id`, never a guessed id or a status name. Use expand \"transitions.fields\" to see fields a transition requires (e.g. resolution).",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "expand": "e.g. \"transitions.fields\" to include the fields shown on each transition screen",
+        "transitionId": "Return only this transition",
+        "includeUnavailableTransitions": "Also list transitions whose conditions are currently not met",
+        "sortByOpsBarAndStatus": "Sort like the Jira UI",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "do-transition": {
+      "name": "do-transition",
+      "description": "Move an issue through its workflow (POST /rest/api/3/issue/{issueIdOrKey}/transitions). `transitionId` MUST come from get-transitions for this same issue (numeric string) — transition ids are workflow-specific and a status NAME is rejected here. Required transition-screen fields (e.g. resolution for \"Done\") go in `fields`; a comment can go in `update.comment`. Returns {success:true,status:204}. A 400 means required fields are missing — the error lists them under `errors`.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "transitionId": "Numeric transition id from get-transitions (NOT a status name)",
+        "fields": "Fields on the transition screen, e.g. {\"resolution\":{\"name\":\"Done\"}}",
+        "update": "Operations, e.g. {\"comment\":[{\"add\":{\"body\":\"Closing\"}}]}",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-edit-meta": {
+      "name": "get-edit-meta",
+      "description": "Field schemas for EDITING an issue (GET /rest/api/3/issue/{issueIdOrKey}/editmeta): for each editable field its name, required flag, schema type, allowedValues and supported operations. Use this before update-issue to learn real field ids (customfield_*) and value shapes instead of guessing.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "overrideScreenSecurity": "Skip screen security (admin only)",
+        "overrideEditableFlag": "Skip the editable flag (admin only)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-create-meta-issue-types": {
+      "name": "get-create-meta-issue-types",
+      "description": "Issue types you can create in a project (GET /rest/api/3/issue/createmeta/{projectIdOrKey}/issuetypes). This is the v3 replacement of the deprecated GET /issue/createmeta: step 1 of 2 — pick an issue type id here, then call get-create-meta-fields for its field schema. Offset-paginated.",
+      "params": {
+        "projectIdOrKey": "Project key or id",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-create-meta-fields": {
+      "name": "get-create-meta-fields",
+      "description": "Field schemas for CREATING an issue of one type in one project (GET /rest/api/3/issue/createmeta/{projectIdOrKey}/issuetypes/{issueTypeId}): per field id, name, required, schema, allowedValues, defaultValue. This is what stops invented customfield_* ids — call it before create-issue. Step 2 of 2 after get-create-meta-issue-types. Offset-paginated.",
+      "params": {
+        "projectIdOrKey": "Project key or id",
+        "issueTypeId": "Issue type id from get-create-meta-issue-types",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-issue-changelog": {
+      "name": "get-issue-changelog",
+      "description": "Change history of an issue (GET /rest/api/3/issue/{issueIdOrKey}/changelog), oldest first: who changed which field from what to what. Offset-paginated (startAt/maxResults).",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-watchers": {
+      "name": "list-watchers",
+      "description": "List who watches an issue (GET /rest/api/3/issue/{issueIdOrKey}/watchers): {watchCount, isWatching, watchers:[users]}. The watcher list is only visible with the \"Manage watchers\" permission (otherwise just the count/isWatching).",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "add-watcher": {
+      "name": "add-watcher",
+      "description": "Add a watcher to an issue (POST /rest/api/3/issue/{issueIdOrKey}/watchers). Jira takes a BARE JSON STRING body (the accountId in quotes, not an object) — this tool builds it. Adding someone else needs the \"Manage watchers\" permission. Returns {success:true,status:204}.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "accountId": "accountId of the user to add as watcher",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "remove-watcher": {
+      "name": "remove-watcher",
+      "description": "Remove a watcher from an issue (DELETE /rest/api/3/issue/{issueIdOrKey}/watchers). The user goes in the QUERY STRING (accountId), not in a body. Removing someone else needs the \"Manage watchers\" permission. Returns {success:true,status:204}.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "accountId": "accountId of the watcher to remove",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-worklogs": {
+      "name": "list-worklogs",
+      "description": "List the worklogs of an issue (GET /rest/api/3/issue/{issueIdOrKey}/worklog). Comments are ADF. Offset-paginated; startedAfter/startedBefore are epoch milliseconds. Requires time tracking to be enabled on the site.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "startedAfter": "Only worklogs started after this time (epoch ms)",
+        "startedBefore": "Only worklogs started before this time (epoch ms)",
+        "expand": "\"properties\" to include worklog properties",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "add-worklog": {
+      "name": "add-worklog",
+      "description": "Log work on an issue (POST /rest/api/3/issue/{issueIdOrKey}/worklog). Time spent: `timeSpent` (\"3h 20m\", Jira duration syntax) OR `timeSpentSeconds` (integer). Comment: plain string (converted to ADF) or ADF object. Also reduces the remaining estimate unless adjustEstimate says otherwise. Not idempotent: calling twice logs the time twice. Returns the worklog (with its id for update-worklog / delete-worklog).",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "timeSpent": "Duration in Jira syntax, e.g. \"1d 2h 30m\"",
+        "timeSpentSeconds": "Duration in seconds",
+        "started": "Start time, format yyyy-MM-dd'T'HH:mm:ss.SSSZ, e.g. \"2026-11-19T09:00:00.000+0000\". Default: now.",
+        "comment": "Worklog comment. Plain string (converted to an ADF document: blank-line separated paragraphs, single newlines = line breaks, NO Markdown) OR an ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} sent verbatim (mentions, lists, code blocks).",
+        "visibility": "Restrict visibility, e.g. {\"type\":\"group\",\"identifier\":\"<groupId>\"} or {\"type\":\"role\",\"value\":\"Administrators\"}",
+        "notifyUsers": "Notify watchers (default true)",
+        "adjustEstimate": "How to adjust the remaining estimate: auto (default, reduce by time spent), new (needs newEstimate), leave, manual",
+        "newEstimate": "New remaining estimate (required when adjustEstimate = \"new\")",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-worklog": {
+      "name": "update-worklog",
+      "description": "Update a worklog (PUT /rest/api/3/issue/{issueIdOrKey}/worklog/{id}). Send only the fields that change. Time spent: `timeSpent` (\"3h 20m\", Jira duration syntax) OR `timeSpentSeconds` (integer). Comment: plain string (converted to ADF) or ADF object. Returns the updated worklog.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "id": "Worklog id from list-worklogs",
+        "timeSpent": "Duration in Jira syntax, e.g. \"1d 2h 30m\"",
+        "timeSpentSeconds": "Duration in seconds",
+        "started": "Start time, format yyyy-MM-dd'T'HH:mm:ss.SSSZ, e.g. \"2026-11-19T09:00:00.000+0000\". Default: now.",
+        "comment": "Worklog comment. Plain string (converted to an ADF document: blank-line separated paragraphs, single newlines = line breaks, NO Markdown) OR an ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} sent verbatim (mentions, lists, code blocks).",
+        "visibility": "Restrict visibility, e.g. {\"type\":\"group\",\"identifier\":\"<groupId>\"} or {\"type\":\"role\",\"value\":\"Administrators\"}",
+        "notifyUsers": "Notify watchers (default true)",
+        "adjustEstimate": "How to adjust the remaining estimate: auto (default, reduce by time spent), new (needs newEstimate), leave, manual",
+        "newEstimate": "New remaining estimate (required when adjustEstimate = \"new\")",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-worklog": {
+      "name": "delete-worklog",
+      "description": "Delete a worklog (DELETE /rest/api/3/issue/{issueIdOrKey}/worklog/{id}). IRREVERSIBLE: the logged time is removed (the remaining estimate is adjusted per adjustEstimate). Returns {success:true,status:204}.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "id": "Worklog id from list-worklogs",
+        "notifyUsers": "Notify watchers (default true)",
+        "adjustEstimate": "How to adjust the remaining estimate: auto (default, reduce by time spent), new (needs newEstimate), leave, manual",
+        "newEstimate": "New remaining estimate (adjustEstimate = \"new\")",
+        "increaseBy": "Amount to increase the remaining estimate by (adjustEstimate = \"manual\")",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "search-issues": {
+      "name": "search-issues",
+      "description": "Search issues with JQL (POST /rest/api/3/search/jql — the current search endpoint; the old /search is removed). Valid examples: `project = PROJ AND status = \"In Progress\" ORDER BY updated DESC` · `assignee = currentUser() AND resolution = Unresolved AND updatedDate >= -7d ORDER BY priority DESC`. Quote values with spaces (\"In Progress\"), use ORDER BY only at the end, and prefer accountId / currentUser() over names. The search endpoint rejects UNBOUNDED queries (no restriction at all, e.g. an empty or ORDER BY-only JQL) — always add a project, assignee, date or similar restriction. Invalid JQL fails with Jira's own message verbatim (e.g. \"Field 'foo' does not exist or you do not have permission to view it.\"); use validate-jql to check a query without running it. PAGINATION IS TOKEN-BASED: the response has `issues`, `isLast` and (when more exist) `nextPageToken`; pass it back as `nextPageToken` with the SAME jql to get the next page. There is NO total and no startAt — this tool does not invent one and never loops by itself (use count-issues for an approximate count). By default only issue ids are returned: pass `fields` (e.g. [\"summary\",\"status\",\"assignee\"]) to get content.",
+      "params": {
+        "jql": "JQL query, e.g. project = PROJ AND status = \"In Progress\" ORDER BY updated DESC",
+        "nextPageToken": "Token from the previous response (same jql) to fetch the next page",
+        "maxResults": "Page size (server default 50, capped by Jira)",
+        "fields": "Fields to return, e.g. [\"summary\",\"status\",\"assignee\"]. Also \"*all\", \"*navigable\" (default), \"-description\" to exclude. Request only what you need — full issues are large.",
+        "expand": "Optional expansions (names, schema, changelog, renderedFields…)",
+        "properties": "Issue property keys to return",
+        "fieldsByKeys": "Treat `fields` entries as field keys instead of ids",
+        "reconcileIssues": "Issue ids to reconcile for read-after-write consistency (right after a create/update)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "count-issues": {
+      "name": "count-issues",
+      "description": "APPROXIMATE number of issues matching a JQL (POST /rest/api/3/search/approximate-count) → {count}. Jira documents it as approximate; do not present it as exact. Valid examples: `project = PROJ AND status = \"In Progress\" ORDER BY updated DESC` · `assignee = currentUser() AND resolution = Unresolved AND updatedDate >= -7d ORDER BY priority DESC`. Quote values with spaces (\"In Progress\"), use ORDER BY only at the end, and prefer accountId / currentUser() over names. The search endpoint rejects UNBOUNDED queries (no restriction at all, e.g. an empty or ORDER BY-only JQL) — always add a project, assignee, date or similar restriction.",
+      "params": {
+        "jql": "JQL to count, e.g. project = PROJ AND resolution = Unresolved",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "validate-jql": {
+      "name": "validate-jql",
+      "description": "Parse and validate one or more JQL queries WITHOUT running them (POST /rest/api/3/jql/parse). Returns per query either the parsed structure or `errors` with Jira's syntax messages verbatim. validation: \"strict\" (default, all errors), \"warn\", \"none\". Example valid query: `project = PROJ AND status = \"In Progress\" ORDER BY updated DESC`.",
+      "params": {
+        "queries": "JQL queries to validate",
+        "validation": "Validation mode (default strict)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-projects": {
+      "name": "list-projects",
+      "description": "List/search projects visible to the user (GET /rest/api/3/project/search). Offset-paginated ({values, startAt, maxResults, total, isLast}). Filter by `query` (matches key or name), `keys`, `typeKey`, `status`. `action` limits to projects where the user can \"view\", \"browse\", \"edit\" or \"create\" issues.",
+      "params": {
+        "query": "Substring of the project key or name",
+        "keys": "Only these project keys",
+        "typeKey": "software, service_desk or business",
+        "status": "live, archived, deleted",
+        "action": "Only projects where the user has this permission",
+        "orderBy": "category, key, name, owner, issueCount, lastIssueUpdatedTime… (prefix - for descending)",
+        "expand": "description, projectKeys, lead, issueTypes, url, insight",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-project": {
+      "name": "get-project",
+      "description": "Get one project (GET /rest/api/3/project/{projectIdOrKey}): id, key, name, lead, project type, style (classic vs team-managed), issueTypes. Use expand \"issueTypes,lead,description\".",
+      "params": {
+        "projectIdOrKey": "Project key (e.g. \"PROJ\") or numeric id",
+        "expand": "description, issueTypes, lead, projectKeys, issueTypeHierarchy",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-project-issue-types": {
+      "name": "get-project-issue-types",
+      "description": "Issue types available in a project (GET /rest/api/3/issuetype/project?projectId=). Takes the numeric project ID (get it from get-project / list-projects). To know which types you can CREATE and their fields use get-create-meta-issue-types + get-create-meta-fields (the v3 replacement of the deprecated /issue/createmeta).",
+      "params": {
+        "projectId": "Numeric project id",
+        "level": "Hierarchy level filter: -1 subtask, 0 base, 1 epic",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-project-statuses": {
+      "name": "get-project-statuses",
+      "description": "Statuses of a project grouped by issue type (GET /rest/api/3/project/{projectIdOrKey}/statuses): [{id, name, statuses:[{id,name,statusCategory}]}]. Not paginated. Statuses are NOT transitions — use get-transitions to move an issue.",
+      "params": {
+        "projectIdOrKey": "Project key (e.g. \"PROJ\") or numeric id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-project-roles": {
+      "name": "list-project-roles",
+      "description": "Roles defined in a project (GET /rest/api/3/project/{projectIdOrKey}/role): a map {roleName: roleUrl}. The numeric role id is the last segment of the URL; pass it to get-project-role for the members.",
+      "params": {
+        "projectIdOrKey": "Project key (e.g. \"PROJ\") or numeric id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-project-role": {
+      "name": "get-project-role",
+      "description": "Members (actors: users and groups) of one project role (GET /rest/api/3/project/{projectIdOrKey}/role/{id}).",
+      "params": {
+        "projectIdOrKey": "Project key (e.g. \"PROJ\") or numeric id",
+        "id": "Role id (from list-project-roles)",
+        "excludeInactiveUsers": "Skip inactive users",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-project-versions": {
+      "name": "list-project-versions",
+      "description": "List the versions (releases) of a project (GET /rest/api/3/project/{projectIdOrKey}/version). Offset-paginated ({values, total, isLast}); filter with `query` and `status` (released, unreleased, archived).",
+      "params": {
+        "projectIdOrKey": "Project key (e.g. \"PROJ\") or numeric id",
+        "query": "Substring of name or description",
+        "status": "Comma-separated: released, unreleased, archived",
+        "orderBy": "name, releaseDate, sequence, startDate, description (prefix - for descending)",
+        "expand": "issuesstatus, operations",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-version": {
+      "name": "get-version",
+      "description": "Get one version (GET /rest/api/3/version/{id}).",
+      "params": {
+        "id": "Version id",
+        "expand": "operations, issuesstatus",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-version": {
+      "name": "create-version",
+      "description": "Create a version in a project (POST /rest/api/3/version). Needs the project numeric `projectId` (from get-project) and a unique `name`. Requires the project-admin scope manage:jira-project and the \"Administer Projects\" permission.",
+      "params": {
+        "projectId": "Numeric project id",
+        "name": "Version name (unique in the project)",
+        "description": "Description",
+        "startDate": "Start date yyyy-MM-dd",
+        "releaseDate": "Release date yyyy-MM-dd",
+        "released": "Mark as released",
+        "archived": "Mark as archived",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-version": {
+      "name": "update-version",
+      "description": "Update a version (PUT /rest/api/3/version/{id}): rename, set dates, release (released=true) or archive. Send only the fields that change. `moveUnfixedIssuesTo` (version id) is applied when releasing: unresolved issues move to that version.",
+      "params": {
+        "id": "Version id",
+        "name": "Version name (unique in the project)",
+        "description": "Description",
+        "startDate": "Start date yyyy-MM-dd",
+        "releaseDate": "Release date yyyy-MM-dd",
+        "released": "Mark as released",
+        "archived": "Mark as archived",
+        "moveUnfixedIssuesTo": "Version id that receives unresolved issues when releasing",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-version": {
+      "name": "delete-version",
+      "description": "Delete a version (POST /rest/api/3/version/{id}/removeAndSwap — the non-deprecated delete). IRREVERSIBLE. Issues that use the version are re-pointed: `moveFixIssuesTo` receives issues whose Fix Version was this one, `moveAffectedIssuesTo` those whose Affects Version was this one; omit a target to simply remove the version from those issues. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Version id to delete",
+        "moveFixIssuesTo": "Version id to move Fix-Version issues to (omit = remove)",
+        "moveAffectedIssuesTo": "Version id to move Affects-Version issues to (omit = remove)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-project-components": {
+      "name": "list-project-components",
+      "description": "List the components of a project (GET /rest/api/3/project/{projectIdOrKey}/component). Offset-paginated ({values, total, isLast}); `query` filters by name.",
+      "params": {
+        "projectIdOrKey": "Project key (e.g. \"PROJ\") or numeric id",
+        "query": "Substring of the component name",
+        "orderBy": "name, description, issueCount, lead (prefix - for descending)",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-component": {
+      "name": "get-component",
+      "description": "Get one component (GET /rest/api/3/component/{id}).",
+      "params": {
+        "id": "Component id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-component": {
+      "name": "create-component",
+      "description": "Create a component (POST /rest/api/3/component). `project` is the project KEY (string). Optional lead (accountId) and default assignee rule. Requires manage:jira-project and the \"Administer Projects\" permission.",
+      "params": {
+        "project": "Project key, e.g. \"PROJ\"",
+        "name": "Component name (unique in the project)",
+        "description": "Description",
+        "leadAccountId": "accountId of the component lead",
+        "assigneeType": "Default assignee rule for issues in this component",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-component": {
+      "name": "update-component",
+      "description": "Update a component (PUT /rest/api/3/component/{id}). Send only the fields that change.",
+      "params": {
+        "id": "Component id",
+        "name": "New name",
+        "description": "New description",
+        "leadAccountId": "accountId of the new lead",
+        "assigneeType": "Default assignee rule for issues in this component",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-component": {
+      "name": "delete-component",
+      "description": "Delete a component (DELETE /rest/api/3/component/{id}). IRREVERSIBLE. Issues in the component are moved to `moveIssuesTo` (another component id) or, when omitted, simply lose the component. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Component id to delete",
+        "moveIssuesTo": "Component id that receives the issues (omit = issues lose the component)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-myself": {
+      "name": "get-myself",
+      "description": "The connected Atlassian user in Jira (GET /rest/api/3/myself): accountId, displayName, timeZone, locale, active. Call this to learn your own accountId (needed for \"assignee = currentUser()\"-style actions, assign-issue, watchers). Atlassian privacy (GDPR) hides email addresses by default: a user's emailAddress is usually ABSENT from responses and email lookups return nothing even for existing users.",
+      "params": {
+        "expand": "groups, applicationRoles",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-user": {
+      "name": "get-user",
+      "description": "Get a user by accountId (GET /rest/api/3/user?accountId=). ONLY accountId is supported — usernames and user keys were removed from Jira Cloud, and there is NO lookup by email address. Atlassian privacy (GDPR) hides email addresses by default: a user's emailAddress is usually ABSENT from responses and email lookups return nothing even for existing users. To find someone by name use search-users.",
+      "params": {
+        "accountId": "Atlassian accountId (e.g. \"5b10ac8d82e05b22cc7d4ef5\")",
+        "expand": "groups, applicationRoles",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "search-users": {
+      "name": "search-users",
+      "description": "Find users by display name (GET /rest/api/3/user/search?query=). Matches the display name; it matches email addresses ONLY where the user made their email visible, which by default (GDPR privacy) is almost never. Therefore searching by email can return an EMPTY list for a user that exists — this tool fails explicitly in that case instead of reporting \"no such user\". Returns accountIds to use with assign-issue, add-watcher, etc. Offset-paginated (array, no total).",
+      "params": {
+        "query": "Display-name fragment, e.g. \"maria\"",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "bulk-get-users": {
+      "name": "bulk-get-users",
+      "description": "Get several users by accountId in one call (GET /rest/api/3/user/bulk?accountId=…&accountId=…). Up to 200 accountIds; offset-paginated ({values, isLast}).",
+      "params": {
+        "accountIds": "accountIds to fetch",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "find-assignable-users": {
+      "name": "find-assignable-users",
+      "description": "Users who CAN be assigned in a project or to an issue (GET /rest/api/3/user/assignable/search). Provide `project` (key) or `issueKey`. Use it before assign-issue to avoid \"user is not assignable\" errors. `query` filters by display name.",
+      "params": {
+        "project": "Project key",
+        "issueKey": "Issue key (alternative to project)",
+        "query": "Display-name fragment",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "find-groups": {
+      "name": "find-groups",
+      "description": "Find groups by name fragment (GET /rest/api/3/groups/picker): {groups:[{name, groupId, html}], total}. Use `groupId` (stable) rather than the name (groups can be renamed) in later calls.",
+      "params": {
+        "query": "Group-name fragment",
+        "exclude": "groupIds to exclude",
+        "caseInsensitive": "Case-insensitive match",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "bulk-get-groups": {
+      "name": "bulk-get-groups",
+      "description": "Get groups by id or name (GET /rest/api/3/group/bulk). Offset-paginated ({values, isLast}); with no filter lists all groups.",
+      "params": {
+        "groupIds": "Group ids",
+        "groupNames": "Group names",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-group-members": {
+      "name": "get-group-members",
+      "description": "List the members of a group (GET /rest/api/3/group/member). Provide `groupId` (preferred) or `groupName`. Offset-paginated ({values, isLast}). Needs the \"Browse users and groups\" permission and the OAuth scope manage:jira-configuration (the only scope Atlassian accepts for this endpoint) — a 403/401 here usually means that scope was not granted on reconnect. Atlassian privacy (GDPR) hides email addresses by default: a user's emailAddress is usually ABSENT from responses and email lookups return nothing even for existing users.",
+      "params": {
+        "groupId": "Group id (from find-groups)",
+        "groupName": "Group name (alternative to groupId)",
+        "includeInactiveUsers": "Include inactive users (default false)",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-boards": {
+      "name": "list-boards",
+      "description": "List Jira Software boards (GET /rest/agile/1.0/board). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Offset-paginated ({values, startAt, maxResults, isLast}). Filter by type (scrum, kanban, simple), name, or projectKeyOrId.",
+      "params": {
+        "type": "scrum, kanban or simple (comma-separated allowed)",
+        "name": "Board-name fragment",
+        "projectKeyOrId": "Only boards that include this project",
+        "orderBy": "Sort order",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-board": {
+      "name": "get-board",
+      "description": "Get one board (GET /rest/agile/1.0/board/{boardId}): name, type, location (project). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects.",
+      "params": {
+        "boardId": "Board id (from list-boards)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-board-configuration": {
+      "name": "get-board-configuration",
+      "description": "Board configuration (GET /rest/agile/1.0/board/{boardId}/configuration): columns with their statuses, the board filter, estimation field and ranking field. This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects.",
+      "params": {
+        "boardId": "Board id (from list-boards)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-sprints": {
+      "name": "list-sprints",
+      "description": "List the sprints of a board (GET /rest/agile/1.0/board/{boardId}/sprint). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Offset-paginated. Boards that do not support sprints (kanban) answer 400. Filter by state: future, active, closed (comma-separated).",
+      "params": {
+        "boardId": "Board id (from list-boards)",
+        "state": "future, active, closed (comma-separated), e.g. \"active,future\"",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-sprint": {
+      "name": "get-sprint",
+      "description": "Get one sprint (GET /rest/agile/1.0/sprint/{sprintId}): name, state (future/active/closed), dates, goal, originBoardId. This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects.",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-sprint": {
+      "name": "create-sprint",
+      "description": "Create a sprint in state \"future\" (POST /rest/agile/1.0/sprint). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. `originBoardId` is the board that owns it. Start it later with start-sprint.",
+      "params": {
+        "name": "Sprint name",
+        "originBoardId": "Board id (scrum board)",
+        "startDate": "ISO 8601 date-time, e.g. \"2026-11-23T09:00:00.000+01:00\"",
+        "endDate": "ISO 8601 date-time",
+        "goal": "Sprint goal",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-sprint": {
+      "name": "update-sprint",
+      "description": "Partially update a sprint (POST /rest/agile/1.0/sprint/{sprintId} — fields not sent are left unchanged). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Changes name, goal, startDate, endDate; it does NOT change the state — use start-sprint / close-sprint. A closed sprint only accepts name and goal changes.",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "name": "New name",
+        "startDate": "ISO 8601 date-time, e.g. \"2026-11-23T09:00:00.000+01:00\"",
+        "endDate": "ISO 8601 date-time",
+        "goal": "Sprint goal",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "start-sprint": {
+      "name": "start-sprint",
+      "description": "Start a sprint: state future → active (POST /rest/agile/1.0/sprint/{sprintId}). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. The sprint must be in state \"future\" and needs both startDate and endDate (pass them here). Only one sprint per board can be active.",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "startDate": "ISO 8601 date-time, e.g. \"2026-11-23T09:00:00.000+01:00\"",
+        "endDate": "ISO 8601 date-time",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "close-sprint": {
+      "name": "close-sprint",
+      "description": "Complete a sprint: state active → closed (POST /rest/agile/1.0/sprint/{sprintId}). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. IRREVERSIBLE: a closed sprint cannot be reopened and only its name/goal stay editable; completeDate is set to now. The REST call takes no destination for unfinished issues — move them first with move-issues-to-sprint or move-issues-to-backlog if you do not want them to stay in the closed sprint.",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-sprint": {
+      "name": "delete-sprint",
+      "description": "Delete a sprint (DELETE /rest/agile/1.0/sprint/{sprintId}). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. IRREVERSIBLE. Jira may refuse (for example for an active sprint); its error is returned verbatim. Returns {success:true,status:204}.",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-sprint-issues": {
+      "name": "get-sprint-issues",
+      "description": "Issues in a sprint, ordered by rank (GET /rest/software/1.0/sprint/{sprintId}/issue). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Uses /rest/software/1.0, the token-paginated successor of the deprecated /rest/agile/1.0 issue lists (same gateway host, still the Jira Software namespace, not REST v3). TOKEN pagination: pass the response's nextPageToken back; no total, no auto-loop. Pass `fields` to keep it small. Includes Software fields (sprint, epic, flagged).",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "nextPageToken": "Token from the previous response to fetch the next page",
+        "maxResults": "Page size",
+        "jql": "Extra JQL filter applied on top of the scope, e.g. assignee = currentUser()",
+        "validateQuery": "Fail on invalid JQL (default true)",
+        "fields": "Fields to return, e.g. [\"summary\",\"status\",\"assignee\",\"sprint\"]",
+        "expand": "Expansions, e.g. \"names,schema\"",
+        "reconcileIssues": "Issue ids to reconcile for read-after-write consistency",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-board-issues": {
+      "name": "get-board-issues",
+      "description": "All issues on a board (GET /rest/software/1.0/board/{boardId}/issue): everything the board filter matches, ordered by rank. This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Uses /rest/software/1.0, the token-paginated successor of the deprecated /rest/agile/1.0 issue lists (same gateway host, still the Jira Software namespace, not REST v3). TOKEN pagination (nextPageToken), no total, no auto-loop.",
+      "params": {
+        "boardId": "Board id (from list-boards)",
+        "nextPageToken": "Token from the previous response to fetch the next page",
+        "maxResults": "Page size",
+        "jql": "Extra JQL filter applied on top of the scope, e.g. assignee = currentUser()",
+        "validateQuery": "Fail on invalid JQL (default true)",
+        "fields": "Fields to return, e.g. [\"summary\",\"status\",\"assignee\",\"sprint\"]",
+        "expand": "Expansions, e.g. \"names,schema\"",
+        "reconcileIssues": "Issue ids to reconcile for read-after-write consistency",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-backlog-issues": {
+      "name": "get-backlog-issues",
+      "description": "Backlog issues of a board — not in an active/future sprint (GET /rest/software/1.0/board/{boardId}/backlog). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Uses /rest/software/1.0, the token-paginated successor of the deprecated /rest/agile/1.0 issue lists (same gateway host, still the Jira Software namespace, not REST v3). TOKEN pagination (nextPageToken), no total, no auto-loop.",
+      "params": {
+        "boardId": "Board id (from list-boards)",
+        "nextPageToken": "Token from the previous response to fetch the next page",
+        "maxResults": "Page size",
+        "jql": "Extra JQL filter applied on top of the scope, e.g. assignee = currentUser()",
+        "validateQuery": "Fail on invalid JQL (default true)",
+        "fields": "Fields to return, e.g. [\"summary\",\"status\",\"assignee\",\"sprint\"]",
+        "expand": "Expansions, e.g. \"names,schema\"",
+        "reconcileIssues": "Issue ids to reconcile for read-after-write consistency",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "move-issues-to-sprint": {
+      "name": "move-issues-to-sprint",
+      "description": "Move issues into a sprint (POST /rest/agile/1.0/sprint/{sprintId}/issue). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Up to 50 issues (keys or ids). Optionally rank them with rankBeforeIssue OR rankAfterIssue (an issue already in the sprint). Moving to a closed sprint is rejected by Jira. Returns {success:true,status:204}.",
+      "params": {
+        "sprintId": "Sprint id (from list-sprints)",
+        "issues": "Up to 50 issue keys or ids",
+        "rankBeforeIssue": "Place the moved issues before this issue",
+        "rankAfterIssue": "Place the moved issues after this issue",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "move-issues-to-backlog": {
+      "name": "move-issues-to-backlog",
+      "description": "Move issues out of their sprint back to the backlog (POST /rest/agile/1.0/backlog/issue, or /rest/agile/1.0/backlog/{boardId}/issue when boardId is given — use it for issues that belong to several boards). This is the Jira SOFTWARE (Agile) API — a different namespace (/rest/agile/1.0) from the REST v3 issue API, reached on the same Atlassian gateway host. Only works on Jira Software projects; boards/sprints do not exist for pure Jira Work Management / Service projects. Up to 50 issues (keys or ids). Returns {success:true,status:204}.",
+      "params": {
+        "issues": "Up to 50 issue keys or ids",
+        "boardId": "Optional board id: moves to that board's backlog",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-comments": {
+      "name": "list-comments",
+      "description": "List the comments of an issue (GET /rest/api/3/issue/{issueIdOrKey}/comment). Bodies come back as ADF documents. Offset-paginated ({comments, startAt, maxResults, total}); orderBy \"created\" (default) or \"-created\".",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "orderBy": "Sort order",
+        "expand": "\"renderedBody\" adds an HTML rendering",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-comment": {
+      "name": "get-comment",
+      "description": "Get one comment (GET /rest/api/3/issue/{issueIdOrKey}/comment/{id}). Body is an ADF document.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "id": "Comment id",
+        "expand": "\"renderedBody\" adds HTML",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "add-comment": {
+      "name": "add-comment",
+      "description": "Add a comment to an issue (POST /rest/api/3/issue/{issueIdOrKey}/comment). `body` is a plain string (converted to ADF) or an ADF object (for @mentions: {\"type\":\"mention\",\"attrs\":{\"id\":\"<accountId>\"}}). Visible to everyone with access and notifies watchers/mentioned users; not idempotent. Returns the comment with its id.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "body": "Comment body. Plain string (converted to an ADF document: blank-line separated paragraphs, single newlines = line breaks, NO Markdown) OR an ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} sent verbatim (mentions, lists, code blocks).",
+        "visibility": "Restrict who sees it, e.g. {\"type\":\"role\",\"value\":\"Administrators\"} or {\"type\":\"group\",\"identifier\":\"<groupId>\"}",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-comment": {
+      "name": "update-comment",
+      "description": "Replace the body of a comment (PUT /rest/api/3/issue/{issueIdOrKey}/comment/{id}). The new body REPLACES the old one entirely (get-comment first if you need to keep part of it). Plain string (converted to ADF) or ADF object. Only the author or an admin can edit.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "id": "Comment id",
+        "body": "New comment body. Plain string (converted to an ADF document: blank-line separated paragraphs, single newlines = line breaks, NO Markdown) OR an ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} sent verbatim (mentions, lists, code blocks).",
+        "visibility": "Restrict who sees it, e.g. {\"type\":\"role\",\"value\":\"Administrators\"} or {\"type\":\"group\",\"identifier\":\"<groupId>\"}",
+        "notifyUsers": "Notify watchers (default true)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-comment": {
+      "name": "delete-comment",
+      "description": "Delete a comment (DELETE /rest/api/3/issue/{issueIdOrKey}/comment/{id}). IRREVERSIBLE — there is no restore. Returns {success:true,status:204}.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "id": "Comment id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-attachments": {
+      "name": "list-attachments",
+      "description": "List the attachments of an issue (GET /rest/api/3/issue/{issueIdOrKey}?fields=attachment, returning only fields.attachment): [{id, filename, mimeType, size, created, author, content (download URL)}]. There is no separate list endpoint in Jira. File CONTENT is not downloadable through this app (the content URL needs a redirect-following browser/session).",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-attachment": {
+      "name": "get-attachment",
+      "description": "Attachment metadata (GET /rest/api/3/attachment/{id}): filename, size, mimeType, author, created, content URL.",
+      "params": {
+        "id": "Attachment id (from list-attachments)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-attachment-settings": {
+      "name": "get-attachment-settings",
+      "description": "Whether attachments are enabled on the site and the upload size limit in bytes (GET /rest/api/3/attachment/meta) → {enabled, uploadLimit}. Check before add-attachment.",
+      "params": {
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "add-attachment": {
+      "name": "add-attachment",
+      "description": "Attach a file to an issue (POST /rest/api/3/issue/{issueIdOrKey}/attachments, multipart/form-data with the required X-Atlassian-Token: no-check header — built for you). Provide the file as `contentBase64` (standard base64) plus `filename`. Respect the site upload limit (get-attachment-settings). Needs the \"Create attachments\" permission. Returns the created attachment(s). Not idempotent: uploading twice creates two attachments.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "filename": "File name incl. extension, e.g. \"report.pdf\"",
+        "contentBase64": "File bytes, base64-encoded",
+        "mimeType": "MIME type, e.g. \"application/pdf\" (default application/octet-stream)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-attachment": {
+      "name": "delete-attachment",
+      "description": "Delete an attachment (DELETE /rest/api/3/attachment/{id}). IRREVERSIBLE — the file is gone. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Attachment id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-issue-link-types": {
+      "name": "list-issue-link-types",
+      "description": "Issue link types (GET /rest/api/3/issueLinkType): [{id, name, inward, outward}], e.g. Blocks: outward \"blocks\", inward \"is blocked by\". Use `name` in link-issues.",
+      "params": {
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-issue-links": {
+      "name": "list-issue-links",
+      "description": "Links of one issue (GET /rest/api/3/issue/{issueIdOrKey}?fields=issuelinks, returning only fields.issuelinks): each has an id (for delete-issue-link), a type and an inwardIssue or outwardIssue.",
+      "params": {
+        "issueIdOrKey": "Issue key (e.g. \"PROJ-123\") or numeric issue id",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "link-issues": {
+      "name": "link-issues",
+      "description": "Link two issues (POST /rest/api/3/issueLink). `type` is a link type NAME from list-issue-link-types. Direction: for \"Blocks\", inwardIssue is the issue that IS BLOCKED and outwardIssue the issue that BLOCKS it — check the type's inward/outward wording. Optional comment (plain string → ADF, or ADF object) is added to the inward issue. Returns {success:true,status:201} (Jira returns no body and no link id: read it back with list-issue-links).",
+      "params": {
+        "type": "Link type name, e.g. \"Blocks\"",
+        "inwardIssue": "Inward issue key, e.g. \"PROJ-2\"",
+        "outwardIssue": "Outward issue key, e.g. \"PROJ-1\"",
+        "comment": "Optional comment. Plain string (converted to an ADF document: blank-line separated paragraphs, single newlines = line breaks, NO Markdown) OR an ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} sent verbatim (mentions, lists, code blocks).",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-issue-link": {
+      "name": "get-issue-link",
+      "description": "Get one issue link (GET /rest/api/3/issueLink/{linkId}).",
+      "params": {
+        "linkId": "Link id (from list-issue-links)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-issue-link": {
+      "name": "delete-issue-link",
+      "description": "Remove the link between two issues (DELETE /rest/api/3/issueLink/{linkId}). IRREVERSIBLE (re-create with link-issues). Returns {success:true,status:204}.",
+      "params": {
+        "linkId": "Link id (from list-issue-links)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-priorities": {
+      "name": "list-priorities",
+      "description": "All priorities (GET /rest/api/3/priority): [{id, name, iconUrl}]. Note: Atlassian marks this endpoint deprecated in favour of /priority/search, which needs the admin scope manage:jira-configuration for OAuth; this one works with read:jira-work. Use the priority `id` or `name` in {\"priority\":{\"id\":\"2\"}}. A project may use a priority scheme with fewer priorities: get-create-meta-fields shows the allowed ones.",
+      "params": {
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-statuses": {
+      "name": "list-statuses",
+      "description": "All issue statuses on the site (GET /rest/api/3/status): [{id, name, statusCategory}]. For a project's statuses use get-project-statuses; to MOVE an issue use get-transitions + do-transition.",
+      "params": {
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-resolutions": {
+      "name": "list-resolutions",
+      "description": "Resolutions (GET /rest/api/3/resolution/search): [{id, name, description}] in {values, isLast}. Used in do-transition fields {\"resolution\":{\"name\":\"Done\"}}. Offset-paginated.",
+      "params": {
+        "onlyDefault": "Only the default resolution",
+        "startAt": "Index of the first item to return (offset pagination, default 0)",
+        "maxResults": "Max items per page (Jira caps this; the response echoes the effective maxResults)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-fields": {
+      "name": "list-fields",
+      "description": "All system and custom fields (GET /rest/api/3/field): [{id, name, custom, schema:{type, custom}, clauseNames}]. This is how you map a human name (\"Story Points\") to its customfield_NNNNN id and learn its type. Site-wide list; which fields a project/issue type actually accepts is in get-create-meta-fields / get-edit-meta. Not paginated (can be large).",
+      "params": {
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-my-permissions": {
+      "name": "get-my-permissions",
+      "description": "Which permissions the connected user has (GET /rest/api/3/mypermissions). Use it to answer \"can I do this?\" BEFORE a write instead of failing at write time. `permissions` is a comma-separated list of permission keys (e.g. \"CREATE_ISSUES,EDIT_ISSUES,TRANSITION_ISSUES,ASSIGN_ISSUES,DELETE_ISSUES,ADD_COMMENTS,CREATE_ATTACHMENTS,WORK_ON_ISSUES,BROWSE_PROJECTS\" — list-permission-keys shows all). Context: pass projectKey/projectId for a project, issueKey/issueId for an issue, or nothing for global. Returns {permissions:{KEY:{havePermission:boolean,...}}}. Issue-level answers can differ from project-level ones (issue security, reporter-only rules).",
+      "params": {
+        "permissions": "Comma-separated permission keys, e.g. \"CREATE_ISSUES,EDIT_ISSUES\"",
+        "projectKey": "Project key context",
+        "projectId": "Project id context",
+        "issueKey": "Issue key context",
+        "issueId": "Issue id context",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-permission-keys": {
+      "name": "list-permission-keys",
+      "description": "Catalogue of all permission keys with their names, descriptions and type (GET /rest/api/3/permissions): the vocabulary for get-my-permissions / check-permissions. Needs the OAuth scope manage:jira-configuration (Atlassian's only accepted scope for this read-only list).",
+      "params": {
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "check-permissions": {
+      "name": "check-permissions",
+      "description": "Bulk permission check for a user (POST /rest/api/3/permissions/check). Use it to answer \"can I do this?\" BEFORE a write instead of failing at write time. `projectPermissions`: [{permissions:[\"EDIT_ISSUES\"], projects:[10000], issues:[10001]}] → returns, per permission, which of those projects/issues the user CAN act on. `globalPermissions`: [\"ADMINISTER\",\"CREATE_SHARED_OBJECTS\"]. Default user: the connected account; pass accountId to check someone else (requires Administer Jira). Max 1000 projects and 1000 issues.",
+      "params": {
+        "accountId": "User to check (default: the connected user)",
+        "globalPermissions": "Global permission keys",
+        "projectPermissions": "[{\"permissions\":[\"EDIT_ISSUES\"],\"projects\":[10000],\"issues\":[10001]}] — ids are numeric",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-permitted-projects": {
+      "name": "get-permitted-projects",
+      "description": "Projects where the connected user holds given permissions (POST /rest/api/3/permissions/project) → {projects:[{id,key}]}. Use it to answer \"can I do this?\" BEFORE a write instead of failing at write time. Example: permissions [\"CREATE_ISSUES\"] lists the projects the user can create issues in.",
+      "params": {
+        "permissions": "Permission keys, e.g. [\"CREATE_ISSUES\"]",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    }
+  },
+  "name": "Jira",
+  "description": "Jira Cloud integration — issues (create, update, transition, assign, comment, worklog, watchers, attachments, links), JQL search, projects (versions, components, roles), users and groups, Jira Software boards and sprints (Agile API), reference data (fields, priorities, statuses, resolutions) and permission checks, via the Atlassian OAuth 2.0 (3LO) API gateway. Supports several Atlassian sites per account.",
+  "changelog": [
+    {
+      "notes": "Initial release — Jira Cloud REST v3 (issues, JQL search, projects, versions, components, users, groups, comments, worklogs, attachments, links, reference data, permissions) and Jira Software Agile API (boards, sprints, backlog). Atlassian OAuth 2.0 (3LO) with automatic cloudId resolution and optional per-call site selection."
+    }
+  ]
+}

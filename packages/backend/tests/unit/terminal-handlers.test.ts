@@ -290,7 +290,7 @@ function setup(
 // ---------------------------------------------------------------------------
 
 describe("terminal register", () => {
-  it("registra exactamente las 27 actions del dominio: ninguna para iniciar sesión", () => {
+  it("registra exactamente las 27 actions del dominio: ninguna para iniciar sesión ni para el Bash tool", () => {
     const { handlers } = setup()
     expect([...handlers.keys()].sort()).toEqual([
       "terminal.agentControl",
@@ -301,6 +301,7 @@ describe("terminal register", () => {
       "terminal.giveBack",
       "terminal.input",
       "terminal.list",
+      "terminal.machine",
       "terminal.read",
       "terminal.releaseWheel",
       "terminal.requestWheel",
@@ -317,7 +318,6 @@ describe("terminal register", () => {
       "terminal.wait",
       "terminal.waitFor",
       "terminal.watch",
-      "terminal.watchable",
       "terminal.write",
       "terminal.yield",
     ])
@@ -1525,22 +1525,22 @@ describe("frozen and sleeping sessions wake on use (pty-manager lifecycle)", () 
   })
 })
 
-describe("spaces on the paths without a terminal host, and for someone who only watches", () => {
-  it("[SPACE-AC-10] without terminal hosts a shared terminal is still recorded as shared, a personal one as personal", async () => {
+describe("no space on the path without a terminal host, and a colleague wakes a session", () => {
+  it("[TOM-AC-4] without terminal hosts a create records who opened it and no space", async () => {
     const { handlers, ptyManager } = setup({ app: APP, ownerByWorkspace: { work_mine: "u1" } })
     await handlers.get("terminal.create")!(ctx("u1"), {
-      terminalId: "t_shared",
+      terminalId: "t_a",
       appId: APP.appId,
       space: "shared",
     })
-    await handlers.get("terminal.create")!(ctx("u1"), { terminalId: "t_mine", appId: APP.appId })
+    await handlers.get("terminal.create")!(ctx("u1"), { terminalId: "t_b", appId: APP.appId })
     expect(ptyManager.calls.spaces).toEqual([
-      ["t_shared", "u1", "shared"],
-      ["t_mine", "u1", "personal"],
+      ["t_a", "u1", undefined],
+      ["t_b", "u1", undefined],
     ])
   })
 
-  it("[SPACE-AC-15] a member who only watches cannot wake the terminal: asleep stays asleep until its person uses it", async () => {
+  it("[TOM-AC-5] a write member wakes a sleeping session a colleague opened by using it", async () => {
     const { handlers, ptyManager } = setup({
       app: APP,
       ptySeed: [
@@ -1548,7 +1548,6 @@ describe("spaces on the paths without a terminal host, and for someone who only 
           terminalId: "t1",
           ownerWorkspaceId: "work_mine",
           createdBy: "u1",
-          watchable: true,
           lifecycle: "sleeping",
           buffer: ["a"],
         },
@@ -1556,23 +1555,8 @@ describe("spaces on the paths without a terminal host, and for someone who only 
       ownerByWorkspace: { work_mine: "u1" },
       members: [["work_mine", "u2", "write"]],
     })
-    for (const [action, data] of [
-      ["terminal.read", {}],
-      ["terminal.screen", {}],
-      ["terminal.status", { wake: true }],
-      ["terminal.wait", { until: "quiet", quietMs: 100, timeoutMs: 200 }],
-      ["terminal.create", { appId: APP.appId }],
-    ] as Array<[string, Record<string, unknown>]>)
-      await expect(
-        handlers.get(action)!(ctx("u2"), { terminalId: "t1", ...data }),
-      ).rejects.toMatchObject({ code: "TERMINAL_ASLEEP" })
-    expect(ptyManager.calls.ensureAwake).toEqual([])
-    expect((await handlers.get("terminal.status")!(ctx("u2"), { terminalId: "t1" })).status).toBeTruthy()
-    const mine = await handlers.get("terminal.read")!(ctx("u1"), { terminalId: "t1" })
-    expect(mine.woke).toBe("sleeping")
-    expect(ptyManager.calls.ensureAwake).toEqual([["t1", "u1"]])
-    await expect(
-      handlers.get("terminal.read")!(ctx("u2"), { terminalId: "t1" }),
-    ).resolves.toMatchObject({ output: "a" })
+    const read = await handlers.get("terminal.read")!(ctx("u2"), { terminalId: "t1" })
+    expect(read.woke).toBe("sleeping")
+    expect(ptyManager.calls.ensureAwake).toEqual([["t1", "u2"]])
   })
 })

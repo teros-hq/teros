@@ -8,7 +8,11 @@
 # backend only reads the MCAs' manifests, tool definitions and static files.
 
 # Stage 1: Build
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS builder
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+
+# The official Node image no longer ships yarn (gone in node:26); the version is the
+# root package.json's packageManager.
+RUN npm install -g yarn@1.22.22
 
 WORKDIR /app
 
@@ -61,16 +65,17 @@ RUN yarn install --production --no-frozen-lockfile --ignore-engines && yarn cach
 COPY mcas ./mcas
 
 # Stage 2: Production
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 WORKDIR /app
 
-# Install tsx globally for running TypeScript
-RUN npm install -g tsx
+# Install tsx globally for running TypeScript, and yarn for the default command
+# (`yarn start`): the node:26 base image no longer ships it.
+RUN npm install -g tsx yarn@1.22.22
 
 # docker CLI: the container-agent launches MCA containers with `docker run` over the
 # mounted socket, and the backend shells into them with `docker exec` for the terminal
-# window. The base node:20-alpine image ships neither, so both would fail without this.
+# window. The base node:26-alpine image ships neither, so both would fail without this.
 RUN apk add --no-cache docker-cli
 
 # Copy built artifacts and dependencies
@@ -102,6 +107,7 @@ COPY --from=builder /app/packages/backend/dist ./packages/backend/dist
 COPY --from=builder /app/packages/backend/src ./packages/backend/src
 COPY --from=builder /app/packages/backend/package.json ./packages/backend/
 COPY --from=builder /app/packages/backend/static ./packages/backend/static
+COPY --from=builder /app/packages/backend/templates ./packages/backend/templates
 
 # Copy MCAs (needed for MCA boot sync and tool definitions)
 COPY --from=builder /app/mcas ./mcas

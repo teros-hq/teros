@@ -199,53 +199,65 @@ export function estimateTokens(text: string, provider?: string): number {
   return estimatedTokens;
 }
 
+/** Tokens of one message part, plus the per-part detail the debug log reports. */
+interface PartEstimate {
+  tokens: number;
+  detail: Record<string, unknown>;
+}
+
+function estimateTextPart(part: TextPart, provider?: string): PartEstimate {
+  const tokens = estimateTokens(part.text, provider);
+  return { tokens, detail: { type: 'text', length: part.text.length, tokens } };
+}
+
+/** A tool call costs its name, its input as JSON, and its output. */
+function estimateToolPart(toolPart: any, provider?: string): PartEstimate {
+  const input = JSON.stringify(toolPart.state?.input || {});
+  const output: string = toolPart.state?.output || '';
+  const toolNameTokens = estimateTokens(toolPart.tool || '', provider);
+  const inputTokens = estimateTokens(input, provider);
+  const outputTokens = estimateTokens(output, provider);
+  const tokens = toolNameTokens + inputTokens + outputTokens;
+  return {
+    tokens,
+    detail: {
+      type: 'tool',
+      tool: toolPart.tool,
+      inputLength: input.length,
+      outputLength: output.length,
+      toolNameTokens,
+      inputTokens,
+      outputTokens,
+      totalToolTokens: tokens,
+    },
+  };
+}
+
+/** Text and tool parts count; any other part type costs nothing. */
+function estimatePart(part: MessageWithParts['parts'][number], provider?: string): PartEstimate | null {
+  if (part.type === 'text') return estimateTextPart(part as TextPart, provider);
+  if (part.type === 'tool') return estimateToolPart(part, provider);
+  return null;
+}
+
 /**
  * Estimate tokens for a message with all its parts
  */
 export function estimateMessageTokens(message: MessageWithParts, provider?: string): number {
-  let tokens = 0;
-  const partDetails: any[] = [];
-
-  for (const part of message.parts) {
-    if (part.type === 'text') {
-      const textTokens = estimateTokens((part as TextPart).text, provider);
-      tokens += textTokens;
-      partDetails.push({
-        type: 'text',
-        length: (part as TextPart).text.length,
-        tokens: textTokens,
-      });
-    } else if (part.type === 'tool') {
-      // Tool calls include name, input, and output
-      const toolPart = part as any;
-      const toolNameTokens = estimateTokens(toolPart.tool || '', provider);
-      const inputTokens = estimateTokens(JSON.stringify(toolPart.state?.input || {}), provider);
-      const outputTokens = estimateTokens(toolPart.state?.output || '', provider);
-
-      tokens += toolNameTokens + inputTokens + outputTokens;
-      partDetails.push({
-        type: 'tool',
-        tool: toolPart.tool,
-        inputLength: JSON.stringify(toolPart.state?.input || {}).length,
-        outputLength: (toolPart.state?.output || '').length,
-        toolNameTokens,
-        inputTokens,
-        outputTokens,
-        totalToolTokens: toolNameTokens + inputTokens + outputTokens,
-      });
-    }
-  }
+  const estimates = message.parts
+    .map((part) => estimatePart(part, provider))
+    .filter((e): e is PartEstimate => e !== null);
 
   // Add overhead for message structure
   const overhead = 10; // Role, timestamps, etc.
-  tokens += overhead;
+  const tokens = estimates.reduce((sum, e) => sum + e.tokens, 0) + overhead;
 
   // Debug log for message token estimation
   log.debug('Compaction', 'Message token estimation calculated', {
     messageId: message.info.id,
     role: message.info.role,
     partCount: message.parts.length,
-    parts: partDetails,
+    parts: estimates.map((e) => e.detail),
     overhead,
     totalTokens: tokens,
   });
@@ -305,85 +317,61 @@ export function estimateStaticPromptTokens(
 }
 
 /**
- * Real token counting service using Claude's API
- * For testing estimation accuracy vs real token counts
+ * Which tool outputs `prune` rewrites, keyed by `msgIndex:partIndex`, and the
+ * tokens that rewriting saves.
  */
-export class ClaudeTokenCounter {
-  constructor(private llmClient: ILLMClient) {}
+interface PrunePlan {
+  toPrune: Set<string>;
+  toTruncate: Set<string>;
+  savings: number;
+}
 
-  /**
-   * Get exact token count from Claude API
-   */
-  async countTokens(text: string): Promise<number> {
-    try {
-      const response = await this.llmClient.streamMessage({
-        messages: [
-          {
-            info: {
-              id: 'token-count',
-              sessionID: 'token-count',
-              role: 'user',
-              time: { created: Date.now() },
-            },
-            parts: [
-              {
-                id: 'token-count',
-                sessionID: 'token-count',
-                messageID: 'token-count',
-                type: 'text',
-                text: `Count tokens: ${text}`,
-                time: { start: Date.now(), end: Date.now() },
-              },
-            ],
-          },
-        ],
-        systemPrompt: 'Just count tokens, no response needed.',
-        callbacks: { onText: () => {} },
-      });
+function partKey(msgIndex: number, partIndex: number): string {
+  return `${msgIndex}:${partIndex}`;
+}
 
-      return response.usage?.inputTokens || 0;
-    } catch (error) {
-      log.warn(
-        'Compaction',
-        'Failed to count tokens with Claude, falling back to estimation',
-        error,
-      );
-      return estimateTokens(text);
+/** Tool parts that carry an output, newest first. */
+function* toolOutputsNewestFirst(
+  messages: MessageWithParts[],
+): Generator<{ key: string; output: string }> {
+  for (let msgIndex = messages.length - 1; msgIndex >= 0; msgIndex--) {
+    const parts = messages[msgIndex].parts;
+    for (let partIndex = parts.length - 1; partIndex >= 0; partIndex--) {
+      const part = parts[partIndex] as any;
+      if (part.type === 'tool' && part.state?.output) {
+        yield { key: partKey(msgIndex, partIndex), output: part.state.output };
+      }
     }
   }
+}
 
-  /**
-   * Get exact token count for conversation
-   */
-  async countConversationTokens(messages: MessageWithParts[]): Promise<number> {
-    // Build conversation text for Claude
-    const conversationText = messages
-      .map((msg) => {
-        const role = msg.info.role === 'user' ? 'USER' : 'ASSISTANT';
-        let text = '';
+function unprunedResult(tokens: number): PruneResult {
+  return {
+    pruned: false,
+    partsPruned: 0,
+    partsTruncated: 0,
+    tokensBefore: tokens,
+    tokensAfter: tokens,
+    tokensSaved: 0,
+  };
+}
 
-        for (const part of msg.parts) {
-          if (part.type === 'text') {
-            text += (part as TextPart).text;
-          } else if (part.type === 'tool') {
-            const toolPart = part as any;
-            text += `[Tool: ${toolPart.tool}]`;
-            if (toolPart.state?.input) {
-              text += JSON.stringify(toolPart.state.input);
-            }
-            if (toolPart.state?.output) {
-              text += toolPart.state.output;
-            }
-          }
-        }
+function withOutput(part: any, output: string): any {
+  return { ...part, state: { ...part.state, output } };
+}
 
-        return `${role}: ${text}`;
-      })
-      .join('\n\n');
+/** Placeholder for an old output: status plus its first 200 chars. */
+function prunedOutput(part: any): string {
+  const output: string = part.state.output;
+  const status = part.state.status === 'error' ? 'error' : 'completed';
+  const ellipsis = output.length > 200 ? '...' : '';
+  return `[Output pruned - ${status}] ${output.substring(0, 200)}${ellipsis}`;
+}
 
-    // Use Claude API for exact counting
-    return await this.countTokens(conversationText);
-  }
+/** An oversized output cut to `maxChars`, with a marker saying how much was cut. */
+function truncatedOutput(part: any, maxChars: number): string {
+  const output: string = part.state.output;
+  return `${output.substring(0, maxChars)}\n[... Output truncated: ${output.length} chars → ${maxChars} chars ...]`;
 }
 
 /**
@@ -403,15 +391,12 @@ const DEFAULT_PRUNE_CONFIG: PruneConfig = {
  * Uses a two-phase approach: prune first (free), then compact (uses LLM).
  */
 export class CompactionService {
-  // Token counter instance for testing (not used in production)
-  private tokenCounter: ClaudeTokenCounter;
   private pruneConfig: PruneConfig;
 
   constructor(
     private llmClient: ILLMClient,
     private config: CompactionConfig,
   ) {
-    this.tokenCounter = new ClaudeTokenCounter(this.llmClient);
     this.pruneConfig = { ...DEFAULT_PRUNE_CONFIG, ...config.prune };
   }
 
@@ -493,26 +478,6 @@ export class CompactionService {
   }
 
   /**
-   * Testing method: Compare estimation vs real token count
-   */
-  async testTokenAccuracy(messages: MessageWithParts[]): Promise<{
-    estimated: number;
-    real: number;
-    ratio: number;
-    difference: number;
-  }> {
-    const estimated = this.countConversation(messages);
-    const real = await this.tokenCounter.countConversationTokens(messages);
-
-    return {
-      estimated,
-      real,
-      ratio: estimated / real,
-      difference: estimated - real,
-    };
-  }
-
-  /**
    * Prune old tool outputs to reduce token usage without LLM call.
    *
    * IMPORTANT: This does NOT modify the original messages. It returns a deep copy
@@ -527,148 +492,27 @@ export class CompactionService {
    * Returns { messages: pruned copy, result: prune stats }
    */
   prune(messages: MessageWithParts[]): { messages: MessageWithParts[]; result: PruneResult } {
-    if (!this.pruneConfig.enabled) {
-      const tokens = this.countConversation(messages);
-      return {
-        messages, // Return original, no changes needed
-        result: {
-          pruned: false,
-          partsPruned: 0,
-          partsTruncated: 0,
-          tokensBefore: tokens,
-          tokensAfter: tokens,
-          tokensSaved: 0,
-        },
-      };
-    }
-
     const tokensBefore = this.countConversation(messages);
-
-    // First pass: identify what needs pruning and truncation (without modifying)
-    let protectedToolTokens = 0;
-    let totalPrunableTokens = 0;
-    const partsToPrune = new Set<string>(); // Track by messageID + partIndex
-    const partsToTruncate = new Set<string>(); // Oversized outputs to trim (not fully prune)
-
-    // Go backwards through messages to identify tool parts to prune/truncate
-    for (let msgIndex = messages.length - 1; msgIndex >= 0; msgIndex--) {
-      const msg = messages[msgIndex];
-
-      for (let partIndex = msg.parts.length - 1; partIndex >= 0; partIndex--) {
-        const part = msg.parts[partIndex];
-
-        if (part.type === 'tool') {
-          const toolPart = part as any;
-
-          // Skip if no output
-          if (!toolPart.state?.output) {
-            continue;
-          }
-
-          const outputTokens = this.countTokens(toolPart.state.output);
-
-          // Cap individual tool outputs: even within the protected window, a
-          // single output that exceeds maxToolOutputTokens is truncated rather
-          // than admitted at full size. This prevents a single `cat` of a
-          // base64 file from injecting 80K+ tokens and triggering a compaction
-          // spiral.
-          if (outputTokens > this.pruneConfig.maxToolOutputTokens) {
-            partsToTruncate.add(`${msgIndex}:${partIndex}`);
-            // Count only the truncated size toward the protected budget
-            const truncatedTokens = this.pruneConfig.maxToolOutputTokens;
-            if (protectedToolTokens < this.pruneConfig.protectRecent) {
-              protectedToolTokens += truncatedTokens;
-            }
-            // Truncation also contributes to savings (the delta)
-            totalPrunableTokens += outputTokens - truncatedTokens;
-            continue;
-          }
-
-          // Protect recent tool outputs (within the budget)
-          if (protectedToolTokens < this.pruneConfig.protectRecent) {
-            protectedToolTokens += outputTokens;
-            continue;
-          }
-
-          // This tool output is old enough to prune
-          totalPrunableTokens += outputTokens;
-          partsToPrune.add(`${msgIndex}:${partIndex}`);
-        }
-      }
+    if (!this.pruneConfig.enabled) {
+      return { messages, result: unprunedResult(tokensBefore) };
     }
 
-    // Only prune/truncate if savings are significant
-    if (totalPrunableTokens < this.pruneConfig.minSavings) {
+    const plan = this.planPrune(messages);
+    if (plan.savings < this.pruneConfig.minSavings) {
       log.debug('Compaction', 'Prune skipped - insufficient savings', {
-        prunableTokens: totalPrunableTokens,
+        prunableTokens: plan.savings,
         minSavings: this.pruneConfig.minSavings,
       });
-      return {
-        messages, // Return original, no changes
-        result: {
-          pruned: false,
-          partsPruned: 0,
-          partsTruncated: 0,
-          tokensBefore,
-          tokensAfter: tokensBefore,
-          tokensSaved: 0,
-        },
-      };
+      return { messages, result: unprunedResult(tokensBefore) };
     }
 
-    // Second pass: create deep copy with pruned and truncated outputs
-    const prunedMessages: MessageWithParts[] = messages.map((msg, msgIndex) => ({
-      info: { ...msg.info },
-      parts: msg.parts.map((part, partIndex) => {
-        const partKey = `${msgIndex}:${partIndex}`;
-
-        // If this part should be pruned, create modified copy
-        if (partsToPrune.has(partKey) && part.type === 'tool') {
-          const toolPart = part as any;
-          const originalOutput = toolPart.state.output;
-          const truncatedPreview = originalOutput.substring(0, 200);
-          const wasError = toolPart.state.status === 'error';
-
-          return {
-            ...toolPart,
-            state: {
-              ...toolPart.state,
-              output: `[Output pruned - ${wasError ? 'error' : 'completed'}] ${truncatedPreview}${originalOutput.length > 200 ? '...' : ''}`,
-              // Note: we don't set pruned/prunedAt here since this is just for LLM, not persisted
-            },
-          };
-        }
-
-        // If this part should be truncated (oversized but recent), trim the output
-        if (partsToTruncate.has(partKey) && part.type === 'tool') {
-          const toolPart = part as any;
-          const originalOutput = toolPart.state.output;
-          const maxChars = Math.ceil(this.pruneConfig.maxToolOutputTokens * 2.5);
-          const truncatedOutput =
-            originalOutput.substring(0, maxChars) +
-            `
-[... Output truncated: ${originalOutput.length} chars → ${maxChars} chars ...]`;
-
-          return {
-            ...toolPart,
-            state: {
-              ...toolPart.state,
-              output: truncatedOutput,
-            },
-          };
-        }
-
-        // Return original part reference (no need to copy if not modified)
-        return part;
-      }),
-    }));
-
+    const prunedMessages = this.applyPrunePlan(messages, plan);
     const tokensAfter = this.countConversation(prunedMessages);
     const tokensSaved = tokensBefore - tokensAfter;
 
     log.info('Compaction', 'Prune completed', {
-      partsPruned: partsToPrune.size,
-      partsTruncated: partsToTruncate.size,
+      partsPruned: plan.toPrune.size,
+      partsTruncated: plan.toTruncate.size,
       tokensBefore,
       tokensAfter,
       tokensSaved,
@@ -679,13 +523,64 @@ export class CompactionService {
       messages: prunedMessages,
       result: {
         pruned: true,
-        partsPruned: partsToPrune.size,
-        partsTruncated: partsToTruncate.size,
+        partsPruned: plan.toPrune.size,
+        partsTruncated: plan.toTruncate.size,
         tokensBefore,
         tokensAfter,
         tokensSaved,
       },
     };
+  }
+
+  /**
+   * First pass (read-only): walk tool outputs newest → oldest and decide for
+   * each one whether it is protected, truncated or pruned.
+   *
+   * - An output over `maxToolOutputTokens` is truncated even inside the
+   *   protected window, so a single `cat` of a base64 file cannot inject 80K+
+   *   tokens and trigger a compaction spiral. Only its truncated size counts
+   *   toward the protected budget; the delta counts as savings.
+   * - Otherwise it is protected while the budget is not yet full (checked
+   *   BEFORE adding, so the output that crosses the budget is still protected).
+   * - Anything older is pruned to a placeholder.
+   */
+  private planPrune(messages: MessageWithParts[]): PrunePlan {
+    const { maxToolOutputTokens, protectRecent } = this.pruneConfig;
+    const plan: PrunePlan = { toPrune: new Set(), toTruncate: new Set(), savings: 0 };
+    let protectedTokens = 0;
+
+    for (const { key, output } of toolOutputsNewestFirst(messages)) {
+      const outputTokens = this.countTokens(output);
+      if (outputTokens > maxToolOutputTokens) {
+        plan.toTruncate.add(key);
+        protectedTokens += maxToolOutputTokens;
+        plan.savings += outputTokens - maxToolOutputTokens;
+      } else if (protectedTokens < protectRecent) {
+        protectedTokens += outputTokens;
+      } else {
+        plan.toPrune.add(key);
+        plan.savings += outputTokens;
+      }
+    }
+    return plan;
+  }
+
+  /**
+   * Second pass: a copy of `messages` with the planned outputs rewritten. Only
+   * rewritten parts are copied; the originals (and the database) stay intact.
+   * Nothing here is persisted — it only shapes what the LLM sees.
+   */
+  private applyPrunePlan(messages: MessageWithParts[], plan: PrunePlan): MessageWithParts[] {
+    const maxChars = Math.ceil(this.pruneConfig.maxToolOutputTokens * 2.5);
+    return messages.map((msg, msgIndex) => ({
+      info: { ...msg.info },
+      parts: msg.parts.map((part, partIndex) => {
+        const key = partKey(msgIndex, partIndex);
+        if (plan.toPrune.has(key)) return withOutput(part, prunedOutput(part));
+        if (plan.toTruncate.has(key)) return withOutput(part, truncatedOutput(part, maxChars));
+        return part;
+      }),
+    }));
   }
 
   /**
@@ -926,38 +821,41 @@ SUMMARY:
         if (part.type === 'text') {
           lines.push((part as TextPart).text);
         } else if (part.type === 'tool') {
-          const toolPart = part as any;
-          lines.push(`[Tool: ${toolPart.tool}]`);
-          if (toolPart.state?.input) {
-            // Bound EVERY tool input here, including ones the main history
-            // path exempts (error/Gemini-signed): neither the auto-correction
-            // nor the thoughtSignature round-trip contract apply to this
-            // one-shot summarization prompt, so eliding is safe — and
-            // necessary, or a handful of huge exempt parts (a retry-storm of
-            // failing writes, or thinking + signed args) can overflow this
-            // very prompt and take down the emergency-compaction backstop
-            // that those exemptions rely on (review-2 N3/F5, TER-707).
-            // Intentionally NOT gated by TurnDriverDeps.toolArgEviction — the
-            // kill-switch only controls the outbound LLM-history projection;
-            // this bound protects the summarizer's own prompt regardless.
-            const { input: boundedInput } = projectToolInput(toolPart.state.input);
-            lines.push(`Input: ${JSON.stringify(boundedInput, null, 2)}`);
-          }
-          if (toolPart.state?.output) {
-            // Truncate very long outputs
-            const output = toolPart.state.output;
-            if (output.length > 1000) {
-              lines.push(`Output: ${output.slice(0, 1000)}... (truncated)`);
-            } else {
-              lines.push(`Output: ${output}`);
-            }
-          }
+          lines.push(...formatToolPartForSummary(part));
         }
       }
     }
 
     return lines.join('\n');
   }
+}
+
+/**
+ * Summary-prompt lines for one tool call: its name, its input and its output
+ * (capped at 1000 chars).
+ *
+ * EVERY tool input is bounded here, including ones the main history path
+ * exempts (error/Gemini-signed): neither the auto-correction nor the
+ * thoughtSignature round-trip contract apply to this one-shot summarization
+ * prompt, so eliding is safe — and necessary, or a handful of huge exempt parts
+ * (a retry-storm of failing writes, or thinking + signed args) can overflow
+ * this very prompt and take down the emergency-compaction backstop that those
+ * exemptions rely on (review-2 N3/F5, TER-707). Intentionally NOT gated by
+ * TurnDriverDeps.toolArgEviction — the kill-switch only controls the outbound
+ * LLM-history projection; this bound protects the summarizer's own prompt
+ * regardless.
+ */
+function formatToolPartForSummary(toolPart: any): string[] {
+  const lines = [`[Tool: ${toolPart.tool}]`];
+  if (toolPart.state?.input) {
+    const { input: boundedInput } = projectToolInput(toolPart.state.input);
+    lines.push(`Input: ${JSON.stringify(boundedInput, null, 2)}`);
+  }
+  const output: string | undefined = toolPart.state?.output;
+  if (output) {
+    lines.push(output.length > 1000 ? `Output: ${output.slice(0, 1000)}... (truncated)` : `Output: ${output}`);
+  }
+  return lines;
 }
 
 export default CompactionService;

@@ -25,7 +25,7 @@ export const archivedConversationsWindowDefinition: WindowTypeDefinition<Archive
   {
     type: "archived-conversations",
     audience: "user",
-    displayName: "Archivadas",
+    displayName: "Archived",
     icon: Archive,
     phIcon: "archive",
     color: "#4A9BA8",

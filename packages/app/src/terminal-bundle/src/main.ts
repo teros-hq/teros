@@ -31,8 +31,6 @@ import { TerminalConnection } from "./connection"
 import { applyModifiers, csiUFor, isMac, localShortcut, osc52Text } from "./keys"
 import {
   DEFAULT_LABELS,
-  isAsleep,
-  isViewOnly,
   KIND_SNAPSHOT,
   type PageMessage,
   type PaneLabels,
@@ -227,7 +225,6 @@ let foreground = ""
  *  someone else drives (an agent, or another person) — keys are not sent, the
  *  chip says who drives and offers the wheel. Null until the server says. */
 let driver: { kind: "agent" | "human" | "none"; id?: string; name?: string } | null = null
-let watchOnly = false
 const SHELLS = new Set(["bash", "sh", "zsh", "fish", "dash"])
 let pane = { cols: terminal.cols, rows: terminal.rows }
 
@@ -262,8 +259,6 @@ function onServerMessage(msg: Record<string, unknown>): void {
       } | null
       foreground = session?.command ?? ""
       driver = session?.driver ?? { kind: "none" }
-      watchOnly = msg.viewOnly === true
-      if (watchOnly) terminal.blur()
       updateReadOnly()
       // Legacy PTY sessions have no tmux in between: xterm is the terminal.
       suppressReports = session?.persistent !== false
@@ -339,16 +334,6 @@ function onServerMessage(msg: Record<string, unknown>): void {
         showReadOnly()
         return
       }
-      if (isViewOnly(code)) {
-        watchOnly = true
-        updateReadOnly()
-        return
-      }
-      if (isAsleep(code)) {
-        toParent({ type: "status", conn: "failed", detail: code })
-        showState("asleep")
-        return
-      }
       const state = paneStateForError(code)
       toParent({ type: "status", conn: state, detail: code })
       showState(state)
@@ -364,10 +349,6 @@ function onServerMessage(msg: Record<string, unknown>): void {
 function updateReadOnly(): void {
   const el = stateEl
   if (!el) return
-  if (watchOnly) {
-    renderState("read-only" as PaneState)
-    return
-  }
   const d = driver
   if (!d || d.kind === "none" || d.kind === "human") {
     if (shownState === "read-only" as PaneState) renderState(null)
@@ -380,11 +361,11 @@ function updateReadOnly(): void {
 }
 
 function showReadOnly(): void {
-  if (driver || watchOnly) renderState("read-only" as PaneState)
+  if (driver) renderState("read-only" as PaneState)
 }
 
 function mayNotType(): boolean {
-  return watchOnly || (!!driver && driver.kind !== "none" && driver.kind !== "human")
+  return !!driver && driver.kind !== "none" && driver.kind !== "human"
 }
 
 /** How long a session may be missing before the pane gives up (a cold create takes a while). */
@@ -603,7 +584,6 @@ function attachTo(id: string, focus: boolean): void {
   terminalId = id
   ended = false
   driver = null
-  watchOnly = false
   terminal.reset()
   const size = fittedSize() ?? pane
   conn.attach(id, size.cols, size.rows)
@@ -625,7 +605,6 @@ type PaneState =
   | "denied"
   | "failed"
   | "read-only"
-  | "asleep"
 let labels: PaneLabels = DEFAULT_LABELS
 const stateEl = document.getElementById("state") as HTMLElement | null
 let stateTimer: ReturnType<typeof setTimeout> | null = null
@@ -646,17 +625,6 @@ function renderState(state: PaneState | null): void {
   stateEl.className = state ? `show ${state}` : ""
   if (!state) return
   const text = document.createElement("span")
-  if (state === "read-only" && watchOnly) {
-    text.textContent = labels.watchOnly
-    stateEl.append(text)
-    return
-  }
-  if (state === "asleep") {
-    text.textContent = labels.asleep
-    stateEl.append(text)
-    stateEl.append(button(labels.retry, () => conn.reattach()))
-    return
-  }
   if (state === "read-only") {
     const d = driver
     const name = d?.kind === "agent" ? d.name || "The agent" : d?.name || "Someone"

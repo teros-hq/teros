@@ -961,7 +961,7 @@ export class McaToolExecutor implements IToolExecutor {
    * only (name, description, tool count) — live status would bust the prompt
    * cache mid-conversation; that detail stays behind list-installed-apps.
    *
-   * System capabilities (memory, boards, tasks, … — v1.4.4) are EXCLUDED:
+   * System capabilities (memory, tasks, … — v1.4.4) are EXCLUDED:
    * their tools are already exposed as flat tools with their own descriptions,
    * so listing them as "apps" adds noise, not signal. The summary is for the
    * agent's third-party/user apps only.

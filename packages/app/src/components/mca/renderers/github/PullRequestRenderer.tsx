@@ -46,6 +46,7 @@ import {
   listItems,
   noun,
 } from './shared';
+import i18n from "i18next"
 
 // =============================================================================
 // list-pulls
@@ -332,7 +333,7 @@ export function ListPrCommitsRenderer({ toolName, status, output, error, duratio
   const parsed = output ? parseOutput<unknown>(output) : null;
   const commits = listItems<GitHubCommit>(parsed);
   return (
-    <GitHubToolShell toolName={toolName} status={status} description={actionLabel(toolName, status, 'commits de PR', `${commits.length}`)}>
+    <GitHubToolShell toolName={toolName} status={status} description={actionLabel(toolName, status, i18n.t("mca.github.prCommits"), `${commits.length}`)}>
       {error && <ErrorBlock error={error} />}
       {!error && status === 'completed' && commits.length === 0 && <Empty message="No commits." />}
       {!error && status === 'completed' && commits.length > 0 && (

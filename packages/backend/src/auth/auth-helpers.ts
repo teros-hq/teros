@@ -29,7 +29,15 @@ import { HandlerError } from "../ws-framework/WsRouter"
  */
 export async function requireSystemAdmin(db: Db, userId: string): Promise<void> {
   const user = await db.collection("users").findOne({ userId })
-  if (user?.role !== "admin" && user?.role !== "super") {
+  assertSystemAdminRole(user?.role)
+}
+
+export function isSystemAdminRole(role: unknown): role is "admin" | "super" {
+  return role === "admin" || role === "super"
+}
+
+export function assertSystemAdminRole(role: unknown): void {
+  if (!isSystemAdminRole(role)) {
     throw new HandlerError("FORBIDDEN", "Admin privileges required")
   }
 }
@@ -57,8 +65,5 @@ export async function getSystemRole(
   userId: string,
 ): Promise<"admin" | "super" | null> {
   const user = await db.collection("users").findOne({ userId })
-  if (user?.role === "admin" || user?.role === "super") {
-    return user.role
-  }
-  return null
+  return isSystemAdminRole(user?.role) ? user.role : null
 }

@@ -1,9 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { resolveRetention } from '@teros/shared'
 import '../../i18n' // initialize i18next (en-US via mocked expo-localization)
 import { renderWithTamagui } from '../../test/renderWithTamagui'
 import { RetentionBadge } from './RetentionBadge'
 import { RetentionNotice } from './RetentionNotice'
+import { useAuthStore } from '../../store/authStore'
+
+const signIn = (edition: 'cloud' | 'self-hosted') =>
+  useAuthStore.setState({ user: { userId: 'u1', email: 'a@example.com', edition } } as any)
+
+afterEach(() => {
+  useAuthStore.setState({ user: null } as any)
+})
 
 /**
  * The data-retention warning is the user-facing payoff of the feature: the
@@ -26,6 +34,26 @@ describe('RetentionBadge', () => {
     )
     expect(getByTestId('retention-badge-retains')).toBeTruthy()
     expect(getByText('Retains data')).toBeTruthy()
+  })
+
+  it('says the policy is not known for a provider Teros has not classified, keeping the retains tint', () => {
+    signIn('self-hosted')
+    const { getByTestId, getByText, queryByText } = renderWithTamagui(
+      <RetentionBadge info={resolveRetention('openai-compatible')} />,
+    )
+    expect(getByTestId('retention-badge-retains')).toBeTruthy()
+    expect(getByText('Policy not known')).toBeTruthy()
+    expect(queryByText('Retains data')).toBeNull()
+  })
+
+  it('on the cloud an unclassified provider keeps the retains label, as on dev', () => {
+    signIn('cloud')
+    const { getByTestId, getByText, queryByText } = renderWithTamagui(
+      <RetentionBadge info={resolveRetention('openai-compatible')} />,
+    )
+    expect(getByTestId('retention-badge-retains')).toBeTruthy()
+    expect(getByText('Retains data')).toBeTruthy()
+    expect(queryByText('Policy not known')).toBeNull()
   })
 
   it('renders the trains badge for consumer subscriptions and opaque providers', () => {

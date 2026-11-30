@@ -452,6 +452,27 @@ export class StreamPublisher {
   }
 
   /**
+   * Publish an out-of-band notice to the user (not routed through the model).
+   */
+  publishNotice(
+    sessionId: string,
+    channelId: string,
+    userId: string,
+    threadId: number | undefined,
+    level: 'warning' | 'error',
+    code: string,
+    text: string,
+  ): void {
+    if (!this.config.enabled) return;
+    this.publish({
+      channelId,
+      threadId,
+      userId,
+      message: { type: 'notice', sessionId, timestamp: Date.now(), level, code, text },
+    });
+  }
+
+  /**
    * Publish message complete (end of streaming)
    */
   publishMessageComplete(

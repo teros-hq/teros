@@ -23,6 +23,14 @@ export interface GcsFuseAccessConfig {
   projectNumber: string
   namespace: string
   backendServiceAccountName: string
+  /**
+   * Environment identifier (TEROS_ENVIRONMENT). Workload Identity principals do
+   * not include the cluster, so clusters of the same project sharing namespace
+   * and KSA names share IAM identity. Including the environment in the KSA name
+   * keeps identities distinct per environment. Unset only in the legacy dev
+   * runtime, which keeps its existing names until it is migrated.
+   */
+  environment?: string
 }
 
 type ServiceAccountApi = Pick<
@@ -46,11 +54,24 @@ export interface GcsFuseAccessProvider {
   ensureAccess(request: GcsFuseAccessRequest): Promise<string>
 }
 
-export function gcsFuseServiceAccountName(workspaceId: string, appId: string): string {
+const ENVIRONMENT_ID = /^[a-z][a-z0-9-]{1,14}$/
+
+function gcsFuseIdentityKey(workspaceId: string, appId: string, environment?: string): string {
   if (!SAFE_ID.test(workspaceId) || !SAFE_ID.test(appId)) {
     throw new Error("Invalid GCS FUSE workspace or app ID")
   }
-  return `teros-fuse-${createHash("sha256").update(`${workspaceId}:${appId}`).digest("hex").slice(0, 24)}`
+  if (environment === undefined) return `${workspaceId}:${appId}`
+  if (!ENVIRONMENT_ID.test(environment)) throw new Error("Invalid GCS FUSE environment")
+  return `${environment}:${workspaceId}:${appId}`
+}
+
+export function gcsFuseServiceAccountName(
+  workspaceId: string,
+  appId: string,
+  environment?: string,
+): string {
+  const key = gcsFuseIdentityKey(workspaceId, appId, environment)
+  return `teros-fuse-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`
 }
 
 export class GcsFuseAccessProvisioner {
@@ -68,7 +89,8 @@ export class GcsFuseAccessProvisioner {
       !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(config.projectId) ||
       !/^\d+$/.test(config.projectNumber) ||
       !/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/.test(config.namespace) ||
-      !/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/.test(config.backendServiceAccountName)
+      !/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/.test(config.backendServiceAccountName) ||
+      (config.environment !== undefined && !ENVIRONMENT_ID.test(config.environment))
     ) {
       throw new Error("Invalid GCS FUSE provisioner configuration")
     }
@@ -84,13 +106,21 @@ export class GcsFuseAccessProvisioner {
     const projectNumber = environment.TEROS_GCSFUSE_POC_PROJECT_NUMBER
     const namespace = environment.TEROS_GCSFUSE_POC_NAMESPACE
     const backendServiceAccountName = environment.TEROS_GCSFUSE_POC_BACKEND_KSA
+    const terosEnvironment = environment.TEROS_ENVIRONMENT || undefined
     if (!projectId || !projectNumber || !namespace || !backendServiceAccountName) {
       throw new Error("GCS FUSE dynamic provisioning is missing required environment configuration")
     }
 
     const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] })
     return new GcsFuseAccessProvisioner(
-      { bucketName, projectId, projectNumber, namespace, backendServiceAccountName },
+      {
+        bucketName,
+        projectId,
+        projectNumber,
+        namespace,
+        backendServiceAccountName,
+        environment: terosEnvironment,
+      },
       {
         coreApi,
         accessToken: async () => {
@@ -105,7 +135,11 @@ export class GcsFuseAccessProvisioner {
 
   async ensureAccess(request: GcsFuseAccessRequest): Promise<string> {
     this.validateRequest(request)
-    const serviceAccountName = gcsFuseServiceAccountName(request.workspaceId, request.appId)
+    const serviceAccountName = gcsFuseServiceAccountName(
+      request.workspaceId,
+      request.appId,
+      this.config.environment,
+    )
     const ksaPrincipal = this.principal(serviceAccountName)
     const backendPrincipal = this.principal(this.config.backendServiceAccountName)
 
@@ -170,7 +204,7 @@ export class GcsFuseAccessProvisioner {
         labels: {
           "app.kubernetes.io/managed-by": "teros-backend",
           "teros.ai/gcsfuse-app-hash": createHash("sha256")
-            .update(`${request.workspaceId}:${request.appId}`)
+            .update(gcsFuseIdentityKey(request.workspaceId, request.appId, this.config.environment))
             .digest("hex")
             .slice(0, 16),
         },

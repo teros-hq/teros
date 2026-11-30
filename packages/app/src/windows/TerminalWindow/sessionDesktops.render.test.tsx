@@ -47,8 +47,6 @@ const session = (terminalId: string, title: string): TerminalSession => ({
   watchers: [],
   driver: { kind: "none", since: 0 },
   agentControl: false,
-  space: "personal",
-  watchable: false,
   openedBy: "person",
 })
 const sessions = [session("t1", "Shell 1"), session("t2", "Shell 2")]
@@ -88,7 +86,6 @@ const elsewhere = () =>
 const groups = () =>
   sessionGroups(
     sessions,
-    ME,
     new Set(
       Object.values(s().windows)
         .map((w) => w.props?.terminalId as string)
@@ -178,7 +175,7 @@ describe("a session whose window is on another desktop", () => {
     const all = [...sessions, session("t3", "Shell 3")]
     const { getByTestId } = ui(
       <SessionsList
-        groups={sessionGroups(all, ME, new Set(["t1", "t2", "t3"]), elsewhere())}
+        groups={sessionGroups(all, new Set(["t1", "t2", "t3"]), elsewhere())}
         currentId={null}
         me={ME}
         onPick={() => {}}

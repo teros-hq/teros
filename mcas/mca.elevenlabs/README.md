@@ -8,12 +8,13 @@ Text-to-Speech integration for Teros using ElevenLabs AI voices.
 - **Voice Management**: List and explore available voices (premade, cloned, generated)
 - **Multi-Speaker Conversations**: Generate podcasts/dialogues from YAML scripts
 - **Subscription Info**: Check character usage and limits
+- **Phone calls and agents**: List phone numbers, import Twilio numbers, place outbound calls and manage ConvAI agents
 
 ## Configuration
 
-### System Secrets
+### User Secret
 
-The MCA requires an ElevenLabs API key configured as a system secret:
+Each user adds their own ElevenLabs API key (user secret) when connecting the app:
 
 | Secret | Description |
 |--------|-------------|
@@ -24,11 +25,11 @@ The MCA requires an ElevenLabs API key configured as a system secret:
 1. Create an account at https://elevenlabs.io
 2. Go to Profile Settings → API Keys
 3. Create a new API key
-4. Add it to the system secrets as `API_KEY`
+4. Enter it as `API_KEY` when connecting the app in Teros
 
 ## Tools
 
-### text_to_speech
+### text-to-speech
 
 Generate speech from text.
 
@@ -43,7 +44,7 @@ Generate speech from text.
 }
 ```
 
-### list_voices
+### list-voices
 
 List available voices with optional filtering.
 
@@ -55,7 +56,7 @@ List available voices with optional filtering.
 }
 ```
 
-### get_voice
+### get-voice
 
 Get detailed information about a specific voice.
 
@@ -65,7 +66,7 @@ Get detailed information about a specific voice.
 }
 ```
 
-### generate_conversation
+### generate-conversation
 
 Generate a multi-speaker conversation from a YAML script.
 
@@ -75,9 +76,41 @@ Generate a multi-speaker conversation from a YAML script.
 }
 ```
 
-### get_subscription
+### get-subscription
 
 Check your ElevenLabs subscription status and character usage.
+
+### list-phone-numbers
+
+List the phone numbers on the account.
+
+### import-twilio-number
+
+Import a Twilio phone number into ElevenLabs.
+
+### outbound-call
+
+Place an outbound call through an ElevenLabs agent.
+
+### get-conversation
+
+Get a ConvAI conversation.
+
+### list-agents
+
+List the ConvAI agents on the account.
+
+### get-agent
+
+Get one ConvAI agent.
+
+### update-agent
+
+Update a ConvAI agent.
+
+### -health-check
+
+Verify the API key and connectivity.
 
 ## Conversation Script Format
 
@@ -126,12 +159,15 @@ dialogue:
 
 ## Requirements
 
-- **ffmpeg**: Required for `generate_conversation` tool to combine audio segments
+- **ffmpeg**: Required for the `generate-conversation` tool to combine audio segments
 
 ## Development
 
+Run it from the repo root through the Teros dev runner (see CONTRIBUTING.md), or:
+
 ```bash
-cd mcp
+cd mcas/mca.elevenlabs
 bun install
-bun run index.ts
 ```
+
+Tests: `bun test mcas/mca.elevenlabs/`.

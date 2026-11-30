@@ -3,7 +3,7 @@
  * zone (anchor an open window, or a workspace, without dragging).
  * Same floating panel as the workspace menu of the navbar.
  *
- * @spec NAV-REQ-10, NAV-REQ-11
+ * @spec NAV-REQ-10, NAV-REQ-11, NAV-REQ-25
  */
 import type React from "react"
 import { useMemo, useState } from "react"
@@ -17,7 +17,7 @@ import { fx } from "../../styles/fx"
 import { Field, Ph } from "../ui/ds"
 import { WorkspaceIcon } from "../WorkspaceIcon"
 import { windowRegistry } from "../../services/windowRegistry"
-import type { NavbarPinData, NavbarPinScope, NavbarPinWindow } from "../../services/NavbarApi"
+import type { NavbarPinData, NavbarPinDisplay, NavbarPinScope, NavbarPinWindow } from "../../services/NavbarApi"
 import { findPinForWindow, hasWidget, isPortable, pinIcon, pinInputFromWindow, pinLabel, WORKSPACE_LINK } from "./pinModel"
 import { EXPANDED_WIDTH, useNavbarStyles } from "./primitives"
 
@@ -87,6 +87,13 @@ function Item({
   )
 }
 
+/** @spec NAV-REQ-20, NAV-REQ-25 — the displays a pin with a widget can switch to from its "···" menu. */
+const DISPLAY_ITEMS: ReadonlyArray<{ display: NavbarPinDisplay; icon: string; labelKey: string }> = [
+  { display: "row", icon: "rows", labelKey: "nav.showAsRow" },
+  { display: "widget", icon: "squares-four", labelKey: "nav.showAsWidget" },
+  { display: "integrated", icon: "list-dashes", labelKey: "nav.showIntegrated" },
+]
+
 export interface PinMenuProps {
   pin: NavbarPinData
   anchor: MenuAnchor
@@ -96,7 +103,7 @@ export interface PinMenuProps {
   onOpenNewTab: (pin: NavbarPinData) => void
   onRename: (pin: NavbarPinData, label: string) => void
   onMove: (pin: NavbarPinData, to: { scope?: NavbarPinScope; global?: boolean }) => void
-  onDisplay: (pin: NavbarPinData, display: "row" | "widget") => void
+  onDisplay: (pin: NavbarPinData, display: NavbarPinDisplay) => void
   onUnpin: (pin: NavbarPinData) => void
 }
 
@@ -152,14 +159,18 @@ export function PinMenu(p: PinMenuProps) {
           <Item icon="globe" label={t("nav.makeGlobal")} onPress={() => { p.onMove(p.pin, { global: true }); p.onClose() }} testID="pin-menu-global" />
         ) : null
       ) : null}
-      {hasWidget(p.pin) ? (
-        <Item
-          icon="squares-four"
-          label={p.pin.display === "widget" ? t("nav.showAsRow") : t("nav.showAsWidget")}
-          onPress={() => { p.onDisplay(p.pin, p.pin.display === "widget" ? "row" : "widget"); p.onClose() }}
-          testID="pin-menu-display"
-        />
-      ) : null}
+      {hasWidget(p.pin)
+        ? // The two displays the pin is not shown as (NAV-REQ-20, NAV-REQ-25).
+          DISPLAY_ITEMS.filter((d) => d.display !== p.pin.display).map((d) => (
+            <Item
+              key={d.display}
+              icon={d.icon}
+              label={t(d.labelKey)}
+              onPress={() => { p.onDisplay(p.pin, d.display); p.onClose() }}
+              testID={`pin-menu-display-${d.display}`}
+            />
+          ))
+        : null}
       <View style={styles.menuHr} />
       <Item icon="trash" label={t("nav.unpin")} danger onPress={() => { p.onUnpin(p.pin); p.onClose() }} testID="pin-menu-unpin" />
       {p.pin.createdBy.kind === "agent" ? (

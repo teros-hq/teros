@@ -11,7 +11,6 @@ import { registerCodeEditorHandlers } from "./CodeEditorWindow/registerHandlers"
 import { terminalWindowDefinition } from "./TerminalWindow"
 import { agentCoresWindowDefinition } from "./AgentCoresWindow"
 import { agentWindowDefinition } from "./AgentWindow"
-import { boardWindowDefinition } from "./BoardWindow"
 import { fileViewerWindowDefinition } from "./FileViewerWindow"
 import { fileBrowserWindowDefinition } from "./FileBrowserWindow"
 import { markdownViewerWindowDefinition } from "./MarkdownViewerWindow"
@@ -19,7 +18,6 @@ import { browserbaseWindowDefinition } from "./BrowserbaseWindow"
 import { browserWindowDefinition } from "./BrowserWindow"
 import { skillsWindowDefinition } from "./SkillsWindow"
 import { academyWindowDefinition } from "./AcademyWindow"
-import { projectWindowDefinition } from "./ProjectWindow"
 // import { uiTestWindowDefinition } from './UITestWindow/definition';
 import { appsWindowDefinition } from "./AppsWindow"
 import { appWindowDefinition } from "./AppWindow"
@@ -40,15 +38,13 @@ import { agentUsageWindowDefinition } from "./AgentUsageWindow"
 import { modelHealthWindowDefinition } from "./ModelHealthWindow"
 import { sessionTraceWindowDefinition } from "./SessionTraceWindow"
 import { latitudeSignalsWindowDefinition } from "./LatitudeSignalsWindow"
-import { billingRequestsWindowDefinition } from "./BillingRequestsWindow"
-import { billingAuditWindowDefinition } from "./BillingAuditWindow"
-import { billingTeamsWindowDefinition } from "./BillingTeamsWindow"
+import { registerCloudWindows } from "../cloud/WindowExtras"
 import { usersWindowDefinition } from "./UsersWindow"
 import { workspacesListWindowDefinition } from "./WorkspacesListWindow"
 import { agentsListWindowDefinition } from "./AgentsListWindow"
-import { projectsListWindowDefinition } from "./ProjectsListWindow"
 import { workspaceWindowDefinition } from "./WorkspacesWindow"
 import { featureFlagsWindowDefinition } from "./FeatureFlagsWindow"
+import { setupWindowDefinition } from "./SetupWindow"
 import { terosProviderWindowDefinition } from "./TerosProviderWindow"
 import { feedbackAdminWindowDefinition } from "./FeedbackAdminWindow"
 import { automateWindowDefinition } from "./AutomateWindow"
@@ -94,12 +90,11 @@ export function registerAllWindowTypes(): void {
   windowRegistry.register(sessionTraceWindowDefinition)
   windowRegistry.register(latitudeSignalsWindowDefinition)
   windowRegistry.register(featureFlagsWindowDefinition)
+  windowRegistry.register(setupWindowDefinition)
   windowRegistry.register(terosProviderWindowDefinition)
   windowRegistry.register(feedbackAdminWindowDefinition)
   windowRegistry.register(monitoringWindowDefinition)
-  windowRegistry.register(billingRequestsWindowDefinition)
-  windowRegistry.register(billingAuditWindowDefinition)
-  windowRegistry.register(billingTeamsWindowDefinition)
+  registerCloudWindows(windowRegistry)
 
   // User windows
   windowRegistry.register(providersWindowDefinition)
@@ -110,7 +105,6 @@ export function registerAllWindowTypes(): void {
   // Workspaces
   windowRegistry.register(workspacesListWindowDefinition)
   windowRegistry.register(agentsListWindowDefinition)
-  windowRegistry.register(projectsListWindowDefinition)
   windowRegistry.register(workspaceWindowDefinition)
 
   // Launcher (new tab)
@@ -119,8 +113,7 @@ export function registerAllWindowTypes(): void {
   // Create agent
   windowRegistry.register(createAgentWindowDefinition)
 
-  // Boards (Kanban)
-  windowRegistry.register(boardWindowDefinition)
+  // Boards, projects and the projects list are views of the Tasks window (TASKW-REQ-12).
 
   // File Viewer (real-time HTML file preview)
   windowRegistry.register(fileViewerWindowDefinition)
@@ -152,7 +145,6 @@ export function registerAllWindowTypes(): void {
 
   // Automate (trigger × action starters) — gated by automate_v1
   windowRegistry.register(automateWindowDefinition)
-  windowRegistry.register(projectWindowDefinition)
   // windowRegistry.register(uiTestWindowDefinition); // disabled — test-only, deployed to prod by mistake
 
   // Todo List (Workflowy-style hierarchical outliner)
@@ -192,14 +184,10 @@ export * from "./PendingApprovalsWindow"
 export * from "./ProfileWindow"
 export * from "./ProvidersWindow"
 export * from "./AgentUsageWindow"
-export * from "./BillingRequestsWindow"
-export * from "./BillingAuditWindow"
 export * from "./UsersWindow"
 export * from "./WorkspacesListWindow"
 export * from "./AgentsListWindow"
-export * from "./ProjectsListWindow"
 export * from "./WorkspacesWindow"
-export * from "./BoardWindow"
 export * from "./FileViewerWindow"
 export * from "./FileBrowserWindow"
 export * from "./MarkdownViewerWindow"
@@ -210,7 +198,6 @@ export * from "./BrowserWindow"
 export * from "./SkillsWindow"
 export * from "./AcademyWindow"
 export * from "./AutomateWindow"
-export * from "./ProjectWindow"
 export * from "./MonitoringWindow"
 export * from "./FeatureFlagsWindow"
 export * from "./TerosProviderWindow"

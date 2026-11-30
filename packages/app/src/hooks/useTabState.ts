@@ -14,6 +14,7 @@ import {
   useWindowTabMetaStore,
 } from '../store/windowTabMetaStore';
 import { type WindowChrome, useWindowChromeOf } from '../store/windowChromeStore';
+import { displayChannelName } from '../lib/channelTitle';
 
 export interface TabWindow {
   id: string;
@@ -64,7 +65,7 @@ export function useTabState(window: TabWindow, isActive: boolean): TabState {
   // Get title
   const title = useMemo(() => {
     if (window.type === 'chat' && channel?.title) {
-      return channel.title;
+      return displayChannelName(channel.title);
     }
     if (meta?.title) return meta.title;
     return definition?.getTitle(window.props) ?? 'Window';

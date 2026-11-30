@@ -16,6 +16,7 @@
 export interface TerosRuntimeConfig {
   backendUrl?: string
   wsUrl?: string
+  edition?: string
 }
 
 declare global {
@@ -63,4 +64,15 @@ export function wsUrl(): string | undefined {
   if (!loc) return undefined
   const scheme = loc.protocol === "https:" ? "wss:" : "ws:"
   return `${scheme}//${loc.host}/ws`
+}
+
+function knownEdition(raw: string | undefined): "cloud" | "self-hosted" | undefined {
+  const value = (raw ?? "").trim().toLowerCase()
+  if (value === "cloud") return "cloud"
+  if (value === "self-hosted" || value === "selfhosted" || value === "oss") return "self-hosted"
+  return undefined
+}
+
+export function runtimeEdition(): "cloud" | "self-hosted" | undefined {
+  return knownEdition(injected()?.edition) ?? knownEdition(process.env.EXPO_PUBLIC_TEROS_EDITION)
 }

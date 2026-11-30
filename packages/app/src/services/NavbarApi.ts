@@ -8,6 +8,9 @@ import type { Transport } from './transport/types'
 
 export type NavbarPinScope = 'workspace' | 'personal'
 
+/** How a pin is drawn: a row, a widget in a card, or a widget integrated without a card. @spec NAV-REQ-20, NAV-REQ-25 */
+export type NavbarPinDisplay = 'row' | 'widget' | 'integrated'
+
 export interface NavbarPinWindow {
   type: string
   props: Record<string, any>
@@ -25,7 +28,7 @@ export interface NavbarPinData {
   label?: string
   labelKey?: string
   icon?: string
-  display: 'row' | 'widget'
+  display: NavbarPinDisplay
   enabled: boolean
   order: number
   factory: boolean
@@ -40,7 +43,7 @@ export interface PinWindowInput {
   window: NavbarPinWindow
   label?: string
   icon?: string
-  display?: 'row' | 'widget'
+  display?: NavbarPinDisplay
   position?: { before?: string }
 }
 
@@ -65,7 +68,7 @@ export class NavbarApi {
   /** @spec NAV-REQ-10 */
   update(
     pinId: string,
-    patch: { label?: string; display?: 'row' | 'widget'; enabled?: boolean },
+    patch: { label?: string; display?: NavbarPinDisplay; enabled?: boolean },
   ): Promise<{ pin: NavbarPinData }> {
     return this.transport.request('navbar.update', { pinId, ...patch })
   }

@@ -2,7 +2,7 @@
  * Task / group detail window (`todo-node`), opened beside the To Do tree as a
  * preview tab. Header (TODODH-REQ-1): breadcrumb, editable title, the chip
  * strip, the blocked / send-back box; then Summary · Output · Log. A task's
- * actions live in the bar fixed at the bottom (TODODH-REQ-3). Groups show
+ * actions live in the bar fixed at the bottom (TODODH-REQ-5). Groups show
  * context, their state bar and their content. Any edit pins the preview tab.
  * Approved mocks: design-testing/proto-arbol/todo-window; detail header v2.
  */
@@ -17,7 +17,7 @@ import { useWindowTabMeta } from "../../../store/windowTabMetaStore"
 import { getSlice, mutate, patchDetail, patchNode, requestFocus, requestTitleEdit, setLastOpened, subscribeApp, useAppSlice, watchNode } from "../data/todoStore"
 import { stamp } from "../model/days"
 import { toggleInstruction } from "../model/instructions"
-import { ancestors, countStates, descendants, isTask, kidsOf } from "../model/tree"
+import { ancestors, countStates, descendants, isTask, kidsOf, openTasksBelow } from "../model/tree"
 import type { FormFieldDef, NodeState } from "../model/types"
 import { ConfirmArchive } from "../ui/ConfirmArchive"
 import { ConfirmDelete } from "../ui/ConfirmDelete"
@@ -30,7 +30,9 @@ import { ActionBar, type BarRun } from "./ActionBar"
 import { CompleteChildrenPrompt } from "./Actions"
 import { BlockedBox } from "./BlockedBox"
 import { SendBackBox } from "./SendBackBox"
+import { createWrite, decideMove, gestureWrite, type TaskWrite } from "../scope/taskGestures"
 import { openConversationFromDetail } from "../autoplay/Conversation"
+import { showTerminalSession } from "../../TerminalWindow/terminalSessions"
 import { StateChips } from "./Chips"
 import { AssignChip } from "./AssignChip"
 import { DepSections } from "./DepSection"
@@ -49,9 +51,26 @@ export interface TodoNodeWindowProps {
   nodeId?: string
 }
 
+/**
+ * The detail shown inside the Tasks window's panel instead of a `todo-node`
+ * tab: moving to another node stays in the panel, deleting closes it, and
+ * the tab (the Tasks window) keeps its own title and pin state.
+ * @spec TASKW-REQ-10
+ */
+export interface TodoNodeHost {
+  navigate: (nodeId: string) => void
+  close: () => void
+}
+
 type Tab = "summary" | "output" | "log"
 
-export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: TodoNodeWindowProps & { windowId?: string }) {
+export function TodoNodeWindowContent({
+  windowId,
+  workspaceId,
+  appId,
+  nodeId,
+  host,
+}: TodoNodeWindowProps & { windowId?: string; host?: TodoNodeHost }) {
   installTodoFx()
   const td = useTd()
   const { t, i18n } = useTranslation()
@@ -76,7 +95,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
   const [descriptionSignal, setDescriptionSignal] = useState(0)
   // TODOAP-REQ-21: the note box for sending a review task back is open.
   const [sendingBack, setSendingBack] = useState(false)
-  // TODODH-REQ-3: the bar's Block opens the state chip's block-reason menu.
+  // TODODH-REQ-5: the bar's Block opens the state chip's block-reason menu.
   const [blockSignal, setBlockSignal] = useState(0)
   const scrollRef = useRef<ScrollView>(null)
   const editTitleOnLoad = useRef(false)
@@ -115,7 +134,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
     seenPing.current = ping.n
     if (ping.id !== nodeId) return
     replayAttr(rootRef.current, "data-here", "1")
-    if (windowId && Platform.OS === "web") replayAttr(document.querySelector(`[data-window-id="${windowId}"]`), "data-ping", "1")
+    if (windowId && !host && Platform.OS === "web") replayAttr(document.querySelector(`[data-window-id="${windowId}"]`), "data-ping", "1")
   }, [ping, nodeId, windowId])
 
   // Reset per-node UI when the window navigates to another node.
@@ -135,17 +154,18 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
     if (sendingBack || confirmComplete || confirmArchive) scrollRef.current?.scrollTo?.({ y: 0, animated: true })
   }, [sendingBack, confirmComplete, confirmArchive])
 
-  const isGroup = node?.kind === "group"
+  // A project is a container like a group (UTT-REQ-2): same detail, no state.
+  const isGroup = !!node && node.kind !== "task"
   // Archive (TODODH): the header dims and badges while archived — the detail
   // itself (tabs, log, output) stays fully readable.
   const archived = !!node?.archived
   // The tab dot is the task's own state dot: animated only while running (TODOAP-REQ-20).
   useWindowTabMeta(
-    windowId,
+    host ? undefined : windowId,
     node
       ? isGroup
-        ? { title: node.text, phIcon: "folder-simple" }
-        : { title: node.text, dotColor: td.st[(node.state ?? "pending") as NodeState], spinner: node.state === "working" && !!node.running }
+        ? { title: node.text, phIcon: node.kind === "project" ? "kanban" : "folder-simple" }
+        : { title: node.text, dotColor: td.st[(node.state ?? "pending") as NodeState], spinner: (node.state === "working" && !!node.running) || (node.state === "review" && !!node.reviewRunning) }
       : null,
   )
 
@@ -153,7 +173,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
   const run = useCallback(
     async <T = any,>(tool: string, input: Record<string, unknown>): Promise<T | null> => {
       if (!appId || !nodeId) return null
-      if (windowId) useTilingStore.getState().pinWindow(windowId)
+      if (windowId && !host) useTilingStore.getState().pinWindow(windowId)
       try {
         return await mutate<T>(appId, tool, { nodeId, ...input })
       } catch (err) {
@@ -161,15 +181,16 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
         return null
       }
     },
-    [appId, nodeId, windowId, onError],
+    [appId, nodeId, windowId, host, onError],
   )
 
   const navigate = useCallback(
     (id: string) => {
+      if (host) return host.navigate(id)
       if (!windowId || !appId) return
       useTilingStore.getState().replaceWindow(windowId, "todo-node", { workspaceId, appId, nodeId: id })
     },
-    [windowId, workspaceId, appId],
+    [windowId, workspaceId, appId, host],
   )
 
   // TODODEP: the flat tree (the dependency searcher's pool - any task of the
@@ -178,7 +199,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
   const crumbs = useMemo(() => (nodeId && index.byId.has(nodeId) ? ancestors(index, nodeId) : []), [index, nodeId])
   const kids = useMemo(() => (nodeId ? kidsOf(index, nodeId) : []), [index, nodeId])
   const openDesc = useMemo(
-    () => (nodeId ? descendants(index, nodeId).filter((d) => isTask(d) && d.state !== "done") : []),
+    () => (nodeId ? openTasksBelow(index, nodeId) : []),
     [index, nodeId],
   )
   const groupCounts = useMemo(() => countStates(nodeId ? descendants(index, nodeId).filter(isTask) : []), [index, nodeId])
@@ -216,33 +237,41 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
   const deliveredTs = node.outputUpdatedAt ?? lastAt(node.log, /^Output delivered/)
 
   // ─── Handlers ───────────────────────────────────────────────────────────
-  const setState = (to: NodeState, reason?: string) => {
-    // @spec TODOAP-REQ-21 — every send-back from review asks for a note first.
-    if (state === "review" && to === "working") {
-      setSendingBack(true)
-      return
-    }
-    if (to === "done" && openDesc.length > 0) {
-      setConfirmComplete(true)
-      return
-    }
-    setConfirmComplete(false)
-    void run("set-state", { state: to, ...(reason ? { reason } : {}) })
+  // @spec TASKW-REQ-16 — the same decision and the same writes as every view
+  // of the Tasks window (scope/taskGestures.ts); the questions open here, in
+  // the header: the send-back note (TODOAP-REQ-21), "complete all / only this
+  // one", the block reason (the state chip's menu) and the reply (BlockedBox).
+  const write = (w: TaskWrite | null) => {
+    if (w) void run(w.tool, w.input)
   }
-  const completeAll = async () => {
+  const setState = (to: NodeState, reason?: string) => {
+    const g = decideMove(index, node, to)
     setConfirmComplete(false)
-    if (state !== "done") await run("toggle-complete", {})
+    if (g.kind === "askNote") setSendingBack(true)
+    else if (g.kind === "askComplete") setConfirmComplete(true)
+    else if (g.kind === "askReason") {
+      if (reason) write(gestureWrite(nodeId, to, g, { reason }))
+      else setBlockSignal((n) => n + 1)
+    } else if (g.kind === "askReply") scrollRef.current?.scrollTo?.({ y: 0, animated: true })
+    else write(gestureWrite(nodeId, to, g))
+  }
+  const completeAll = () => {
+    setConfirmComplete(false)
+    if (state !== "done") write(gestureWrite(nodeId, "done", decideMove(index, node, "done"), { all: true }))
   }
   const completeOne = () => {
     setConfirmComplete(false)
-    void run("set-state", { state: "done" })
+    write(gestureWrite(nodeId, "done", decideMove(index, node, "done"), { all: false }))
   }
-  // TODOAP-REQ-10: the backend logs the reply and, with a conversation, posts it there.
-  const reply = (text: string) => void run("set-state", { state: "working", reply: text })
+  // TODOAP-REQ-36: the backend logs the reply and, with a conversation, posts it there.
+  // APO-REQ-8: the reply unblocks to the state the task was blocked from (working or review).
+  const reply = (text: string) => {
+    if (node.blockedFrom) write(gestureWrite(nodeId, node.blockedFrom, { kind: "askReply" }, { reply: text }))
+  }
   // TODOAP-REQ-21: the note travels as the reply on review → working.
   const sendBack = (note: string) => {
     setSendingBack(false)
-    void run("set-state", { state: "working", reply: note })
+    write(gestureWrite(nodeId, "working", { kind: "askNote" }, { note }))
   }
   const upload = async (slot: "input" | "output") => {
     const f = await pickFile()
@@ -280,8 +309,11 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
     setEditTitle(false)
     if (v && v !== node.text) void run("update-node", { text: v })
   }
-  const addChild = (text: string) =>
-    run("add-node", { parentId: nodeId, text, kind: "task", state: "planning", nodeId: undefined })
+  // A new child task starts in planning (TASKW-REQ-16); run's nodeId is the parent here, not sent.
+  const addChild = (text: string) => {
+    const w = createWrite(nodeId, text)
+    return run(w.tool, { ...w.input, nodeId: undefined })
+  }
   const addGroup = async () => {
     setMoreOpen(false)
     const res = await run<{ node: { nodeId: string } }>("add-node", {
@@ -299,7 +331,8 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
   const remove = async () => {
     setConfirmDelete(false)
     const res = await run("delete-node", {})
-    if (res && windowId) useTilingStore.getState().closeWindow(windowId)
+    if (res && host) host.close()
+    else if (res && windowId) useTilingStore.getState().closeWindow(windowId)
   }
   // Archive (TODODH): optimistic patch (tree row + detail) so the state flips
   // immediately; the set-archived response and the todo_node_changed refresh
@@ -320,12 +353,11 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
     setArchived(archived)
   }
   const onBar = (r: BarRun) => {
-    if (r.kind === "start") void run("start-node", {})
-    else if (r.kind === "block") setBlockSignal((n) => n + 1)
+    if (r.kind === "block") setBlockSignal((n) => n + 1)
     else setState(r.to)
   }
   const canBeGroup = !isGroup && !node.output && (state === "planning" || state === "pending")
-  const hasGroupKids = kids.some((k) => k.kind === "group")
+  const hasGroupKids = kids.some((k) => k.kind !== "task")
 
   // ─── Render ─────────────────────────────────────────────────────────────
   return (
@@ -429,6 +461,26 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
                         }}
                       />
                     </>
+                  ) : null}
+                  {/* @spec TASKW-REQ-7 A section converts to a project and back; its children stay. */}
+                  {node.kind === "group" ? (
+                    <MenuItem
+                      icon="kanban"
+                      label={t("todo.more.toProject")}
+                      onPress={() => {
+                        setMoreOpen(false)
+                        void run("set-kind", { kind: "project" })
+                      }}
+                    />
+                  ) : node.kind === "project" ? (
+                    <MenuItem
+                      icon="folder-simple"
+                      label={t("todo.more.toGroup")}
+                      onPress={() => {
+                        setMoreOpen(false)
+                        void run("set-kind", { kind: "group" })
+                      }}
+                    />
                   ) : null}
                   {isGroup ? (
                     <MenuItem
@@ -543,7 +595,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
           ) : (
             <StateChips
               node={node}
-              hasChildTasks={kids.some((k) => k.kind !== "group")}
+              hasChildTasks={kids.some((k) => k.kind === "task")}
               onSetState={setState}
               onProgress={(v) => void run("set-progress", { progress: v })}
               onPlan={(day, time) => void run("plan-node", { day, ...(time !== undefined ? { time } : {}) })}
@@ -566,6 +618,13 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
                 />
               }
               onOpenConversation={node.channelId ? () => openConversationFromDetail(node.channelId!, windowId) : undefined}
+              onOpenReview={
+                node.reviewChannelId
+                  ? () => openConversationFromDetail(node.reviewChannelId!, windowId)
+                  : node.runner?.reviewTerminalId
+                    ? () => showTerminalSession(workspaceId, node.runner!.reviewTerminalId!)
+                    : undefined
+              }
               blockSignal={blockSignal}
             />
           )}
@@ -589,6 +648,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
                 noMatch: t("todo.dep.noMatch"),
                 remove: t("todo.dep.remove"),
                 none: t("todo.dep.none"),
+                waitsOn: t("todo.dep.waitsOn"),
               }}
             />
           ) : null}
@@ -597,6 +657,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
           {!isGroup && state === "blocked" ? (
             <BlockedBox
               reason={node.blockedReason}
+              returnsTo={node.blockedFrom}
               at={blockedTs ? stamp(blockedTs, locale, yesterday) : null}
               onReply={reply}
               onError={onError}
@@ -703,7 +764,7 @@ export function TodoNodeWindowContent({ windowId, workspaceId, appId, nodeId }: 
           )}
         </View>
       </ScrollView>
-      {/* TODODH-REQ-3: outside the scroll, the window's last row. */}
+      {/* TODODH-REQ-5: outside the scroll, the window's last row. */}
       <ActionBar node={node} sendingBack={sendingBack} onRun={onBar} />
       {confirmArchive ? (
         <ConfirmArchive

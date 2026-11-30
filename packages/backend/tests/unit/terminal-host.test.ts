@@ -286,6 +286,13 @@ describe("docker failures are never empty", () => {
   })
 })
 
+describe("the terminal machine runs no Bash tool commands (TOM-REQ-30)", () => {
+  it("[TOM-AC-30] a terminal host has no one-off command runner for the Bash tool", () => {
+    const host = new TermHost("c", "app_1", "work_1", (() => null) as any, (async () => ({ code: 0, stdout: "", stderr: "" })) as any, 1000)
+    expect((host as unknown as { exec?: unknown }).exec).toBeUndefined()
+  })
+})
+
 describe("window options", () => {
   function hostWithFakeControl() {
     const commands: string[] = []
@@ -394,7 +401,7 @@ describe("agent heuristics (agents without hooks)", () => {
   })
 
   it("working while output flows, done when it goes quiet, blocked on a prompt", () => {
-    const base = { lastHumanInputAt: null, blocked: null }
+    const base = { lastHumanInputAt: null, blocked: null, readsInput: true }
     expect(
       nextHeuristicState({ ...base, now: 10_000, lastOutputAt: 9_000, previous: "idle" }),
     ).toBe("working")
@@ -423,6 +430,7 @@ describe("agent heuristics (agents without hooks)", () => {
         lastHumanInputAt: 9_400,
         previous: "done",
         blocked: null,
+        readsInput: true,
       }),
     ).toBe("done")
     expect(
@@ -432,6 +440,7 @@ describe("agent heuristics (agents without hooks)", () => {
         lastHumanInputAt: 9_400,
         previous: "blocked",
         blocked: null,
+        readsInput: true,
       }),
     ).toBe("working")
   })

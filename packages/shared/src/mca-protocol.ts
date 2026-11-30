@@ -42,7 +42,7 @@ export type McaMessageBase = z.infer<typeof McaMessageBaseSchema>;
 /**
  * JSON Schema for tool parameters
  */
-export const JsonSchemaSchema: z.ZodType<Record<string, unknown>> = z.record(z.unknown());
+export const JsonSchemaSchema: z.ZodType<Record<string, unknown>> = z.record(z.string(), z.unknown());
 
 /**
  * Optional metadata attached to a tool. Enables clients to handle
@@ -172,7 +172,7 @@ export const McaToolDefinitionSchema = z.object({
   /** JSON Schema for parameters */
   parameters: z.object({
     type: z.literal('object'),
-    properties: z.record(z.unknown()),
+    properties: z.record(z.string(), z.unknown()),
     required: z.array(z.string()).optional(),
   }),
   /** Optional annotations (version, stability, deprecation) */
@@ -237,7 +237,7 @@ export const McaExecutionContextSchema = z.object({
    * Optional: only set for personal apps with per-user credentials.
    * When absent, `getUserSecrets()` falls back to the WS roundtrip as before.
    */
-  credentials: z.record(z.string()).optional(),
+  credentials: z.record(z.string(), z.string()).optional(),
 });
 
 export type McaExecutionContext = z.infer<typeof McaExecutionContextSchema>;
@@ -254,7 +254,7 @@ export const McaToolCallRequestSchema = McaMessageBaseSchema.extend({
   /** Tool to execute */
   tool: z.string(),
   /** Tool arguments */
-  arguments: z.record(z.unknown()),
+  arguments: z.record(z.string(), z.unknown()),
   /** Execution context */
   context: McaExecutionContextSchema,
 });
@@ -311,7 +311,7 @@ export const McaSubscribeRequestSchema = McaMessageBaseSchema.extend({
   /** Subscription type (MCA-specific) */
   subscription: z.string(),
   /** Subscription parameters */
-  params: z.record(z.unknown()),
+  params: z.record(z.string(), z.unknown()),
   /** Channel to receive events */
   channelId: z.string(),
 });
@@ -590,7 +590,7 @@ export const McaMetricEventSchema = McaMessageBaseSchema.extend({
   name: z.string(),
   value: z.number(),
   unit: z.string(),
-  tags: z.record(z.string()).optional(),
+  tags: z.record(z.string(), z.string()).optional(),
 });
 
 export type McaMetricEvent = z.infer<typeof McaMetricEventSchema>;
@@ -679,7 +679,7 @@ export type McaEvent = z.infer<typeof McaEventSchema>;
  */
 export const McaCredentialsUpdatedEventSchema = McaMessageBaseSchema.extend({
   type: z.literal('credentials_updated'),
-  credentials: z.record(z.string()),
+  credentials: z.record(z.string(), z.string()),
 });
 
 export type McaCredentialsUpdatedEvent = z.infer<typeof McaCredentialsUpdatedEventSchema>;
@@ -713,7 +713,7 @@ export type McaGetSystemSecretsRequest = z.infer<typeof McaGetSystemSecretsReque
 export const McaSystemSecretsResponseSchema = McaMessageBaseSchema.extend({
   type: z.literal('system_secrets'),
   requestId: z.string(),
-  secrets: z.record(z.string()).nullable(),
+  secrets: z.record(z.string(), z.string()).nullable(),
   error: z.string().optional(),
 });
 
@@ -735,7 +735,7 @@ export type McaGetUserSecretsRequest = z.infer<typeof McaGetUserSecretsRequestSc
 export const McaUserSecretsResponseSchema = McaMessageBaseSchema.extend({
   type: z.literal('user_secrets'),
   requestId: z.string(),
-  secrets: z.record(z.string()).nullable(),
+  secrets: z.record(z.string(), z.string()).nullable(),
   error: z.string().optional(),
 });
 
@@ -747,7 +747,7 @@ export type McaUserSecretsResponse = z.infer<typeof McaUserSecretsResponseSchema
 export const McaUpdateUserSecretsRequestSchema = McaMessageBaseSchema.extend({
   type: z.literal('update_user_secrets'),
   requestId: z.string(),
-  secrets: z.record(z.string()),
+  secrets: z.record(z.string(), z.string()),
 });
 
 export type McaUpdateUserSecretsRequest = z.infer<typeof McaUpdateUserSecretsRequestSchema>;

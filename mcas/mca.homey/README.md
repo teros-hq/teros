@@ -13,7 +13,6 @@
 - **Device Control** — List, inspect, and control all devices connected to your Homey hub (on/off, brightness, temperature, etc.)
 - **Flow Management** — List and trigger Homey flows (automations) remotely
 - **Zone Discovery** — Browse all configured zones (rooms/areas) in your home
-- **Device Renaming** — Rename devices directly from the agent
 - **User Info** — Retrieve authenticated user details from Homey
 - **OAuth2 Authentication** — Secure connection to Athom Cloud using industry-standard OAuth2
 
@@ -30,7 +29,7 @@
 
 Go to [Athom Developer Tools](https://tools.developer.athom.com/) and create a new OAuth2 application:
 
-- Set the **Redirect URI** to the Teros OAuth2 callback URL (provided in the Teros admin panel)
+- Set the **Redirect URI** to `https://<your-backend>/auth/mca/callback`
 - Note down the **Client ID** and **Client Secret**
 
 ### 2. Configure System Secrets
@@ -57,28 +56,24 @@ End users connect their Homey account through the Teros UI via the standard OAut
 
 The OAuth2 application must request the following scopes:
 
-| Scope                    | Purpose                              |
-| ------------------------ | ------------------------------------ |
-| `homey.app`              | App access                           |
-| `homey.app.control`      | App control                          |
-| `homey.dashboard`        | Dashboard access                     |
-| `homey.device`           | Device read access                   |
-| `homey.device.control`   | Device control (on/off, dim, etc.)   |
-| `homey.energy`           | Energy monitoring                    |
-| `homey.flow`             | Flow read access                     |
-| `homey.flow.start`       | Flow triggering                      |
-| `homey.geolocation`      | Geolocation access                   |
-| `homey.insights`         | Insights data                        |
-| `homey.logic`            | Logic variables                      |
-| `homey.mood`             | Mood read access                     |
-| `homey.mood.set`         | Mood control                         |
-| `homey.notifications`    | Notifications access                 |
-| `homey.presence`         | Presence detection                   |
-| `homey.presence.self`    | Self presence                        |
-| `homey.system`           | System information                   |
-| `homey.user`             | User access                          |
-| `homey.user.self`        | Self user info                       |
-| `homey.zone`             | Zone (room) access                   |
+| Scope                       | Purpose                     |
+| --------------------------- | --------------------------- |
+| `account.homeys`            | List the account's Homeys   |
+| `homey.app.readonly`        | Read installed apps         |
+| `homey.device.readonly`     | Read devices                |
+| `homey.device.control`      | Control devices             |
+| `homey.energy.readonly`     | Read energy reports         |
+| `homey.flow.readonly`       | Read flows                  |
+| `homey.flow.start`          | Trigger flows               |
+| `homey.insights.readonly`   | Read insights               |
+| `homey.logic`               | Write logic variables       |
+| `homey.logic.readonly`      | Read logic variables        |
+| `homey.notifications.readonly` | Read notifications       |
+| `homey.presence.readonly`   | Read presence               |
+| `homey.presence.self`       | Read own presence           |
+| `homey.user.readonly`       | Read users                  |
+| `homey.user.self`           | Read own user profile       |
+| `homey.zone.readonly`       | Read zones                  |
 
 ---
 
@@ -238,20 +233,62 @@ List all zones (rooms/areas) configured in Homey.
 
 ---
 
-### `homey-rename-device`
+### `homey-get-flow`
 
-Rename a Homey device.
+Get a flow with its full triggers, conditions and actions.
 
-| Parameter   | Type   | Required | Description              |
-| ----------- | ------ | -------- | ------------------------ |
-| `device_id` | string | ✅       | Device ID                |
-| `name`      | string | ✅       | New name for the device  |
+| Parameter | Type   | Required | Description |
+| --------- | ------ | -------- | ----------- |
+| `flow_id` | string | ✅       | Flow ID     |
 
-**Example:**
-```
-→ homey-rename-device { "device_id": "abc123", "name": "Desk Lamp" }
-← { "success": true, "device_id": "abc123", "old_name": "Living Room Light", "new_name": "Desk Lamp", ... }
-```
+### `homey-get-system-info`
+
+Get Homey system information: firmware version, model, uptime, Wi-Fi status and more.
+
+| Parameter | Type | Required | Description |
+| --------- | ---- | -------- | ----------- |
+| *(none)*  | —    | —        | —           |
+
+### `homey-list-notifications`
+
+List notifications from Homey (alerts, warnings, system messages).
+
+| Parameter | Type | Required | Description |
+| --------- | ---- | -------- | ----------- |
+| *(none)*  | —    | —        | —           |
+
+### `homey-get-variables`
+
+List the logic variables used in flows for state tracking.
+
+| Parameter | Type | Required | Description |
+| --------- | ---- | -------- | ----------- |
+| *(none)*  | —    | —        | —           |
+
+### `homey-set-variable`
+
+Set a logic variable by ID (use `homey-get-variables` to find IDs).
+
+| Parameter     | Type   | Required | Description  |
+| ------------- | ------ | -------- | ------------ |
+| `variable_id` | string | ✅       | Variable ID  |
+| `value`       | any    | ✅       | New value    |
+
+### `homey-list-apps`
+
+List the apps installed on Homey (diagnostics, which integrations are active).
+
+| Parameter | Type | Required | Description |
+| --------- | ---- | -------- | ----------- |
+| *(none)*  | —    | —        | —           |
+
+### `homey-get-energy`
+
+Get the live energy report: current power usage and generation across the home.
+
+| Parameter | Type | Required | Description |
+| --------- | ---- | -------- | ----------- |
+| *(none)*  | —    | —        | —           |
 
 ---
 
@@ -305,9 +342,7 @@ System secrets are shared across all installations of this MCA. User secrets are
 
 | Issue | Description |
 | ----- | ----------- |
-| **Manual token refresh** | The MCA does not automatically refresh expired OAuth2 tokens. If the access token expires, the user may need to re-authenticate via the Teros UI. |
 | **No real-time cache invalidation** | The API instance and zone caches are only invalidated on process restart or explicit health check. Changes made outside the MCA (e.g., adding a new zone in the Homey app) won't be reflected until the cache is cleared. |
-| **Direct API for rename** | `homey-rename-device` uses a direct HTTP `PUT` request to the Homey local API instead of the `homey-api` SDK, because the SDK does not expose an `updateDevice` method. This bypasses the SDK's abstraction layer. |
 
 ---
 
@@ -321,15 +356,18 @@ mcas/mca.homey/
 ├── tools.json          # Auto-generated tool definitions (do NOT edit manually)
 ├── package.json        # Dependencies (homey-api, @teros/mca-sdk)
 ├── src/
-│   └── index.ts        # Main source — all tools defined here
+│   ├── index.ts        # McaServer setup and tool registration
+│   ├── lib/
+│   │   └── api.ts      # Athom Cloud client and token refresh
+│   └── tools/          # One file per tool
 └── static/
     └── icon.png        # MCA icon
 ```
 
 ### Making Changes
 
-1. Edit `src/index.ts` to add or modify tools
-2. Run `npm run sync` from the monorepo root to regenerate `tools.json` from the source
+1. Add a file in `src/tools/` to add or modify tools
+2. Run `yarn sync` from the monorepo root to regenerate `tools.json` from the source
 3. Restart the MCA process for changes to take effect
 
 ### Testing
@@ -356,4 +394,4 @@ Use the `-health-check` tool to verify:
 
 ## License
 
-Internal — Teros Platform
+See the repository LICENSE.md.

@@ -5,6 +5,11 @@
 import type { WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
 import type { Db } from 'mongodb'
+import { getSetupService } from '../../../services/setup/setup-service'
+
+function withSetup<T>(setup: T | null | undefined): { setup?: T } {
+  return setup ? { setup } : {}
+}
 
 export function createListCatalogHandler(mcaService: McaService, db: Db) {
   return async function listCatalog(ctx: WsHandlerContext, _rawData: unknown) {
@@ -25,6 +30,8 @@ export function createListCatalogHandler(mcaService: McaService, db: Db) {
       return userLevel >= requiredLevel
     }
 
+    const setupService = getSetupService()
+    const seesUnconfigured = hasRequiredRole('admin')
     const availableMcas = catalog
       .filter((mca) => {
         if (mca.availability?.enabled === false) return false
@@ -33,7 +40,9 @@ export function createListCatalogHandler(mcaService: McaService, db: Db) {
         if (!hasRequiredRole(requiredRole)) return false
         return true
       })
-      .map((mca) => ({
+      .map((mca) => ({ mca, setup: setupService?.catalogSetup(mca) }))
+      .filter(({ setup }) => !setup || seesUnconfigured)
+      .map(({ mca, setup }) => ({
         mcaId: mca.mcaId,
         name: mca.name,
         description: mca.description,
@@ -54,6 +63,7 @@ export function createListCatalogHandler(mcaService: McaService, db: Db) {
           hidden: mca.availability?.hidden ?? false,
           role: mca.availability?.role ?? 'user',
         },
+        ...withSetup(setup),
       }))
 
     return { catalog: availableMcas }

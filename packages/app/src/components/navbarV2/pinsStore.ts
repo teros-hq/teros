@@ -7,7 +7,7 @@
  */
 import { create } from "zustand"
 import { getTerosClient } from "../../services/terosClientSingleton"
-import type { NavbarPinData, NavbarPinScope, PinWindowInput } from "../../services/NavbarApi"
+import type { NavbarPinData, NavbarPinDisplay, NavbarPinScope, PinWindowInput } from "../../services/NavbarApi"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 
 interface PinsState {
@@ -18,7 +18,7 @@ interface PinsState {
   unpin: (pinId: string, workspaceId: string) => Promise<NavbarPinData>
   update: (
     pinId: string,
-    patch: { label?: string; display?: "row" | "widget"; enabled?: boolean },
+    patch: { label?: string; display?: NavbarPinDisplay; enabled?: boolean },
     workspaceId: string,
   ) => Promise<NavbarPinData>
   move: (

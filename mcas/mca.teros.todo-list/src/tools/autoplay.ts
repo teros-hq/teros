@@ -2,11 +2,11 @@
  * Todo List MCA — autoplay tools (docs/specs/todo/autoplay/spec.md, TODOAP).
  *
  * Runners (get-autoplay, set-agent-slots, set-agent-play, set-agent-scope,
- * remove-agent) and
- * the manual start (start-node). Thin client like every other tool: each
+ * remove-agent). There is no manual start: autoplay is the only thing that
+ * starts an agent's task (APO-REQ-1). Thin client like every other tool: each
  * handler forwards to the backend action of the same name (`todo/<tool>`).
  *
- * Actions that act FOR a person (runner changes, start-node, a reply to a
+ * Actions that act FOR a person (runner changes, a reply to a
  * blocked task) need to know who: `withCaller` adds `callerUserId` from the
  * tool's execution context — the user the backend executes the tool for —
  * and overrides any value in the args, so neither an agent nor a window can
@@ -37,7 +37,7 @@ export function withCaller(context: ToolContext, args: Record<string, unknown> =
 }
 
 const RUNNER_SHAPE =
-  '{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing }';
+  '{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned }';
 
 /** @spec TODOAP-REQ-2 */
 export const getAutoplay: ToolConfig = {
@@ -111,21 +111,22 @@ export const stopAutoplay: ToolConfig = {
   handler: async (args, context) => structured(await invoke(context, 'stop-autoplay', withCaller(context, args))),
 };
 
-/** @spec TODOAP-REQ-22 */
+/** @spec TODOAP-REQ-22 @spec TODOAP-REQ-33 */
 export const setAgentScope: ToolConfig = {
   description:
-    `Set an agent runner's scope (makes it a runner if it is not one). With pickUnassigned true, the agent also picks up tasks with no assignee that are pending and planned for today or earlier, inside the scope group (any depth; the whole tree when scopeNodeId is null), after its own tasks; each one is assigned to the agent before it starts. Tasks assigned to the agent are picked wherever they are. scopeNodeId must be a group of this workspace (INVALID_INPUT). Read members cannot change runners (FORBIDDEN). Returns: { runner: ${RUNNER_SHAPE} }.`,
+    `Set an agent runner's scope (makes it a runner if it is not one). With pickUnassigned true, the agent also picks up tasks with no assignee that are pending and planned for today or earlier, inside the scope group (any depth; the whole tree when scopeNodeId is null), after its own tasks; each one is assigned to the agent before it starts. Tasks assigned to the agent are picked wherever they are. With pickUnplanned true, the agent also picks up pending tasks with no planned day (its own and, with pickUnassigned, the unassigned ones inside the scope), after every task planned for today or earlier; a task planned for a future day is never picked up. Leave pickUnplanned out to keep the runner's current value. scopeNodeId must be a group of this workspace (INVALID_INPUT). Read members cannot change runners (FORBIDDEN). Returns: { runner: ${RUNNER_SHAPE} }.`,
   parameters: {
     type: 'object',
     properties: {
       agentId: { type: 'string', description: 'Agent ID.' },
       scopeNodeId: { type: ['string', 'null'], description: 'Group node ID that bounds the unassigned pickup, or null for the whole tree.' },
       pickUnassigned: { type: 'boolean', description: 'true = also pick up unassigned planned tasks inside the scope.' },
+      pickUnplanned: { type: 'boolean', description: 'true = also pick up pending tasks with no planned day. Omit to keep the current value.' },
     },
     required: ['agentId', 'scopeNodeId', 'pickUnassigned'],
   },
   // safeWriteHint: the user's own To Do — reversible, private, non-notifying.
-  annotations: { readOnlyHint: false, safeWriteHint: true, idempotentHint: true, version: '1.0.0', stability: 'stable' },
+  annotations: { readOnlyHint: false, safeWriteHint: true, idempotentHint: true, version: '1.1.0', stability: 'stable' },
   handler: async (args, context) => structured(await invoke(context, 'set-agent-scope', withCaller(context, args))),
 };
 
@@ -143,22 +144,6 @@ export const removeAgent: ToolConfig = {
   // safeWriteHint: the user's own To Do — reversible, private, non-notifying.
   annotations: { readOnlyHint: false, safeWriteHint: true, idempotentHint: true, version: '1.0.0', stability: 'stable' },
   handler: async (args, context) => structured(await invoke(context, 'remove-agent', withCaller(context, args))),
-};
-
-/** @spec TODOAP-REQ-9 */
-export const startNode: ToolConfig = {
-  description:
-    'Start a task now: for a task assigned to an agent that is pending (or working without a conversation), whatever its planned day and the runner\'s play/slots. Moves it to working, opens (or reuses) its conversation with the agent and sends the agent the task. Not assigned to an agent: NOT_AGENT_TASK; any other state: INVALID_STATE. Returns: { node: { nodeId, state, channelId, running, ... }, channelId }.',
-  parameters: {
-    type: 'object',
-    properties: {
-      nodeId: { type: 'string', description: 'Task node ID.' },
-    },
-    required: ['nodeId'],
-  },
-  // safeWriteHint: the user's own To Do — reversible, private, non-notifying.
-  annotations: { readOnlyHint: false, safeWriteHint: true, version: '1.0.0', stability: 'stable' },
-  handler: async (args, context) => structured(await invoke(context, 'start-node', withCaller(context, args))),
 };
 
 /** @spec CCR-REQ-8 */

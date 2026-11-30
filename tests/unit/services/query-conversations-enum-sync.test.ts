@@ -40,7 +40,9 @@ describe('query_conversations enum ↔ switch drift guard (TER-444)', () => {
   it('every action with a switch handler is in WsQueryConversationsActionSchema', () => {
     const handled = switchActions();
     // Guard against the glob/regex silently finding nothing and passing vacuously.
-    expect(handled.length).toBeGreaterThan(40);
+    // Only the conversation actions remain since the board apps' actions went
+    // with them (UTT-REQ-12).
+    expect(handled.length).toBeGreaterThan(5);
 
     const allowed = new Set<string>(WsQueryConversationsActionSchema.options);
     const missingFromEnum = handled.filter((a) => !allowed.has(a)).sort();

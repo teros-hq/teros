@@ -64,5 +64,16 @@
       "semicolons": "asNeeded",
       "arrowParentheses": "always"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "packages/backend/src/**",
+        "!packages/backend/src/db/**",
+        "!packages/backend/src/migrations/**",
+        "!**/*.test.ts"
+      ],
+      "plugins": ["./grit/no-raw-collection.grit"]
+    }
+  ]
 }

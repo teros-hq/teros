@@ -22,6 +22,7 @@
  */
 
 import { describe, expect, it, mock } from "bun:test"
+import { perPersonProviders } from "./_per-person-providers"
 import type { WsHandlerContext } from "@teros/shared"
 import { createGetAppsHandler } from "../../src/handlers/domains/agent/get-apps"
 import { createListProvidersHandler } from "../../src/handlers/domains/agent/list-providers"
@@ -254,6 +255,7 @@ describe("agent.get-apps handler (agent-access gate)", () => {
 })
 
 describe("agent.list-providers handler (agent-access gate)", () => {
+  perPersonProviders()
   it("rejects a caller without access to the agent and never reads agent data", async () => {
     const db = makeDb()
     const handler = createListProvidersHandler(db)

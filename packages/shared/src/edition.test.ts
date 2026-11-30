@@ -14,7 +14,11 @@
 
 import { describe, expect, it } from 'bun:test';
 import {
+  DEFAULT_TEROS_EDITION,
+  editionAtStart,
+  isAvailableInEdition,
   isCloudEdition,
+  NOT_AVAILABLE_IN_EDITION,
   isProviderTypeAllowedInEdition,
   isSelfHostedOnlyProviderType,
   resolveTerosEdition,
@@ -24,9 +28,9 @@ import {
 } from './edition.js';
 
 describe('resolveTerosEdition', () => {
-  it('defaults to self-hosted when the env var is unset', () => {
-    expect(resolveTerosEdition(undefined)).toBe('self-hosted');
-    expect(resolveTerosEdition('')).toBe('self-hosted');
+  it('defaults to the tree default when the env var is unset', () => {
+    expect(resolveTerosEdition(undefined)).toBe(DEFAULT_TEROS_EDITION);
+    expect(resolveTerosEdition('')).toBe(DEFAULT_TEROS_EDITION);
   });
 
   it('accepts explicit self-hosted spellings', () => {
@@ -40,9 +44,9 @@ describe('resolveTerosEdition', () => {
     expect(resolveTerosEdition('  CLOUD  ')).toBe('cloud');
   });
 
-  it('fails safe to self-hosted on unknown values (warn, never crash)', () => {
-    expect(resolveTerosEdition('production')).toBe('self-hosted');
-    expect(resolveTerosEdition('cluod')).toBe('self-hosted');
+  it('falls back to the tree default on unknown values (warn, never crash)', () => {
+    expect(resolveTerosEdition('production')).toBe(DEFAULT_TEROS_EDITION);
+    expect(resolveTerosEdition('cluod')).toBe(DEFAULT_TEROS_EDITION);
   });
 });
 
@@ -99,5 +103,60 @@ describe('isProviderTypeAllowedInEdition', () => {
 describe('isCloudEdition', () => {
   it('agrees with TEROS_EDITION', () => {
     expect(isCloudEdition()).toBe(TEROS_EDITION === 'cloud');
+  });
+});
+
+describe('isAvailableInEdition', () => {
+  it('a window or handler with no edition, or "all", is available everywhere', () => {
+    for (const edition of ['self-hosted', 'cloud', undefined, null] as const) {
+      expect(isAvailableInEdition(undefined, edition)).toBe(true);
+      expect(isAvailableInEdition('all', edition)).toBe(true);
+    }
+  });
+
+  it('a cloud-only one is available only when the edition is known to be cloud', () => {
+    expect(isAvailableInEdition('cloud', 'cloud')).toBe(true);
+    expect(isAvailableInEdition('cloud', 'self-hosted')).toBe(false);
+    expect(isAvailableInEdition('cloud', undefined)).toBe(false);
+    expect(isAvailableInEdition('cloud', null)).toBe(false);
+  });
+
+  it('a self-hosted-only one is available only when the edition is known to be self-hosted', () => {
+    expect(isAvailableInEdition('self-hosted', 'self-hosted')).toBe(true);
+    expect(isAvailableInEdition('self-hosted', 'cloud')).toBe(false);
+    expect(isAvailableInEdition('self-hosted', undefined)).toBe(false);
+    expect(isAvailableInEdition('self-hosted', null)).toBe(false);
+  });
+
+  it('the refusal code is stable', () => {
+    expect(NOT_AVAILABLE_IN_EDITION).toBe('NOT_AVAILABLE_IN_EDITION');
+  });
+});
+
+describe('editionAtStart', () => {
+  it('[EDN-AC-1] cloud and every self-hosted spelling resolve, case-insensitive and trimmed', () => {
+    expect(resolveTerosEdition('cloud')).toBe('cloud');
+    for (const raw of ['self-hosted', ' Self-Hosted ', 'selfhosted', 'OSS']) {
+      expect(resolveTerosEdition(raw)).toBe('self-hosted');
+      expect(editionAtStart(raw)).toEqual({ ok: true, line: 'Edition: self-hosted (from TEROS_EDITION)' });
+    }
+  });
+
+  it('[EDN-AC-4] an unknown value is refused, naming it and the accepted values', () => {
+    const result = editionAtStart('enterprise');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problem).toContain('enterprise');
+    expect(result.problem).toContain('cloud');
+    expect(result.problem).toContain('self-hosted');
+  });
+
+  it('[EDN-AC-7] the start line names the edition and its source', () => {
+    expect(editionAtStart('cloud')).toEqual({ ok: true, line: 'Edition: cloud (from TEROS_EDITION)' });
+    expect(editionAtStart(undefined)).toEqual({
+      ok: true,
+      line: `Edition: ${DEFAULT_TEROS_EDITION} (default of this tree, TEROS_EDITION is not set)`,
+    });
+    expect(editionAtStart('  ')).toEqual(editionAtStart(undefined));
   });
 });

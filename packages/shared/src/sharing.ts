@@ -139,8 +139,6 @@ export const TERMINAL_SESSION_POLICY: KindPolicy = {
 
 export interface TerminalSessionShape {
   createdBy?: string | null;
-  space?: Space | null;
-  watchable?: boolean;
   agentControl?: boolean;
 }
 
@@ -148,20 +146,14 @@ export function terminalSessionPerson(createdBy: string | null | undefined): str
   return createdBy && !createdBy.startsWith('agent:') ? createdBy : null;
 }
 
-export function terminalSessionSpace(session: TerminalSessionShape): Space {
-  if (isSpace(session.space)) return session.space;
-  return terminalSessionPerson(session.createdBy) ? 'personal' : 'shared';
-}
-
 export function terminalSessionThing(session: TerminalSessionShape, workspaceId: string): Thing {
-  const space = terminalSessionSpace(session);
   const opener = session.createdBy ?? '';
   return {
     kind: TERMINAL_SESSION_KIND,
     workspaceId,
-    space,
-    ownerId: space === 'personal' ? terminalSessionPerson(opener) : null,
-    watchable: space === 'personal' && session.watchable === true,
+    space: 'shared',
+    ownerId: null,
+    watchable: false,
     agents: opener.startsWith('agent:') || session.agentControl === true,
   };
 }

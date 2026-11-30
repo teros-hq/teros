@@ -76,10 +76,6 @@ export const workspaceDocSchema = z
   })
   .passthrough()
 
-/**
- * billing_plans — every write spreads BILLING_PLANS_SEED (seedBillingPlans,
- * migrations 20260622_002 / 20261009_001); only price is $set afterwards.
- */
 export const billingPlanDocSchema = z
   .object({
     name: z.string(),
@@ -140,7 +136,7 @@ export const billingInvoiceDocSchema = z
   .passthrough()
 
 /** Collection name → zod document schema, in the order the migration applies them. */
-export const DOC_SCHEMAS: Record<string, z.AnyZodObject> = {
+export const DOC_SCHEMAS: Record<string, z.ZodObject> = {
   [COLLECTIONS.users]: userDocSchema,
   [COLLECTIONS.workspaces]: workspaceDocSchema,
   [COLLECTIONS.billingPlans]: billingPlanDocSchema,

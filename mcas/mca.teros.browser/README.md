@@ -17,8 +17,21 @@ This MCA provides browser automation capabilities within the Teros MCA architect
 - **Tab Management** - Create, close, and switch between tabs
 - **PDF Generation** - Print local HTML or URLs to high-fidelity PDFs
 
-## Tools (29 total)
+## Tools (35)
 
+### Visible tabs / Browser window
+
+- `browser-view` - Show a URL in the visible Browser window
+- `browser-open-tab` - Open a tab in the Browser window
+- `browser-list-tabs` - List the open tabs
+- `browser-close-tab` - Close a tab
+- `browser-use-tab` - Make a tab the active one
+- `browser-control` - Hand control of the window to the user, or take it back
+- `browser-suggest` - Suggest an action on the current page
+
+### Automation
+
+- `-health-check` - Verify the browser runtime
 - `browser-navigate` - Navigate to a URL
 - `browser-navigate-back` - Go back to previous page
 - `browser-snapshot` - Get accessibility snapshot of the page
@@ -36,6 +49,8 @@ This MCA provides browser automation capabilities within the Teros MCA architect
 - `browser-resize` - Resize browser window
 - `browser-wait-for` - Wait for text, element, or time
 - `browser-console-messages` - Get console logs
+- `browser-console-errors` - Get console errors
+- `browser-console-clear` - Clear the console
 - `browser-network-requests` - Get network activity
 - `browser-handle-dialog` - Handle alert/confirm/prompt dialogs
 - `browser-file-upload` - Upload files
@@ -67,3 +82,6 @@ System MCA - Shared browser automation infrastructure
 ## Configuration
 
 No credentials required. Browser binaries are pre-installed in the Docker image.
+Optionally set a proxy via `.secrets/mcas/mca.teros.browser/credentials.json`
+(`BROWSER_PROXY_SERVER`, `BROWSER_PROXY_SERVER_USERNAME`,
+`BROWSER_PROXY_SERVER_PASSWORD`).

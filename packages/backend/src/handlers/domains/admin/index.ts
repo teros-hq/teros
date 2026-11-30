@@ -28,13 +28,6 @@ import { createUpdateUserStatusHandler } from './update-user-status'
 import { createGrantAccessHandler } from './grant-access'
 import { createImpersonateHandler, createStopImpersonationHandler } from './impersonate'
 import { createVerifyStepUpHandler } from './verify-step-up'
-import { createUpdateBillingSubscriptionHandler } from './update-billing-subscription'
-import { createAdminListPlansHandler } from './list-plans'
-import { createGetBillingAuditHandler } from './get-billing-audit'
-import { createListAccessRequestsHandler } from './list-access-requests'
-import { createResolveAccessRequestHandler } from './resolve-access-request'
-import { createGrantHourBoostHandler } from './grant-hour-boost'
-import { createRevokeHourBoostHandler } from './revoke-hour-boost'
 import {
   createListTerosProviderConfigsHandler,
   createCreateTerosProviderConfigHandler,
@@ -42,14 +35,8 @@ import {
   createDeleteTerosProviderConfigHandler,
 } from './teros-provider-configs'
 import { createTerosUpstreamsHandler, createTestTerosSizeHandler } from './teros-upstreams'
-import {
-  createListBillingTeamsHandler,
-  createGetTeamMembersHandler,
-  createCreateBillingTeamHandler,
-  createUpdateBillingTeamHandler,
-  createDeleteBillingTeamHandler,
-} from './billing-teams'
-import { config } from '../../../config'
+import { withCloudOnlyGate } from '../edition-gate'
+import { type BillingAdminDeps, registerBillingAdmin } from './billing-admin'
 
 export interface AdminDomainDeps {
   db: Db
@@ -57,11 +44,12 @@ export interface AdminDomainDeps {
   identityService?: IdentityService | null
   sessionService?: SessionService | null
   mfaService?: MFAService | null
-  stripePaymentService?: import('../../../services/stripe-payment-service').StripePaymentService | null
-  pubSubService?: import('../../../services/agent-hours-tracker').BillingEventPublisher | null
+  stripePaymentService?: BillingAdminDeps['stripePaymentService']
+  pubSubService?: BillingAdminDeps['pubSubService']
 }
 
-export function register(router: WsRouter, deps: AdminDomainDeps): void {
+export function register(baseRouter: WsRouter, deps: AdminDomainDeps): void {
+  const router = withCloudOnlyGate(baseRouter)
   const { db } = deps
   const userService = deps.userService ?? new UserService(db)
   const identityService = deps.identityService ?? new IdentityService(db)
@@ -82,66 +70,7 @@ export function register(router: WsRouter, deps: AdminDomainDeps): void {
     createVerifyStepUpHandler(userService, identityService, sessionService, mfaService),
   )
 
-  // Billing subscription management (admin only)
-  router.register(
-    'admin.update-billing-subscription',
-    createUpdateBillingSubscriptionHandler(userService, db, deps.stripePaymentService ?? null),
-  )
-  // Full plan catalogue (incl. hidden internal tiers) for the admin plan picker.
-  router.register('admin.list-plans', createAdminListPlansHandler(userService, db))
-  router.register('admin.get-billing-audit', createGetBillingAuditHandler(userService, db))
-
-  // Request-access queue (FASE 6): admins list + approve/deny boost/upgrade.
-  // The queue carries the requester's billing context + estimated boost value
-  // (TER-596 A1), so it needs the same boost pricing config as purchase-boost.
-  router.register(
-    'admin.list-access-requests',
-    createListAccessRequestsHandler(userService, db, {
-      boostHourPrice: config.billing.boostHourPrice,
-      boostCurrency: config.billing.boostCurrency,
-    }),
-  )
-  router.register(
-    'admin.resolve-access-request',
-    createResolveAccessRequestHandler(
-      userService,
-      db,
-      deps.pubSubService ?? null,
-      deps.stripePaymentService ?? null,
-    ),
-  )
-  // Direct admin grant/revoke of period hour boosts (TER-686) — no prior user
-  // request. Reuses the same BillingHourBoost mechanism; expires at rollover.
-  router.register(
-    'admin.grant-hour-boost',
-    createGrantHourBoostHandler(userService, db, deps.pubSubService ?? null),
-  )
-  router.register(
-    'admin.revoke-hour-boost',
-    createRevokeHourBoostHandler(userService, db, deps.pubSubService ?? null),
-  )
-
-  // Billing team management (admin only)
-  router.register(
-    'admin.list-billing-teams',
-    createListBillingTeamsHandler(userService, db),
-  )
-  router.register(
-    'admin.get-team-members',
-    createGetTeamMembersHandler(userService, db),
-  )
-  router.register(
-    'admin.create-billing-team',
-    createCreateBillingTeamHandler(userService, db),
-  )
-  router.register(
-    'admin.update-billing-team',
-    createUpdateBillingTeamHandler(userService, db),
-  )
-  router.register(
-    'admin.delete-billing-team',
-    createDeleteBillingTeamHandler(userService, db),
-  )
+  registerBillingAdmin(router, { db, userService, stripePaymentService: deps.stripePaymentService, pubSubService: deps.pubSubService })
 
   // Teros provider config management (admin only)
   router.register(

@@ -11,8 +11,10 @@
  */
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import { createProviderCommands } from '../../../../packages/backend/src/handlers/websocket/provider-commands';
+import { perPersonProviders } from '../../../../packages/backend/tests/unit/_per-person-providers';
 
 describe('ProviderCommands', () => {
+  perPersonProviders();
   let dbMock: any;
   let providerServiceMock: any;
   let sendMessageMock: ReturnType<typeof mock>;

@@ -9,7 +9,7 @@
  * (with their own secret), cancel its triggers, or point a trigger at a
  * project of another workspace.
  *
- * Db mocked (flows, projects, workspaces, workspace_members); the services are
+ * Db mocked (flows, todo_nodes, workspaces, workspace_members); the services are
  * stubs, and every denial asserts the service was never reached.
  */
 
@@ -32,9 +32,10 @@ const STRANGER = 'user_stranger';
 
 const docs: Record<string, any[]> = {
   flows: [{ flowId: 'flow_a', workspaceId: 'work_a' }],
-  projects: [
-    { projectId: 'proj_a', workspaceId: 'work_a', status: 'active' },
-    { projectId: 'proj_b', workspaceId: 'work_b', status: 'active' },
+  // Projects are project nodes of the Tasks tree (UTT-REQ-1).
+  todo_nodes: [
+    { nodeId: 'proj_a', workspaceId: 'work_a', kind: 'project' },
+    { nodeId: 'proj_b', workspaceId: 'work_b', kind: 'project' },
   ],
   workspaces: [
     { workspaceId: 'work_a', ownerId: OWNER, status: 'active' },

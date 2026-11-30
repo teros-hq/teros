@@ -1,11 +1,5 @@
 /**
  * ConfirmDialog — an accessible, cross-native confirmation modal.
- *
- * Reusable by every destructive/irreversible admin action (and by the billing
- * edits). Renders as a Tamagui absolute overlay INSIDE the window (never fixed
- * positioning, so it can't escape the tiling layout), moves focus to the
- * dialog on open and closes on Esc. The sheet is a ds `Card`-style surface on
- * a dim backdrop with `Btn` actions; colours come from `useColors()`.
  */
 
 import { type ReactNode, useEffect, useRef } from "react"

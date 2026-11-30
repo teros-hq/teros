@@ -25,10 +25,9 @@ here, keeping the dependency ranges in package.json in sync with its own.
 
 The library needs `@napi-rs/canvas` 1.x. The image installs with npm, which
 fails on the `unpdf` peer range unless unpdf is ≥ 1.8.0 (`^0.1.69 || ^1.0.0`).
-unpdf 1.9.x uses the `Iterator` global, which the runtime's Node 20 lacks
-("Serverless PDF.js bundle could not be resolved: ReferenceError: Iterator is
-not defined" → digital-PDF text extraction breaks). Hence `~1.8.1`: 1.8.x only.
-Revisit when the runtime image moves to Node 22+.
+The pin was chosen because unpdf 1.9.x needs features the pin avoids; the
+runtime image is `node:26` now, so re-test against Node 26 before relaxing it.
+Hence `~1.8.1`: 1.8.x only.
 
 ## Local patch in `index.js`: pdf.js worker isolation
 
@@ -46,7 +45,7 @@ page's OCR confidence is below `RETRY_THRESHOLD` (70), it OCRs a downscaled
 copy (≤1200px) at 0/90/180/270°, and if one angle beats upright by
 `ROTATION_MARGIN` (10 points) it re-OCRs the full-size page rotated by that
 angle, keeping it only if it scores higher. The page gets `rotation` and a
-warning ("Página girada automáticamente 90° …"). Pages that read fine cost
+warning (the page was rotated 90° automatically; the message is localized). Pages that read fine cost
 nothing extra. Applies to images and PDF pages alike (both go through
 `ocrPageImage`); PDF→image rendering happens in-process with the patched
 CanvasFactory, which is why this lives here and not in an external script.

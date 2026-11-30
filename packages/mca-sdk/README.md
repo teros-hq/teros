@@ -18,7 +18,7 @@ Provides:
 
 **Every MCA that produces media (images, video, audio, files) MUST return
 internal object-storage URLs — never localhost paths or third-party ephemeral
-URLs.** This is a platform-wide rule (Pablo, 2026-10-20).
+URLs.** This is a platform-wide rule.
 
 Third-party URLs expire (Replicate's CDN has a 1h TTL, most providers are
 similar). Localhost paths die with the MCA process. The agent receiving the
@@ -150,4 +150,4 @@ server.start();
 ```
 
 See `mcas/` in the monorepo for real-world examples (`mca.replicate`,
-`mca.elevenlabs`, `mca.playwright`, etc.).
+`mca.elevenlabs`, `mca.teros.browser`, etc.).

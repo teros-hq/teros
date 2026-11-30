@@ -25,15 +25,14 @@ import {
 import {
   type AutomateTool,
   IdSchema,
-  QUOTA_ERROR_PREFIX,
   fetchAutomation,
-  fetchQuota,
   requireWorkspace,
   resolveTimezone,
   structured,
   toToolError,
   validateInput,
 } from './_shared';
+import { executionsSkipNote, skipReason } from './cloud';
 
 const TRIGGER_KINDS = ['schedule', 'once', 'webhook', 'event'] as const;
 const ACTION_KINDS = ['create-task', 'channel-event', 'start-flow'] as const;
@@ -146,7 +145,7 @@ const ExecutionsSchema = z.object({
 export const listExecutions: AutomateTool = {
   description:
     'Execution history of an automation, newest first: what fired it (schedule / once / webhook / event), whether it succeeded, the task or flow run it produced, the error if any. ' +
-    'Rows with skipped:true never ran: a guard refused them. error starting with "quota-automate_daily_limit" means the user had used up their plan\'s Automate runs for that UTC day (see get-quota: explain the limit, the reset at 00:00 UTC, and the ways out — space the schedule out, disable a noisy automation, or upgrade the plan); error starting with "billing-" means their agent-hours or payment blocked it.',
+    executionsSkipNote,
   parameters: {
     type: 'object',
     properties: {
@@ -171,7 +170,7 @@ export const listExecutions: AutomateTool = {
         topic: e.topic,
         ok: e.ok,
         skipped: e.refused === true,
-        skippedBy: e.refused ? (e.error?.startsWith(QUOTA_ERROR_PREFIX) ? ('daily-quota' as const) : ('billing' as const)) : undefined,
+        skippedBy: e.refused ? skipReason(e.error) : undefined,
         taskId: e.taskId,
         flowExecutionId: e.executionRefId,
         error: e.error,
@@ -180,35 +179,6 @@ export const listExecutions: AutomateTool = {
       }));
       const skipped = items.filter((i) => i.skipped).length;
       return structured({ items, count: items.length, skipped, nextCursor: res.nextCursor });
-    } catch (error) {
-      toToolError(error);
-    }
-  },
-};
-
-// ---------------------------------------------------------------------------
-// get-quota
-// ---------------------------------------------------------------------------
-
-export const getQuota: AutomateTool = {
-  description:
-    'The user\'s daily Automate budget: how many runs their plan allows per UTC day (all automations and trigger kinds together — schedules, reminders, webhooks and events), how many ran today, how many are left, when it resets (00:00 UTC) and which automations ran most. ' +
-    'Use it before creating a frequent schedule, and whenever an automation "did not fire": if used >= limit the runs are being skipped until the reset. Ways out: space the schedule out, disable a noisy automation, or upgrade the plan (Profile → Plan). limit 0 means unlimited.',
-  parameters: { type: 'object', properties: {} },
-  annotations: { readOnlyHint: true, idempotentHint: true, version: '1.0.0', stability: 'stable' },
-  handler: async (_args, context) => {
-    try {
-      requireWorkspace(context);
-      const quota = await fetchQuota(context);
-      const unlimited = quota.limit <= 0;
-      return structured({
-        ...quota,
-        unlimited,
-        resetsAtHuman: unlimited ? undefined : formatNextRun(Date.parse(quota.resetsAt), resolveTimezone()),
-        summary: unlimited
-          ? `No daily limit on Automate runs (${quota.planName} plan).`
-          : `${quota.used} of ${quota.limit} Automate runs used today (${quota.planName} plan, ${quota.remaining} left, resets at 00:00 UTC).`,
-      });
     } catch (error) {
       toToolError(error);
     }

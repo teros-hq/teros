@@ -1,141 +1,128 @@
 /**
  * Production Board Bridge & Board Control — adapters that connect the
- * Workflow Engine to the Teros Board via BoardService.
+ * Workflow Engine to the Tasks tree.
  *
- * - `BoardServiceBridge` implements the `BoardBridge` interface (createTask, getTask)
- *   so the engine can create board tasks for action nodes and read their status.
+ * - `TreeTaskBridge` implements the `BoardBridge` interface (createTask,
+ *   getTask): the engine creates a task node under the project node for an
+ *   action node and reads its state and output.
  *
- * - `BoardServiceControl` implements the `BoardControl` interface (moveTaskBySlug,
- *   addProgressNote) so the ActionBridge can reject tasks (move them back when
- *   output validation fails).
+ * - `TreeTaskControl` implements the `BoardControl` interface (setTaskState,
+ *   addProgressNote): the ActionBridge rejects a task (sends it back when its
+ *   output does not pass the output gate) and says why in its log.
+ *
+ * A task belongs to the workspace of the workflow execution that created it:
+ * both adapters read the workspace from the execution (never from the task
+ * id alone) and scope every node read and write by it.
  *
  * These are the production counterparts of InMemoryBoardBridge.
+ *
+ * @spec UTTX-REQ-2
  */
 
-import type { BoardService } from './board-service';
-import type { PubSubService } from './pubsub-service';
-import type { Task, TaskArtifact } from '../types/database';
-import type {
-  BoardBridge,
-  CreateTaskParams,
-  TaskInfo,
-} from '@teros/workflows/bridge';
-import type { BoardControl } from '@teros/workflows/bridge';
+import type { BoardBridge, BoardControl, CreateTaskParams, TaskInfo } from '@teros/workflows/bridge'
+import type { WorkflowStore } from '@teros/workflows/engine'
+import type { Db } from 'mongodb'
+import { SYSTEM_ACTOR } from '../mca-actions/todo-log'
+import {
+  addTaskLogEntry,
+  createProjectTask,
+  findTaskNode,
+  gateDataOfTask,
+  sendTaskBack,
+  type TaskArtifactLike,
+} from './tree-task-port'
+
+/** Where a workflow task lands when its action node names no target column: the former Backlog. */
+const DEFAULT_WORKFLOW_TASK_COLUMN = 'planning'
+
+/** The workspace of the execution that created the task; null when the task belongs to no execution. */
+async function workspaceOfTask(store: WorkflowStore, taskId: string): Promise<string | null> {
+  const step = await store.getStepByTaskId(taskId)
+  if (!step) return null
+  const execution = await store.getExecution(step.executionId)
+  return execution ? execution.workspaceId : null
+}
 
 // ============================================================================
-// BOARD SERVICE BRIDGE — Engine → Board (create tasks, read status)
+// TREE TASK BRIDGE — Engine → tree (create tasks, read state and output)
 // ============================================================================
 
-/** Real-time fan-out to board windows; every task writer broadcasts on `board:<boardId>`. */
-type BoardBroadcaster = Pick<PubSubService, 'broadcastToTopic'> | null | undefined;
-
-export class BoardServiceBridge implements BoardBridge {
+/** @spec UTTX-REQ-2 */
+export class TreeTaskBridge implements BoardBridge {
   constructor(
-    private boardService: BoardService,
-    private pubSubService?: BoardBroadcaster,
+    private db: Db,
+    private store: WorkflowStore,
   ) {}
 
   async createTask(params: CreateTaskParams): Promise<{ taskId: string }> {
-    // Resolve the board for this project
-    const board = await this.boardService.getBoardByProject(params.projectId);
-    if (!board) {
-      throw new Error(`[BoardServiceBridge] Board not found for project ${params.projectId}`);
+    if (!params.workflowExecutionId) {
+      throw new Error('[TreeTaskBridge] A workflow task needs the execution that creates it')
     }
-
-    // Resolve the target column: use the specified columnId, or fall back to
-    // the board's default (first column = Backlog) when not set.
-    let columnId = params.targetColumnId;
-    if (columnId) {
-      // Validate that the column exists on this board
-      const colExists = board.columns.some((c) => c.columnId === columnId);
-      if (!colExists) {
-        console.warn(`[BoardServiceBridge] Column ${columnId} not found on board ${board.boardId}, falling back to default`);
-        columnId = undefined;
-      }
+    const execution = await this.store.getExecution(params.workflowExecutionId)
+    if (!execution) {
+      throw new Error(`[TreeTaskBridge] Execution not found: ${params.workflowExecutionId}`)
     }
-
-    const task = await this.boardService.createTask(board.boardId, 'system:workflow', {
+    const node = await createProjectTask(this.db, {
+      workspaceId: execution.workspaceId,
+      projectId: params.projectId,
       title: params.title,
       description: params.description,
       instructions: params.instructions,
-      priority: params.priority,
+      column: params.targetColumn === undefined ? DEFAULT_WORKFLOW_TASK_COLUMN : params.targetColumn,
       tags: params.tags,
       assignedAgentId: params.assignedAgentId,
-      columnId,
-      // Workflow extension fields
+      // The workflows package types the schema snapshot as ArtifactSchema; the
+      // tree converts it to its own input / expected output.
+      input: params.input as TaskArtifactLike | undefined,
+      output: params.output as TaskArtifactLike | undefined,
       workflowInputGate: params.workflowInputGate as Record<string, unknown> | undefined,
       workflowOutputGate: params.workflowOutputGate as Record<string, unknown> | undefined,
-      // The workflows package types the schema snapshot as ArtifactSchema; the
-      // board stores it as opaque JSON.
-      input: params.input as unknown as TaskArtifact | undefined,
-      output: params.output as unknown as TaskArtifact | undefined,
       workflowExecutionId: params.workflowExecutionId,
       workflowNodeId: params.workflowNodeId,
-    });
-
-    this.pubSubService?.broadcastToTopic(`board:${board.boardId}`, {
-      type: 'board_task_created',
-      task,
-      boardId: board.boardId,
-    });
-
-    return { taskId: task.taskId };
+      createdLog: 'Created by a workflow',
+    })
+    return { taskId: node.nodeId }
   }
 
   async getTask(taskId: string): Promise<TaskInfo | null> {
-    const task: Task | null = await this.boardService.getTask(taskId);
-    if (!task) return null;
-
-    // Map the board column to a status slug
-    const board = await this.boardService.getBoard(task.boardId);
-    const column = board?.columns.find((c) => c.columnId === task.columnId);
-
+    const workspaceId = await workspaceOfTask(this.store, taskId)
+    if (!workspaceId) return null
+    const node = await findTaskNode(this.db, workspaceId, taskId)
+    if (!node) return null
     return {
-      taskId: task.taskId,
-      status: column?.slug ?? 'unknown',
-      outputData: task.output?.data,
-    };
+      taskId: node.nodeId,
+      status: node.state as string,
+      outputData: gateDataOfTask(node),
+    }
   }
 }
 
 // ============================================================================
-// BOARD SERVICE CONTROL — ActionBridge → Board (reject tasks, add notes)
+// TREE TASK CONTROL — ActionBridge → tree (reject tasks, add log entries)
 // ============================================================================
 
-export class BoardServiceControl implements BoardControl {
+/** @spec UTTX-REQ-2 */
+export class TreeTaskControl implements BoardControl {
   constructor(
-    private boardService: BoardService,
-    private pubSubService?: BoardBroadcaster,
+    private db: Db,
+    private store: WorkflowStore,
   ) {}
 
-  async moveTaskBySlug(
+  async setTaskState(
     taskId: string,
-    columnSlug: string,
+    state: 'working' | 'blocked',
+    reason: string,
   ): Promise<{ taskId: string; status: string } | null> {
-    const task = await this.boardService.getTask(taskId);
-    if (!task) return null;
-
-    const board = await this.boardService.getBoard(task.boardId);
-    if (!board) return null;
-
-    const targetColumn = board.columns.find((c) => c.slug === columnSlug);
-    if (!targetColumn) {
-      console.error(`[BoardServiceControl] Column with slug '${columnSlug}' not found on board ${task.boardId}`);
-      return null;
-    }
-
-    const moved = await this.boardService.moveTask(taskId, 'system:workflow', targetColumn.columnId);
-    if (!moved) return null;
-
-    this.pubSubService?.broadcastToTopic(`board:${moved.boardId}`, { type: 'board_task_updated', task: moved });
-
-    return { taskId: moved.taskId, status: columnSlug };
+    const workspaceId = await workspaceOfTask(this.store, taskId)
+    if (!workspaceId) return null
+    const updated = await sendTaskBack(this.db, workspaceId, taskId, state, reason)
+    if (!updated) return null
+    return { taskId: updated.nodeId, status: state }
   }
 
   async addProgressNote(taskId: string, text: string): Promise<void> {
-    const updated = await this.boardService.addProgressNote(taskId, text, 'system:workflow');
-    if (updated) {
-      this.pubSubService?.broadcastToTopic(`board:${updated.boardId}`, { type: 'board_task_updated', task: updated });
-    }
+    const workspaceId = await workspaceOfTask(this.store, taskId)
+    if (!workspaceId) return
+    await addTaskLogEntry(this.db, workspaceId, taskId, text, SYSTEM_ACTOR)
   }
 }

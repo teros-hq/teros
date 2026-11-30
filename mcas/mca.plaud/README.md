@@ -6,7 +6,7 @@ Integration with PLAUD voice recordings via the official Plaud MCP server (`http
 
 This MCA uses **OAuth 2.0 authorization-code + PKCE**, managed entirely by the Teros backend. The flow is identical to Gmail, Notion, ClickUp, Canva, etc.:
 
-1. User clicks **"Conectar con Plaud"** in the Teros UI.
+1. User clicks **Connect** on the Plaud app card in the Teros UI.
 2. Teros backend builds the authorization URL with a PKCE code challenge.
 3. User authorizes Teros in the browser.
 4. Plaud redirects to the standard Teros callback (`/auth/mca/callback`).
@@ -31,13 +31,14 @@ This MCA uses **OAuth 2.0 authorization-code + PKCE**, managed entirely by the T
 
 Plaud supports **RFC 7591 Dynamic Client Registration**. Run the setup script to obtain a `CLIENT_ID`:
 
+From the repo root:
+
 ```bash
-cd /opt/teros/mcas/mca.plaud
-bun scripts/setup-oauth.ts --env pre
-cd /opt/teros
-bun packages/backend/src/scripts/sync-mcas.ts
-# restart backend (requires admin approval)
+bun mcas/mca.plaud/scripts/setup-oauth.ts --domain <your-backend-domain>
+yarn sync
 ```
+
+Then restart the backend.
 
 The script:
 1. Reads `manifest.json` for OAuth endpoints.
@@ -56,7 +57,7 @@ No `CLIENT_SECRET` is needed — we are a public client (`token_endpoint_auth_me
 | `search-notes` | `list_files` + client-side filter | Search by keyword/date |
 | `list-tags` | `list_files` + client-side extraction | Tags/folders (fallback until a dedicated tool exists) |
 | `get-current-user` | `get_current_user` | Current user profile |
-| `download-recording` | `get_file` | Audio URL (defensive mapping pending real tool validation) |
+| `download-recording` | `get_file` | Audio URL |
 | `-health-check` | `list_files` or `get_current_user` | Connectivity check |
 
 ## Architecture
@@ -80,14 +81,16 @@ The MCA **does not** implement its own OAuth flow, PKCE, or token refresh. It on
 
 ## Development
 
+From the repo root:
+
 ```bash
-cd /opt/teros/mcas/mca.plaud
-bun test
+bun test mcas/mca.plaud/
 ```
 
 Regenerate `tools.json` after changing tool definitions:
 
+From the repo root:
+
 ```bash
-cd /opt/teros
 bun scripts/generate-mca-tools.ts mca.plaud
 ```

@@ -1,9 +1,9 @@
 /**
  * ZoneList — one zone of the rail (workspace or personal): the SecH header with
- * its action, the anchored windows as rows or widgets, the drop legend and the
+ * its action, the anchored windows as rows, widgets or integrated widgets, the drop legend and the
  * insertion line while a tab is dragged over it, and the collapsed icon column.
  *
- * @spec NAV-REQ-1, NAV-REQ-9, NAV-REQ-10, NAV-REQ-11, NAV-REQ-14, NAV-REQ-15, NAV-REQ-19, NAV-REQ-20
+ * @spec NAV-REQ-1, NAV-REQ-9, NAV-REQ-10, NAV-REQ-11, NAV-REQ-14, NAV-REQ-15, NAV-REQ-19, NAV-REQ-20, NAV-REQ-22, NAV-REQ-25
  */
 import type React from "react"
 import { Suspense, useState } from "react"
@@ -106,7 +106,8 @@ function WidgetCard({ pin, label, on, dim, onPress, onMenu, domRef }: { pin: Nav
       ref={domRef as any}
       testID={`pin-${pin.pinId}`}
       onPress={onPress}
-      accessibilityRole="button"
+      // No button role: a widget's own rows are buttons (NAV-REQ-22) and a
+      // <button> inside a <button> swallows their real clicks on web.
       {...(Platform.OS === "web" ? { onHoverIn: () => setHover(true), onHoverOut: () => setHover(false) } : {})}
       style={({ hovered, pressed }: any) => [
         {
@@ -141,6 +142,41 @@ function WidgetCard({ pin, label, on, dim, onPress, onMenu, domRef }: { pin: Nav
         </Suspense>
       ) : null}
     </Pressable>
+  )
+}
+
+/**
+ * @spec NAV-REQ-25 — a pin shown as an integrated widget: no card, navbar v1's
+ * section header (the same SecH) with a ">" that opens the full window, as
+ * navbar v1's "view all" does, and the window's own widget rows flush with the rail.
+ */
+function IntegratedWidget({ pin, label, dim, onOpen, onMenu, domRef }: { pin: NavbarPinData; label: string; dim: boolean; onOpen: (e?: any) => void; onMenu?: (e: any) => void; domRef?: (el: unknown) => void }) {
+  const { t } = useTranslation()
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
+  const Widget = widgetOf(pin.window.type)
+  const [hover, setHover] = useState(false)
+  return (
+    <View
+      ref={domRef as any}
+      testID={`pin-${pin.pinId}`}
+      {...(Platform.OS === "web" ? ({ onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) } as any) : {})}
+      style={dim ? { opacity: 0.5 } : undefined}
+    >
+      <SecH label={label}>
+        {onMenu ? (
+          // Like the rows: always mounted (no height change), visible on hover.
+          <View style={{ opacity: hover || Platform.OS !== "web" ? 1 : 0 }}>
+            <RowAction onPress={onMenu} testID={`pin-menu-${pin.pinId}`} />
+          </View>
+        ) : null}
+        <IconBtn icon="caret-right" plain sm onPress={(e: any) => onOpen(e)} title={t("nav.viewAll")} testID={`pin-open-${pin.pinId}`} />
+      </SecH>
+      {Widget ? (
+        <Suspense fallback={null}>
+          <Widget props={openProps(pin)} workspaceId={activeWorkspaceId} on={false} />
+        </Suspense>
+      ) : null}
+    </View>
   )
 }
 
@@ -248,8 +284,12 @@ export function ZoneList(p: ZoneListProps) {
           {p.zone === "personal" ? t("nav.dragHere") : t("nav.nothingPinned")}
         </Text>
       ) : null}
-      {p.pins.map((pin) => {
+      {p.pins.map((pin, i) => {
         const label = pinLabel(pin, t)
+        const integrated = pin.display === "integrated" && hasWidget(pin)
+        // navbar v1 keeps its sections 14 px apart; an integrated widget is one of them.
+        const prev = p.pins[i - 1]
+        const sectionGap = integrated || (prev?.display === "integrated" && hasWidget(prev)) ? { marginTop: 14 } : undefined
         const on = p.isOn(pin)
         const dim = !pin.enabled
         const menuBtn = p.canEdit ? (
@@ -259,10 +299,12 @@ export function ZoneList(p: ZoneListProps) {
           <View
             key={pin.pinId}
             {...(Platform.OS === "web" ? ({ dataSet: { pin: pin.pinId } } as any) : {})}
-            style={dragging === pin.pinId ? { opacity: 0.35 } : undefined}
+            style={[sectionGap, dragging === pin.pinId ? { opacity: 0.35 } : undefined]}
           >
             {dropHere && p.drop?.beforeId === pin.pinId ? insertLine : null}
-            {pin.display === "widget" && hasWidget(pin) ? (
+            {integrated ? (
+              <IntegratedWidget pin={pin} label={label} dim={dim} onOpen={(e) => p.onOpen(pin, e)} onMenu={p.canEdit ? (e) => p.onMenu(pin, anchorOf(e)) : undefined} domRef={rowDragRef(pin.pinId, p.canEdit, setDragging)} />
+            ) : pin.display === "widget" && hasWidget(pin) ? (
               <WidgetCard pin={pin} label={label} on={on} dim={dim} onPress={(e) => p.onOpen(pin, e)} onMenu={p.canEdit ? (e) => p.onMenu(pin, anchorOf(e)) : undefined} domRef={rowDragRef(pin.pinId, p.canEdit, setDragging)} />
             ) : (
               <View style={dim ? { opacity: 0.5 } : undefined} {...(Platform.OS === "web" && dim ? ({ title: t("nav.disabledByAdmin", { name: p.workspaceName }) } as any) : {})}>

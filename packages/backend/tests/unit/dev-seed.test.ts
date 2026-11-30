@@ -90,12 +90,6 @@ async function devFootprint(): Promise<Record<string, number>> {
   const channels = (await db.collection("channels").find({ userId }).toArray()).map(
     (c) => c.channelId,
   )
-  const boards = (
-    await db
-      .collection("boards")
-      .find({ workspaceId: { $in: ws } })
-      .toArray()
-  ).map((b) => b.boardId)
   return {
     users: await db.collection("users").countDocuments({ "profile.email": DEV_SEED_EMAIL }),
     identities: await db.collection("user_identities").countDocuments({ userId }),
@@ -105,8 +99,9 @@ async function devFootprint(): Promise<Record<string, number>> {
     apps: await db.collection("apps").countDocuments({ ownerId: { $in: ws } }),
     access: await db.collection("agent_app_access").countDocuments({ agentId: { $in: agents } }),
     providers: await db.collection("user_providers").countDocuments({ userId }),
-    projects: await db.collection("projects").countDocuments({ workspaceId: { $in: ws } }),
-    tasks: await db.collection("tasks").countDocuments({ boardId: { $in: boards } }),
+    // The project and its tasks live in the Tasks tree (UTT-REQ-1).
+    projects: await db.collection("todo_nodes").countDocuments({ workspaceId: { $in: ws }, kind: "project" }),
+    tasks: await db.collection("todo_nodes").countDocuments({ workspaceId: { $in: ws }, kind: "task" }),
     channels: channels.length,
     messages: await db
       .collection("channel_messages")

@@ -18,13 +18,15 @@
     "sync-mcas:dry": "tsx src/scripts/sync-mcas.ts --dry-run",
     "sync-models": "tsx src/scripts/sync-models.ts",
     "sync-models:dry": "tsx src/scripts/sync-models.ts --dry-run",
+    "sync-provider-models": "tsx src/scripts/sync-provider-models.ts",
     "check-models": "tsx src/scripts/check-model-updates.ts",
     "test": "bun test tests/",
     "test:claude-creds": "tsx src/scripts/test-claude-code-credentials.ts",
     "oauth:login": "tsx src/scripts/claude-oauth-login.ts",
     "oauth:status": "tsx src/scripts/test-claude-code-credentials.ts",
     "reseed-permissions": "tsx src/scripts/reseed-tool-permissions.ts",
-    "reseed-permissions:dry": "tsx src/scripts/reseed-tool-permissions.ts --dry-run"
+    "reseed-permissions:dry": "tsx src/scripts/reseed-tool-permissions.ts --dry-run",
+    "probe-openai-params": "tsx src/scripts/probe-openai-params.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",

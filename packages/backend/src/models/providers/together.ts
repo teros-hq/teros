@@ -130,12 +130,12 @@ export const MODELS_TOGETHER: ModelDefinition[] = [
     provider: "together",
     name: "Kimi K2.7 Code (Together)",
     description:
-      "Moonshot AI Kimi K2.7 Code via Together AI. 262K context, coding-specialized with agentic reasoning.",
+      "Moonshot AI Kimi K2.7 Code via Together AI. 262K context, coding-specialized with agentic reasoning and vision.",
     modelString: "moonshotai/Kimi-K2.7-Code",
     capabilities: {
       streaming: true,
       tools: true,
-      vision: false,
+      vision: true,
       thinking: true,
     },
     context: {

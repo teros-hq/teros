@@ -34,8 +34,6 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { AuthHandler, type AuthResult } from '../../backend/src/handlers/auth-handler';
 import { EventHandler } from '../../backend/src/handlers/event-handler';
 import { WebSocketHandler, type WebSocketHandlerOptions } from '../../backend/src/handlers/websocket-handler';
-import { AutoplayService } from '../../backend/src/services/autoplay-service';
-import { BoardService } from '../../backend/src/services/board-service';
 import { ChannelManager } from '../../backend/src/services/channel-manager';
 import { ProviderService } from '../../backend/src/services/provider-service';
 import { McaService } from '../../backend/src/services/mca-service';
@@ -142,8 +140,8 @@ export interface TestServerOptions {
   /** Enable mock tools (default: true) */
   enableMockTools?: boolean;
   /**
-   * Wire the full domain stack (PubSubService + WorkspaceService + BoardService
-   * + McaService + AutoplayService + VolumeService + EventHandler). Required to
+   * Wire the full domain stack (PubSubService + WorkspaceService
+   * + McaService + VolumeService + EventHandler). Required to
    * exercise WsFramework actions like agent.create / workspace.create /
    * board.create-project / app.install and to receive their broadcast events.
    * Off by default to keep existing tests minimal.
@@ -222,7 +220,6 @@ export interface TestServerInstance {
   // Optional services — only set when enableNavbarStack: true
   pubSubService?: PubSubService;
   workspaceService?: WorkspaceService;
-  boardService?: BoardService;
   mcaService?: McaService;
   volumeService?: VolumeService;
 
@@ -445,10 +442,8 @@ export async function createTestServer(
   // WsFramework actions and to receive broadcast events (TER-304).
   let pubSubService: PubSubService | undefined;
   let workspaceService: WorkspaceService | undefined;
-  let boardService: BoardService | undefined;
   let mcaService: McaService | undefined;
   let volumeService: VolumeService | undefined;
-  let autoplayService: AutoplayService | undefined;
   let eventHandler: EventHandler | undefined;
 
   if (options.enableNavbarStack) {
@@ -459,8 +454,6 @@ export async function createTestServer(
     workspaceService = new WorkspaceService(db, volumeService);
     await workspaceService.ensureIndexes();
 
-    boardService = new BoardService(db);
-    await boardService.ensureIndexes();
 
     mcaService = new McaService(db, { workspaceService, volumeService });
     await mcaService.ensureIndexes();
@@ -476,9 +469,6 @@ export async function createTestServer(
     // Mirrors server-bootstrap: WorkspaceService broadcasts `workspace.created`
     // to the owner's sessions on every creation path.
     workspaceService.setPubSubService(pubSubService);
-
-    autoplayService = new AutoplayService(db, pubSubService, channelManager);
-    await autoplayService.ensureIndexes();
   }
 
   // Initialize WebSocket handler with mock auth and mock LLM client
@@ -489,10 +479,8 @@ export async function createTestServer(
     toolExecutor: mockToolExecutor,
     pubSubService,
     workspaceService,
-    boardService,
     mcaService,
     volumeService,
-    autoplayService,
     eventHandler,
     mcaManager: options?.mcaManager,
     ptyManager: options?.ptyManager,
@@ -527,7 +515,6 @@ export async function createTestServer(
     channelManager,
     pubSubService,
     workspaceService,
-    boardService,
     mcaService,
     volumeService,
 

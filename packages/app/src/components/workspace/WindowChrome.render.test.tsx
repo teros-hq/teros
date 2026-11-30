@@ -29,7 +29,7 @@ import {
 } from "../../store/windowChromeStore"
 import { setWindowStatus, useWindowTabMetaStore } from "../../store/windowTabMetaStore"
 import { FloatingWindowLayer } from "./floating/FloatingWindowLayer"
-import { TAB_MARKS_YIELD, TAB_SNAP_LEAD, TAB_TITLE_KEEP, tabStripEndPad } from "./tabStrip"
+import { TAB_MARKS_YIELD, TAB_TITLE_KEEP } from "./tabStrip"
 import { TilingLayout } from "./TilingLayout"
 
 const TYPE = "__chrome_probe__"
@@ -154,24 +154,6 @@ describe("a window publishes its chrome and the window system draws it", () => {
     expect(marksStyle.minWidth).toBe("0px")
     expect(marksStyle.overflowX).toBe("hidden")
     expect(TAB_MARKS_YIELD * 16).toBeGreaterThan(TAB_TITLE_KEEP * 100)
-  })
-
-  it("[FLOAT-AC-22] a strip with more tabs than fit always rests with a whole tab first, also at its end: the end is padded up to the next tab's start", () => {
-    const starts = [0, 204, 408, 612, 816, 1020, 1224, 1428]
-    const content = 1670
-    expect(tabStripEndPad(starts, content, 2000)).toBe(0)
-    expect(tabStripEndPad(starts, content, content)).toBe(0)
-    const view = 950
-    const pad = tabStripEndPad(starts, content, view)
-    const end = content + pad - view
-    expect(pad).toBeGreaterThan(0)
-    expect(pad).toBeLessThan(204)
-    expect(starts.map((at) => at - TAB_SNAP_LEAD)).toContain(end)
-    for (const width of [300, 517, 640, 811, 1203, 1500]) {
-      const rest = content + tabStripEndPad(starts, content, width) - width
-      expect(starts.some((at) => Math.max(0, at - TAB_SNAP_LEAD) === rest)).toBe(true)
-    }
-    expect(tabStripEndPad([0], 400, 100)).toBe(0)
   })
 
   it("[FLOAT-AC-22] the pane carries a ring while its active window asks for one, and only then", () => {

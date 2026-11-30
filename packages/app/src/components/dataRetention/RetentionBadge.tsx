@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next"
 import type { RetentionInfo } from "@teros/shared"
 import { Badge } from "../ui/ds"
 import { RETENTION_VISUALS } from "./retentionStyle"
+import { useEdition } from "../../config/edition"
 
 interface RetentionBadgeProps {
   info: RetentionInfo
@@ -21,11 +22,15 @@ interface RetentionBadgeProps {
 export function RetentionBadge({ info, compact = false }: RetentionBadgeProps) {
   const { t } = useTranslation()
   const visual = RETENTION_VISUALS[info.tier]
+  const selfHosted = useEdition() === "self-hosted"
+  const unknown = selfHosted && info.noticeSlug === "unknown"
 
   return (
     <View testID={`retention-badge-${info.tier}`} style={{ alignSelf: "flex-start" }}>
       <Badge tone={visual.tint} icon={visual.icon} pill sm={compact}>
-        {t(`dataRetention.tier.${info.tier}.label`)}
+        {unknown
+          ? t("dataRetention.tier.unknown.label")
+          : t(`dataRetention.tier.${info.tier}.label`)}
       </Badge>
     </View>
   )

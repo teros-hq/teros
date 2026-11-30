@@ -19,6 +19,30 @@
 export interface LaunchOptions {
   env: Record<string, string>
   args: string[]
+  command?: string
+  setup?: string
+  wake?: string
+}
+
+const MAX_LINE = 4096
+const MAX_SETUP = 64 * 1024
+
+function line(raw: unknown, name: string): string {
+  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_LINE || /[\r\n]/.test(raw))
+    throw new RangeError(`launch.${name} must be one line of at most ${MAX_LINE} characters`)
+  return raw
+}
+
+function parseProgram(raw: { command?: unknown; setup?: unknown; wake?: unknown }): Partial<LaunchOptions> {
+  const out: Partial<LaunchOptions> = {}
+  if (raw.command !== undefined) out.command = line(raw.command, "command")
+  if (raw.wake !== undefined) out.wake = line(raw.wake, "wake")
+  if (raw.setup !== undefined) {
+    if (typeof raw.setup !== "string" || raw.setup.length > MAX_SETUP)
+      throw new RangeError(`launch.setup must be a script of at most ${MAX_SETUP} characters`)
+    out.setup = raw.setup
+  }
+  return out
 }
 
 const ENV_KEY = /^TEROS_[A-Z0-9_]{1,64}$/
@@ -64,7 +88,7 @@ export function parseLaunchOptions(raw: unknown): LaunchOptions | null {
       out.args.push(arg)
     }
   }
-  return out
+  return { ...out, ...parseProgram(raw as { command?: unknown; setup?: unknown; wake?: unknown }) }
 }
 
 /** The launch line with the (already validated) args appended. */

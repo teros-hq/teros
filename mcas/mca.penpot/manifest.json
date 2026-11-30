@@ -1,0 +1,67 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.penpot",
+  "name": "Penpot",
+  "version": "1.0.0",
+  "description": "Work on your Penpot designs from Teros. Agents read the structure of the file you have open, look up the Penpot Plugin API, export shapes as PNG/SVG, and write changes back into the design — tokens, variants, layer renames, new screens. Requires the Penpot MCP plugin connected in your browser tab.",
+  "type": "integration",
+  "icon": "icon.png",
+  "category": "design",
+  "entrypoint": "src/index.ts",
+  "author": {
+    "name": "Nira Solana",
+    "email": "nira@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": false,
+    "system": false,
+    "hidden": false,
+    "role": "user"
+  },
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": false,
+    "permissions": false,
+    "auth": {
+      "type": "api-key",
+      "userSecretsOptional": false,
+      "userSecrets": [
+        "PENPOT_MCP_TOKEN",
+        "PENPOT_MCP_URL"
+      ],
+      "userSecretsRequired": [
+        "PENPOT_MCP_TOKEN"
+      ]
+    },
+    "agent": false
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app",
+    "port": 3000,
+    "healthCheck": "/health"
+  },
+  "keywords": [
+    "penpot",
+    "design",
+    "design-system",
+    "tokens",
+    "components",
+    "design-to-code",
+    "svg",
+    "mcp",
+    "model-context-protocol",
+    "open-source"
+  ],
+  "tagline": "Design and code in sync — your agents work inside your Penpot files.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-16",
+      "notes": "Initial release — client of the official Penpot MCP server over Streamable HTTP (hosted https://design.penpot.app/mcp/stream by default, PENPOT_MCP_URL for self-hosted instances). Eight tools: penpot-status and penpot-list-tools for connection and introspection, penpot-overview and penpot-api-info for reading the Plugin API, penpot-export-shape (PNG/SVG persisted to the object store), penpot-execute-code (runs JS on the open file — writes), and penpot-call as a passthrough to any upstream tool. Hand-rolled fetch transport, no SDK, no new dependencies."
+    }
+  ],
+  "notes": "HOW IT WORKS — and why the setup matters. The Penpot MCP server does not read design files over a REST API: it relays every tool call over a WebSocket to the Penpot MCP plugin running inside the user's browser tab (Penpot → File → MCP Server → Connect). Consequences: (1) penpot-status and penpot-list-tools work with nothing open, because initialize and tools/list never touch a file. (2) Every real tool call needs that tab alive, focused and connected — a closed, sleeping or frozen tab means PLUGIN_NOT_CONNECTED, whose message tells the agent to ask the user to reopen/focus the tab and reconnect. (3) The upstream server does NOT validate the MCP key on initialize/tools/list: a wrong key looks fine until the first tool call fails with \"No Penpot instance connected for user token\", so a healthy penpot-status never means \"credentials valid\". (4) MCP always acts on the page focused in the active Penpot tab; only one tab can hold MCP at a time. (5) The hosted server exposes 4 tools — execute_code, high_level_overview, penpot_api_info, export_shape — because it has no filesystem access; import_image and path-based exports only exist on a locally run server."
+}

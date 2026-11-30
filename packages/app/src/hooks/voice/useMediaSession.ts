@@ -100,6 +100,7 @@
 
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
+import i18n from "i18next"
 
 /**
  * The near-silent loop that keeps the now-playing session alive (public/).
@@ -171,7 +172,7 @@ export function useMediaSession({ active, agentName, onToggleMute }: UseMediaSes
     }).MediaMetadata;
     ms.metadata = new MediaMetadataCtor({
       artist: 'Teros',
-      title: `${agentName} — sesión de voz`,
+      title: i18n.t("voice.mediaSessionTitle", { name: agentName }),
       album: 'Teros',
     });
     // 'playing' for the WHOLE session (TTS sounding or not) — the routing

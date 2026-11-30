@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest"
 import "../../../i18n"
 import type { UserDetailEnrichment, UserSummary } from "../../../services/AdminApi"
 import { renderWithTamagui } from "../../../test/renderWithTamagui"
+import { CLOUD_USER_DETAIL_STATS } from "../../../cloud/UserDetailExtras"
 import { ResumenTab } from "./ResumenTab"
 
 function mkUser(): UserSummary {
@@ -33,23 +34,20 @@ function mkUser(): UserSummary {
       { date: "2026-06-26", count: 4 },
       { date: "2026-06-27", count: 2 },
     ],
-    billing: null,
-  } as UserSummary
+  } as unknown as UserSummary
 }
 
-const detail: UserDetailEnrichment = {
+const detail = {
   userId: "u1",
   stats: { agents: 7, workspaces: 2, totalCost: 12.5, totalTokens: 1_234_567 },
-  billing: null,
-}
+} as UserDetailEnrichment
 
 describe("ResumenTab", () => {
   it("shows the '…' placeholder for the enrichment KPIs while loading", () => {
     const { getAllByText, getByText } = renderWithTamagui(
       <ResumenTab user={mkUser()} detail={null} loading error={null} onRetry={() => {}} />,
     )
-    // agents/workspaces/cost/tokens are all pending → four placeholders.
-    expect(getAllByText("…").length).toBe(4)
+    expect(getAllByText("…").length).toBe(2 + CLOUD_USER_DETAIL_STATS.length)
     // Row-derived KPIs already have values.
     expect(getByText("3")).toBeTruthy() // apps
     expect(getByText("5")).toBeTruthy() // conversations
@@ -67,8 +65,6 @@ describe("ResumenTab", () => {
     )
     expect(queryByText("…")).toBeNull()
     expect(getByText("7")).toBeTruthy() // agents
-    expect(getByText("$12.50")).toBeTruthy() // cost
-    expect(getByText("1.2M")).toBeTruthy() // tokens (compact)
   })
 
   it("shows a recoverable inline error without blanking the row data", () => {

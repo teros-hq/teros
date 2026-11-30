@@ -45,7 +45,6 @@
  */
 
 import type {
-  Space,
   TerminalConflict,
   TerminalDriver,
   TerminalHandedBack,
@@ -54,15 +53,17 @@ import type {
 } from "@teros/shared"
 import { execSync } from "child_process"
 import * as pty from "node-pty"
+import { appContainerPrefix } from "./install-scope"
 import type { PubSubService } from "./pubsub-service"
 import {
-  AGENT_COMMANDS,
   detectBlocked,
-  detectLoginScreen,
   detectMenu,
   type HeuristicState,
   nextHeuristicState,
+  waitsForInput,
 } from "./terminal/agent-heuristics"
+import { handOverStillShown } from "./terminal/hand-over"
+import type { Relaunch } from "./terminal/resume"
 import {
   type CrewIdentity,
   DriverLease,
@@ -73,7 +74,6 @@ import {
 } from "./terminal/driver-lease"
 import { bracketedPasteChange, type RenderedScreen, replaceControls } from "./terminal/snapshot"
 import type { TermHost, TermHostManager, TermWindow, TermWindowMeta } from "./terminal/term-host"
-import { hostPersonOf, spaceOfSession, termHostKey } from "./terminal/term-host"
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
@@ -162,6 +162,7 @@ export interface AgentState {
   /** Why (e.g. "Claude needs your permission to use Bash"), when the agent said. */
   message?: string
   at: Date
+  since?: Date
   source: "hook" | "heuristic"
 }
 
@@ -178,7 +179,7 @@ export interface SessionMeta {
   appId?: string
   /** How a coding agent in it signs in (chip text: "via Teros", "API key ····abcd"), never a secret. */
   auth?: string
-  space?: Space
+  relaunch?: Relaunch
 }
 
 export interface PtySession {
@@ -208,7 +209,6 @@ export interface SleepRecord {
   title: string
   kind: string
   createdBy: string
-  space?: Space
   createdAt: Date
   /** Chip text of the coding agent's sign-in ("API key ····abcd"), never a secret. */
   auth: string
@@ -226,6 +226,7 @@ export interface SleepRecord {
   sleptAt: Date
   /** Who had the wheel (DriverLease snapshot, JSON): the driver survives the sleep. */
   lease?: string
+  relaunch?: Relaunch
 }
 
 /** Where sleeping sessions are kept (Mongo in production: services/terminal/sleep-store.ts). */
@@ -329,8 +330,9 @@ interface SessionRuntime {
   lastInput: InputActor | null
   /** Foreground command when an agent hook last reported: hooks beat the screen heuristic for it. */
   hookAgent: string | null
-  /** Coding agent on its login screen (window shows the sign-in card), null otherwise. */
-  needsAuth: string | null
+  agentSeenAt?: number
+  handOver: HandOver | null
+  handOverSeenOutput: number
   /** lastOutputAt the heuristic last looked at (nothing new → no capture). */
   heuristicSeenOutput: number
   /** Output rate window (flood detection). */
@@ -369,7 +371,6 @@ export interface WaitView {
   command: string | null
   agentState: AgentState | null
   stateSeq: number
-  needsAuth: string | null
   /** ms epoch of the last output chunk, 0 if none. */
   lastOutputAt: number
   /** Output chunks seen so far (changes whenever the screen may have changed). */
@@ -379,6 +380,15 @@ export interface WaitView {
 }
 
 /** Who typed into a session last (shown to everyone watching it). */
+export interface HandOver {
+  kind: "outside" | "secret"
+  prompt: string
+  links: string[]
+  codes: string[]
+  at: number
+  program?: string | null
+}
+
 export interface InputActor {
   kind: "human" | "agent"
   /** userId, or `agent:<appId>`. */
@@ -468,8 +478,6 @@ export interface SessionInfo {
   persistent: boolean
   /** How a coding agent in it signs in (chip text), "" for none. */
   auth: string
-  /** A coding agent in it shows its login screen (e.g. "claude"): the window offers sign-in. */
-  needsAuth: string | null
   /** Who typed last (a person or an agent) and when — the window follows the agent with it. */
   lastInput: InputActor | null
   /** Who holds the wheel (terminal crew). */
@@ -479,9 +487,9 @@ export interface SessionInfo {
   wheelRequest: TerminalWheelRequest | null
   priorAgent: TerminalWheelRequest["agent"] | null
   agentControl: boolean
-  watchable: boolean
-  space: Space
   openedBy: "person" | "agent"
+  handOver: HandOver | null
+  agentSeenAt: number | null
 }
 
 /** Detailed status for one session (getStatus()). */
@@ -496,6 +504,7 @@ export interface SessionStatus extends SessionInfo {
   lastOutputAt: Date | null
   /** Best-effort foreground process inside the PTY (via ps), null when unavailable. */
   foregroundProcess: string | null
+  viewers: number
 }
 
 /** Internal waitFor() listener entry. */
@@ -754,10 +763,10 @@ export class PtyManager {
         {
           title: win.title,
           kind: win.kind,
-          createdBy: host.person ?? win.createdBy,
+          createdBy: win.createdBy,
           appId: win.appId,
           auth: win.auth,
-          space: host.person ? "personal" : "shared",
+          ...(win.relaunch ? { relaunch: win.relaunch } : {}),
         },
         false,
       )
@@ -809,7 +818,7 @@ export class PtyManager {
       } else if (name === "cmd") {
         if (session.command === value) return
         session.command = value || null
-        if (session.needsAuth && value !== "claude") session.needsAuth = null
+        if (session.handOver?.program && session.handOver.program !== value) this._dropHandOver(session)
         // The agent left (claude exited or crashed back to the shell): its
         // state is stale. SessionEnd clears it explicitly; this covers kills.
         // Not for a state set in the last seconds — the subscription tick can
@@ -821,10 +830,7 @@ export class PtyManager {
         ) {
           this._setAgentState(session, null)
         }
-        // A guessed state belongs to the agent it was guessed for.
-        if (session.agentState?.source === "heuristic" && !AGENT_COMMANDS.has(value)) {
-          this._setAgentState(session, null)
-        }
+        if (session.agentState?.source === "heuristic") this._setAgentState(session, null)
         this._changed(session, "command")
       } else if (name === "title") {
         this._changed(session, "title")
@@ -906,8 +912,6 @@ export class PtyManager {
   ): Promise<void> {
     const sleeping = this.sessions.get(terminalId)
     if (sleeping && !sleeping.sleep) return
-    if (host.person !== undefined && (host.person ?? null) !== hostPersonOf(meta))
-      throw new Error(`terminal ${terminalId} belongs to another space than ${host.container}`)
     this._wireHost(host)
     const { resumed, ...windowOpts } = opts
     const windowMeta: TermWindowMeta = {
@@ -919,7 +923,7 @@ export class PtyManager {
       createdBy: meta.createdBy,
       createdAt: sleeping?.createdAt.getTime() ?? Date.now(),
       auth: meta.auth,
-      space: spaceOfSession(meta),
+      ...(meta.relaunch ? { relaunch: meta.relaunch } : {}),
     }
     const win = await host.createWindow(windowMeta, { cols, rows, ...windowOpts })
     const current = this.sessions.get(terminalId)
@@ -983,7 +987,6 @@ export class PtyManager {
     session.rows = rows
     session.command = null
     session.hookAgent = null
-    session.needsAuth = null
     session.heuristicSeenOutput = -1
     if (session.agentState) this._setAgentState(session, null)
     this.linePending.delete(session.terminalId)
@@ -1130,6 +1133,7 @@ export class PtyManager {
     if (!session) return false
     const changed = session.lastInput?.id !== actor.id
     session.lastInput = { ...actor, at: Date.now() }
+    if (actor.kind === "human") this._dropHandOver(session)
     const identity = who ?? { kind: actor.kind, id: actor.id, name: actor.name }
     const lease =
       actor.kind === "agent"
@@ -1203,13 +1207,6 @@ export class PtyManager {
     return asking ? { kind: "agent", ...asking } : null
   }
 
-  setWatchable(terminalId: string, watchable: boolean): boolean {
-    const session = this.sessions.get(terminalId)
-    if (!session) return false
-    this._leaseChanged(session, session.lease.setWatchable(watchable))
-    return true
-  }
-
   /** A person takes the wheel (the agent that drove becomes the copilot). False without a session. */
   takeWheel(terminalId: string, who: CrewIdentity): boolean {
     const session = this.sessions.get(terminalId)
@@ -1252,6 +1249,7 @@ export class PtyManager {
   agentWatching(terminalId: string, who: CrewIdentity, on: boolean): void {
     const session = this.sessions.get(terminalId)
     if (!session) return
+    session.agentSeenAt = Date.now()
     const entry = session.agentWatchers.get(who.id)
     if (on) {
       if (entry) entry.count++
@@ -1297,7 +1295,7 @@ export class PtyManager {
   /** Announce what a lease change touched; persist the driver; schedule the end of a conflict. */
   private _leaseChanged(session: ManagedSession, changes: LeaseChange[]): void {
     if (!changes.length) return
-    if (changes.some((c) => c === "driver" || c === "control" || c === "watchable"))
+    if (changes.some((c) => c === "driver" || c === "control"))
       this._persistLease(session)
     if (changes.includes("conflict")) {
       if (session.conflictTimer) clearTimeout(session.conflictTimer)
@@ -1425,7 +1423,6 @@ export class PtyManager {
     rows: number,
     ownerWorkspaceId?: string,
     createdBy = "",
-    space?: Space,
   ): void {
     if (this.sessions.has(terminalId)) {
       console.log(`[PtyManager] session ${terminalId} already exists, reusing`)
@@ -1452,7 +1449,6 @@ export class PtyManager {
 
     this._setupAndStore(terminalId, ptyProcess, containerId, ownerWorkspaceId, {
       createdBy,
-      space,
     })
     const session = this.sessions.get(terminalId)
     if (session) {
@@ -1540,7 +1536,8 @@ export class PtyManager {
       outputSeq: 0,
       lastInput: null,
       hookAgent: null,
-      needsAuth: null,
+      handOver: null,
+      handOverSeenOutput: -1,
       rateBytes: 0,
       rateStart: Date.now(),
       flood: null,
@@ -1716,7 +1713,6 @@ export class PtyManager {
         command: session.command,
         agentState: session.agentState,
         stateSeq: session.stateSeq,
-        needsAuth: session.needsAuth,
         lastOutputAt: session.lastOutputAt?.getTime() ?? 0,
         outputSeq: session.outputSeq,
         screen: () => (ended ? Promise.resolve(null) : this.screen(terminalId)),
@@ -1745,7 +1741,11 @@ export class PtyManager {
 
   /** Every agent-state change goes through here (the sequence number tells waits it is new). */
   private _setAgentState(session: ManagedSession, state: AgentState | null): void {
-    session.agentState = state
+    const prev = session.agentState
+    session.agentState =
+      state?.state === "blocked"
+        ? { ...state, since: prev?.state === "blocked" ? (prev.since ?? prev.at) : state.at }
+        : state
     session.stateSeq++
   }
 
@@ -1764,7 +1764,7 @@ export class PtyManager {
     if (!session) return Promise.resolve(null)
     const hostKey =
       session.tmux?.host.key ??
-      (session.sleep ? termHostKey(session.sleep.appId, hostPersonOf(session.sleep)) : undefined)
+      session.sleep?.workspaceId
     const hibernation = hostKey ? this.hibernating.get(hostKey) : undefined
     if (!hibernation && !session.sleep && !session.tmux?.host.paused) return Promise.resolve(null)
     const p = (async (): Promise<WakeResult | null> => {
@@ -1775,7 +1775,7 @@ export class PtyManager {
       if (session.sleep) {
         if (!this.waker) throw new Error("this server cannot wake sleeping terminals")
         const record = session.sleep
-        const wakingKey = termHostKey(record.appId, hostPersonOf(record))
+        const wakingKey = record.workspaceId
         this.wakingHosts.set(wakingKey, (this.wakingHosts.get(wakingKey) ?? 0) + 1)
         try {
           await this.waker(record, by)
@@ -1847,8 +1847,8 @@ export class PtyManager {
   }
 
   /** Live (not sleeping) sessions of a terminal host. */
-  private _sessionsOf(appId: string): ManagedSession[] {
-    return [...this.sessions.values()].filter((s) => s.tmux?.host.key === appId)
+  private _sessionsOf(hostKey: string): ManagedSession[] {
+    return [...this.sessions.values()].filter((s) => s.tmux?.host.key === hostKey)
   }
 
   /** Every session of the host has been idle FREEZE_AFTER: `docker pause` it. */
@@ -1860,7 +1860,10 @@ export class PtyManager {
       console.log(
         `[PtyManager] froze ${host.container} (${sessions.length} idle session(s)) · ${this._statsLine()}`,
       )
-      for (const s of sessions) this._changed(s, "frozen")
+      for (const s of sessions) {
+        this._dropHandOver(s)
+        this._changed(s, "frozen")
+      }
     } catch (err) {
       console.warn(`[PtyManager] could not freeze ${host.container}: ${String(err)}`)
     } finally {
@@ -1892,6 +1895,7 @@ export class PtyManager {
     const sleptAt = new Date()
     const records: SleepRecord[] = []
     for (const s of sessions) {
+      this._dropHandOver(s)
       const pane = s.tmux
       if (!pane) continue
       const [info, lines] = await Promise.all([
@@ -1906,7 +1910,6 @@ export class PtyManager {
         title: s.meta.title,
         kind: s.meta.kind,
         createdBy: s.meta.createdBy,
-        space: spaceOfSession(s.meta),
         createdAt: s.createdAt,
         auth: s.meta.auth ?? "",
         cwd: info.cwd,
@@ -1918,6 +1921,7 @@ export class PtyManager {
         agentSession: info.agentSession,
         sleptAt,
         lease: JSON.stringify(s.lease.snapshot()),
+        ...(s.meta.relaunch ? { relaunch: s.meta.relaunch } : {}),
       })
     }
     // What ran besides the shell (a dev server…): reported when it wakes.
@@ -1994,9 +1998,9 @@ export class PtyManager {
       this._setupAndStore(
         r.terminalId,
         new SleepingPty(),
-        termHosts.containerName(r.appId, hostPersonOf(r)),
+        termHosts.containerName(r.workspaceId),
         r.workspaceId,
-        { title: r.title, kind: r.kind, createdBy: r.createdBy, appId: r.appId, auth: r.auth, space: r.space },
+        { title: r.title, kind: r.kind, createdBy: r.createdBy, appId: r.appId, auth: r.auth },
         false,
       )
       const s = this.sessions.get(r.terminalId)!
@@ -2051,16 +2055,49 @@ export class PtyManager {
       agentSession: s.agentSession,
       persistent: s.tmux !== undefined || s.sleep !== null,
       auth: s.meta.auth ?? "",
-      needsAuth: s.needsAuth,
       lastInput: s.lastInput,
       driver: { ...s.lease.driver },
       conflict: s.lease.conflict,
       wheelRequest: s.lease.request,
       agentControl: s.lease.agentControl,
-      watchable: s.lease.watchable,
-      space: spaceOfSession(s.meta),
-      openedBy: s.meta.createdBy.startsWith("agent:") ? ("agent" as const) : ("person" as const),
+      openedBy:
+ s.meta.createdBy.startsWith("agent:") ? ("agent" as const) : ("person" as const),
       priorAgent: priorAgentOf(s.lease.priorAgent),
+      handOver: s.handOver,
+      agentSeenAt: s.agentSeenAt ?? null,
+    }
+  }
+
+  setHandOver(terminalId: string, handOver: Omit<HandOver, "at"> | null): boolean {
+    const session = this.sessions.get(terminalId)
+    if (!session) return false
+    if (!handOver && !session.handOver) return true
+    session.handOver = handOver ? { ...handOver, at: Date.now(), program: session.command } : null
+    session.handOverSeenOutput = -1
+    this._changed(session, "hand_over")
+    return true
+  }
+
+  private _dropHandOver(session: ManagedSession): void {
+    if (!session.handOver) return
+    session.handOver = null
+    this._changed(session, "hand_over")
+  }
+
+  private async _checkHandOvers(): Promise<void> {
+    for (const session of [...this.sessions.values()]) {
+      const step = session.handOver
+      if (!step || !session.tmux) continue
+      if (session.tmux.host.paused || this.hibernating.has(session.tmux.host.key)) continue
+      const outAt = session.lastOutputAt?.getTime() ?? 0
+      if (outAt === session.handOverSeenOutput) continue
+      session.handOverSeenOutput = outAt
+      try {
+        const screen = await session.tmux.host.screen(session.tmux.paneId)
+        if (session.handOver === step && !handOverStillShown(screen.lines, step)) this._dropHandOver(session)
+      } catch {
+        continue
+      }
     }
   }
 
@@ -2092,6 +2129,7 @@ export class PtyManager {
       lastOutputAt: session.lastOutputAt,
       foregroundProcess:
         session.tmux || session.sleep ? session.command : this._getForegroundProcess(session),
+      viewers: session.outputListeners.size,
     }
   }
 
@@ -2199,7 +2237,7 @@ export class PtyManager {
   static getContainerIdForApp(appId: string): string | null {
     // Container name pattern: mca-teros-bash-{last 8 chars of appId}
     const suffix = appId.replace("app_", "").slice(-8)
-    const containerName = `mca-teros-bash-${suffix}`
+    const containerName = `${appContainerPrefix()}mca-teros-bash-${suffix}`
     return containerName
   }
 
@@ -2392,7 +2430,7 @@ export class PtyManager {
               {
                 lastActivity: s.lastActivity.getTime(),
                 viewers: s.outputListeners.size,
-                waiting: s.waiters.size + s.wakers.size,
+                waiting: s.waiters.size + s.wakers.size + (s.handOver ? 1 : 0),
                 flooding: s.flood !== null,
                 waking: this.waking.has(s.terminalId),
               },
@@ -2416,41 +2454,26 @@ export class PtyManager {
     }
   }
 
-  /**
-   * Screen heuristic for coding agents without hooks (agent-heuristics.ts):
-   * only sessions whose foreground command is a known agent, only when they
-   * produced output since the last look (or are mid-turn), one capture each.
-   */
   private async _heuristicTick(): Promise<void> {
     if (this.heuristicRunning) return
     this.heuristicRunning = true
     try {
+      await this._checkHandOvers()
       const now = Date.now()
       for (const session of [...this.sessions.values()]) {
-        if (!session.tmux || !session.command || !AGENT_COMMANDS.has(session.command)) continue
-        // Looking at a frozen host would unpause it (nothing changes in there anyway).
+        if (!session.tmux || !session.command || isShell(session.command)) continue
         if (session.tmux.host.paused || this.hibernating.has(session.tmux.host.key)) continue
-        // Claude Code's login screen shows before any hook can run: always watched.
-        const loginWatch = session.command === "claude"
-        const hooked = session.hookAgent === session.command
-        if (hooked && !loginWatch) continue
+        if (session.hookAgent === session.command) continue
         const outAt = session.lastOutputAt?.getTime() ?? 0
         const prev = session.agentState?.state ?? null
-        const settled = prev !== "working"
-        if (outAt === session.heuristicSeenOutput && (settled || hooked)) continue
+        if (outAt === session.heuristicSeenOutput && prev !== "working") continue
         session.heuristicSeenOutput = outAt
         let blocked: string | null = null
+        let readsInput = session.bracketedPaste
         try {
           const screen = await session.tmux.host.screen(session.tmux.paneId)
-          if (loginWatch) {
-            const need = detectLoginScreen(screen.lines) ? "claude" : null
-            if (need !== session.needsAuth) {
-              session.needsAuth = need
-              this._changed(session, "needs_auth")
-            }
-          }
-          if (hooked) continue
           blocked = detectBlocked(screen.lines) ?? detectMenu(screen.lines)
+          readsInput = readsInput || waitsForInput(screen.lines)
         } catch {
           continue
         }
@@ -2461,6 +2484,7 @@ export class PtyManager {
           lastHumanInputAt: human,
           previous: prev as HeuristicState | null,
           blocked,
+          readsInput,
         })
         const message = next === "blocked" ? (blocked ?? undefined) : undefined
         if (next === prev && message === session.agentState?.message) continue

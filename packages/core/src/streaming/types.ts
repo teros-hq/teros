@@ -127,6 +127,17 @@ export interface AgentPhaseMessage extends BaseStreamMessage {
 }
 
 /**
+ * Out-of-band notice for the USER (never part of the model prompt), e.g. an
+ * attachment was dropped because the model is not declared in the catalog.
+ */
+export interface NoticeMessage extends BaseStreamMessage {
+  type: 'notice';
+  level: 'warning' | 'error';
+  code: string;
+  text: string;
+}
+
+/**
  * Union type of all stream message types
  */
 export type StreamMessage =
@@ -138,7 +149,8 @@ export type StreamMessage =
   | MessageCompleteMessage
   | ThinkingChunkMessage
   | QueueStateMessage
-  | AgentPhaseMessage;
+  | AgentPhaseMessage
+  | NoticeMessage;
 
 /**
  * Stream event published via callbacks

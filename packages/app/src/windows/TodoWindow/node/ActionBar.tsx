@@ -1,5 +1,5 @@
 /**
- * The detail window's action bar (TODODH-REQ-3): fixed at the bottom of the
+ * The detail window's action bar (TODODH-REQ-5): fixed at the bottom of the
  * window, outside the content's scroll. The primary action is the primary
  * pill at the right end, the secondary actions are outline pills to its left;
  * under 440 px the bar scrolls sideways with the primary first.
@@ -12,8 +12,8 @@ import { Btn } from "../ui/kit"
 import { web } from "../ui/todoFx"
 import { useTd } from "../ui/tokens"
 
-/** What a bar action does: a transition, the agent's manual start, or the block-reason flow. */
-export type BarRun = { kind: "state"; to: NodeState } | { kind: "start" } | { kind: "block" }
+/** What a bar action does: a transition or the block-reason flow. */
+export type BarRun = { kind: "state"; to: NodeState } | { kind: "block" }
 
 export interface BarAction {
   /** `todo.verb.<key>` */
@@ -27,17 +27,20 @@ export const BAR_NARROW = 440
 const st = (from: NodeState, to: NodeState): BarAction => ({ verb: `${from}_${to}`, run: { kind: "state", to } })
 
 /**
- * @spec TODODH-REQ-3 The bar's actions per state: one primary (or none) and the
+ * @spec TODODH-REQ-5 The bar's actions per state: one primary (or none) and the
  * secondaries in order. Groups have no bar; while the send-back note box is
  * open (TODOAP-REQ-21) review shows neither Accept nor Send back.
  * Every open state offers "Cancel task" (Pablo, 2026-10-30); a cancelled task
  * offers "Reopen" (→ pending).
+ * @spec APO-REQ-8 Review offers "Block" (the reason box) like working.
+ * @spec APO-REQ-1 A task assigned to an agent offers no Start: only its
+ * autoplay starts it.
  */
 export function barActions(
   node: Pick<NodeDetail, "kind" | "state" | "assignee" | "channelId">,
   sendingBack = false,
 ): { primary: BarAction | null; secondary: BarAction[] } | null {
-  if (node.kind === "group") return null
+  if (node.kind !== "task") return null
   const state = (node.state ?? "pending") as NodeState
   // The cancel pill: offered from every open state, never from done.
   // Verb key follows the `<from>_<to>` convention (planning_cancelled, ...) so it
@@ -48,7 +51,7 @@ export function barActions(
       return { primary: st("planning", "pending"), secondary: [cancel] }
     case "pending":
       return {
-        primary: node.assignee?.kind === "agent" ? { verb: "pending_working", run: { kind: "start" } } : st("pending", "working"),
+        primary: node.assignee?.kind === "agent" ? null : st("pending", "working"),
         secondary: [st("pending", "done"), st("pending", "planning"), cancel],
       }
     case "working":
@@ -58,8 +61,6 @@ export function barActions(
           st("working", "done"),
           { verb: "working_blocked", run: { kind: "block" } },
           st("working", "pending"),
-          // TODOAP-REQ-13's manual start: an agent task that has no conversation yet.
-          ...(node.assignee?.kind === "agent" && !node.channelId ? [{ verb: "pending_working", run: { kind: "start" } } as BarAction] : []),
           cancel,
         ],
       }
@@ -71,7 +72,11 @@ export function barActions(
       // competes with the note box's own Cancel button.
       return sendingBack
         ? { primary: null, secondary: [] }
-        : { primary: st("review", "done"), secondary: [st("review", "working"), cancel] }
+        : {
+            primary: st("review", "done"),
+            // APO-REQ-8: a review can be blocked, with its reason box like from working.
+            secondary: [st("review", "working"), { verb: "review_blocked", run: { kind: "block" } }, cancel],
+          }
     case "done":
       return { primary: st("done", "working"), secondary: [] }
     case "cancelled":
@@ -80,7 +85,7 @@ export function barActions(
 }
 
 /**
- * @spec TODODH-REQ-3 The bar fixed at the bottom of the detail window (sheet
+ * @spec TODODH-REQ-5 The bar fixed at the bottom of the detail window (sheet
  * background, hairline on top, 10 px vertical padding, safe-area aware).
  * Renders nothing for a group or when the state has no action.
  */

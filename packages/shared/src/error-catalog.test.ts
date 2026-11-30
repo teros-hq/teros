@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { normalizeError, isUserFacingError, ERROR_CATALOG } from './error-catalog.js'
+import { normalizeError, isUserFacingError, ERROR_CATALOG, SELF_HOSTED_MESSAGES } from './error-catalog.js'
+import { isCloudEdition } from './edition.js'
 
 // ---------------------------------------------------------------------------
 // Pattern matching — one case per catalog entry
@@ -247,6 +248,10 @@ describe('ERROR_CATALOG — invariants', () => {
 // User-facing errors — already-redacted messages are preserved, raw ones aren't
 // ---------------------------------------------------------------------------
 
+const FALLBACK_MESSAGE = isCloudEdition()
+  ? 'Ocurrió un error inesperado. Intenta de nuevo.'
+  : SELF_HOSTED_MESSAGES.FALLBACK
+
 describe('normalizeError — user-facing errors are preserved', () => {
   it('preserves userMessage from an AgentError-like error (does not apply catalog)', () => {
     // technical message would match CONN_REFUSED, but userMessage wins
@@ -268,14 +273,12 @@ describe('normalizeError — user-facing errors are preserved', () => {
   })
 
   it('a raw Error (no userMessage) is NOT user-facing and gets normalized', () => {
-    expect(normalizeError(new Error('Something went wrong')).userMessage).toBe(
-      'Ocurrió un error inesperado. Intenta de nuevo.',
-    )
+    expect(normalizeError(new Error('Something went wrong')).userMessage).toBe(FALLBACK_MESSAGE)
   })
 
   it('empty / whitespace userMessage falls back to the catalog', () => {
     const err = Object.assign(new Error('boom'), { userMessage: '   ' })
-    expect(normalizeError(err).userMessage).toBe('Ocurrió un error inesperado. Intenta de nuevo.')
+    expect(normalizeError(err).userMessage).toBe(FALLBACK_MESSAGE)
   })
 })
 
@@ -290,5 +293,21 @@ describe('isUserFacingError', () => {
     expect(isUserFacingError('userMessage')).toBe(false)
     expect(isUserFacingError({ userMessage: '' })).toBe(false)
     expect(isUserFacingError({ userMessage: 42 })).toBe(false)
+  })
+})
+
+describe('normalizeError — wording per edition', () => {
+  it('every pattern has an English self-hosted message with no Spanish letters', () => {
+    for (const p of ERROR_CATALOG) {
+      const text = SELF_HOSTED_MESSAGES[p.id]
+      expect(text).toBeDefined()
+      expect(/[áéíóúñ¿¡]/i.test(text)).toBe(false)
+    }
+  })
+
+  it('a raw error gets the self-hosted wording, and the cloud keeps the catalog default', () => {
+    const r = normalizeError(new Error('connect ECONNREFUSED 10.0.0.1:6379'))
+    const expected = isCloudEdition() ? ERROR_CATALOG.find((p) => p.id === 'CONN_REFUSED')!.defaultMessage : SELF_HOSTED_MESSAGES.CONN_REFUSED
+    expect(r.userMessage).toBe(expected)
   })
 })

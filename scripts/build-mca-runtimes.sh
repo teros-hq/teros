@@ -23,22 +23,28 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
+RUNTIME_REPO="${TEROS_RUNTIME_REPO:-teros}"
+LABEL_ARGS=""
+if [ -n "${TEROS_INSTALL:-}" ]; then
+  LABEL_ARGS="--label ai.teros.install=$TEROS_INSTALL"
+fi
+
 echo "==> Generating MCA union dependency manifests..."
 node scripts/gen-mca-union-deps.mjs
 
 echo "==> Building mca-runtime image..."
-docker build -t teros/mca-runtime:latest -f docker/mca-runtime/Dockerfile .
+docker build -t "$RUNTIME_REPO/mca-runtime:latest" $LABEL_ARGS -f docker/mca-runtime/Dockerfile .
 
 echo "==> Building mca-runtime-playwright image..."
-docker build -t teros/mca-runtime-playwright:latest -f docker/mca-runtime-playwright/Dockerfile .
+docker build -t "$RUNTIME_REPO/mca-runtime-playwright:latest" $LABEL_ARGS -f docker/mca-runtime-playwright/Dockerfile .
 
 echo "==> Building mca-runtime-bash image..."
-docker build -t teros/mca-runtime-bash:latest -f docker/mca-runtime-bash/Dockerfile .
+docker build -t "$RUNTIME_REPO/mca-runtime-bash:latest" $LABEL_ARGS -f docker/mca-runtime-bash/Dockerfile .
 
 if [ -n "$WAHA_DOCKER_USERNAME" ] && [ -n "$WAHA_DOCKER_PASSWORD" ]; then
   echo "==> Building mca-runtime-whatsapp image..."
   echo "$WAHA_DOCKER_PASSWORD" | docker login -u "$WAHA_DOCKER_USERNAME" --password-stdin
-  docker build -t teros/mca-runtime-whatsapp:latest -f docker/mca-runtime-whatsapp/Dockerfile .
+  docker build -t "$RUNTIME_REPO/mca-runtime-whatsapp:latest" $LABEL_ARGS -f docker/mca-runtime-whatsapp/Dockerfile .
   docker logout
 else
   echo "==> Skipping mca-runtime-whatsapp (set WAHA_DOCKER_USERNAME/WAHA_DOCKER_PASSWORD to build it)"

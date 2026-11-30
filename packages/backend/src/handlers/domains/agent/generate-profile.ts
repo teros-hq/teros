@@ -2,13 +2,13 @@
  * agent.generate-profile — Generate a unique agent profile using LLM
  *
  * Delegates all provider/model/secret resolution to InternalLLMService (the
- * single internal LLM path: always the credential-free Teros provider,
- * provisioned on demand for the system user). This handler only owns the
- * prompt and the parsing.
+ * single internal LLM path: the credential-free Teros provider on the cloud
+ * edition, the person's own default provider on self-hosted — ILT-REQ-1).
+ * This handler only owns the prompt and the parsing.
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import type { WsHandlerContext } from '@teros/shared'
+import { isCloudEdition, type WsHandlerContext } from '@teros/shared'
 import type { Collection, Db } from 'mongodb'
 import type { ProviderService } from '../../../services/provider-service'
 import { InternalLLMService } from '../../../services/internal-llm-service'
@@ -115,8 +115,7 @@ function parseGeneratedProfile(response: string): GeneratedProfile {
 export function createGenerateProfileHandler(db: Db, providerService: ProviderService) {
   const agents: Collection<Agent> = db.collection('agents')
   const agentCores: Collection<AgentCore> = db.collection('agent_cores')
-  const internalLlm = new InternalLLMService(db, providerService)
-
+  const cloudLlm = isCloudEdition() ? new InternalLLMService(db, providerService) : null
   return async function generateProfile(ctx: WsHandlerContext, rawData: unknown) {
     const data = rawData as GenerateProfileData
     console.log(`[agent.generate-profile] Generating agent profile for user: ${ctx.userId}`, data)
@@ -137,8 +136,9 @@ export function createGenerateProfileHandler(db: Db, providerService: ProviderSe
     try {
       const prompt = buildGenerationPrompt(core, allExcludedNames)
 
-      // InternalLLMService owns the provider path (always credential-free
-      // Teros, self-healed for the system user) — no secrets here.
+      // InternalLLMService owns the provider path (Teros on cloud, the
+      // person's default provider on self-hosted) — no secrets here.
+      const internalLlm = cloudLlm ?? new InternalLLMService(db, providerService, { userId: ctx.userId })
       const fullResponse = await internalLlm.generateText(prompt, {
         // Persona JSON with a 3-4 paragraph intro; the internal model is a
         // thinking model with reasoning capped at 'low', so leave headroom.

@@ -9,7 +9,7 @@ import { UserService } from "../../src/auth/user-service"
 import { createGetProfileHandler } from "../../src/handlers/domains/profile/get"
 import { createUpdateProfileHandler } from "../../src/handlers/domains/profile/update"
 import migration from "../../src/migrations/20261109_002_conversation_summary_pref"
-import { InMemoryDb } from "./_stripe-test-helpers"
+import { InMemoryDb } from "./_in-memory-db"
 
 const ctx = (userId: string) => ({ userId, connectionId: "c", sessionId: "s" }) as WsHandlerContext
 

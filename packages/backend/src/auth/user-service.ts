@@ -18,6 +18,7 @@ import type { Workspace } from '../types/database';
 import { createDefaultSubscription } from '../models/billing';
 import type { User } from './types';
 import { DeletionService } from '../services/deletion-service';
+import { handOverInstanceProviders } from '../services/instance-providers';
 import type { ConsentAuditLog } from '../types/database';
 
 export class UserService {
@@ -154,17 +155,7 @@ export class UserService {
       }
     }
 
-    // Create default Basic subscription (BETA free) for every new user
-    try {
-      await createDefaultSubscription(this.db, user.userId);
-      console.log(`[UserService] Created default subscription for new user ${user.userId}`);
-    } catch (error) {
-      console.error(
-        `[UserService] Failed to create default subscription for user ${user.userId}:`,
-        error,
-      );
-      // Don't fail user creation if subscription creation fails
-    }
+    await createDefaultSubscription(this.db, user.userId, { atSignup: true });
 
     // MUW-14 Fase 2 (Pablo, 2026-10-27): invitations now require EXPLICIT
     // acceptance — signup no longer auto-activates pending memberships. The
@@ -181,8 +172,9 @@ export class UserService {
     // ("No AI provider is configured"). Teros is credential-free → no network.
     if (this.providerService) {
       try {
-        await this.providerService.ensureDefaultTerosProvider(user.userId);
-        console.log(`[UserService] Provisioned default Teros provider for new user ${user.userId}`);
+        if (await this.providerService.ensureDefaultTerosProvider(user.userId)) {
+          console.log(`[UserService] Provisioned default Teros provider for new user ${user.userId}`);
+        }
       } catch (error) {
         console.error(
           `[UserService] Failed to provision default Teros provider for user ${user.userId}:`,
@@ -505,6 +497,7 @@ export class UserService {
    * Update user role (admin)
    */
   async updateRole(userId: string, role: User['role']): Promise<User | null> {
+    if (role === 'user') await handOverInstanceProviders(this.db, userId);
     const result = await this.users.findOneAndUpdate(
       { userId, deletedAt: { $exists: false } },
       { $set: { role, updatedAt: new Date() } },

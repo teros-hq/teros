@@ -64,6 +64,7 @@ describe('agent.create-core — gating y validación', () => {
 
   it('CREATE_CORE_FAILED si el service rechaza (p.ej. coreId duplicado)', async () => {
     const modelService: any = {
+      getModel: async (id: string) => ({ modelId: id, status: 'active' }),
       createAgentCore: mock(async () => {
         throw new Error("Agent core 'agent-exp' already exists");
       }),
@@ -84,7 +85,7 @@ describe('agent.create-core — gating y validación', () => {
       createdAt: 'x',
       updatedAt: 'x',
     };
-    const modelService: any = { createAgentCore: mock(async () => created) };
+    const modelService: any = { getModel: async (id: string) => ({ modelId: id, status: 'active' }), createAgentCore: mock(async () => created) };
     const h = createCreateCoreHandler(makeDb({ role: 'admin' }), modelService);
     const res: any = await h(ctx('a'), VALID_CORE_INPUT);
     expect(modelService.createAgentCore).toHaveBeenCalledWith(VALID_CORE_INPUT);

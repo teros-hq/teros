@@ -6,27 +6,39 @@
  * personal pins belong to one user and are local to the workspace they were
  * created in, or global (stored in the user's private workspace).
  *
- * @spec NAV-REQ-2, NAV-REQ-3, NAV-REQ-4, NAV-REQ-5, NAV-REQ-6, NAV-REQ-7, NAV-REQ-17
+ * @spec NAV-REQ-2, NAV-REQ-3, NAV-REQ-4, NAV-REQ-5, NAV-REQ-6, NAV-REQ-24, NAV-REQ-17
  */
 import type { Db } from 'mongodb'
 import { nanoid } from 'nanoid'
-import type { NavbarPin, NavbarPinScope, NavbarPinWindow } from '../types/database'
+import type { NavbarPin, NavbarPinDisplay, NavbarPinScope, NavbarPinWindow } from '../types/database'
 import { COLLECTIONS } from '../db/collections'
 import type { WorkspaceService } from './workspace-service'
 import type { PubSubService } from './pubsub-service'
 import type { UserId } from '@teros/shared'
 
-/** @spec NAV-REQ-7 — factory pins, in rail order. labelKey is resolved by the client (i18n). */
-export const FACTORY_PINS: ReadonlyArray<{ type: string; icon: string; labelKey: string }> = [
-  { type: 'todo', icon: 'list-checks', labelKey: 'nav.todo' },
-  { type: 'apps', icon: 'cube', labelKey: 'nav.apps' },
-  { type: 'catalog', icon: 'storefront', labelKey: 'nav.catalog' },
-  { type: 'skills', icon: 'books', labelKey: 'nav.skills' },
-  { type: 'agents', icon: 'robot', labelKey: 'nav.agents' },
-  { type: 'projects', icon: 'kanban', labelKey: 'nav.projects' },
-  { type: 'conversations', icon: 'chats-circle', labelKey: 'nav.conversations' },
-  { type: 'automate', icon: 'lightning', labelKey: 'nav.automate' },
-  { type: 'academy', icon: 'graduation-cap', labelKey: 'nav.academy' },
+/**
+ * Factory pins, in rail order: a copy of navbar v1 — its three live sections as
+ * integrated widgets, then its Apps block as rows. labelKey is resolved by the
+ * client (i18n).
+ * @spec NAV-REQ-24, NAV-REQ-25
+ */
+export const FACTORY_PINS: ReadonlyArray<{
+  type: string
+  icon: string
+  labelKey: string
+  display: NavbarPinDisplay
+  /** Window props besides `workspaceId`. */
+  props?: Record<string, unknown>
+}> = [
+  { type: 'agents', icon: 'robot', labelKey: 'nav.agents', display: 'integrated' },
+  { type: 'todo', icon: 'kanban', labelKey: 'nav.projects', display: 'integrated', props: { view: 'projects' } },
+  { type: 'conversations', icon: 'chats-circle', labelKey: 'nav.conversations', display: 'integrated' },
+  { type: 'apps', icon: 'cube', labelKey: 'nav.apps', display: 'row' },
+  { type: 'catalog', icon: 'storefront', labelKey: 'nav.catalog', display: 'row' },
+  { type: 'skills', icon: 'books', labelKey: 'nav.skills', display: 'row' },
+  { type: 'todo', icon: 'list-checks', labelKey: 'nav.todo', display: 'row' },
+  { type: 'academy', icon: 'graduation-cap', labelKey: 'nav.academy', display: 'row' },
+  { type: 'automate', icon: 'lightning', labelKey: 'nav.automate', display: 'row' },
 ]
 
 /** A pin that switches workspace (NAV-REQ-5). Not a registry window: `workspace` is the settings window. */
@@ -38,7 +50,7 @@ export interface PinInput {
   window: NavbarPinWindow
   label?: string
   icon?: string
-  display?: 'row' | 'widget'
+  display?: NavbarPinDisplay
   /** Insert before this pin (same zone); appended when absent. */
   position?: { before?: string }
   createdBy?: NavbarPin['createdBy']
@@ -207,7 +219,7 @@ export class NavbarPinsService {
   /** @spec NAV-REQ-10 */
   async update(
     pinId: string,
-    patch: { label?: string; display?: 'row' | 'widget'; enabled?: boolean },
+    patch: { label?: string; display?: NavbarPinDisplay; enabled?: boolean },
     userId: string,
   ): Promise<NavbarPin> {
     const pin = await this.getOrThrow(pinId)
@@ -295,7 +307,7 @@ export class NavbarPinsService {
   }
 
   /**
-   * Seed the factory pins of a workspace (NAV-REQ-7). Idempotent: a workspace
+   * Seed the factory pins of a workspace (NAV-REQ-24). Idempotent: a workspace
    * that already has any factory pin is left untouched (the admin may have
    * removed some on purpose).
    * @returns number of pins inserted
@@ -306,7 +318,7 @@ export class NavbarPinsService {
     const now = new Date().toISOString()
     const base = await this.nextOrder({ workspaceId, scope: 'workspace' })
     const docs: NavbarPin[] = FACTORY_PINS.map((f, i) => {
-      const window = { type: f.type, props: { workspaceId } }
+      const window = { type: f.type, props: { workspaceId, ...(f.props ?? {}) } }
       return {
         pinId: `pin_${nanoid(12)}`,
         workspaceId,
@@ -315,7 +327,7 @@ export class NavbarPinsService {
         key: pinKey(window),
         labelKey: f.labelKey,
         icon: f.icon,
-        display: 'row',
+        display: f.display,
         enabled: true,
         order: base + i,
         factory: true,
@@ -328,4 +340,53 @@ export class NavbarPinsService {
     this.notify({ workspaceId, scope: 'workspace' })
     return docs.length
   }
+
+  /**
+   * Replace the factory pins of a workspace with FACTORY_PINS (NAV-REQ-24's
+   * one-time migration). Whatever the old factory pins were, they go; the pins
+   * people created stay, after the factory ones and in their own order. A
+   * workspace whose factory pins already match is left untouched.
+   * @returns true when the workspace was changed
+   */
+  async replaceFactoryPins(workspaceId: string): Promise<boolean> {
+    const zone = { workspaceId, scope: 'workspace' as const }
+    const current = await this.pins.find({ ...zone, factory: true }).sort({ order: 1 }).toArray()
+    const wanted = FACTORY_PINS.map((f) => {
+      const window = { type: f.type, props: { workspaceId, ...(f.props ?? {}) } }
+      return { f, window, key: pinKey(window) }
+    })
+    const matches =
+      current.length === wanted.length &&
+      current.every((p, i) => p.key === wanted[i].key && p.display === wanted[i].f.display)
+    if (matches) return false
+
+    // A pin a person made of the very window a factory pin now shows is the
+    // same anchor (the zone holds one pin per window): the factory one replaces it.
+    await this.pins.deleteMany({ ...zone, $or: [{ factory: true }, { key: { $in: wanted.map((w) => w.key) } }] })
+    const own = await this.pins.find({ ...zone }).sort({ order: 1 }).toArray()
+    for (const [i, p] of own.entries()) {
+      await this.pins.updateOne({ pinId: p.pinId, workspaceId }, { $set: { order: wanted.length + i } })
+    }
+    const now = new Date().toISOString()
+    const docs: NavbarPin[] = wanted.map(({ f, window, key }, i) => ({
+      pinId: `pin_${nanoid(12)}`,
+      workspaceId,
+      scope: 'workspace',
+      window,
+      key,
+      labelKey: f.labelKey,
+      icon: f.icon,
+      display: f.display,
+      enabled: true,
+      order: i,
+      factory: true,
+      createdBy: { kind: 'system', id: 'factory' },
+      createdAt: now,
+      updatedAt: now,
+    }))
+    await this.pins.insertMany(docs)
+    this.notify(zone)
+    return true
+  }
+
 }

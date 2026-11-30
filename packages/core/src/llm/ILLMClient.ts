@@ -224,6 +224,15 @@ export interface StreamMessageOptions {
   temperature?: number
   maxTokens?: number
 
+  /**
+   * Extended-thinking budget in tokens (Anthropic adapters only; others ignore it).
+   * 0/undefined = thinking OFF (default; thinking output is billed). When > 0 the
+   * adapter sends `thinking: { type: 'enabled', budget_tokens }` and FORCES
+   * temperature to 1 (API requirement) — any `temperature` passed is overridden.
+   * Must be < max_tokens and >= 1024, else it is clamped/skipped with a warning.
+   */
+  thinkingBudgetTokens?: number
+
   /** AbortSignal for cancellation */
   signal?: AbortSignal
 

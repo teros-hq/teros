@@ -7,6 +7,7 @@ import { generateAppId } from '@teros/core'
 import type { WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
+import { installSetupGap } from '../../../services/setup/setup-service'
 
 interface InstallAppData {
   mcaId: string
@@ -34,6 +35,11 @@ export function createInstallAppHandler(
     // Verify MCA is enabled
     if (mca.availability?.enabled === false) {
       throw new HandlerError('MCA_DISABLED', `MCA ${mcaId} is not available`)
+    }
+
+    const setupGap = installSetupGap(mca)
+    if (setupGap) {
+      throw new HandlerError(setupGap.error, setupGap.message)
     }
 
     // Check role requirements

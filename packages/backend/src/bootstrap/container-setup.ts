@@ -14,13 +14,8 @@ import type { AuthManager } from '../auth/auth-manager'
 import type { McaOAuth } from '../auth/mca-oauth'
 import type { SecretsManager } from '../secrets/secrets-manager'
 
-import { AutoplayService } from '../services/autoplay-service'
 import { TodoAutoplayService } from '../services/todo-autoplay-service'
 import { TodoSubscriptionService } from '../services/todo-subscription-service'
-import { BoardEventService } from '../services/board-event-service'
-import { BoardService } from '../services/board-service'
-import { BoardSubscriptionService } from '../services/board-subscription-service'
-import { ReviewClaimService } from '../services/review-claim-service'
 import { ChannelManager } from '../services/channel-manager'
 import { DesktopStateService } from '../services/desktop-state-service'
 import { FeatureFlagService } from '../services/feature-flag-service'
@@ -29,7 +24,6 @@ import { AgentAppsBridge } from '../services/agent-apps-bridge'
 import { McaService } from '../services/mca-service'
 import { MCAEventSubscriptionService } from '../services/mca-event-subscription-service'
 import { ModelService } from '../services/model-service'
-import { ProjectService } from '../services/project-service'
 import { ProviderService } from '../services/provider-service'
 import { PtyManager } from '../services/pty-manager'
 import { PubSubService } from '../services/pubsub-service'
@@ -50,14 +44,8 @@ import { LatitudeSignalIndex } from '../services/latitude-signal-index'
 import { createLatitudeExporter } from '../services/otel-latitude-exporter'
 import { SessionTraceExporter } from '../services/session-trace-export-service'
 import { AgentUsageEventRepository } from '../services/agent-usage-event-repository'
-import { AgentHoursTracker, DEFAULT_TRACKER_OPTS } from '../services/agent-hours-tracker'
 import { AgentUsageReconciler, DEFAULT_RECONCILER_OPTS } from '../services/agent-usage-reconciler'
 import { AgentUsageRollupJob } from '../services/agent-usage-rollup-job'
-import { BillingResetCron } from '../services/billing-reset-cron'
-import { BillingReconciliationCron } from '../services/billing-reconciliation-cron'
-import { StripePaymentService } from '../services/stripe-payment-service'
-import { createStripeClient } from '../services/stripe-client'
-import { BillingChargeCron } from '../services/billing-charge-cron'
 import { AgentUsageSessionRepository } from '../services/agent-usage-session-repository'
 import { AgentUsageSessionService } from '../services/agent-usage-session-service'
 import { LeaderElectionService } from '../services/leader-election'
@@ -66,6 +54,7 @@ import { ToolExecutionService } from '../services/tool-execution-service'
 import { UsageEventBuffer } from '../services/usage-event-buffer'
 import { INSTANCE_ID } from '../lib/instance-id'
 import { createLogger } from '../lib/logger'
+import { registerBillingServices } from './billing-runtime'
 import { VolumeService } from '../services/volume-service'
 import { WorkspaceService } from '../services/workspace-service'
 import { AuthService } from '../auth/auth-service'
@@ -142,21 +131,6 @@ export function registerDependencies(
     (c) => new WorkspaceService(c.get(Tokens.Db), c.get(Tokens.VolumeService)),
   )
 
-  // Board Event Service (persists board activity events — must be before BoardService)
-  container.register(
-    Tokens.BoardEventService,
-    (c) => new BoardEventService(c.get(Tokens.Db)),
-  )
-
-  // Board Service (needs to be before WebSocketHandler)
-  // IdGenerator: el board runner inyecta el taskId en el prompt del agente → sembrarlo hace
-  // determinista el replay LLM de las tareas de board en modo test (TER-563).
-  // BoardEventService: injected so BoardService can record events to board_events collection.
-  container.register(
-    Tokens.BoardService,
-    (c) => new BoardService(c.get(Tokens.Db), c.get(Tokens.IdGenerator), c.get(Tokens.BoardEventService)),
-  )
-
   // Auth services
   container.register(Tokens.UserService, (c) => new UserService(c.get(Tokens.Db)))
   container.register(Tokens.IdentityService, (c) => new IdentityService(c.get(Tokens.Db)))
@@ -166,22 +140,15 @@ export function registerDependencies(
 
   // Business services (leaf — no cross-service deps)
   container.register(Tokens.SkillService, (c) => new SkillService(c.get(Tokens.Db)))
-  container.register(Tokens.ProjectService, (c) => new ProjectService(c.get(Tokens.Db)))
   container.register(Tokens.ShareService, (c) => new ShareService(c.get(Tokens.Db)))
   container.register(Tokens.DesktopStateService, (c) => new DesktopStateService(c.get(Tokens.Db)))
   container.register(Tokens.UsageTrackingService, (c) => new UsageTrackingService(c.get(Tokens.Db)))
-  container.register(Tokens.BoardSubscriptionService, (c) => new BoardSubscriptionService(c.get(Tokens.Db)))
-  container.register(Tokens.ReviewClaimService, (c) => new ReviewClaimService(c.get(Tokens.Db)))
   container.register(Tokens.FeatureFlagService, (c) => new FeatureFlagService(c.get(Tokens.Db)))
 
   // PubSub + dependents
   container.register(Tokens.PubSubService, (c) => new PubSubService(c.get(Tokens.Db)))
   container.register(Tokens.MCAEventSubscriptionService, (c) => new MCAEventSubscriptionService(c.get(Tokens.Db)))
   container.register(Tokens.PtyManager, (c) => new PtyManager(c.get(Tokens.PubSubService)))
-  container.register(
-    Tokens.AutoplayService,
-    (c) => new AutoplayService(c.get(Tokens.Db), c.get(Tokens.PubSubService), c.get(Tokens.ChannelManager), config.autoplay.autoWakeCap),
-  )
   container.register(
     Tokens.TodoAutoplayService,
     (c) =>
@@ -482,58 +449,5 @@ export function registerDependencies(
         c.get(Tokens.LeaderElectionService),
       ),
   )
-  container.register(
-    Tokens.AgentHoursTracker,
-    (c) =>
-      new AgentHoursTracker(
-        c.get(Tokens.Db),
-        createLogger('AgentHoursTracker'),
-        c.get(Tokens.LeaderElectionService),
-        DEFAULT_TRACKER_OPTS,
-        // PubSub for the 80%-usage warning (decision #11). The tracker emits
-        // billing.usage-warning to the user's live sessions.
-        c.get(Tokens.PubSubService),
-      ),
-  )
-  container.register(
-    Tokens.BillingResetCron,
-    (c) =>
-      new BillingResetCron(
-        c.get(Tokens.Db),
-        createLogger('BillingResetCron'),
-        c.get(Tokens.LeaderElectionService),
-      ),
-  )
-  container.register(
-    Tokens.BillingReconciliationCron,
-    (c) =>
-      new BillingReconciliationCron(
-        c.get(Tokens.Db),
-        createLogger('BillingReconciliationCron'),
-        c.get(Tokens.LeaderElectionService),
-        c.get(Tokens.StripePaymentService),
-      ),
-  )
-  // Stripe payment rail (FASE 4). createStripeClient returns null when the
-  // `stripe` system secret is absent → the service is disabled and billing
-  // stays manual; no Stripe SDK calls are made.
-  container.register(Tokens.StripePaymentService, (c) => {
-    const stripeSecret = c.get<SecretsManager>(Tokens.SecretsManager).system('stripe')
-    return new StripePaymentService(
-      c.get(Tokens.Db),
-      createStripeClient(stripeSecret),
-      stripeSecret?.publishableKey ?? null,
-      { automaticTax: config.billing.stripeAutomaticTax },
-    )
-  })
-  container.register(
-    Tokens.BillingChargeCron,
-    (c) =>
-      new BillingChargeCron(
-        c.get(Tokens.Db),
-        createLogger('BillingChargeCron'),
-        c.get(Tokens.StripePaymentService),
-        c.get(Tokens.LeaderElectionService),
-      ),
-  )
+  registerBillingServices(container)
 }

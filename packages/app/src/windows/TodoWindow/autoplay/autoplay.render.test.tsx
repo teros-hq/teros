@@ -1,11 +1,12 @@
 /**
  * To Do autoplay — window side (docs/specs/todo/autoplay/spec.md):
  *   - the Autoplay chip + runner panel (TODOAP-AC-13);
- *   - the chip in the window header of both views, toggling the panel (TODOAP-AC-25);
+ *   - the chip in the Tasks window's Today view, toggling the panel (TODOAP-AC-48, TASKW-REQ-5);
  *   - the conversation icon in tree/day rows and the detail header chip
  *     (TODOAP-AC-14);
  *   - two kinds of working: the animated dot only while `running` (TODOAP-AC-26);
- *   - the runner's "Also picks up" scope menu (TODOAP-AC-32).
+ *   - the runner's "Also picks up" scope menu (TODOAP-AC-32);
+ *   - the runner's "No planned day" setting (TODOAP-AC-47).
  * The todo-list tool path (callTodo) and the client are mocked.
  *
  *   cd packages/app && npx vitest run src/windows/TodoWindow/autoplay
@@ -26,6 +27,8 @@ const h = vi.hoisted(() => {
     nodes: {} as Record<string, unknown>,
     tree: [] as unknown[],
     calls: [] as Array<{ tool: string; input: Record<string, unknown> }>,
+    /** When on, set-agent-scope is kept by the stub like the backend keeps it (TODOAP-AC-47). */
+    persistScope: false,
   }
   const client = {
     on: (ev: string, fn: (m: unknown) => void) => {
@@ -51,6 +54,11 @@ const h = vi.hoisted(() => {
     if (tool === "stop-autoplay") return { globalPlaying: false, aborted: state.runningCount }
     if (tool === "get-node") return { node: state.nodes[input.nodeId as string] }
     if (tool === "get-tree") return { tree: state.tree }
+    if (tool === "set-agent-scope" && state.persistScope) {
+      const { agentId, ...scope } = input
+      state.runners = state.runners.map((r) => (r.agentId === agentId ? { ...r, ...scope } : r))
+      return { runner: state.runners.find((r) => r.agentId === agentId) }
+    }
     return {}
   }
   return { client, emit, state, callTodo }
@@ -64,7 +72,7 @@ vi.mock("../data/todoApi", () => ({
 
 const WS = "ws1"
 const APP = "app1"
-const WHOLE = { scopeNodeId: null, scopePath: null, pickUnassigned: false, scopeMissing: false }
+const WHOLE = { scopeNodeId: null, scopePath: null, pickUnassigned: false, scopeMissing: false, pickUnplanned: false }
 
 beforeEach(() => {
   h.state.runners = [
@@ -73,6 +81,7 @@ beforeEach(() => {
   ]
   h.state.runningCount = 0
   h.state.calls = []
+  h.state.persistScope = false
 })
 
 // ─── TODOAP-AC-13: chip + panel ────────────────────────────────────────────────────
@@ -435,43 +444,165 @@ describe("runner scope", () => {
   })
 })
 
-// ─── TODOAP-AC-25: chip in the window header, both views ──────────────────────────
+// ─── TODOAP-AC-47: tasks with no planned day ────────────────────────────────────
 
-describe("autoplay chip in the window header", () => {
-  /** The chip is the last item of the row that holds the Tree | By day switch. */
-  function chipEndsSwitchRow(container: HTMLElement): boolean {
-    const chip = container.querySelector('[data-testid="todo-autoplay-chip"]')!
-    const tab = Array.from(container.querySelectorAll('[role="tab"], [role="radio"], [role="button"]')).find((el) => el.textContent === "Tree")
-    if (!chip || !tab) return false
-    let row: Element | null = chip.parentElement
-    while (row && !row.contains(tab)) row = row.parentElement
-    if (!row) return false
-    // Walk from the chip up to the row's direct child: it must be the row's last child.
-    let item: Element = chip
-    while (item.parentElement !== row) item = item.parentElement!
-    return row.lastElementChild === item
-  }
-
-  it("[TODOAP-AC-25] chip at the right end of the view-switch row in the tree and the day view; press opens the panel, a second press closes it", async () => {
-    const { TodoWindowContent } = await import("../TodoWindowContent")
-    const { container, getByTestId, queryByTestId, getByText } = renderWithTamagui(
-      <TodoWindowContent workspaceId={WS} appId={APP} windowId="w-ac25" />,
+describe("runner setting for tasks with no planned day", () => {
+  it("[TODOAP-AC-47] the panel shows the setting per agent, next to Also picks up", async () => {
+    const { AutoplayPanel } = await import("./AutoplayPanel")
+    const base = { slots: 1, playEnabled: false, activeSlots: 0 }
+    const { getByTestId } = renderWithTamagui(
+      <AutoplayPanel
+        runners={[
+          { agentId: "atlas", name: "Atlas", ...base, ...WHOLE },
+          { agentId: "iria", name: "Iria", ...base, ...WHOLE, pickUnplanned: true },
+        ]}
+        globalPlaying={true}
+        runningCount={0}
+        agents={[]}
+        onSetSlots={() => {}}
+        onSetPlay={() => {}}
+        onSetGlobalPlay={() => {}}
+        onStopAutoplay={() => {}}
+        onAdd={() => {}}
+        onRemove={() => {}}
+        onClose={() => {}}
+      />,
     )
-    // Tree view (the default).
+    expect(getByTestId("todo-autoplay-unplanned-atlas").textContent).toBe("No planned day:Skipped")
+    expect(getByTestId("todo-autoplay-unplanned-iria").textContent).toBe("No planned day:Picked up too")
+    // Right under the scope control of the same card.
+    const card = getByTestId("todo-autoplay-runner-atlas")
+    const scope = getByTestId("todo-autoplay-scope-atlas")
+    expect(card.contains(getByTestId("todo-autoplay-unplanned-atlas"))).toBe(true)
+    expect(scope.nextElementSibling).toBe(getByTestId("todo-autoplay-unplanned-atlas"))
+  })
+
+  it("[TODOAP-AC-47] changing it calls set-agent-scope with the runner's scope and is kept after reopening the panel; a live event updates it", async () => {
+    h.state.persistScope = true
+    h.state.runners = [
+      { agentId: "atlas", name: "Atlas", slots: 2, playEnabled: true, activeSlots: 0, ...WHOLE, scopeNodeId: "g2", scopePath: "Teros › Lanzamiento", pickUnassigned: true },
+      { agentId: "iria", name: "Iria", slots: 1, playEnabled: false, activeSlots: 0, ...WHOLE },
+    ]
+    const { AutoplayChip, AutoplayPanelHost } = await import("./AutoplayPanel")
+    const app = "app-ac47"
+    const { getByTestId, queryByTestId, getAllByRole, queryByRole } = renderWithTamagui(
+      <>
+        <AutoplayChip appId={app} workspaceId={WS} windowId="w47" />
+        <AutoplayPanelHost appId={app} workspaceId={WS} windowId="w47" onError={() => {}} />
+      </>,
+    )
+    const label = (agent = "atlas") => getByTestId(`todo-autoplay-unplanned-label-${agent}`).textContent
+    const chip = () => getByTestId("todo-autoplay-unplanned-atlas").querySelector('[role="button"]')!
+    const scopeCalls = () => h.state.calls.filter((c) => c.tool === "set-agent-scope").map((c) => c.input)
+
+    fireEvent.click(getByTestId("todo-autoplay-chip"))
+    await waitFor(() => expect(label()).toBe("Skipped"))
+    expect(label("iria")).toBe("Skipped")
+
+    // The menu: the two choices, the current one checked.
+    fireEvent.click(chip())
+    expect(getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+      "Skip tasks with no planned day",
+      "Also pick up tasks with no planned day",
+    ])
+    expect(getAllByRole("menuitem").map((el) => el.getAttribute("aria-checked"))).toEqual(["true", "false"])
+
+    // On: the runner's scope travels unchanged.
+    fireEvent.click(getAllByRole("menuitem")[1])
+    await waitFor(() => expect(scopeCalls()).toHaveLength(1))
+    expect(scopeCalls()[0]).toEqual({ agentId: "atlas", scopeNodeId: "g2", pickUnassigned: true, pickUnplanned: true })
+    expect(queryByRole("menu")).toBeNull()
+    expect(label()).toBe("Picked up too")
+    expect(getByTestId("todo-autoplay-scope-label-atlas").textContent).toBe("Today · Teros › Lanzamiento")
+    // Per agent: the other runner is untouched.
+    expect(label("iria")).toBe("Skipped")
+
+    // Close and reopen the panel: it reads get-autoplay again and still shows the choice.
+    fireEvent.click(getByTestId("todo-autoplay-chip"))
+    expect(queryByTestId("todo-autoplay-panel")).toBeNull()
+    const reads = h.state.calls.filter((c) => c.tool === "get-autoplay").length
+    fireEvent.click(getByTestId("todo-autoplay-chip"))
+    await waitFor(() => expect(h.state.calls.filter((c) => c.tool === "get-autoplay").length).toBeGreaterThan(reads))
+    await waitFor(() => expect(label()).toBe("Picked up too"))
+    expect(label("iria")).toBe("Skipped")
+    fireEvent.click(chip())
+    expect(getAllByRole("menuitem").map((el) => el.getAttribute("aria-checked"))).toEqual(["false", "true"])
+
+    // Choosing the current value writes nothing; off writes it back.
+    fireEvent.click(getAllByRole("menuitem")[1])
+    expect(scopeCalls()).toHaveLength(1)
+    fireEvent.click(chip())
+    fireEvent.click(getAllByRole("menuitem")[0])
+    await waitFor(() => expect(scopeCalls()).toHaveLength(2))
+    expect(scopeCalls()[1]).toEqual({ agentId: "atlas", scopeNodeId: "g2", pickUnassigned: true, pickUnplanned: false })
+    expect(label()).toBe("Skipped")
+
+    // A change made elsewhere arrives live.
+    act(() =>
+      h.emit("todo_autoplay_changed", {
+        type: "todo_autoplay_changed", workspaceId: WS, agentId: "iria", slots: 1, playEnabled: false, activeSlots: 0, ...WHOLE, pickUnplanned: true,
+      }),
+    )
+    expect(label("iria")).toBe("Picked up too")
+  })
+
+  it("[TODOAP-AC-47] a failed write reverts the chip; on a missing scope the deleted group is not sent back", async () => {
+    const { AutoplayPanelHost } = await import("./AutoplayPanel")
+    const { useAutoplayStore, setRunnerUnplanned, loadAutoplay, getAutoplay } = await import("./autoplayStore")
+    const app = "app-ac47b"
+    h.state.runners = [
+      { agentId: "atlas", name: "Atlas", slots: 1, playEnabled: false, activeSlots: 0, ...WHOLE, scopeNodeId: "gone", scopeMissing: true, pickUnassigned: true },
+    ]
+    useAutoplayStore.getState().setOpen("w47b:" + app, true)
+    const errors: string[] = []
+    const { getByTestId, getAllByRole } = renderWithTamagui(
+      <AutoplayPanelHost appId={app} workspaceId={WS} windowId="w47b" onError={(m) => errors.push(m)} />,
+    )
+    const label = () => getByTestId("todo-autoplay-unplanned-label-atlas").textContent
+    await waitFor(() => expect(label()).toBe("Skipped"))
+
+    fireEvent.click(getByTestId("todo-autoplay-unplanned-atlas").querySelector('[role="button"]')!)
+    fireEvent.click(getAllByRole("menuitem")[1])
+    await waitFor(() => expect(h.state.calls.some((c) => c.tool === "set-agent-scope")).toBe(true))
+    expect(h.state.calls.find((c) => c.tool === "set-agent-scope")!.input).toEqual({
+      agentId: "atlas", scopeNodeId: null, pickUnassigned: false, pickUnplanned: true,
+    })
+    expect(label()).toBe("Picked up too")
+
+    // Reverted on error.
+    await act(async () => {
+      await loadAutoplay(app, WS)
+    })
+    const original = h.callTodo
+    h.callTodo = async (_a: string, tool: string) => {
+      if (tool === "set-agent-scope") throw new Error("nope")
+      return { runners: h.state.runners, runningCount: 0 }
+    }
+    try {
+      const before = getAutoplay(app).runners[0].pickUnplanned
+      await act(async () => {
+        await setRunnerUnplanned(app, "atlas", !before).catch(() => {})
+      })
+      expect(getAutoplay(app).runners[0].pickUnplanned).toBe(before)
+    } finally {
+      h.callTodo = original
+    }
+  })
+})
+
+// ─── TODOAP-AC-48: the chip and its panel, in the Tasks window's Today view (TASKW-REQ-5) ───
+
+describe("autoplay chip in the Today view", () => {
+  it("[TODOAP-AC-48] the chip sits at the right end of Today's header row; press opens the panel, a second press closes it", async () => {
+    const { TodoWindowContent } = await import("../TodoWindowContent")
+    const { getByTestId, queryByTestId } = renderWithTamagui(
+      <TodoWindowContent workspaceId={WS} appId={APP} windowId="w-ac25" view="today" />,
+    )
     const chip = await waitFor(() => getByTestId("todo-autoplay-chip"))
     await waitFor(() => expect(chip.textContent).toBe("Autoplay · 1"))
-    expect(chipEndsSwitchRow(container)).toBe(true)
+    expect(getByTestId("tasks-today-header").lastElementChild?.contains(chip)).toBe(true)
     expect(queryByTestId("todo-autoplay-panel")).toBeNull()
     fireEvent.click(chip)
-    await waitFor(() => expect(getByTestId("todo-autoplay-panel")).toBeTruthy())
-    fireEvent.click(getByTestId("todo-autoplay-chip"))
-    await waitFor(() => expect(queryByTestId("todo-autoplay-panel")).toBeNull())
-
-    // Day view: same chip, same place, same toggle.
-    fireEvent.click(getByText("By day"))
-    await waitFor(() => expect(getByTestId("todo-autoplay-chip").textContent).toBe("Autoplay · 1"))
-    expect(chipEndsSwitchRow(container)).toBe(true)
-    fireEvent.click(getByTestId("todo-autoplay-chip"))
     await waitFor(() => expect(getByTestId("todo-autoplay-panel")).toBeTruthy())
     fireEvent.click(getByTestId("todo-autoplay-chip"))
     await waitFor(() => expect(queryByTestId("todo-autoplay-panel")).toBeNull())
@@ -483,9 +614,9 @@ describe("autoplay chip in the window header", () => {
 function node(extra: Partial<TreeNode> = {}): TreeNode {
   return {
     nodeId: "n1", parentId: null, position: 0, text: "Factura Q3", description: "", kind: "task", state: "working",
-    blockedReason: null, completed: false, collapsed: false, progress: null, reportedProgress: null, hasInput: false,
+    blockedReason: null, blockedFrom: null, completed: false, collapsed: false, progress: null, reportedProgress: null, hasInput: false,
     hasOutput: false, plannedFor: null, dayOrder: null, plannedTime: null, assignee: { kind: "agent", id: "atlas" },
-    childCount: 0, completedChildren: 0, ...extra,
+    project: null, tags: [], childCount: 0, completedChildren: 0, ...extra,
   }
 }
 
@@ -512,6 +643,8 @@ describe("conversation icon", () => {
     onAdd: () => {},
     assignee: atlas,
     onOpenTerminal: () => {},
+    onOpenScope: () => {},
+    onComplete: () => {},
   }
 
   it("[TODOAP-AC-14] tree row: icon right of the avatar when the task has a conversation, opens it without selecting the row", async () => {
@@ -539,7 +672,7 @@ describe("conversation icon", () => {
   it("[TODOAP-AC-14] day row: icon right of the avatar with a conversation, none without", async () => {
     const { DayRow } = await import("../day/DayRow")
     const task = (extra: Partial<DayTask> = {}): DayTask => ({
-      nodeId: "n1", parentId: null, text: "Factura Q3", state: "working", blockedReason: null, progress: null,
+      nodeId: "n1", parentId: null, text: "Factura Q3", state: "working", blockedReason: null, blockedFrom: null, progress: null,
       reportedProgress: null, plannedFor: "2026-10-27", dayOrder: 0, plannedTime: null, hasOutput: false,
       assignee: { kind: "agent", id: "atlas" }, path: ["Admin"], ...extra,
     })
@@ -554,7 +687,7 @@ describe("conversation icon", () => {
   it("[CCR-AC] day row: the runner terminal beats the conversation bubble, click opens it without selecting the row", async () => {
     const { DayRow } = await import("../day/DayRow")
     const task = (extra: Partial<DayTask> = {}): DayTask => ({
-      nodeId: "n1", parentId: null, text: "Fix bug", state: "working", blockedReason: null, progress: null,
+      nodeId: "n1", parentId: null, text: "Fix bug", state: "working", blockedReason: null, blockedFrom: null, progress: null,
       reportedProgress: null, plannedFor: "2026-10-27", dayOrder: 0, plannedTime: null, hasOutput: false,
       assignee: { kind: "agent", id: "atlas" }, path: ["Admin"], ...extra,
     })
@@ -590,11 +723,11 @@ describe("conversation icon", () => {
     expect(queryByTestId("todo-row-conversation")).toBeNull()
   })
 
-  it("[TODOAP-AC-14] detail header: Conversation chip with a conversation, Start for a pending agent task", async () => {
+  it("[TODOAP-AC-14] detail header: Conversation chip with a conversation, none without; no Start for an agent task (APO-REQ-1)", async () => {
     const { TodoNodeWindowContent } = await import("../node/TodoNodeWindowContent")
     const detail = (id: string, extra: Partial<NodeDetail>): NodeDetail => ({
-      nodeId: id, parentId: null, text: "Factura Q3", description: "", instructions: "", kind: "task", state: "working",
-      blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output: null,
+      nodeId: id, parentId: null, text: "Factura Q3", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "working",
+      blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output: null,
       hasInput: false, hasOutput: false, plannedFor: null, dayOrder: null, plannedTime: null,
       assignee: { kind: "agent", id: "atlas" }, assignedAt: null, completed: false, collapsed: false, position: 0, log: [],
       createdAt: 0, updatedAt: 0, ...extra,
@@ -609,7 +742,8 @@ describe("conversation icon", () => {
     linked.unmount()
 
     const pending = renderWithTamagui(<TodoNodeWindowContent workspaceId={WS} appId={APP} nodeId="pending" />)
-    await waitFor(() => expect(pending.getByText("Start")).toBeTruthy())
+    await waitFor(() => expect(pending.getByTestId("todo-action-bar")).toBeTruthy())
+    expect(pending.queryByText("Start")).toBeNull()
     expect(pending.queryByTestId("todo-detail-conversation")).toBeNull()
   })
 })
@@ -622,7 +756,7 @@ describe("two kinds of working", () => {
   it("[TODOAP-AC-26] tree row: working + running renders the animated dot, working without running a static dot; a todo_node_changed flipping running switches it live", async () => {
     const { TodoWindowContent } = await import("../TodoWindowContent")
     h.state.tree = [node({ nodeId: "w-run", text: "Running task", running: true }), node({ nodeId: "w-idle", text: "Idle task", position: 1 })]
-    const { container, getByText } = renderWithTamagui(<TodoWindowContent workspaceId={WS} appId="app-ac26" windowId="w-ac26" />)
+    const { container, getByText } = renderWithTamagui(<TodoWindowContent workspaceId={WS} appId="app-ac26" windowId="w-ac26" view="tree" />)
     await waitFor(() => expect(getByText("Idle task")).toBeTruthy())
     const row = (text: string) => container.querySelector(`[data-tdid="${text}"]`) as HTMLElement
     expect(animated(row("w-run"))).toBe(1)
@@ -640,7 +774,7 @@ describe("two kinds of working", () => {
   it("[TODOAP-AC-26] day row: animated dot only while running", async () => {
     const { DayRow } = await import("../day/DayRow")
     const task = (extra: Partial<DayTask> = {}): DayTask => ({
-      nodeId: "n1", parentId: null, text: "Factura Q3", state: "working", blockedReason: null, progress: null,
+      nodeId: "n1", parentId: null, text: "Factura Q3", state: "working", blockedReason: null, blockedFrom: null, progress: null,
       reportedProgress: null, plannedFor: "2026-10-27", dayOrder: 0, plannedTime: null, hasOutput: false,
       assignee: { kind: "agent", id: "atlas" }, path: ["Admin"], ...extra,
     })
@@ -653,11 +787,52 @@ describe("two kinds of working", () => {
     expect(idle.container.querySelector('[data-tdx="dot"]')).not.toBeNull()
   })
 
+  it("[TODOAP-AC-53] tree row: a task in review shows the animated dot only while its reviewer's turn runs, switched live by todo_node_changed", async () => {
+    const { TodoWindowContent } = await import("../TodoWindowContent")
+    h.state.tree = [
+      node({ nodeId: "r-run", text: "Being reviewed", state: "review", reviewRunning: true }),
+      node({ nodeId: "r-idle", text: "Waiting for review", state: "review", position: 1 }),
+      // `running` belongs to the work conversation: it never animates a review dot.
+      node({ nodeId: "r-stale", text: "Stale work flag", state: "review", running: true, position: 2 }),
+    ]
+    const { container, getByText } = renderWithTamagui(<TodoWindowContent workspaceId={WS} appId="app-ac53" windowId="w-ac53" view="tree" />)
+    await waitFor(() => expect(getByText("Waiting for review")).toBeTruthy())
+    const row = (text: string) => container.querySelector(`[data-tdid="${text}"]`) as HTMLElement
+    expect(animated(row("r-run"))).toBe(1)
+    expect(animated(row("r-idle"))).toBe(0)
+    expect(animated(row("r-stale"))).toBe(0)
+    expect(row("r-idle").querySelector('[data-tdx="dot"]')).not.toBeNull()
+
+    // The reviewer's turn ends: the dot goes static with no reload.
+    h.state.tree = [
+      node({ nodeId: "r-run", text: "Being reviewed", state: "review" }),
+      node({ nodeId: "r-idle", text: "Waiting for review", state: "review", position: 1 }),
+    ]
+    act(() => h.emit("todo_node_changed", { workspaceId: WS, nodeId: "r-run" }))
+    await waitFor(() => expect(animated(row("r-run"))).toBe(0))
+    h.state.tree = []
+  })
+
+  it("[TODOAP-AC-53] day row: a review task animates its dot while the reviewer's turn runs", async () => {
+    const { DayRow } = await import("../day/DayRow")
+    const task = (extra: Partial<DayTask> = {}): DayTask => ({
+      nodeId: "n1", parentId: null, text: "Factura Q3", state: "review", blockedReason: null, blockedFrom: null, progress: null,
+      reportedProgress: null, plannedFor: "2026-10-27", dayOrder: 0, plannedTime: null, hasOutput: false,
+      assignee: { kind: "agent", id: "atlas" }, path: ["Admin"], ...extra,
+    })
+    const props = { kind: "day" as const, right: "Admin", actionLabel: "x", selected: false, dimmed: false, flashing: false, phone: false, assignee: atlas, onPress: () => {}, onAction: () => {}, onOpenConversation: () => {}, onOpenTerminal: () => {} }
+    const run = renderWithTamagui(<DayRow task={task({ reviewRunning: true })} {...props} />)
+    expect(animated(run.container)).toBe(1)
+    run.unmount()
+    const idle = renderWithTamagui(<DayRow task={task()} {...props} />)
+    expect(animated(idle.container)).toBe(0)
+  })
+
   it("[TODOAP-AC-26] detail state chip: animated while running, static otherwise, switched live by todo_node_changed", async () => {
     const { TodoNodeWindowContent } = await import("../node/TodoNodeWindowContent")
     const detail = (extra: Partial<NodeDetail>): NodeDetail => ({
-      nodeId: "d26", parentId: null, text: "Factura Q3", description: "", instructions: "", kind: "task", state: "working",
-      blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output: null,
+      nodeId: "d26", parentId: null, text: "Factura Q3", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "working",
+      blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output: null,
       hasInput: false, hasOutput: false, plannedFor: null, dayOrder: null, plannedTime: null,
       assignee: { kind: "agent", id: "atlas" }, assignedAt: null, completed: false, collapsed: false, position: 0, log: [],
       createdAt: 0, updatedAt: 0, ...extra,

@@ -17,7 +17,7 @@ import React, { useMemo, useState } from "react"
 import { Platform, Pressable, ScrollView, View, type ViewStyle } from "react-native"
 import { Ph } from "../../../components/ui/ds"
 import type { DependencyRef, TreeNode } from "../model/types"
-import { DEP_COLORS, isWaitingOnDeps } from "../ui/DepMark"
+import { DepLock, isDependencyBlocked, isReleasedBlocker } from "../ui/DepLock"
 import { Dot, Field, MenuHead, Tx } from "../ui/kit"
 import { web } from "../ui/todoFx"
 import { useTd } from "../ui/tokens"
@@ -35,7 +35,7 @@ function DepRow({
   removeLabel?: string
 }) {
   const td = useTd()
-  const released = dep.state === "done" || dep.state === "cancelled"
+  const released = isReleasedBlocker(dep)
   return (
     <Pressable
       accessibilityRole="button"
@@ -101,7 +101,7 @@ function DepSearch({
   const matches = useMemo(() => {
     const s = q.trim().toLowerCase()
     return nodes
-      .filter((n) => n.kind !== "group" && !excludeIds.has(n.nodeId))
+      .filter((n) => n.kind === "task" && !excludeIds.has(n.nodeId))
       .filter((n) => (s ? n.text.toLowerCase().includes(s) : true))
       .slice(0, 40)
   }, [nodes, excludeIds, q])
@@ -163,6 +163,8 @@ export function DepSections({
     noMatch: string
     remove: string
     none: string
+    /** Tooltip prefix of the lock ("Espera a:"). */
+    waitsOn: string
   }
 }) {
   const td = useTd()
@@ -172,8 +174,7 @@ export function DepSections({
   const hasDeps = (node.dependencies?.length ?? 0) > 0
   if (!hasDeps && dependents.length === 0) return null
 
-  const waiting = isWaitingOnDeps(node)
-  const status = node.blockStatus ?? "red"
+  const waiting = isDependencyBlocked(node)
 
   return (
     <View style={{ marginTop: 16, gap: 4 }}>
@@ -182,11 +183,15 @@ export function DepSections({
         <Tx s={10} lh={12} c={td.txs} ls={1.7} upper>
           {labels.blockedBy}
         </Tx>
-        {hasDeps ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: DEP_COLORS[status] }} />
-            {waiting ? <Ph name={status === "circular" ? "warning" : "lock-key"} size={11} color={DEP_COLORS[status]} /> : null}
-          </View>
+        {waiting ? (
+          // The single red lock (Pablo, 17-nov): no colour dot, only a wait.
+          <DepLock
+            dependencies={node.dependencies}
+            blockers={node.blockers}
+            blockStatus={node.blockStatus}
+            reasonPrefix={labels.waitsOn}
+            size={11}
+          />
         ) : null}
         <View style={{ flex: 1 }} />
         <Pressable

@@ -1,4 +1,370 @@
 {
+  "setup": {
+    "telemetry": {
+      "title": "Telemetry",
+      "lead": "This Teros sends one report a day to Teros: versions, which features are set up, and counts of use. It carries no name or account.",
+      "never": "Never the text of messages, prompts or tasks, names you chose, email addresses, or keys. Teros records the IP address the report arrives from.",
+      "neverSent": "No report sent yet. The first one leaves 15 to 30 minutes after Teros starts.",
+      "lastAccepted": "Last report sent {{when}}.",
+      "lastRefused": "Last report tried {{when}}; it was not delivered. Nothing is retried.",
+      "off": "Off: no report leaves this Teros.",
+      "showReport": "Show the report",
+      "hideReport": "Hide the report",
+      "lockedOn": "Turned on by the variable {{variable}} on the server. Change it there to use this switch.",
+      "lockedOff": "Turned off by the variable {{variable}} on the server. Change it there to use this switch.",
+      "loadFailed": "Could not read the telemetry state.",
+      "saveFailed": "Could not save. Try again."
+    },
+    "title": "Setup",
+    "catalog": {
+      "needsSetup": "Needs setup"
+    },
+    "subtitle": "What this Teros needs",
+    "lead": "This Teros runs on your machine. Here is what it needs from you.",
+    "leadCloud": "How this Teros is configured. These values come from files on the server and are read-only here.",
+    "readyCount": "{{ready}} of {{total}} ready",
+    "refresh": "Check again",
+    "loadFailed": "Could not read the setup state: {{message}}",
+    "sections": {
+      "required": "Required",
+      "recommended": "Recommended",
+      "optional": "Optional"
+    },
+    "state": {
+      "ready": "Ready",
+      "missing": "Not set",
+      "broken": "Not working",
+      "unavailable": "Not available"
+    },
+    "source": {
+      "file": "Set in a file on the server",
+      "product": "Saved in Teros",
+      "builtIn": "Built in"
+    },
+    "setToday": "For now this is set in a file on the server, in the Teros folder: {{files}}. Teros reads it when it starts: after editing it, run sh docker/stop.sh and then sh docker/start.sh in the Teros folder.",
+    "noProductForm": "This one cannot be set in Teros yet.",
+    "usedBy": "Used by: {{apps}}",
+    "actions": {
+      "openProviders": "Open Providers",
+      "openSetup": "Open Setup",
+      "openAgentApps": "Open Agent Apps",
+      "later": "Later",
+      "test": "Test",
+      "save": "Save",
+      "remove": "Remove saved value",
+      "copy": "Copy",
+      "copyFailed": "Clipboard unavailable: select the text and copy it yourself."
+    },
+    "form": {
+      "testFirst": "Test it first.",
+      "testOk": "It works. Answered in {{ms}} ms.",
+      "testFailed": "Test failed: {{message}}",
+      "saved": "Saved. It works now, with no restart.",
+      "saveFailed": "Could not save: {{message}}",
+      "fileWins": "Set in a file on the server. Edit that file to change it; Teros does not override it.",
+      "keepSecret": "Saved. Leave empty to keep it.",
+      "required": "Fill in every required field.",
+      "untestable": "Teros cannot test this key before using it; the app checks it the first time it runs.",
+      "redirectHelp": "Create an OAuth client in the provider's developer console with this redirect address, then paste its client ID and secret here. Each person still connects their own account.",
+      "runOnce": "Run once",
+      "runOnServer": "Run on the server, in the Teros folder"
+    },
+    "fields": {
+      "provider": "Service",
+      "baseUrl": "Address",
+      "model": "Model",
+      "apiKey": "Key",
+      "qdrantUrl": "Qdrant address",
+      "qdrantApiKey": "Qdrant key (the Qdrant bundled with Teros needs none)",
+      "openaiApiKey": "Key (leave empty if the service needs none)",
+      "APIKEY": "API key",
+      "REDIRECT_URI": "Redirect address",
+      "CLIENT_ID": "Client ID",
+      "CLIENT_SECRET": "Client secret",
+      "service": "Service",
+      "embeddingsBaseUrl": "Address",
+      "embeddingsModel": "Model",
+      "vectorSize": "Vector size",
+      "resendApiKey": "Resend API key",
+      "fromEmail": "Sender address",
+      "fromName": "Sender name",
+      "TENANT_ID": "Tenant (common, organizations, consumers or your directory ID)"
+    },
+    "options": {
+      "whisper": "OpenAI-compatible: OpenAI, Groq, NaN or your own Whisper server",
+      "elevenlabs": "ElevenLabs Scribe",
+      "ollama": "Ollama on this machine",
+      "openai": "An OpenAI-compatible service (OpenAI, NaN, a server of your own)"
+    },
+    "items": {
+      "model_default": {
+        "title": "Model provider",
+        "unlocks": "Your agents answer with this model."
+      },
+      "model_background": {
+        "title": "Background model",
+        "unlocks": "Chat titles, suggested prompts and agent profiles."
+      },
+      "memory": {
+        "title": "Memory",
+        "unlocks": "Agents remember earlier conversations."
+      },
+      "voice_notes": {
+        "title": "Voice notes",
+        "unlocks": "Record a note and have it transcribed."
+      },
+      "apps_runtime": {
+        "title": "App runtime",
+        "unlocks": "Tools run in containers on this machine."
+      },
+      "email": {
+        "title": "Email",
+        "unlocks": "Sign-up codes, password reset and invitation emails."
+      },
+      "signin_google": {
+        "title": "Sign in with Google",
+        "unlocks": "A Google button on the sign-in page."
+      },
+      "signin_github": {
+        "title": "Sign in with GitHub",
+        "unlocks": "A GitHub button on the sign-in page."
+      },
+      "signin_microsoft": {
+        "title": "Sign in with Microsoft",
+        "unlocks": "A Microsoft button on the sign-in page."
+      }
+    },
+    "reason": {
+      "no_provider": "No model provider is connected yet.",
+      "background_no_provider": "Chat titles and suggested prompts run on your default model provider, and you have none yet.",
+      "memory_not_set": "Memory needs an embeddings service: Ollama on this machine, or an OpenAI-compatible service.",
+      "voice_no_provider": "No transcription service is set.",
+      "voice_no_key": "The transcription service has no key.",
+      "runtime_unreachable": "Teros cannot reach the app runtime ({{detail}}).",
+      "email_not_set": "No email service is set. Until it is, people cannot sign up by themselves or reset a forgotten password, and invitations are not emailed. Meanwhile an admin creates accounts in Users, and invited people see the invitation when they sign in.",
+      "signin_not_set": "Not set: the sign-in page shows no button for it.",
+      "app_oauth_client": "Needs an OAuth client from {{provider}}.",
+      "app_shared_key": "Needs a shared key ({{keys}}).",
+      "app_own_key_optional": "Optional: each person can use their own key. A key saved here is used by anyone who has not added theirs.",
+      "memory_qdrant_unreachable": "Teros cannot reach the memory database (Qdrant) at {{qdrantUrl}}.",
+      "memory_embeddings_unreachable": "The embeddings service at {{url}} does not answer for the model {{model}}.",
+      "memory_size_mismatch": "The model {{model}} returns {{actual}}-dimension vectors, but memory is set for {{size}}. Set the vector size to {{actual}}.",
+      "runtime_images_missing": "Apps cannot start: this machine does not have {{images}}. Run {{command}} on the server.",
+      "runtime_images_optional": "Installed apps can start. These are not on this machine yet, so their apps would not start: {{images}}. Run {{command}} on the server before installing them.",
+      "runtime_images_unknown": "The app runtime answers but cannot say whether it has {{images}}. Update Teros, then check again.",
+      "email_no_sender": "There is a Resend key but no sender address, so nothing is sent. Add the sender address: in the form below, or as \"fromEmail\" in .secrets/system/email.json if the key is in that file."
+    },
+    "onboarding": {
+      "line_one": "1 more thing makes Teros better:",
+      "line_other": "{{count}} more things make Teros better:"
+    },
+    "gate": {
+      "micAdmin": "Voice notes need a transcription service. Set it up in Setup > Voice notes.",
+      "micOther": "Voice notes need a transcription service. Ask the person who runs this Teros.",
+      "signupOff": "This Teros cannot send email yet, so it cannot confirm new accounts. Ask the person who runs it to create your account.",
+      "inviteNoEmail": "Invitation saved for {{email}}. Email is not set up, so nothing was sent. If they have no account yet, create one in Users; they see the invitation when they sign in with that address.",
+      "generateProfileAdmin": "Needs a default model provider. Open Providers to connect one.",
+      "generateProfileOther": "Needs a default model provider. Open Providers to connect one.",
+      "appAdminOAuth": "{{app}} needs an OAuth client for this Teros. Set it up in Agent Apps > {{app}}.",
+      "appAdminKey": "{{app}} needs a shared key for this Teros. Set it up in Agent Apps > {{app}}.",
+      "appOther": "{{app}} is not set up on this Teros yet. Ask the person who runs it: Agent Apps > {{app}}.",
+      "chatCardTitle": "{{app}} · needs setup",
+      "nothingSent": "Nothing was sent.",
+      "askAdmin": "Ask the person who runs this Teros.",
+      "resetOff": "This Teros cannot send email yet, so it cannot send a reset code. Ask the person who runs it: they can set up email in Setup > Email."
+    },
+    "optionCommand": {
+      "ollama": "Run once on the machine where Ollama runs"
+    },
+    "optionHelp": {
+      "ollama": "The address reaches Ollama on the machine that runs Teros. On Linux, Ollama must listen beyond localhost: start it with OLLAMA_HOST=0.0.0.0. That also lets other machines on your network reach Ollama unless a firewall blocks port 11434."
+    },
+    "warning": {
+      "memory_size_changes": "This Teros already has {{points}} memories made with {{existing}}-dimension vectors. With {{size}}, agents that already remember things stop reading and writing memory until the old model and size are set back. Nothing is moved or deleted.",
+      "memory_model_changes": "This Teros already has {{points}} memories made with {{previous}}. {{model}} has the same size, so saving works, but what agents remember now is not found reliably: memory starts again with the new model. Nothing is moved or deleted."
+    },
+    "createAccount": {
+      "why": "This Teros cannot send email, so people cannot sign up by themselves. Create their account here and give them the email and password yourself.",
+      "whyEmail": "People can also sign up by themselves with an email code. You can still create their account here and give them the email and password yourself.",
+      "open": "Create account",
+      "name": "Name",
+      "email": "Email",
+      "password": "Password",
+      "passwordHelp": "At least {{min}} characters. Share it with them yourself; they sign in with this email and password. Teros cannot change a password from the app yet.",
+      "models": "They will chat with the models you connected in Providers, so their messages go to those providers on your account.",
+      "submit": "Create account",
+      "cancel": "Cancel",
+      "created": "Account created for {{email}}. They can sign in now with that email and the password you chose.",
+      "failed": "Could not create the account: {{message}}"
+    },
+    "local": {
+      "generic": {
+        "choice": "Run it on this machine",
+        "otherChoice": "Use a service",
+        "what": "Teros downloads it and runs it on this machine.",
+        "size": "Size",
+        "variantSub": "{{download}} download · about {{memory}} of memory",
+        "recommended": "Recommended",
+        "processor": "Uses {{disk}} of disk in all.",
+        "start": "Download and start",
+        "cancel": "Cancel",
+        "keepsGoing": "You can close this window; it keeps going.",
+        "retry": "Try again",
+        "remove": "Remove",
+        "keep": "Keep it",
+        "removeFrees": "Remove (frees {{size}})",
+        "removeConfirm": "Stop it and delete its downloads? This frees {{size}}.",
+        "removed": "Removed. {{size}} freed.",
+        "ready": "Runs on this machine. Ready.",
+        "memoryNow": "Using {{size}} of memory right now.",
+        "stopped": "Stopped right now; Teros starts it again when it is needed.",
+        "useIt": "Use it",
+        "installedNotUsed": "Installed on this machine, but not in use.",
+        "step": {
+          "image": "Getting the runtime",
+          "files": "Getting the files",
+          "start": "Starting it",
+          "test": "Trying it"
+        }
+      },
+      "problem": {
+        "no_disk": "Not enough disk: this needs {{need}} and {{free}} is free. Free some space on this machine, then try again.",
+        "no_memory": "Not enough memory: this size needs about {{need}} and {{free}} is free. Pick a smaller size or close other programs.",
+        "network": "The download stopped: this machine could not reach the internet. Check its connection, then try again: it continues where it stopped.",
+        "pull_failed": "The download was refused ({{message}}). Try again later, or use a service instead.",
+        "start_failed": "It did not start. Try again; if it keeps failing, remove it and use a service instead.",
+        "test_failed": "It started but did not pass its test ({{message}}). Try again, or remove it.",
+        "unsupported_arch": "This machine's processor ({{arch}}) is not supported. Use a service instead.",
+        "cancelled": "Stopped before it finished. Try again to continue, or remove it to free the space.",
+        "agent_unreachable": "Teros cannot reach its container agent, so it cannot run anything on this machine. Check that teros-container-agent is running (docker compose ps), then refresh.",
+        "checksum": "A downloaded file was damaged ({{file}}). Try again.",
+        "busy": "It is already being set up. Wait for it to finish."
+      },
+      "whisper": {
+        "choice": "Run Whisper on this machine",
+        "otherChoice": "Use a transcription service",
+        "what": "Teros downloads Whisper and runs it here, on the processor (not the graphics chip). Recordings never leave this machine, and no key is needed.",
+        "size": "Model size",
+        "variant": {
+          "small": "Small",
+          "medium": "Medium"
+        },
+        "variantSub": "{{download}} download · about {{memory}} of memory while transcribing · about {{seconds}} s per note",
+        "processor": "Measured on a recent laptop processor: a note of up to 30 seconds takes about {{seconds}} seconds, and the first note after a pause takes longer while the model loads; an older machine is slower. Uses {{disk}} of disk in all.",
+        "ready": "Whisper {{variant}} runs on this machine. Ready.",
+        "installedNotUsed": "Whisper {{variant}} is installed on this machine, but voice notes do not use it.",
+        "removeConfirm": "Stop Whisper and delete it? This frees {{size}}, and voice notes go back to Not set.",
+        "removed": "Whisper removed. {{size}} freed. Voice notes are not set now.",
+        "stopped": "Whisper is stopped right now; Teros starts it again before the next voice note.",
+        "step": {
+          "image": "Getting the Whisper runtime",
+          "files": "Getting the {{variant}} model",
+          "start": "Starting Whisper",
+          "test": "Trying it with a test clip"
+        },
+        "problem": {
+          "pull_failed": "The Whisper runtime could not be downloaded ({{message}}). Try again later, or use a transcription service instead.",
+          "test_failed": "Whisper started but did not transcribe the test clip ({{message}}). Try again, or remove it and use a transcription service.",
+          "start_failed": "Whisper did not start. Try again; if it keeps failing, remove it and use a transcription service.",
+          "unsupported_arch": "Whisper cannot run on this machine's processor ({{arch}}). Use a transcription service instead."
+        }
+      }
+    },
+    "help": {
+      "email": {
+        "steps": "1. Create an account at resend.com.\n2. In Domains, add a domain you own and add the DNS records it shows. Wait until it says Verified.\n3. In API Keys, create a key that can send.\n4. Paste the key below, with a sender address on that domain, for example teros@your-domain.com. Without a domain of your own, onboarding@resend.dev works, but only for mail to the address of your Resend account.\n5. Test sends a message to your own address. Save turns email on, with no restart.",
+        "url": "https://resend.com/api-keys",
+        "open": "Open Resend"
+      },
+      "signin_google": {
+        "steps": "1. Open Google Cloud Console > APIs & Services > Credentials and pick or create a project.\n2. If it asks, set up the OAuth consent screen: External, an app name and your email. While it is in Testing, only the Google accounts you add as test users can sign in.\n3. Create credentials > OAuth client ID > Web application.\n4. Under Authorized redirect URIs, add the redirect address below, exactly. Google accepts http only for localhost; any other address must be https.\n5. Paste the client ID and secret below and Save. The Google button appears on the sign-in page at once.\nAnyone whose Google account is allowed can then create an account on this Teros.",
+        "url": "https://console.cloud.google.com/apis/credentials",
+        "open": "Open Google Cloud Console"
+      },
+      "signin_github": {
+        "steps": "1. Open GitHub > Settings > Developer settings > OAuth Apps > New OAuth App.\n2. Homepage URL: the address of this Teros. Authorization callback URL: the redirect address below, exactly.\n3. Register the app, then Generate a new client secret.\n4. Paste the client ID and secret below and Save. The GitHub button appears on the sign-in page at once.\nAnyone with a GitHub account who can open this Teros can then create an account on it.",
+        "url": "https://github.com/settings/developers",
+        "open": "Open GitHub developer settings"
+      },
+      "signin_microsoft": {
+        "steps": "1. Open the Azure portal > Microsoft Entra ID > App registrations > New registration.\n2. Supported account types: who may sign in. Redirect URI: platform Web, the redirect address below, exactly.\n3. In Certificates & secrets, create a client secret and copy its Value (it is shown once).\n4. Paste the Application (client) ID and the secret below. Tenant: common for any Microsoft account, organizations for work and school accounts, or your directory (tenant) ID for your organisation only.\n5. Save. The Microsoft button appears on the sign-in page at once.",
+        "url": "https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+        "open": "Open Azure app registrations"
+      },
+      "oauth_generic": {
+        "steps": "1. In {{provider}}'s developer console, create an OAuth app (it may be called an integration, a client or a consumer).\n2. Register the redirect address below, exactly.\n3. Paste its client ID and secret below and Save.\n4. Each person then opens one of these apps in Apps and presses Connect; {{provider}} asks them to allow access and sends them back to Teros.",
+        "open": "Open {{provider}}'s developer console"
+      },
+      "oauth_google": {
+        "steps": "1. Open Google Cloud Console and pick or create a project.\n2. In APIs & Services > Library, enable the API of each app you will use: Gmail API, Google Calendar API, Google Drive API, Google Docs API, Google Sheets API, Google Slides API, Google Forms API, People API (Contacts), Google Analytics Data API.\n3. Set up the OAuth consent screen (External). While it is in Testing, only the Google accounts you add as test users can connect, and their connections expire after 7 days.\n4. Credentials > Create credentials > OAuth client ID > Web application. Under Authorized redirect URIs, add the redirect address below, exactly. Google accepts http only for localhost.\n5. Paste the client ID and secret below and Save. Each person then opens Gmail (or another Google app) in Apps and presses Connect; Google asks them to allow access and sends them back to Teros.",
+        "url": "https://console.cloud.google.com/apis/credentials",
+        "open": "Open Google Cloud Console"
+      },
+      "oauth_microsoft": {
+        "steps": "1. Open the Azure portal > Microsoft Entra ID > App registrations > New registration. Supported account types: the accounts people will connect (personal Microsoft accounts need the option that includes them).\n2. Redirect URI: platform Web, the redirect address below, exactly.\n3. API permissions > Add a permission > Microsoft Graph > Delegated: offline_access, User.Read, and what the apps use: Mail.ReadWrite and Mail.Send (Outlook), Files.ReadWrite.All (OneDrive, Word, Excel), Notes.ReadWrite.All (OneNote).\n4. Certificates & secrets > New client secret; copy its Value (it is shown once).\n5. Paste the Application (client) ID and the secret below and Save. Each person then presses Connect on the app in Apps; Microsoft asks them to allow access.",
+        "url": "https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+        "open": "Open Azure app registrations"
+      },
+      "oauth_slack": {
+        "steps": "1. Open api.slack.com/apps > Create New App > From scratch, in the Slack workspace people will connect.\n2. OAuth & Permissions > Redirect URLs: add the redirect address below, exactly. Slack accepts only https addresses, so a Teros opened at http://localhost cannot connect Slack until it has an https address.\n3. Basic Information > App Credentials: copy the Client ID and Client Secret.\n4. Paste them below and Save. Each person then presses Connect on Slack in Apps; Slack lists the permissions Teros asks for and sends them back to Teros.",
+        "url": "https://api.slack.com/apps",
+        "open": "Open Slack apps"
+      },
+      "oauth_notion": {
+        "steps": "1. Open Notion > Settings > Integrations (link below) > New integration, type Public.\n2. Redirect URIs: add the redirect address below, exactly. Capabilities: read and update content.\n3. In the Configuration tab, copy the OAuth client ID and client secret.\n4. Paste them below and Save. Each person then presses Connect on Notion in Apps and picks the pages Teros may use.",
+        "url": "https://www.notion.so/profile/integrations",
+        "open": "Open Notion integrations"
+      },
+      "oauth_atlassian": {
+        "steps": "1. Open the Atlassian developer console > Create > OAuth 2.0 integration.\n2. Permissions: add Jira API and Confluence API and enable their scopes (the Jira and Confluence apps ask for reading and writing work items, pages and comments).\n3. Authorization > OAuth 2.0 (3LO): callback URL = the redirect address below, exactly.\n4. Settings: copy the client ID and secret, paste them below and Save. Each person then presses Connect on Jira or Confluence in Apps and picks their Atlassian site. If connecting fails with a scope error, enable that scope in the console.",
+        "url": "https://developer.atlassian.com/console/myapps/",
+        "open": "Open Atlassian developer console"
+      },
+      "app_mca_github": {
+        "steps": "GitHub works through a GitHub App, which Teros cannot set up from here yet.\n1. Open GitHub > Settings > Developer settings > GitHub Apps > New GitHub App. Callback URL: this Teros's backend address followed by /auth/mca/callback. Webhook URL: the backend address followed by /webhooks/github (it must be reachable from the internet; otherwise leave webhooks off).\n2. Permissions: Contents, Issues, Pull requests, Actions, Administration and Workflows read and write; Metadata read.\n3. Generate a client secret and a private key.\n4. On the server, write .secrets/mcas/mca.github/credentials.json in the Teros folder with GITHUB_APP_ID, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET and GITHUB_APP_SLUG, then restart Teros.",
+        "url": "https://github.com/settings/apps/new",
+        "open": "Open GitHub Apps"
+      },
+      "app_mca_perplexity": {
+        "steps": "Create an API key in Perplexity's API settings, paste it below, Test and Save.",
+        "url": "https://www.perplexity.ai/settings/api",
+        "open": "Open Perplexity API settings"
+      },
+      "app_mca_replicate": {
+        "steps": "Create an API token in your Replicate account, paste it below and Save.",
+        "url": "https://replicate.com/account/api-tokens",
+        "open": "Open Replicate tokens"
+      },
+      "app_mca_trello": {
+        "steps": "Create a Power-Up in Trello's admin portal and copy its API key, paste it below and Save. Each person then connects their own Trello account.",
+        "url": "https://trello.com/power-ups/admin",
+        "open": "Open Trello Power-Ups"
+      },
+      "app_mca_twilio": {
+        "steps": "Copy the Account SID and Auth Token from the Twilio console, paste them below and Save.",
+        "url": "https://console.twilio.com/",
+        "open": "Open Twilio console"
+      }
+    },
+    "testOk": {
+      "email": "Test message sent to {{message}}. If it is not there in a minute, look in the spam folder and in the Resend logs."
+    },
+    "untestable": {
+      "signin": "Teros cannot check the client before someone signs in. After saving, open the sign-in page in a private window and try the button.",
+      "oauth": "Teros cannot check the client until someone connects. After saving, open one of these apps in Apps and press Connect to try it."
+    },
+    "consoleUrl": {
+      "bitbucket": "https://support.atlassian.com/bitbucket-cloud/docs/use-oauth-on-bitbucket-cloud/",
+      "canva": "https://www.canva.com/developers/integrations",
+      "clickup": "https://app.clickup.com/settings/apps",
+      "discord": "https://discord.com/developers/applications",
+      "factorial": "https://apidoc.factorialhr.com/docs/authorization",
+      "figma": "https://www.figma.com/developers/apps",
+      "homey": "https://tools.developer.homey.app/api/clients",
+      "hubspot": "https://developers.hubspot.com/",
+      "intuit": "https://developer.intuit.com/app/developer/dashboard"
+    }
+  },
   "dataRetention": {
     "tier": {
       "zdr": {
@@ -9,6 +375,9 @@
       },
       "trains": {
         "label": "Trains on your data"
+      },
+      "unknown": {
+        "label": "Policy not known"
       }
     },
     "notice": {
@@ -64,7 +433,8 @@
       "countOther": "{{count}} messages queued",
       "moreSuffix": "…and {{count}} more",
       "ariaLabel": "Pending message queue"
-    }
+    },
+    "agentFallback": "Agent"
   },
   "chat": {
     "queued": "Queued",
@@ -81,6 +451,16 @@
         "confirmWait": "Wait for tool…",
         "deny": "Keep running"
       }
+    },
+    "audio": {
+      "sending": "Sending...",
+      "sendError": "Couldn't send",
+      "retry": "Retry"
+    },
+    "file": {
+      "invalidJson": "Invalid JSON — showing plain text",
+      "download": "Download",
+      "open": "Open"
     }
   },
   "common": {
@@ -110,7 +490,8 @@
     "saved": "Saved",
     "new": "New",
     "nameRequired": "Name is required",
-    "descriptionOptional": "Description (optional)"
+    "descriptionOptional": "Description (optional)",
+    "soonInline": "soon"
   },
   "auth": {
     "continueWithGoogle": "Continue with Google",
@@ -186,11 +567,13 @@
     "resetRequestFailed": "Could not start the password reset",
     "selfHosted": "Self-hosted",
     "selfHostedLead": "This Teros runs on your own infrastructure",
-    "selfHostedNotice1": "Your data stays on this machine or server",
+    "selfHostedNotice1": "Your data is stored on this machine or server; what you send to a model goes to the provider you connect",
     "selfHostedNotice2": "Fair source under FSL-1.1: each release becomes Apache 2.0 after two years",
     "selfHostedNotice3": "Early alpha: features change and rough edges are expected",
     "selfHostedNotice4": "Back up the data folder and Docker volumes before updating",
     "termsCheckboxSelfHosted": "I understand Teros is in early alpha and I accept the <1>license</1>",
+    "helpLineSelfHosted": "Can't get in? Ask the person who runs this Teros to restore your access.",
+    "footerNoteSelfHosted": "Teros · Your session lasts 30 days in this browser",
     "sendResetCodeIn": "You can request another code in {{seconds}}s",
     "resetSessionExpired": "Your reset session expired. Request a new code to continue.",
     "backToForgot": "Request a new code",
@@ -225,9 +608,8 @@
     "users": "Users",
     "usageAndCosts": "Usage & Costs",
     "featureFlags": "Feature Flags",
+    "setup": "Setup",
     "terosProvider": "Teros provider",
-    "billingRequests": "Billing Requests",
-    "billingTeams": "Billing Teams",
     "workspace": "Workspace",
     "chat": "Chat",
     "newConversation": "New conversation",
@@ -282,6 +664,7 @@
     "makeLocal": "Keep in {{name}} only",
     "showAsWidget": "Show as widget",
     "showAsRow": "Show as row",
+    "showIntegrated": "Show integrated",
     "openInNewTab": "Open in new tab",
     "nothingPinned": "Nothing pinned yet",
     "dragHere": "Drag a tab here",
@@ -299,15 +682,22 @@
     "administration": "Administration",
     "monitoring": "Monitoring",
     "latitudeSignals": "Latitude Signals",
-    "noAgents": "No agents yet"
+    "noAgents": "No agents yet",
+    "archivedProjects": "Archived",
+    "createAgent": "Create agent",
+    "menu": "Menu"
   },
   "accessGate": {
-    "privateBeta": "Private Beta",
-    "description": "We're carefully onboarding new users. A founder will review your account and grant you access — you'll receive an email when you're in.",
-    "noActionNeeded": "No action needed on your end",
-    "reviewPersonally": "We review every account personally",
-    "emailWhenIn": "You'll get an email the moment you're in",
-    "signOut": "Sign out"
+    "talkToSales": "Talk to sales",
+    "signOut": "Sign out",
+    "selfHosted": {
+      "badge": "Waiting for access",
+      "title": "Your account is waiting for access",
+      "description": "The person who runs this Teros grants access to new accounts.",
+      "whatNow": "What happens now",
+      "adminGrants": "An admin grants your access from Users",
+      "reload": "Reload this page once you have access"
+    }
   },
   "errors": {
     "usageLimitReached": "One moment — lots of activity",
@@ -342,6 +732,10 @@
       "billing": {
         "title": "Let's try another model",
         "hint": "This model isn't available right now. Pick another for the agent and we'll keep going."
+      },
+      "ownBilling": {
+        "title": "Your provider is out of credit",
+        "hint": "The provider refused the request for lack of credit (HTTP 402). Add credit at the provider, or switch the agent to a model from another provider."
       },
       "modelUnavailable": {
         "title": "That model isn't available",
@@ -400,6 +794,9 @@
     },
     "windowContentLoadFailed": "Error loading window content",
     "retryLoad": "Retry",
+    "toolViewFailed": "This app's own view could not be shown.",
+    "toolNotDisplayed": "{{tool}} could not be displayed",
+    "messageNotDisplayed": "This message could not be displayed",
     "mcas": {
       "loadFailed": "Failed to load Agent Apps",
       "updateFailed": "Failed to update Agent App"
@@ -490,7 +887,8 @@
   },
   "impersonation": {
     "impersonating": "Impersonating",
-    "backToMySession": "Back to my session"
+    "backToMySession": "Back to my session",
+    "exit": "Exit"
   },
   "conversation": {
     "typeMessage": "Type a message...",
@@ -605,7 +1003,9 @@
     "download": "Download",
     "openInNewTab": "Open",
     "share": "Share",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "pickAgentTitle": "Who do you want to talk to?",
+    "searchAgentPlaceholder": "Search agent…"
   },
   "permission": {
     "required": "Permission required",
@@ -632,7 +1032,11 @@
     "denyAlwaysDesc": "Never ask again, always block",
     "denyThisDesc": "Reject this execution only",
     "allowThisDesc": "Allow this execution only",
-    "allowAlwaysDesc": "Never ask again, always allow"
+    "allowAlwaysDesc": "Never ask again, always allow",
+    "subAgentNeedsApproval": "The sub-agent needs approval for \"{{tool}}\". Open the approvals panel to review it.",
+    "autoDenied": "Permission auto-DENIED for \"{{tool}}\" — the agent can retry (bug: missing context)",
+    "deniedByUser": "Permission denied by the user",
+    "deniedForever": "Permission denied permanently"
   },
   "recording": {
     "micDenied": "Microphone access denied. Please allow access in your browser settings.",
@@ -641,12 +1045,16 @@
     "interrupted": "Recording stopped: the microphone paused when you switched tabs. Tap the mic to try again.",
     "failed": "Failed to start recording. Please try again.",
     "sendFailed": "Failed to send recording. Your audio has been saved.",
-    "transcribeFailed": "Transcription failed. Your audio is still available."
+    "transcribeFailed": "Transcription failed. Your audio is still available.",
+    "leaveConfirm": "You're recording audio — leave and discard it?"
   },
   "voice": {
     "sending": "Sending...",
     "sendFailed": "Failed to send",
     "transcriptionFailed": "Transcription failed",
+    "transcriptionFailedReason": "Transcription failed: {{reason}}",
+    "transcriptionFailedUnknown": "unknown error",
+    "noTranscriptionService": "no transcription service is set up on this server",
     "generatingTranscription": "Generating transcription",
     "download": "Download",
     "retrySending": "Retry sending",
@@ -685,7 +1093,8 @@
       "hangUp": "Hang up",
       "resting": "at rest",
       "mute": "Mute microphone",
-      "unmute": "Unmute microphone"
+      "unmute": "Unmute microphone",
+      "jumpToConversation": "Go to the conversation"
     },
     "bubble": {
       "mark": "Voice"
@@ -735,136 +1144,11 @@
     },
     "earcons": {
       "toggle": "Presence sounds"
-    }
-  },
-  "billing": {
-    "warning": {
-      "title": "{{pct}}% of your agent hours used",
-      "titlePlan": "You've used {{pct}}% of your {{plan}} hours",
-      "renews": "renews {{date}}",
-      "getMore": "Get more hours"
     },
-    "exhausted": {
-      "title": "You've used all your agent hours",
-      "body": "Your {{plan}} hours reset on {{date}}. Upgrade your plan or get a boost to keep going.",
-      "bodyNoPlan": "Your hours reset on {{date}}. Upgrade your plan or get a boost to keep going.",
-      "bodyGeneric": "Upgrade your plan or get a boost to keep going.",
-      "ctaUpgrade": "Upgrade plan",
-      "ctaBoost": "Get more hours"
+    "interim": {
+      "meta": "speaking…"
     },
-    "paymentDue": {
-      "title": "Payment due",
-      "hint": "Your account has an unpaid invoice past its grace period. Settle the payment to keep using Teros — your plan is kept and access resumes as soon as the payment goes through.",
-      "regularize": "Settle payment",
-      "contact": "Contact support to settle the payment."
-    },
-    "boost": {
-      "buyTitle": "Get extra hours",
-      "requestTitle": "Request hours from your admin",
-      "unavailableTitle": "Extra hours unavailable",
-      "hoursLabel": "Extra hours",
-      "total": "Total",
-      "buyCta": "Buy {{hours}}h",
-      "requestCta": "Request {{hours}}h",
-      "buying": "Processing…",
-      "requesting": "Sending…",
-      "reasonPlaceholder": "Why do you need more hours? (optional)",
-      "unavailableBody": "Buying extra hours isn't available right now. Contact support or wait for your next renewal.",
-      "needCardBody": "Add a payment method to complete the purchase.",
-      "boughtBody": "{{hours}}h added · {{amount}}.",
-      "requestedBody": "Request sent. An admin will review it.",
-      "pendingBody": "You already have a pending request. Wait for an admin to resolve it.",
-      "errorGeneric": "Something went wrong. Please try again.",
-      "loading": "Loading…",
-      "loadError": "Could not load your plan. Please try again.",
-      "close": "Close"
-    },
-    "toast": {
-      "grantedTitle": "Request approved",
-      "grantedBoost": "{{hours}} extra hours added.",
-      "grantedUpgrade": "Your plan was upgraded.",
-      "deniedTitle": "Request denied",
-      "deniedBody": "An admin denied your request.",
-      "boughtTitle": "Boost added",
-      "requestedTitle": "Request sent"
-    },
-    "admin": {
-      "title": "Billing requests",
-      "pending": "Pending",
-      "approved": "Approved",
-      "denied": "Denied",
-      "empty": "No {{status}} requests.",
-      "loadError": "Could not load requests.",
-      "upgrade": "Upgrade",
-      "requestedHours": "{{hours}}h extra",
-      "grantHours": "Hours to grant",
-      "note": "Note (optional)",
-      "approve": "Approve",
-      "deny": "Deny"
-    },
-    "audit": {
-      "loadError": "Could not load the billing audit.",
-      "hours": "Hours used",
-      "usage": "Usage",
-      "boost": "Boost",
-      "period": "Period",
-      "consumption": "Consumption check",
-      "expected": "Expected",
-      "actual": "Actual",
-      "drift": "Live recompute of the rollups vs the billed counter.",
-      "driftOk": "in sync",
-      "driftWarn": "drift",
-      "boosts": "Active boosts",
-      "origin": {
-        "purchase": "Purchased",
-        "grant": "Granted"
-      },
-      "ledger": "Ledger (this period)",
-      "ledgerEmpty": "No ledger entries this period.",
-      "ledgerTruncated": "Showing {{shown}} of {{total}} entries.",
-      "snapshots": "Snapshots",
-      "invoices": "Invoices"
-    },
-    "teams": {
-      "loadError": "Could not load the team.",
-      "empty": "No billing teams yet.",
-      "searchPlaceholder": "Search members…",
-      "members": "Members",
-      "owner": "Owner",
-      "noMembers": "No members match.",
-      "planPricing": "Plan & pricing",
-      "plan": "Plan",
-      "seatPriceOverride": "Seat price override (€)",
-      "seatPricePlaceholder": "Plan price",
-      "maxSeats": "Max seats",
-      "status": "Status",
-      "save": "Save changes",
-      "saved": "Team updated",
-      "saveError": "Could not update the team.",
-      "noChanges": "No changes to save.",
-      "addMember": "Add",
-      "addPlaceholder": "userId to add…",
-      "memberAdded": "Member added",
-      "memberRemoved": "Member removed",
-      "addError": "Could not add the member.",
-      "removeError": "Could not remove the member.",
-      "companySettings": "Company settings",
-      "companySettingsSoon": "Self-serve company settings for the team owner are coming soon."
-    },
-    "automateQuota": {
-      "title": "“{{name}}” was skipped: today's Automate runs are used up",
-      "titleGeneric": "Today's Automate runs are used up",
-      "body": "Your {{plan}} plan allows {{limit}} Automate runs a day across all your automations. The budget resets at {{time}}.",
-      "bodyGeneric": "Your plan's Automate runs for today are used up. The budget resets at {{time}}.",
-      "busiest": "“{{name}}” ran {{count}} times today.",
-      "ctaUpgrade": "Upgrade plan",
-      "openAutomate": "Open Automate",
-      "bannerTitle": "Today's {{limit}} Automate runs of your {{plan}} plan are used up",
-      "bannerDetail": "Runs are skipped until the budget resets at {{time}}. Space out or pause your automations, or upgrade your plan.",
-      "bannerDetailBusiest": "“{{name}}” ran {{count}} times today. Runs are skipped until {{time}}: space it out, pause it, or upgrade your plan.",
-      "toastTitle": "Today's {{limit}} Automate runs ({{plan}}) are used up",
-      "toastBody": "“{{name}}” was skipped. Runs resume at the daily reset, or upgrade your plan."
-    }
+    "mediaSessionTitle": "{{name}} — voice session"
   },
   "windows": {
     "windowMenu": "Window menu",
@@ -885,7 +1169,6 @@
     "myApps": "My Apps",
     "configureApp": "Configure App",
     "archivedConversations": "Archived",
-    "board": "Board",
     "catalog": "Catalog",
     "conversations": "Conversations",
     "conversationsInactive": "Inactive",
@@ -893,7 +1176,9 @@
     "conversationsAll": "All",
     "createAgent": "Create Agent",
     "featureFlags": "Feature Flags",
+    "setup": "Setup",
     "terosProvider": "Teros provider",
+    "setupSub": "What this Teros needs",
     "featureFlagsSub": "Feature flag management",
     "mcaCatalog": "Agent App Catalog",
     "mcaCatalogSub": "Manage Agent App definitions",
@@ -913,8 +1198,6 @@
       "kpi": {
         "total": "Total",
         "active": "Active",
-        "nearLimit": "Near limit",
-        "exhausted": "Exhausted",
         "admins": "Admins"
       },
       "columns": {
@@ -922,8 +1205,6 @@
         "email": "Email",
         "role": "Role",
         "status": "Status",
-        "plan": "Plan",
-        "hours": "Hours",
         "lastAccess": "Last access",
         "apps": "Apps",
         "convs": "Convs",
@@ -932,9 +1213,7 @@
       },
       "filters": {
         "status": "Status",
-        "role": "Role",
-        "plan": "Plan",
-        "usage": "Quota"
+        "role": "Role"
       },
       "status": {
         "all": "All",
@@ -948,17 +1227,6 @@
         "admin": "Admin",
         "super": "Super"
       },
-      "plan": {
-        "all": "All plans"
-      },
-      "usage": {
-        "all": "All",
-        "near": "Near limit",
-        "exhausted": "Exhausted",
-        "hasBoost": "Has boost",
-        "unmetered": "Unmetered",
-        "noSub": "No subscription"
-      },
       "empty": {
         "noMatch": "No users match your filters",
         "none": "No users found",
@@ -970,16 +1238,13 @@
         "enrichmentError": "Couldn't load the full detail.",
         "tabs": {
           "resumen": "Summary",
-          "billing": "Billing",
           "access": "Access"
         },
         "stats": {
           "apps": "Apps",
           "conversations": "Conversations",
           "agents": "Agents",
-          "workspaces": "Workspaces",
-          "cost": "Total cost",
-          "tokens": "Tokens"
+          "workspaces": "Workspaces"
         },
         "activityTitle": "Activity · last 7 days",
         "noActivity": "No recent activity",
@@ -1006,7 +1271,7 @@
       "actions": {
         "sectionRole": "Role",
         "sectionStatus": "Status",
-        "sectionWaitlist": "Waitlist",
+        "sectionWaitlist": "Waiting for access",
         "sectionSession": "Session",
         "suspend": "Suspend",
         "restore": "Restore access",
@@ -1059,111 +1324,6 @@
             "confirm": "Start impersonation"
           }
         }
-      },
-      "billing": {
-        "title": "Billing",
-        "edit": "Edit",
-        "cancel": "Cancel",
-        "save": "Save",
-        "saving": "Saving…",
-        "viewAudit": "View audit",
-        "exportCsv": "Export CSV",
-        "plan": "Plan",
-        "hoursUsed": "Hours used",
-        "price": "Price",
-        "status": "Status",
-        "free": "Free",
-        "period": "Period",
-        "team": "Team",
-        "notes": "Notes",
-        "pctUsed": "{{pct}}% used",
-        "overage": "{{hours}}h overage",
-        "boost": "{{hours}}h boost",
-        "limitReached": "Limit reached",
-        "noSubscription": "No subscription found",
-        "createSubscription": "Create subscription",
-        "createFailed": "Could not create the subscription. Try again.",
-        "saveFailed": "Could not save the changes. Try again.",
-        "internalTier": "· internal",
-        "customPrice": "Custom price (€)",
-        "permanentLimit": "Permanent hours limit",
-        "permanentLimitHint": "Permanent per-user cap. Temporary period boosts are managed separately.",
-        "periodHours": {
-          "title": "Period hours",
-          "temporaryTag": "temporary",
-          "grantCta": "+ Grant extra hours",
-          "unmetered": "Unlimited plan — period boosts don't apply.",
-          "baseLimit": "Plan base limit",
-          "activeExtra": "Active extra hours",
-          "effectiveLimit": "Effective period limit",
-          "usage": "Usage",
-          "disclaimer": "For the current period only — expires at renewal ({{date}}). Does not change the permanent limit.",
-          "noBoosts": "No active boosts this period.",
-          "grantedBy": "Granted by {{who}} · {{date}}",
-          "revoke": "Revoke",
-          "revokeTitle": "Revoke extra hours?",
-          "revokeConsequence": "The period limit will drop from {{from}} to {{to}} h.",
-          "revokeConfirm": "Revoke",
-          "revokeFailed": "Could not revoke the boost. Try again.",
-          "grantTitle": "Grant extra hours",
-          "grantHoursLabel": "Hours ({{min}}–{{max}})",
-          "grantHoursPlaceholder": "e.g. 20",
-          "grantNoteLabel": "Note (optional)",
-          "grantNotePlaceholder": "e.g. Temporary overflow for launch week",
-          "grantPreview": "Period limit: {{from}} → {{to}} h",
-          "grantConfirm": "Grant",
-          "grantFailed": "Could not grant the hours. Try again.",
-          "origin": {
-            "grant": "admin grant",
-            "purchase": "purchase",
-            "request": "access request"
-          }
-        },
-        "usePlanDefault": "Use plan default",
-        "priceNote": "Price note",
-        "priceNotePlaceholder": "e.g. Partner discount",
-        "subStatus": "Subscription status",
-        "subStatusName": {
-          "active": "Active",
-          "paused": "Paused",
-          "cancelled": "Cancelled",
-          "past_due": "Past due"
-        },
-        "providerConfig": "Teros provider config",
-        "configDefaultOption": "Default — {{name}}",
-        "manageConfigs": "Manage configs",
-        "noTeam": "No team (individual billing)",
-        "teamOption": "{{name}} ({{used}}/{{max}} seats)",
-        "teamOverrideHint": "Joining a team overrides this user's plan and hours with the shared pool.",
-        "notesPlaceholder": "Internal notes about this subscription",
-        "error": {
-          "price": "Price must be a number ≥ 0.",
-          "limit": "Hours limit must be a whole number ≥ 0.",
-          "team": "Clear the custom price and limit before assigning a team — the team pool overrides them."
-        },
-        "configTitle": "Teros provider configs",
-        "close": "Close",
-        "delete": "Delete",
-        "configDefault": "default",
-        "configEmpty": "No configs yet",
-        "configName": "New config name",
-        "configNamePlaceholder": "e.g. Secure Tenant",
-        "configKey": "Fireworks API key",
-        "configKeyPlaceholder": "fw_...",
-        "configCreate": "Create config",
-        "configCreateFailed": "Could not create the config.",
-        "configDeleteFailed": "Could not delete the config.",
-        "configDeleteTitle": "Delete “{{name}}”?",
-        "configDeleteBody": "This provider config will be removed. Users assigned to it fall back to the default.",
-        "editTitle": "Edit billing",
-        "unsavedChanges": "Unsaved changes",
-        "sections": {
-          "plan": "Plan & pricing",
-          "limit": "Hour limit",
-          "routing": "Routing & team",
-          "status": "Subscription status",
-          "notes": "Notes"
-        }
       }
     },
     "usersSub": "User management",
@@ -1173,13 +1333,9 @@
     "terminal": "Terminal",
     "browser": "Browser",
     "newTab": "New tab",
-    "project": "Project",
     "fileBrowser": "File Browser",
     "chat": "Chat",
     "pendingApprovals": "Pending Approvals",
-    "billingRequests": "Billing Requests",
-    "billingAudit": "Billing Audit",
-    "billingTeams": "Billing Teams",
     "splitLeft": "Split left",
     "splitRight": "Split right",
     "splitBottom": "Split bottom",
@@ -1199,7 +1355,12 @@
     "browserDesktopOnlyText": "The Browser window is only available in the Teros desktop app. Open it from the launcher there to browse the web in a real, persistent browser.",
     "browserDesktopOnlyCta": "Get the desktop app",
     "agents": "Agents",
-    "projects": "Projects"
+    "closeDesktop": "Close desktop",
+    "dragTabHere": "Drag a tab here",
+    "emptyLead": "Start a chat with an agent or open a window from the launcher.",
+    "emptyPane": "Empty pane",
+    "emptyTitle": "What shall we open?",
+    "openLauncher": "Open launcher"
   },
   "archivedConversations": {
     "searchPlaceholder": "Search archived...",
@@ -1210,7 +1371,11 @@
     "noResults": "No results for \"{{query}}\"",
     "empty": "No archived conversations",
     "count": "{{count}} conversations",
-    "loadMore": "Load more…"
+    "loadMore": "Load more…",
+    "lead": "Archived conversations don't disappear: open them to read or restore them to keep talking.",
+    "restore": "Restore",
+    "headline": "What you've already closed.",
+    "headlineAccent": "closed."
   },
   "agentCores": {
     "loadingCores": "Loading agent cores...",
@@ -1353,7 +1518,20 @@
     },
     "scopeChangedShared": "Conversation is now shared",
     "scopeChangedPersonal": "Conversation is now personal",
-    "scopeError": "Failed to change scope"
+    "scopeError": "Failed to change scope",
+    "allAgents": "All agents",
+    "emptyTab": "Nothing here with this filter.",
+    "emptyTabHint": "Try another tab or remove the agent filter.",
+    "headline": "Everything you've talked about.",
+    "hint": "Active = activity in the last 3 h. Use each row's menu to archive it or move it to another workspace.",
+    "lead": "{{convs}} conversations with {{agents}} agents. Search looks inside the messages, not just the titles.",
+    "markAsRead": "Mark as read",
+    "tabActive": "Active",
+    "tabAll": "All",
+    "tabArchived": "Archived",
+    "tabInactive": "Inactive",
+    "waitingOnYou": "Waiting on you",
+    "headlineAccent": "talked about."
   },
   "profile": {
     "title": "My Profile",
@@ -1393,100 +1571,6 @@
       "on": "Thanks for helping improve Teros",
       "off": "You stopped sharing for evaluation",
       "error": "Couldn't save the setting. Try again."
-    },
-    "plan": {
-      "entryTitle": "Plan & billing",
-      "entrySub": "Subscription, usage, invoices",
-      "title": "Plan & billing",
-      "priceFree": "Free",
-      "priceMonthly": "{{price}} / month",
-      "priceContact": "Custom",
-      "perMonth": "/mo",
-      "hoursLeft": "{{hours}} h left",
-      "usedOfLimit": "{{used}} of {{limit}} h used",
-      "renewsInDays": "Renews {{date}} · {{days}} days left",
-      "ctaUpgrade": "Upgrade",
-      "ctaDowngrade": "Downgrade",
-      "ctaCurrent": "Your plan",
-      "checkingPreview": "Checking…",
-      "previewUpgradeCharge": "Applies now. You'll be charged {{amount}} (prorated) today.",
-      "previewUpgradeFree": "Applies now — no charge today.",
-      "addCardForUpgrade": "Add a card to upgrade — you'll be charged {{amount}} (prorated) now.",
-      "cardOnFile": "{{brand}} ···· {{last4}}",
-      "cardExpires": "Expires {{month}}/{{year}}",
-      "noCard": "No card on file",
-      "changeCard": "Change",
-      "addCard": "Add card",
-      "status": {
-        "active": "Active",
-        "cancelled": "Cancelled",
-        "past_due": "Past due",
-        "incomplete": "Incomplete"
-      },
-      "hoursUsage": "{{used}} of {{limit}} hours used",
-      "boostIncluded": "+{{hours}}h boost",
-      "hoursUnmetered": "Unlimited agent time",
-      "hoursByok": "Models via your own API key",
-      "renewsOn": "Renews on {{date}}",
-      "endsOn": "Ends on {{date}}",
-      "scheduledChange": "Switches to {{plan}} on {{date}}",
-      "cancelScheduled": "Scheduled for cancellation",
-      "changePlanHeading": "Change plan",
-      "popular": "Popular",
-      "current": "Current",
-      "unmeteredShort": "Unlimited",
-      "hoursPerMonth": "{{hours}}h / month",
-      "contactSales": "Contact sales",
-      "switchTo": "Switch",
-      "confirmTitle": "Switch to {{plan}}?",
-      "previewUpgrade": "Takes effect immediately. You start a fresh cycle with {{plan}}'s hours; any difference is prorated automatically.",
-      "previewDowngrade": "Scheduled for {{date}}. You keep {{current}} until then, and switch to {{plan}} when the period renews.",
-      "cancel": "Cancel",
-      "confirm": "Confirm",
-      "applying": "Applying…",
-      "paymentHeading": "Payment method",
-      "paymentDescription": "Manage the card used for your subscription.",
-      "managePayment": "Add / change card",
-      "invoicesHeading": "Invoices",
-      "noInvoices": "No invoices yet.",
-      "invoiceStatus": {
-        "paid": "Paid",
-        "waived": "Waived",
-        "pending": "Pending",
-        "invoiced": "Invoiced",
-        "overdue": "Overdue",
-        "uncollectible": "Uncollectible"
-      },
-      "invoiceView": "View",
-      "invoicePdf": "PDF",
-      "noSubscription": "You don't have an active plan yet.",
-      "loadError": "Couldn't load your billing info.",
-      "retry": "Retry",
-      "toastUpgraded": "Plan updated to {{plan}}",
-      "toastDowngrade": "Downgrade to {{plan}} scheduled",
-      "toastDowngradeDetail": "You keep your current plan until {{date}}.",
-      "toastDowngradeCancelled": "You'll stay on {{plan}}. The scheduled change was cancelled.",
-      "toastChangeError": "Couldn't change your plan",
-      "toastPaymentSaved": "Payment method saved",
-      "payment": {
-        "error": "Couldn't save your card. Please try again.",
-        "cancel": "Cancel",
-        "saving": "Saving…",
-        "save": "Save card",
-        "unavailable": "Card payments are only available on the web app.",
-        "initError": "Couldn't start the payment form. Please try again.",
-        "loading": "Loading payment form…",
-        "countryLabel": "Billing country",
-        "taxIdLabel": "VAT / tax ID (optional)",
-        "taxIdPlaceholder": "ESB12345678",
-        "taxIdHint": "Printed on the invoice and used to apply the right VAT.",
-        "returnSuccess": "Card saved.",
-        "returnFailed": "The card setup did not complete. Please try again."
-      },
-      "automateRunsPerDay": "{{runs}} Automate runs / day",
-      "automateRunsUnlimited": "Unlimited Automate runs",
-      "linkOnFile": "Link · {{email}}",
-      "sepaOnFile": "SEPA ···· {{last4}}"
     },
     "dangerZone": {
       "section": "Danger zone",
@@ -1616,6 +1700,7 @@
     "burnCompleted": "Completed",
     "burnRemaining": "Remaining",
     "burnBlocked": "Blocked",
+    "depWaitsOn": "Waits on",
     "burnNoData": "No data yet",
     "burnToday": "today",
     "burnProjection": "Projection",
@@ -1654,11 +1739,141 @@
     "activity_board_dependency_added": "Dependency added",
     "activity_board_dependency_removed": "Dependency removed",
     "taskDetail": {
-      "tabInput": "Input"
+      "tabInput": "Input",
+      "activity": "Activity",
+      "archive": "Archive",
+      "archiveReason": "Reason",
+      "archiveReasonPlaceholder": "Cancellation reason (optional)…",
+      "archiveText": "You're archiving a task that wasn't completed. Do you want to cancel it?",
+      "archiveTitle": "Archive unfinished task",
+      "assign": "Assign",
+      "cancel": "Cancel",
+      "close": "Close",
+      "complete": "Complete",
+      "completed": "Completed",
+      "noConversation": "This task has no linked conversation",
+      "noInstructions": "This task has no instructions",
+      "noMembers": "No members available",
+      "noProgressNotes": "No progress notes",
+      "progressNotes": "Progress notes",
+      "showLess": "Show less",
+      "showMore": "Show more",
+      "stopConfirm": "Stop",
+      "stopText": "Stop this task? The agent will finish its current step and the task will move to Blocked.",
+      "stopTitle": "Stop task",
+      "tabConversation": "Conversation",
+      "tabInstructions": "Instructions",
+      "tabProgress": "Progress",
+      "unassign": "Unassign",
+      "you": "You",
+      "moveToTodo": "Move to To Do"
     },
     "input": {
       "typed": "Input artifact · {{id}}",
       "untyped": "Input data (untyped)"
+    },
+    "kanbanHint": "Drag a card to another column to change its state. Cards follow the order of the tree.",
+    "openCount": "{{count}} open",
+    "openCount_other": "{{count}} open",
+    "newTaskCaps": "Task",
+    "moreActions": "More actions",
+    "projectSettings": "Project settings",
+    "copyProjectId": "Copy project ID",
+    "projectIdCopied": "Project ID copied",
+    "deleteProject": "Delete project",
+    "confirmDeleteProject": "Confirm: delete project",
+    "projectDeleted": "Project deleted",
+    "addTask": "Add task",
+    "moveRefused": "A task cannot go from {{from}} to {{to}}. From {{from}} it can go to: {{allowed}}.",
+    "depWouldUnblock": "Would unblock",
+    "depWouldRemainBlocked": "Would remain blocked",
+    "conversationPreview": {
+      "open": "Open full conversation"
+    },
+    "output": {
+      "appendHelp": "Add content to the saved result. Saving doesn't complete the task.",
+      "appendPlaceholder": "Add content…",
+      "cancel": "Cancel",
+      "complete": "Complete",
+      "formTitle": "Task result",
+      "markdownHelp": "Write the result in markdown.",
+      "missingSchema": "This task has a structured gate (artifact: {{schemaId}}), but the schema isn't in the task data.",
+      "missingSchemaHint": "You can still complete the task — the workflow engine will validate the result.",
+      "noForm": "This task has no result form. Press \"Complete\" when you're done.",
+      "placeholder": "Write the result…",
+      "readOnly": "Read only — the task is already completed",
+      "save": "Save",
+      "saveAppend": "Save (append)",
+      "saveError": "Error saving",
+      "saved": "Saved",
+      "savedOutput": "Saved result",
+      "saving": "Saving…",
+      "writeHelp": "Write the result in markdown. Saving doesn't complete the task.",
+      "yes": "Yes"
+    },
+    "priorities": {
+      "urgent": "Urgent",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
+    "preview": {
+      "voiceNote": "[Voice note]",
+      "image": "[Image]",
+      "file": "[File]",
+      "htmlFile": "[HTML file]"
+    },
+    "cancelledNote": "Cancelled: {{reason}}",
+    "mission": {
+      "activity": "Activity",
+      "activityEmpty": "No activity yet — it shows up here as the project's tasks move.",
+      "activityError": "The activity could not be loaded.",
+      "eventCount": "{{count}} event",
+      "eventCount_other": "{{count}} events",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "daysAgo": "{{date}} ({{count}} DAY AGO)",
+      "daysAgo_other": "{{date}} ({{count}} DAYS AGO)",
+      "system": "System",
+      "metaTasks": "{{count}} task",
+      "metaTasks_other": "{{count}} tasks",
+      "metaTeam": "{{count}} team member",
+      "metaTeam_other": "{{count}} team members",
+      "metaDone": "{{percent}}% done",
+      "doneToday": "Done today",
+      "doneTodaySub": "throughput",
+      "running": "Running",
+      "runningEmpty": "Nothing is running.",
+      "blocked": "Blocked",
+      "blockedEmpty": "Nothing is blocked.",
+      "team": "Team",
+      "teamEmpty": "Nobody has tasks in this project yet.",
+      "roleAgent": "Agent",
+      "rolePerson": "Person",
+      "working": "Working",
+      "idle": "Idle",
+      "planningCount": "{{count}} task in planning",
+      "planningCount_other": "{{count}} tasks in planning",
+      "doneCount": "{{count}} completed task",
+      "doneCount_other": "{{count}} completed tasks",
+      "verb": {
+        "created": "created this task",
+        "started": "started working on this task",
+        "completed": "completed this task",
+        "moved": "moved",
+        "status_changed": "changed status",
+        "blocked": "blocked this task",
+        "cancelled": "cancelled this task",
+        "assigned": "assigned to",
+        "unassigned": "unassigned",
+        "progress_note": "added a note",
+        "updated": "updated this task",
+        "archived": "archived this task",
+        "unarchived": "restored this task",
+        "deleted": "deleted this task",
+        "dependency_added": "added a dependency",
+        "dependency_removed": "removed a dependency"
+      }
     }
   },
   "agent": {
@@ -1797,7 +2012,15 @@
       "rolePlaceholder": "e.g., Personal Assistant",
       "introPlaceholder": "A brief introduction that the agent will use...",
       "responseStylePlaceholder": "e.g., friendly, formal, concise"
-    }
+    },
+    "runnerTitle": "Claude Code runner",
+    "runnerHint": "Runs this agent's tasks in a Claude Code session in the workspace terminal, instead of working them itself.",
+    "runnerClaudeCode": "Work tasks with Claude Code",
+    "runnerClaudeCodeDesc": "No LLM model of its own: every task assigned to this agent is worked by a Claude Code session in the workspace's terminal.",
+    "runnerActiveWarning": "This agent's model is not used while the runner is on. Tasks need the Terminal capability and a signed-in Claude Code in the workspace.",
+    "skillsLoadError": "Couldn't load the skills",
+    "skillDisableError": "Couldn't turn the skill off",
+    "skillEnableError": "Couldn't turn the skill on"
   },
   "apps": {
     "searchPlaceholder": "Search...",
@@ -1808,6 +2031,7 @@
     "categoryProductivity": "Productivity",
     "categoryGoogleSuite": "Google Suite",
     "categoryMicrosoftSuite": "Microsoft Suite",
+    "categoryAtlassianSuite": "Atlassian Suite",
     "categoryCommunication": "Communication",
     "categoryIntegration": "Integration",
     "categoryAi": "Artificial Intelligence",
@@ -1893,7 +2117,53 @@
     "scopeChanging": "Changing scope…",
     "moreAppsTitle": "Looking for more apps?",
     "moreAppsHint": "Gmail, Notion, HubSpot, Linear and more — connect them in seconds.",
-    "moreAppsCta": "Browse catalog"
+    "moreAppsCta": "Browse catalog",
+    "auth": {
+      "ready": "Connected",
+      "connectAccount": "Connect account",
+      "connect": "Connect",
+      "sessionExpired": "Session expired",
+      "expired": "Expired",
+      "connectedAccount": "Connected account",
+      "expiresOn": "Expires {{date}}",
+      "expiresOnLabel": "Expires: {{date}}",
+      "configure": "Configure",
+      "disconnect": "Disconnect",
+      "connectHint": "Connect your account so the agent can use this service.",
+      "validateError": "Couldn't validate the credentials.",
+      "reconnect": "Reconnect",
+      "connectWith": "Connect with {{provider}}",
+      "change": "Change",
+      "unsaved": "You have unsaved changes",
+      "save": "Save",
+      "optional": "optional",
+      "required": "required"
+    },
+    "perm": {
+      "ask": "Confirm",
+      "block": "Block",
+      "allow": "Allow",
+      "askShort": "Ask",
+      "loading": "Loading permissions...",
+      "toolsTitle": "Tool permissions",
+      "applyAll": "Apply to all:",
+      "defaultTitle": "Default permission",
+      "defaultHint": "For new tools not configured yet",
+      "legendAllow": "= run without asking",
+      "forbid": "Forbid",
+      "legendForbid": "= always block",
+      "readOnlyBadge": "read only · never asks",
+      "title": "Permissions"
+    },
+    "authStatus": {
+      "sharedCredential": "The app works with the shared credential — set your own API key to use your account",
+      "missingUserSecrets": "Missing user secrets: {{names}}",
+      "githubReconnect": "Reconnect your GitHub account so actions appear signed with your identity",
+      "installGithubApp": "Install the Teros App on GitHub",
+      "connectProvider": "Connect {{provider}} account",
+      "configureCredentials": "Set up credentials",
+      "telegramInstructions": "This app connects through the agent. Ask it in the chat to link your Telegram account: it asks for your phone number, sends a verification code to your Telegram and you type it in the chat (if you have 2FA on, it also asks for the password). You can also ask it to check the connection or to disconnect the account."
+    }
   },
   "usage": {
     "loadingData": "Loading usage data...",
@@ -1962,7 +2232,16 @@
     "valueLabel": "Value",
     "workspaceId": "Workspace ID",
     "userId": "User ID",
-    "companyId": "Company ID"
+    "companyId": "Company ID",
+    "confirmChange": {
+      "title": "Change value",
+      "before": "Change",
+      "from": "from",
+      "to": "to",
+      "after": "? This affects every user without an active override.",
+      "cancel": "Cancel",
+      "confirm": "Confirm"
+    }
   },
   "feedbackAdmin": {
     "eyebrow": "Triage",
@@ -2068,14 +2347,16 @@
     "gridView": "Grid",
     "listView": "List",
     "videoLabel": "Video",
-    "phaseShort": "Phase"
+    "phaseShort": "Phase",
+    "eyebrow": "Learn Teros"
   },
   "onboarding": {
     "loadingTeros": "Loading Teros…",
+    "noInstanceModel": "No model is connected to this Teros yet. Ask the person who runs it to connect one; your agents answer as soon as they do.",
     "somethingWentWrong": "Something went wrong",
     "tryAgain": "Try again",
     "welcomeTitle": "Welcome to Teros",
-    "welcomeSubtitle": "Your open-source AI agent operating system",
+    "welcomeSubtitle": "Your AI agent operating system",
     "letsGetStarted": "Let's get started →",
     "yourAgent": "YOUR AGENT",
     "agentReadyToHelp": "AI agent · Ready to help",
@@ -2093,55 +2374,19 @@
     "stepAboutYou": "About you",
     "stepApps": "Apps",
     "stepAccess": "Access",
-    "stepPlan": "Plan",
-    "stepPayment": "Payment",
     "stepDone": "Done",
     "quoteWelcome": "\"Nice to meet you — I'm Iria!\"",
     "quoteProvider": "\"I need a brain — let's connect one!\"",
     "quoteAboutYou": "\"Tell me about yourself\"",
     "quoteApps": "\"Give me superpowers — install some apps!\"",
     "quoteAccess": "\"Which of these can I use for you?\"",
-    "quotePlan": "\"Pick the plan that fits you\"",
-    "quotePayment": "\"Last step — let's set up billing\"",
     "quoteDone": "\"I'm ready — let's do something great!\"",
     "backButton": "← Back",
     "skipButton": "Skip",
     "continueButton": "Continue →",
-    "choosePlan": "Choose your plan",
-    "choosePlanDescription": "Pick the plan that fits how you'll use Teros. You can change it anytime.",
-    "planLoading": "Loading plans…",
-    "planLoadError": "Couldn't load the plans. Please try again.",
-    "planCurrent": "Current plan",
-    "planPopular": "Popular",
-    "planFree": "Free",
-    "planFreeDuringBeta": "Free during beta",
-    "planPriceAfterBeta": "€{{price}}/mo after beta",
-    "planPriceMonthly": "€{{price}}/mo",
-    "planContactSales": "Contact sales",
-    "planHoursPerMonth_one": "{{count}} agent-hour / month",
-    "planHoursPerMonth_other": "{{count}} agent-hours / month",
-    "planUnmetered": "Unlimited agent time",
-    "planEnterpriseNote": "Enterprise plans are set up by our team.",
-    "planContactSalesCta": "Talk to sales",
-    "planSelectToContinue": "Select a plan to continue",
-    "planActivating": "Activating…",
-    "planChangeError": "Couldn't activate that plan. Please try again.",
-    "planSelected": "{{plan}} plan selected",
-    "paymentTitle": "Set up billing",
-    "paymentDescription": "Add a card to activate {{plan}}. You won't be charged during beta.",
-    "paymentLoading": "Preparing secure checkout…",
-    "paymentInitError": "Couldn't start checkout. Please go back and try again.",
-    "paymentUnavailable": "Card payments aren't available right now. Go back and pick Starter, or try again later.",
-    "paymentConfirm": "Confirm & activate",
-    "paymentProcessing": "Processing…",
-    "paymentError": "Payment couldn't be confirmed. Please check your card and try again.",
-    "paymentBetaNote": "Secured by Stripe. No charge during beta.",
-    "planActivatedToast": "Plan activated",
-    "planActivatedToastMessage": "You're now on the {{plan}} plan.",
     "connectProvider": "Connect an AI provider",
     "connectProviderDescription": "Choose at least one provider so agents can think for you.",
     "terosRecommended": "Recommended",
-    "terosCardInfo": "Included with Teros plans. It does not store your data or use it for training (Zero Data Retention). Using it consumes your plan's agent-hours; external providers use your own API key.",
     "connected": "Connected",
     "connectedWithModels": "● Connected • {{count}} model",
     "connectedWithModels_other": "● Connected • {{count}} models",
@@ -2197,7 +2442,8 @@
     "allSetTitle": "You're all set, {{firstName}}!",
     "hereIsWhatWeSetUp": "Here's what we set up together:",
     "startChatting": "Start chatting",
-    "addMoreAnytime": "You can always add more providers and apps from the workspace settings.",
+    "addMoreAnytime": "You can add more model providers in Providers and more apps in the Catalog at any time.",
+    "addMoreAnytimeMember": "You chat with the models an admin of this Teros connected. You can add apps from the Catalog at any time.",
     "providerConnected": "Provider connected",
     "youIntroducedYourself": "You introduced yourself",
     "appsInstalledCount": "{{count}} app installed",
@@ -2206,17 +2452,63 @@
     "addProvider": {
       "title": "Add Provider",
       "callbackPlaceholder": "https://console.anthropic.com/oauth/code/callback?code=…",
-      "urlPlaceholder": "https://tower.romerolabs.dev",
+      "urlPlaceholder": "https://llm.example.com/v1",
       "autoDiscoverPlaceholder": "auto-discover from /v1/models",
       "apiKeyPlaceholder": "sk-...",
       "clientIdPlaceholder": "CF-Access-Client-Id",
       "valuePlaceholder": "value",
       "examplePlaceholder": "364a5c0deaa1adcacc0463016a6b395f"
     },
+    "endpointModels": {
+      "settingsFor": "Settings for {{model}}",
+      "editSettings": "Model settings",
+      "temperature": "Temperature",
+      "temperatureHint": "Empty: the endpoint's own default (nothing is sent). An agent core's temperature applies when this is empty.",
+      "contextWindow": "Context window (tokens)",
+      "maxOutput": "Max output tokens",
+      "limitHint": "Empty: {{context}} / {{output}} tokens, {{source}}. Compaction starts from the context window.",
+      "fromEndpoint": "as the endpoint reports",
+      "assumed": "assumed by Teros because the endpoint does not say",
+      "save": "Save",
+      "saving": "Saving…",
+      "close": "Close",
+      "exactToggle": "Use exactly one model (advanced)",
+      "exactPlaceholder": "model name",
+      "exactHint": "For endpoints without /v1/models, or to use only this model. Teros then lists no other model.",
+      "autoHint": "Teros asks the endpoint for its models and uses the first chat model that answers. Each agent can pick another one later.",
+      "connected_one": "Connected: {{count}} chat model found, using {{model}} for now. Each agent can use another one in its model settings.",
+      "connected_other": "Connected: {{count}} chat models found, using {{model}} for now. Each agent can use another one in its model settings.",
+      "rejected": "No model answered. Tried {{models}}; the endpoint said: {{error}}. If it has a chat model by another name, enter it under “Use exactly one model”.",
+      "discovery": {
+        "auth": "The endpoint at {{url}} refused the API key (HTTP {{status}}). Check the key and try again.",
+        "notFound": "Nothing at {{url}} lists models (HTTP 404). Check the address: it usually ends in /v1. If this endpoint does not list its models, open “Use exactly one model (advanced)” and type the model's name.",
+        "empty": "The endpoint at {{url}} lists no models. Open “Use exactly one model (advanced)” and type the model's name.",
+        "unreachable": "Could not reach {{url}}. Check the address, and that the server is running and reachable from the machine that runs Teros.",
+        "timeout": "{{url}} did not answer in time. Check the address, and that the server is running and reachable from the machine that runs Teros.",
+        "httpError": "{{url}} answered with an error (HTTP {{status}}). Check that the address points at the model server and that the server is working.",
+        "ollamaEmpty": "Ollama at {{url}} has no models yet. Download one on that machine (for example: ollama pull qwen3) and try again."
+      },
+      "search": "Search {{count}} models",
+      "noMatch": "No model matches “{{query}}”.",
+      "refresh": "Refresh models",
+      "refreshing": "Asking the endpoint…",
+      "defaultModel": "Default model",
+      "gone": "no longer offered by the endpoint",
+      "notDeclared": "kind not declared by the endpoint",
+      "others": "{{count}} more models are not chat models ({{kinds}}) and are not offered for chat.",
+      "kinds": {
+        "embedding": "embedding",
+        "transcription": "transcription",
+        "speech": "speech",
+        "rerank": "rerank",
+        "image": "image",
+        "other": "other"
+      }
+    },
     "selectProviderType": "Select provider type",
     "displayName": "Display Name",
     "displayNamePlaceholderUrl": "My Ollama Server",
-    "displayNamePlaceholderDefault": "My Anthropic Account",
+    "displayNamePlaceholderDefault": "My provider",
     "noConfigNeeded": "No configuration needed",
     "noConfigNeededDescription": "Teros-hosted models run on Cloudflare Workers AI. Credentials are managed server-side — just click Add Provider to activate.",
     "noConfigNeededModels": "Available models: Kimi K2.5 · Kimi K2.6 (262K context, tools, vision)",
@@ -2273,8 +2565,17 @@
       "probing": "Asking {{agentName}} to say hello…",
       "noAnswer": "The model did not answer. Check the key and try again.",
       "readyNoReply": "I'm connected and ready.",
-      "connectedVia": "{{agentName}} · via {{provider}}"
-    }
+      "connectedVia": "{{agentName}} · via {{provider}}",
+      "continueHint": "Continue turns on once a model answers. No API key? Point me to a local Ollama."
+    },
+    "providerTypes": {
+      "helmcode": {
+        "description": "Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4",
+        "cloudDescription": "Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4 (BYOK)",
+        "placeholder": "your-helmcode-api-key"
+      }
+    },
+    "noModelForAdmin": "No model is connected to this Teros. Open Providers to connect one, or to set one as the default; your agents answer as soon as you do."
   },
   "catalog": {
     "title": "Catalog",
@@ -2304,6 +2605,7 @@
     "categoryProductivity": "Productivity",
     "categoryGoogleSuite": "Google Suite",
     "categoryMicrosoftSuite": "Microsoft Suite",
+    "categoryAtlassianSuite": "Atlassian Suite",
     "categoryCommunication": "Communication",
     "categoryIntegration": "Integration",
     "categoryAi": "Artificial Intelligence",
@@ -2360,35 +2662,8 @@
     "webOnly": "Live view is only available on web"
   },
   "project": {
-    "contextPlaceholder": "Add project context injected into associated conversations...",
-    "fallbackTitle": "Project",
-    "boardButton": "Open Board",
-    "total": "Total",
-    "done": "Done",
-    "inProgress": "In Progress",
-    "blocked": "Blocked",
-    "activeTasks": "Active Tasks",
-    "contextTitle": "Context"
-  },
-  "sharing": {
-    "personal": "Personal",
-    "shared": "Shared",
-    "personalHint": "Yours: only you see it and use it",
-    "sharedHint": "The workspace's: every member with access sees it and uses it",
-    "thisWorkspace": "this workspace",
-    "noticeOk": "Got it",
-    "notice": {
-      "terminal": "This is a shared terminal of {{workspace}}. Whatever you sign in to here, and every file in its home, is available to everybody in the workspace. Use a personal terminal for your own accounts."
-    },
-    "choice": {
-      "terminal": {
-        "title": "Where should this terminal run?",
-        "personal": "Your own machine and home: your logins stay yours. Only you see this terminal.",
-        "shared": "The machine of {{workspace}}. Everyone with write access sees it and types in it; what you sign in to there is everybody's.",
-        "openPersonal": "Open personal terminal",
-        "openShared": "Open shared terminal"
-      }
-    }
+    "agentOpenTasks": "{{count}} open task",
+    "agentOpenTasks_other": "{{count}} open tasks"
   },
   "terminal": {
     "chat": {
@@ -2397,20 +2672,19 @@
       "always": "Always",
       "noEllipsis": "No…",
       "sent": "You answered {{key}}",
-      "answered": "Answered",
-      "ended": "The session has ended",
-      "needsYouAgentWaits": "{{name}} needs you · {{agent}} is waiting",
-      "showTerminal": "Show the terminal",
       "float": "Float",
       "floatTitle": "Open it floating over what you are doing",
-      "untitled": "Terminal"
+      "open": "Open"
+    },
+    "handOver": {
+      "secret": "It asks “{{prompt}}”: type it in the terminal yourself (Open), never in the chat.",
+      "outside": "Do this step yourself: open the link, sign in or approve, and if it shows a code, paste it in the terminal (Open)."
     },
     "title": "Terminal",
     "noBashApp": "Terminal needs the Bash app",
     "installBashHint": "Terminal sessions run in this workspace's Bash app (its own Linux machine, with persistent home and files). Install it and a terminal opens right away.",
     "clear": "Clear",
     "newShell": "New shell",
-    "newClaude": "Claude Code",
     "sessions": "Sessions",
     "sessionsTitle": "Workspace sessions ({{count}})",
     "noSessions": "No sessions yet.",
@@ -2479,51 +2753,23 @@
       "off": "Off",
       "agentOnHint": "Agent on: agents can see and type here",
       "agentOffHint": "Agent off: agents cannot see or type here. Press to switch it on",
-      "viewOnlyTitle": "Personal · view only",
-      "spaceShared": "The workspace's terminal: every member with write access sees it and types in it.",
-      "spaceWatching": "Someone's personal terminal. They let the workspace watch it: you see it live and cannot type in it.",
-      "spaceWatched": "Yours. The workspace can watch it live, with whatever it shows. Nobody else can type in it.",
-      "spacePersonal": "Yours: only you see it and type in it.",
       "hereNow": "Here now: {{names}}",
-      "letWatchDetail": "They see this screen; they cannot type",
-      "newSharedDetail": "To work in one together",
       "agentNowOn": "Agents can see and type in {{name}}",
       "agentNowOff": "Agents can no longer see {{name}}",
-      "agentNotYours": "Only its person switches Agent here",
       "agentBusy": "{{name}} typed here in the last minute",
       "thisTerminal": "this terminal",
       "goToSession": "Go to session…",
       "noSessionMatches": "No session matches",
-      "sharedWith": "Shared · here now: {{names}}",
-      "watchedMark": "Yours, and the workspace can watch it",
       "allow": "Allow",
       "keepOff": "Keep off",
-      "agentSession": "agent session",
-      "newPersonal": "New personal terminal",
-      "newPersonalDetail": "Only you",
-      "newShared": "New shared terminal",
-      "newSharedDetail": "The workspace's machine",
-      "othersWatch": "others can watch",
-      "viewOnlyShort": "view only",
-      "watchOnly": "This is someone's personal terminal — view only",
-      "asleepWatch": "Asleep: only its person can wake it",
-      "watchingHint": "Someone's personal terminal: you can watch it, not type in it",
-      "watchedHint": "Yours, and the workspace can watch it. Press to stop",
-      "letWatch": "Let the workspace watch…",
-      "stopWatch": "Stop letting them watch",
-      "watchOk": "Let them watch",
-      "watchConfirm": "Let the workspace watch this terminal? Every member with write access will see this screen live, with whatever it shows. They cannot type in it or reach your home. To work together, open a shared terminal instead.",
-      "watchFailed": "Could not change who can watch this terminal",
       "rename": "Rename",
       "openToSide": "New terminal to the side",
       "endSession": "End session",
       "ended": "{{name}} ended",
       "undo": "Undo",
       "undoTooLate": "Too late: {{name}} had already ended",
-      "keepsRunningShared": "{{name}} keeps running for the workspace",
-      "closeBusy": "{{name}} has something running. Ending it stops it.",
+      "keepsRunning": "{{name}} keeps running",
       "closeEnd": "End",
-      "closeKeep": "Keep running",
       "endNamed": "End {{name}}",
       "startSubtitle": "Open a new terminal or go back to a session",
       "opening": "Opening a terminal…",
@@ -2532,23 +2778,14 @@
       "failedRetry": "Try again",
       "failedTimeout": "It took too long to start. Try again.",
       "failedRole": "You need write access to this workspace to open a terminal.",
-      "failedOthersBash": "Bash here is another member's personal app. Ask them to share it with the workspace.",
       "failedUnknown": "Something went wrong while starting it. Try again.",
-      "failedPersonalBash": "Bash is personal here, so it cannot run a shared terminal.",
-      "needsBashNote": "Needs the Bash app to be shared · My Apps → Bash → Settings",
-      "needsBashNoteOther": "Needs the Bash app to be shared · ask the member who installed it",
-      "watchConfirmNoShared": "Let the workspace watch this terminal? Every member with write access will see this screen live, with whatever it shows. They cannot type in it or reach your home.",
-      "openPersonal": "Open a personal terminal",
-      "goneText": "It ended, or its person stopped letting the workspace watch it. Start a new one in this window or pick another session.",
-      "viewOnly": "{{name}} is typing — view only",
+      "goneText": "It ended. Start a new one in this window or pick another session.",
       "switchAgentOff": "Switch Agent off to type",
       "someoneTypes": "{{name}} is typing",
       "anAgent": "An agent",
       "asleep": "Asleep",
-      "groupMine": "Personal · only you",
-      "groupShared": "Shared · the workspace's",
-      "groupAgents": "Shared · opened by agents",
-      "groupWatching": "Others' personal · view only",
+      "groupPeople": "Opened by people",
+      "groupAgents": "Opened by agents",
       "hasWindow": "In a window",
       "onDesktop": "on {{desktop}}",
       "desktopN": "Desktop {{n}}",
@@ -2571,11 +2808,11 @@
       "denied": "You kept Agent off.",
       "answered": "Answered.",
       "typistAnswers": "{{name}} is typing there: only they can answer.",
-      "readOnly": "Someone with write access to this workspace can answer it.",
-      "openerAnswers": "Only the person who opened this session can answer."
+      "readOnly": "Someone with write access to this workspace can answer it."
     }
   },
   "providers": {
+    "adminOnly": "Only an admin of this Teros connects or changes models. You chat with the models they connected.",
     "myProviders": "My Providers",
     "add": "Add",
     "addProvider": "Add Provider",
@@ -2593,7 +2830,8 @@
     "status": {
       "active": "Active",
       "error": "Error",
-      "disabled": "Disabled"
+      "disabled": "Disabled",
+      "unverified": "Not answering"
     }
   },
   "workspace": {
@@ -2689,7 +2927,13 @@
     "workspaceContextDescription": "The context is included in the prompts of agents in this workspace. Use it to provide project-specific information, coding standards, or any other relevant information that agents should know.",
     "icon": "Icon",
     "noIconsFound": "No icons found for \"{{query}}\"",
-    "editContext": "Edit workspace context"
+    "editContext": "Edit workspace context",
+    "appearance": "Appearance",
+    "archive": "Archive",
+    "privateBanner": "Your private space. It can't be deleted or archived.",
+    "youAreHere": "You're here",
+    "yourRole": "Your role",
+    "invitedBy": "Invited by {{name}}"
   },
   "workspaces": {
     "active": "Active",
@@ -2715,16 +2959,29 @@
       "admin": "Admin",
       "write": "Write",
       "read": "Read"
-    }
+    },
+    "createWorkspace": "Create workspace",
+    "lead": "Everything in Teros lives inside a workspace: chats, agents, apps, skills and projects.",
+    "sharedKind": "Shared",
+    "current": "Current"
   },
   "appWindow": {
     "loadingApp": "Loading app...",
     "contextPlaceholder": "Add context about this app..."
   },
   "mca": {
+    "setup": {
+      "section": "Setup",
+      "enabledLocked": "Off until it is set up. {{reason}} Save Setup in this app's row and it turns on by itself.",
+      "enabledLockedOff": "Off until it is set up. {{reason}} Save Setup in this app's row, then you can turn it on here."
+    },
+    "login": {
+      "lead": "How people sign in to this Teros. Each way shows its button on the sign-in page once it works."
+    },
     "status": {
       "tabManagement": "Controls",
       "tabStatus": "Health",
+      "tabLogin": "Login",
       "summary": {
         "operational": "Operational",
         "failed": "Failed",
@@ -2776,6 +3033,7 @@
       "categories": {
         "google": "Google Suite",
         "microsoft": "Microsoft Suite",
+        "atlassian": "Atlassian Suite",
         "productivity": "Productivity",
         "development": "Development",
         "ai": "AI",
@@ -3895,16 +4153,6 @@
           "running": "Using Automate",
           "completed": "Used Automate",
           "failed": "Couldn't use Automate"
-        },
-        "getQuota": {
-          "pending": "Check the daily Automate budget",
-          "running": "Checking the daily Automate budget",
-          "completed": "Checked the daily budget: {{used}} of {{limit}} runs",
-          "failed": "Couldn't check the daily Automate budget",
-          "pendingGeneric": "Check the daily Automate budget",
-          "runningGeneric": "Checking the daily Automate budget",
-          "completedGeneric": "Checked the daily Automate budget",
-          "failedGeneric": "Couldn't check the daily Automate budget"
         }
       }
     },
@@ -3950,6 +4198,33 @@
       "nestingLimit_one": "{{count}} nested field — too deep to show",
       "nestingLimit_other": "{{count}} nested fields — too deep to show",
       "detailsUnavailable": "Couldn't load this tool's details. Parameters are shown as sent."
+    },
+    "todoList": {
+      "justNow": "just now",
+      "minutesAgo": "{{n}} min ago",
+      "hoursAgo": "{{n}}h ago",
+      "daysAgo": "{{n}}d ago",
+      "completedOf": "{{done}}/{{total}} done",
+      "instructions": "instructions",
+      "history": "history ({{n}})",
+      "empty": "No nodes yet",
+      "fieldTitle": "title",
+      "fieldDescription": "description",
+      "fieldInstructions": "instructions",
+      "updated": "(updated)",
+      "collapsed": "Collapsed (children hidden)",
+      "expanded": "Expanded (children visible)",
+      "moved": "Node moved",
+      "deleted": "Node deleted",
+      "noMatches": "No matching nodes found"
+    },
+    "github": {
+      "files": "{{n}} files",
+      "changes": "{{n}} changes",
+      "repoStatus": "repo status",
+      "health": "MCA health",
+      "found": "{{n}} found",
+      "prCommits": "PR commits"
     }
   },
   "badges": {
@@ -4028,7 +4303,6 @@
       "cost": "Cost",
       "costSub": "estimated",
       "agentActive": "Agent active",
-      "agentActiveSub": "billing unit · per quota model",
       "subInfo": {
         "buckets": {
           "title": "Time buckets",
@@ -4042,34 +4316,7 @@
           "title": "Agent-active vs user-active",
           "body": "Agent-active sums duration per agent (so parallel agents add up). User-active coalesces overlapping intervals per user (so concurrent agents do not double count). Toggle the time metric in the filters."
         }
-      },
-      "costInfo": {
-        "title": "How Cost is computed",
-        "body1": "Cost is estimated locally from token counts (real, reported by the provider) multiplied by the pricing tables embedded in ai-tokenizer. It is NOT the amount the provider actually bills you.",
-        "body2": "Accuracy by provider: Anthropic / OpenAI / Google — close to the billed amount (within pricing-table drift). Auto-cache providers (OpenAI gpt-4o+, Codex OAuth, Cloudflare, Fireworks, OpenRouter, OpenAI-compatible) — over-estimated, because their cache discount isn't visible to the adapter. Models without an entry in the table — counted as $0 (false negative; pricing unavailable).",
-        "body3": "The hero metric of this dashboard is Agent-hours because that is the unit Teros bills in (h/user/month, per the quota model). Cost stays as a secondary indicator."
       }
-    },
-    "quotaBurn": {
-      "title": "Quota burn",
-      "subtitle": "Agent-hours invested per user vs allocation",
-      "emptyState": "No agent activity in this billing period yet. Quota defaults to {{quota}} h/user/month until per-user billing schema lands.",
-      "selectUserHint": "Select a user above to see their burndown with consumption trajectory, projection and exhaustion forecast.",
-      "daysIntoPeriod": "{{days}}/{{total}} days into period",
-      "daysLeft_one": "{{count}} day left in period.",
-      "daysLeft_other": "{{count}} days left in period.",
-      "overBudget_one": "⚠ {{count}} user on pace to exceed quota ({{names}}).",
-      "overBudget_other": "⚠ {{count}} users on pace to exceed quota ({{names}}).",
-      "nearingLimit_one": "⚡ {{count}} user above 80% of quota.",
-      "nearingLimit_other": "⚡ {{count}} users above 80% of quota.",
-      "onTrack_one": "✓ {{count}} user on track.",
-      "onTrack_other": "✓ All {{count}} users on track.",
-      "infoTitle": "Quota & billing",
-      "infoParagraph1": "Quota is hard-coded to {{quota}}h/user/month during the preview phase.",
-      "infoParagraph2": "Per-user override will live in `users.billing.agentHoursQuota` or Stripe metadata once the billing schema lands. Current display lets admins forecast trends without waiting for billing.",
-      "consumed": "Consumed",
-      "projected": "Projected",
-      "quotaLine": "Quota"
     },
     "cacheSavings": {
       "title": "Cache & savings",
@@ -4217,12 +4464,6 @@
     "loadError": "Couldn’t load the Tasks.",
     "retry": "Retry",
     "loading": "Loading…",
-    "view": {
-      "label": "View",
-      "tree": "Tree",
-      "day": "By day"
-    },
-    "summary": "{{tasks}} tasks · {{open}} open",
     "search": {
       "placeholder": "Search the tree",
       "clear": "Clear search"
@@ -4284,9 +4525,11 @@
       "working_pending": "park",
       "working_done": "complete",
       "blocked_working": "unblock",
+      "blocked_review": "unblock",
       "blocked_planning": "redefine",
       "review_done": "accept",
       "review_working": "send back",
+      "review_blocked": "block",
       "done_working": "reopen",
       "planning_cancelled": "call off",
       "pending_cancelled": "call off",
@@ -4305,9 +4548,11 @@
       "working_pending": "Park",
       "working_done": "Complete",
       "blocked_working": "Unblock",
+      "blocked_review": "Unblock",
       "blocked_planning": "Back to planning",
       "review_done": "Accept",
       "review_working": "Send back",
+      "review_blocked": "Block",
       "done_working": "Reopen",
       "planning_cancelled": "Cancel task",
       "pending_cancelled": "Cancel task",
@@ -4327,7 +4572,8 @@
       "group": "group",
       "archive": "Archive {{title}}",
       "unarchive": "Unarchive {{title}}",
-      "archivedBadge": "Archived"
+      "archivedBadge": "Archived",
+      "project": "project"
     },
     "focus": {
       "exit": "Exit focus",
@@ -4340,7 +4586,9 @@
       "inGroup": "New task in {{title}}…",
       "newGroup": "New group",
       "menuTask": "New task",
-      "menuGroup": "New group"
+      "menuGroup": "New group",
+      "newProject": "New project",
+      "menuProject": "New project"
     },
     "empty": {
       "treeTitle": "Your tree is empty",
@@ -4421,7 +4669,8 @@
       "noReason": "No reason given",
       "replyPlaceholder": "Your reply",
       "reply": "Reply and continue",
-      "footer": "Replying moves it back to In progress"
+      "footer": "Replying moves it back to In progress",
+      "footerReview": "Replying moves it back to In review"
     },
     "sendBack": {
       "region": "Send back",
@@ -4536,7 +4785,8 @@
       "exitFocus": "Exit focus",
       "writeDescription": "Write a description",
       "archive": "Archive",
-      "unarchive": "Unarchive"
+      "unarchive": "Unarchive",
+      "toProject": "Convert to project"
     },
     "delete": {
       "title": "Delete “{{title}}”?",
@@ -4574,6 +4824,7 @@
     },
     "dep": {
       "waitsOn": "Waits on:",
+      "blocked": "Blocked by an unresolved dependency",
       "blockedBy": "Blocked by",
       "blocks": "Blocks",
       "add": "Add dependency",
@@ -4627,6 +4878,14 @@
         "missing": "Branch deleted",
         "choose": "What {{name}} also picks up"
       },
+      "unplanned": {
+        "label": "No planned day:",
+        "off": "Skipped",
+        "on": "Picked up too",
+        "offItem": "Skip tasks with no planned day",
+        "onItem": "Also pick up tasks with no planned day",
+        "choose": "What {{name}} does with tasks with no planned day"
+      },
       "close": "Close",
       "config": "Autoplay configuration",
       "pausedGlobal": "Paused · global",
@@ -4643,6 +4902,7 @@
     },
     "conversation": {
       "open": "Conversation",
+      "review": "Review",
       "chip": "Conversation",
       "start": "Start"
     },
@@ -4695,11 +4955,7 @@
       "title": "View",
       "hideFinished": "Hide finished",
       "showArchived": "Show archived",
-      "archiveFinished": "Archive finished",
-      "autoArchive": "Auto-archive finished",
-      "autoOff": "Off",
-      "autoDays_one": "After {{count}} day",
-      "autoDays_other": "After {{count}} days"
+      "archiveFinished": "Archive finished"
     },
     "finished": {
       "title": "Finished ({{count}})",
@@ -4894,8 +5150,11 @@
       "instructionsTemplateRequired": "An instructions template is required",
       "messageRequired": "A message is required",
       "templateInvalid": "Unsupported template syntax: {{error}}",
-      "cronQuotaWarning": "This schedule fires about {{runs}} times a day, but your plan allows {{limit}} Automate runs a day across all automations. Runs beyond the limit are skipped. Space it out, or upgrade your plan.",
-      "channelHint": "The message lands in this conversation and wakes its agent."
+      "channelHint": "The message lands in this conversation and wakes its agent.",
+      "scheduleHint": "Plain language: \"every monday at 9\", \"weekdays at 8\", \"every 2 hours\", \"every day at 9:30\".",
+      "schedulePlaceholder": "every monday at 9",
+      "defaultSchedule": "weekdays at 9",
+      "state": "State"
     },
     "webhook": {
       "section": "Webhook",
@@ -4928,22 +5187,15 @@
       "none": "No runs yet.",
       "ok": "ok",
       "failed": "failed",
-      "skipped": "skipped",
-      "skippedQuota": "Skipped: the daily Automate budget of your plan was spent",
-      "skippedBilling": "Skipped: agent hours or payment blocked it"
-    },
-    "quota": {
-      "usage": "{{used}} of {{limit}} runs today · {{plan}} plan · resets at {{time}}",
-      "exhausted": "Today's {{limit}} runs of your {{plan}} plan are used up · runs resume at {{time}}",
-      "busiest": "“{{name}}” ran {{count}} times today",
-      "review": "Review",
-      "upgrade": "Upgrade plan"
+      "skipped": "skipped"
     }
   },
   "permissions": {
     "waitTitleAny": "Waiting for you.",
     "waitTitle": "Waiting for your permission.",
-    "openChat": "Open the chat"
+    "openChat": "Open the chat",
+    "allow": "Allow",
+    "deny": "Deny"
   },
   "markdownViewer": {
     "share": {
@@ -5521,8 +5773,169 @@
     "saved": "Saved",
     "dirty": "Unsaved changes",
     "default": "Default",
-    "assigned": "assigned per user from Billing",
     "noConfigs": "No Teros provider configs",
     "loadError": "Could not load the Teros provider settings"
+  },
+  "codeEditor": {
+    "unsaved": "Unsaved"
+  },
+  "console": {
+    "allFiltered": "Nothing with these filters",
+    "clear": "Clear",
+    "emptyHint": "console.* messages from this tab will show up here."
+  },
+  "fileBrowser": {
+    "errorTitle": "Couldn't read the folder",
+    "summary": "{{folders}} folders · {{files}} files"
+  },
+  "launcher": {
+    "lead": "Each window opens in this pane. Drag its tab to the edge to split.",
+    "noResults": "Nothing matches that search.",
+    "search": "Search windows…",
+    "sections": {
+      "account": "Account",
+      "start": "Start",
+      "tools": "Tools",
+      "work": "Work"
+    },
+    "sub": {
+      "new-chat": "Pick an agent and start",
+      "conversations": "Search the content of every chat",
+      "archived-conversations": "What you've already closed",
+      "pending-approvals": "What your agents are waiting for you to approve",
+      "create-agent": "Role templates to start with",
+      "board": "Boards and Autoplay",
+      "todo": "Your pending tasks",
+      "apps": "Installed in this workspace",
+      "catalog": "Install new apps",
+      "skills": "Reusable instructions",
+      "academy": "Video tutorials by phase",
+      "workspaces": "Chats, agents, apps and projects",
+      "profile": "Your account and preferences",
+      "console": "Live logs and events",
+      "terminal": "A shell in the volume",
+      "flowList": "Step-by-step automations"
+    },
+    "title": "What shall we open?"
+  },
+  "users": {
+    "eyebrow": "PLATFORM ADMINISTRATION",
+    "kpi": {
+      "activeSub": "of {{total}} with access"
+    }
+  },
+  "desktops": {
+    "removeNamed": "Remove {{name}}",
+    "new": "New desktop",
+    "exitEdit": "Exit edit mode"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "body": "The app hit an unexpected error. The team has been notified.",
+    "reloadLabel": "Reload the app",
+    "reload": "Reload"
+  },
+  "mention": {
+    "loading": "Loading resources…",
+    "groups": {
+      "agent": "Agents",
+      "project": "Projects",
+      "app": "Apps",
+      "skill": "Skills",
+      "conversation": "Conversations",
+      "file": "Files",
+      "workspace": "Workspaces"
+    },
+    "noResults": "No resources found"
+  },
+  "share": {
+    "publishError": "Couldn't publish",
+    "unpublishError": "Couldn't unpublish",
+    "title": "Share file",
+    "published": "Published",
+    "share": "Share",
+    "lead": "Create a public link to share this file with anyone.",
+    "publishing": "Publishing…",
+    "publish": "Publish link",
+    "shareLead": "Share this link with anyone you like",
+    "copied": "Copied!",
+    "copy": "Copy",
+    "unpublishing": "Unpublishing…",
+    "unpublish": "Unpublish"
+  },
+  "admin": {
+    "platformEyebrow": "Platform administration"
+  },
+  "monitoring": {
+    "eyebrow": "Monitoring",
+    "hubLead": "Global health, spend and agent activity in one place.",
+    "noRecentSessions": "No recent sessions"
+  },
+  "flowEditor": {
+    "taskTarget": {
+      "state": "Task state",
+      "stateHint": "The state the task is created in. Planning by default."
+    },
+    "taskEvents": {
+      "group": "Tasks",
+      "task_created": "Task created",
+      "task_started": "Task started",
+      "task_completed": "Task completed",
+      "task_blocked": "Task blocked",
+      "task_state_changed": "Task state changed",
+      "task_assigned": "Task assigned"
+    }
+  },
+  "tasks": {
+    "workspace": "Workspace",
+    "back": "Back",
+    "crumbs": "Scope",
+    "view": {
+      "forYou": "For you",
+      "today": "Today",
+      "projects": "Projects",
+      "tree": "Tree",
+      "summary": "Summary",
+      "board": "Board"
+    },
+    "forYou": {
+      "asking": "Asking you",
+      "review": "Waiting for your review",
+      "mine": "Your tasks",
+      "nothing": "Nothing here"
+    },
+    "today": {
+      "teamNow": "Team now",
+      "free": "Free"
+    },
+    "projects": {
+      "new": "New project",
+      "namePlaceholder": "Project name",
+      "create": "Create",
+      "none": "No projects yet.",
+      "archived": "Archived · {{count}}",
+      "done": "{{percent}}% done",
+      "blocked_one": "{{count}} blocked",
+      "blocked_other": "{{count}} blocked"
+    },
+    "tree": {
+      "open": "Open",
+      "openLabel": "Open {{title}}"
+    },
+    "summary": {
+      "name": "Project name",
+      "description": "Description",
+      "descriptionEmpty": "Add a description",
+      "context": "Context for agents",
+      "contextEmpty": "Add the context the project's conversations receive",
+      "editHint": "Edit"
+    },
+    "panel": {
+      "back": "Back to {{view}}",
+      "noProject": "No project",
+      "pin": "Pin as a tab",
+      "close": "Close"
+    },
+    "complete": "Complete {{title}}"
   }
 }

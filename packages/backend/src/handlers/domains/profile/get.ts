@@ -6,7 +6,7 @@ import { HandlerError } from '../../../ws-framework/WsRouter'
 import { toIsoString } from '../../../auth/types'
 import type { WsHandlerContext } from '@teros/shared'
 import type { UserService } from '../../../auth/user-service'
-import { TEROS_EDITION, type TerosEdition } from '@teros/shared'
+import { type SetupCapabilities, TEROS_EDITION, type TerosEdition } from '@teros/shared'
 
 interface ProfileData {
   userId: string
@@ -24,6 +24,7 @@ interface ProfileData {
   accessGranted: boolean
   /** Deployment edition, decided by the backend at runtime (ONB-REQ-1). */
   edition: TerosEdition
+  capabilities?: SetupCapabilities
   badges?: Array<'founding_partner' | 'early_bird'>
   lastChangelogSeen?: string
   /** Opt-in for anonymized conversation evaluation (default false) */
@@ -34,13 +35,18 @@ interface ProfileData {
   }
 }
 
-export function createGetProfileHandler(userService: UserService) {
+export function createGetProfileHandler(
+  userService: UserService,
+  capabilities?: (userId: string) => Promise<SetupCapabilities> | SetupCapabilities | undefined,
+) {
   return async function getProfile(ctx: WsHandlerContext): Promise<ProfileData> {
     const user = await userService.getByUserId(ctx.userId)
 
     if (!user) {
       throw new HandlerError('USER_NOT_FOUND', 'User not found')
     }
+
+    const caps = capabilities ? await Promise.resolve(capabilities(ctx.userId)).catch(() => undefined) : undefined
 
     return {
       userId: user.userId,
@@ -56,6 +62,7 @@ export function createGetProfileHandler(userService: UserService) {
       onboardingCompletedAt: toIsoString(user.onboardingCompletedAt),
       accessGranted: user.accessGranted ?? false,
       edition: TEROS_EDITION,
+      ...(caps ? { capabilities: caps } : {}),
       badges: user.badges ?? [],
       lastChangelogSeen: user.lastChangelogSeen,
       consent: {

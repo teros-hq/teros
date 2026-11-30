@@ -37,6 +37,11 @@ config.resolver.blockList = [
   // Monorepo root logs (legacy ws-*.ndjson, logs/mcas) — matches a server
   // checkout (<root>/logs) and sandbox copies (teros-<suffix>/logs).
   /(?:^|[\\/])teros(?:-[a-z]+)?[\\/]logs[\\/]/,
+  // Agent worktrees (whole repo copies with their own node_modules and builds)
+  // and the local dev stack's data dir (mongod files, logs): constant writes,
+  // nothing importable from this checkout.
+  /[\\/]\.claude[\\/]worktrees[\\/]/,
+  /[\\/]\.preview-voice[\\/]/,
 ];
 
 // 3. Force zustand ESM builds to their CJS equivalents.

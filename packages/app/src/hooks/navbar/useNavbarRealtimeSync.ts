@@ -1,16 +1,19 @@
 /**
  * useNavbarRealtimeSync — Subscribes the NavBar to backend WS events that mutate
- * the lists the user sees (agents, workspaces, projects, apps, conversations)
+ * the lists the user sees (agents, workspaces, apps, conversations)
  * and updates the navbarStore (or invokes caller callbacks) idempotently.
  *
- * Wires the events emitted by TER-304 (agent/workspace/project/app handlers
+ * The projects list is not wired here: it is the project nodes of the Tasks
+ * tree, kept live by the To Do store (UTTV-REQ-4).
+ *
+ * Wires the events emitted by TER-304 (agent/workspace/app handlers
  * via PubSubService.broadcastToUser/broadcastToWorkspace) plus the existing
  * `channel_list_status` for conversations.
  *
  * Design decisions:
  *  - Direct store writes for agents/workspaces/apps — the navbarStore is the
  *    source of truth and is already shared across the NavBar tree.
- *  - Callbacks for conversations/projects — those still live as local state
+ *  - Callbacks for conversations — those still live as local state
  *    in `<Navbar/>` (top-10 + active/inactive/archived buckets), so the
  *    component-owned setters keep their custom logic.
  *  - `optsRef` pattern so callers can pass new callbacks each render without
@@ -46,22 +49,11 @@ export interface NavbarRealtimeConversation {
   originChannelId?: string | null
 }
 
-export interface NavbarRealtimeProject {
-  projectId: string
-  name?: string
-  workspaceId?: string
-}
-
 export interface UseNavbarRealtimeSyncOptions {
   /** Called when a channel is created/updated/deleted (forwards `channel_list_status`). */
   onConversationChange?: (
     action: 'created' | 'updated' | 'deleted',
     payload: NavbarRealtimeConversation,
-  ) => void
-  /** Called when a project is created/updated/deleted in the active workspace. */
-  onProjectChange?: (
-    action: 'created' | 'updated' | 'deleted',
-    payload: NavbarRealtimeProject,
   ) => void
 }
 
@@ -104,6 +96,35 @@ function toNavbarApp(raw: any): NavbarApp {
     color: raw.color,
     category: raw.category ?? 'unknown',
     status: raw.status ?? 'active',
+  }
+}
+
+/** A `channel_list_status` event as a conversation change, or null when it carries none. */
+function toConversationChange(
+  data: any,
+): { action: 'created' | 'updated' | 'deleted'; payload: NavbarRealtimeConversation } | null {
+  const action = data?.action as 'created' | 'updated' | 'deleted' | undefined
+  if (action !== 'created' && action !== 'updated' && action !== 'deleted') return null
+
+  if (action === 'deleted') {
+    if (!data?.channelId) return null
+    return { action: 'deleted', payload: { channelId: data.channelId } }
+  }
+  const ch = data?.channel
+  if (!ch?.channelId) return null
+  return {
+    action,
+    payload: {
+      channelId: ch.channelId,
+      title: ch.title ?? ch.name,
+      agentId: ch.agentId,
+      agentName: ch.agentName,
+      agentAvatarUrl: ch.agentAvatarUrl,
+      lastMessageAt: ch.lastMessageAt ?? ch.updatedAt,
+      workspaceId: ch.workspaceId,
+      headless: ch.headless,
+      originChannelId: ch.originChannelId,
+    },
   }
 }
 
@@ -189,64 +210,14 @@ export function useNavbarRealtimeSync(opts: UseNavbarRealtimeSyncOptions = {}): 
       useNavbarStore.getState().removeApp(data.appId)
     }
 
-    // ---------------- Projects (callback) ----------------
-    const handleProjectChange =
-      (action: 'created' | 'updated' | 'deleted') => (data: any) => {
-        if (!isReady()) return
-        const cb = optsRef.current.onProjectChange
-        if (!cb) return
-        // Filter to active workspace — projects are workspace-scoped in the NavBar.
-        const activeWs = useWorkspaceStore.getState().activeWorkspaceId
-        const evWs =
-          data?.project?.workspaceId ??
-          data?.workspaceId ??
-          data?.board?.workspaceId
-        if (activeWs && evWs && evWs !== activeWs) return
-
-        if (action === 'deleted') {
-          if (!data?.projectId) return
-          cb('deleted', { projectId: data.projectId, workspaceId: evWs })
-          return
-        }
-        if (!data?.project?.projectId) return
-        cb(action, {
-          projectId: data.project.projectId,
-          name: data.project.name,
-          workspaceId: data.project.workspaceId,
-        })
-      }
-
     // ---------------- Conversations (existing channel_list_status) ----------------
     const handleChannelListStatus = (data: any) => {
       if (!isReady()) return
       const cb = optsRef.current.onConversationChange
       if (!cb) return
-      const action = data?.action as 'created' | 'updated' | 'deleted' | undefined
-      if (action !== 'created' && action !== 'updated' && action !== 'deleted') return
-
-      if (action === 'deleted') {
-        if (!data?.channelId) return
-        cb('deleted', { channelId: data.channelId })
-        return
-      }
-      const ch = data?.channel
-      if (!ch?.channelId) return
-      cb(action, {
-        channelId: ch.channelId,
-        title: ch.title ?? ch.name,
-        agentId: ch.agentId,
-        agentName: ch.agentName,
-        agentAvatarUrl: ch.agentAvatarUrl,
-        lastMessageAt: ch.lastMessageAt ?? ch.updatedAt,
-        workspaceId: ch.workspaceId,
-        headless: ch.headless,
-        originChannelId: ch.originChannelId,
-      })
+      const change = toConversationChange(data)
+      if (change) cb(change.action, change.payload)
     }
-
-    const handleProjectCreated = handleProjectChange('created')
-    const handleProjectUpdated = handleProjectChange('updated')
-    const handleProjectDeleted = handleProjectChange('deleted')
 
     client.on('agent.created', handleAgentCreated)
     client.on('agent.updated', handleAgentUpdated)
@@ -258,9 +229,6 @@ export function useNavbarRealtimeSync(opts: UseNavbarRealtimeSyncOptions = {}): 
     client.on('app.installed', handleAppInstalled)
     client.on('app.updated', handleAppUpdated)
     client.on('app.uninstalled', handleAppUninstalled)
-    client.on('project.created', handleProjectCreated)
-    client.on('project.updated', handleProjectUpdated)
-    client.on('project.deleted', handleProjectDeleted)
     client.on('channel_list_status', handleChannelListStatus)
 
     return () => {
@@ -275,9 +243,33 @@ export function useNavbarRealtimeSync(opts: UseNavbarRealtimeSyncOptions = {}): 
       client.off('app.updated', handleAppUpdated)
       client.off('app.uninstalled', handleAppUninstalled)
       if (appsRefetch) clearTimeout(appsRefetch)
-      client.off('project.created', handleProjectCreated)
-      client.off('project.updated', handleProjectUpdated)
-      client.off('project.deleted', handleProjectDeleted)
+      client.off('channel_list_status', handleChannelListStatus)
+    }
+  }, [])
+}
+
+/**
+ * Only the conversation events (`channel_list_status`), for a list outside the
+ * NavBar that keeps its own conversations: the `conversations` window's rail
+ * widget. Same guard and payload as `onConversationChange` above.
+ *
+ * @spec NAV-REQ-22
+ */
+export function useConversationListSync(
+  onConversationChange: NonNullable<UseNavbarRealtimeSyncOptions['onConversationChange']>,
+): void {
+  const cbRef = useRef(onConversationChange)
+  cbRef.current = onConversationChange
+
+  useEffect(() => {
+    const client = getTerosClient()
+    const handleChannelListStatus = (data: any) => {
+      if (!useNavbarStore.getState().isLoaded) return
+      const change = toConversationChange(data)
+      if (change) cbRef.current(change.action, change.payload)
+    }
+    client.on('channel_list_status', handleChannelListStatus)
+    return () => {
       client.off('channel_list_status', handleChannelListStatus)
     }
   }, [])

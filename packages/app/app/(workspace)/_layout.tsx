@@ -20,15 +20,13 @@ import { useWindowDimensions } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { YStack } from "tamagui"
 import { AccessGate } from "../../src/components/AccessGate"
-import { AutomateQuotaBanner } from "../../src/components/billing/AutomateQuotaBanner"
-import { BillingWarningBanner } from "../../src/components/billing/BillingWarningBanner"
+import { WorkspaceBanners, useWorkspaceExtras } from "../../src/cloud/WorkspaceExtras"
 import { ImpersonationBanner } from "../../src/components/ImpersonationBanner"
 import { NavbarShell } from "../../src/components/navbarV2/NavbarShell"
 import { WhatsNewModal } from "../../src/components/WhatsNewModal"
 import { TerminalNeedsWatcher } from "../../src/components/needsYou/TerminalNeedsWatcher"
 import { TerminalAttention } from "../../src/windows/TerminalWindow/TerminalAttention"
 import { useWhatsNewModal } from "../../src/hooks/useWhatsNewModal"
-import { useBillingRealtimeSync } from "../../src/hooks/billing/useBillingRealtimeSync"
 import { useUiSync } from "../../src/services/uiSync"
 import { installChatNotifications } from "../../src/services/chatNotifications"
 import { shouldRedirectToOnboarding } from "../../src/lib/onboarding-redirect"
@@ -52,6 +50,7 @@ import { getTerosClient } from "../../src/services/terosClientSingleton"
 import { useNavigation, usePreventRemove } from "@react-navigation/native"
 import { useRecordingSessionStore, destroyRecordingSession } from "../../src/store/recordingSessionStore"
 import { useWorkspaceReady as useWorkspaceReadyHook, WorkspaceContext } from "./workspaceContext"
+import i18n from "i18next"
 
 export { useWorkspaceReadyHook as useWorkspaceReady }
 
@@ -92,8 +91,7 @@ export default function WorkspaceLayout() {
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isFirstRender = useRef(true)
 
-  // Billing UX realtime (FASE 6): feeds the 80% warning banner + admin badge.
-  useBillingRealtimeSync()
+  useWorkspaceExtras()
 
   // UI State live report + command executor (spec 20261022_ui-state-mca.md):
   // reports the tiling layout to the backend on every meaningful change and
@@ -117,7 +115,7 @@ export default function WorkspaceLayout() {
     // (react-navigation docs recommend it for web).
     if (typeof window !== 'undefined') {
       const shouldLeave = window.confirm(
-        'Estás grabando un audio — ¿salir y descartarlo?'
+        i18n.t("recording.leaveConfirm")
       )
       if (shouldLeave) {
         destroyRecordingSession()
@@ -148,8 +146,6 @@ export default function WorkspaceLayout() {
       return
     }
 
-    // Onboarding gate (TER-596 I2): users who accepted terms but haven't finished
-    // onboarding go to the wizard (which now includes the mandatory plan + checkout).
     // Wait for the backend profile sync first — onboardingCompletedAt may be absent
     // from localStorage yet set on the server. Skip while impersonating (the guard
     // lives in shouldRedirectToOnboarding; see its docstring). Review finding M4.
@@ -267,8 +263,7 @@ export default function WorkspaceLayout() {
       <WorkspaceContext.Provider value={{ isReady: workspaceLoaded }}>
         <VoiceSessionProvider>
           <ImpersonationBanner />
-          <BillingWarningBanner />
-          <AutomateQuotaBanner />
+          <WorkspaceBanners />
           <PendingInvitationsBanner />
           <NavbarShell
             userName={user.name}

@@ -44,7 +44,7 @@ try {
           type: "boolean",
           defaultValue: true,
           description:
-            "Automatically grant platform access to new users on sign-up. When enabled, users skip the private beta waitlist and go straight to the welcome/terms screen.",
+            "Automatically grant platform access to new users on sign-up. When enabled, new users skip the access approval and go straight to the welcome/terms screen.",
           category: "access",
           updatedAt: now,
           syncedAt: now,

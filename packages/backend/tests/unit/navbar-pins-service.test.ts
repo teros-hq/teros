@@ -2,12 +2,15 @@
  * NavbarPinsService — zones, permissions, scope moves, dedupe and factory seeding.
  * Runs against the private test mongod (MONGODB_URI / MONGODB_DATABASE).
  *
- * @spec NAV-REQ-3, NAV-REQ-4, NAV-REQ-5, NAV-REQ-6, NAV-REQ-7
+ * @spec NAV-REQ-3, NAV-REQ-4, NAV-REQ-5, NAV-REQ-6, NAV-REQ-24, NAV-REQ-25
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { MongoClient, type Db } from 'mongodb'
 import { NavbarPinsService, FACTORY_PINS, pinKey } from '../../src/services/navbar-pins-service'
+import { COLLECTIONS } from '../../src/db/collections'
 import type { WorkspaceService } from '../../src/services/workspace-service'
+import integrateFactoryWidgets from '../../src/migrations/20261126_006_navbar_factory_widgets_integrated'
+import { createUpdatePinHandler } from '../../src/handlers/domains/navbar/update'
 
 const uri = process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27030'
 const dbName = (process.env.MONGODB_DATABASE ?? 'teros_test_muw') + '_navbar'
@@ -121,12 +124,15 @@ describe('[NAV-AC-5] dedupe', () => {
   })
 })
 
-describe('[NAV-AC-2] factory pins', () => {
-  it('seeds the nine factory pins in order, once', async () => {
+describe('factory pins', () => {
+  it('[NAV-AC-18] a new workspace gets the nine factory pins of navbar v1 in order, the first three as (integrated) widgets, once', async () => {
     expect(await service.seedFactoryPins(WS, ALICE)).toBe(FACTORY_PINS.length)
     expect(await service.seedFactoryPins(WS, ALICE)).toBe(0)
     const pins = (await service.list(WS, BOB)).filter((p) => p.factory)
-    expect(pins.map((p) => p.window.type)).toEqual(FACTORY_PINS.map((f) => f.type))
+    expect(pins.map((p) => p.window.type)).toEqual(['agents', 'todo', 'conversations', 'apps', 'catalog', 'skills', 'todo', 'academy', 'automate'])
+    expect(pins.map((p) => p.display)).toEqual(['integrated', 'integrated', 'integrated', 'row', 'row', 'row', 'row', 'row', 'row'])
+    expect(pins[1].window.props).toEqual({ workspaceId: WS, view: 'projects' })
+    expect(pins[1].labelKey).toBe('nav.projects')
     expect(pins.every((p) => p.labelKey && p.icon && p.window.props.workspaceId === WS)).toBe(true)
   })
   it('the owner can remove a factory pin and reorder the zone', async () => {
@@ -140,5 +146,58 @@ describe('[NAV-AC-2] factory pins', () => {
     expect(after[0]).toBe(rest[rest.length - 1])
     expect(after[1]).toBe(rest[0])
     expect(after.length).toBe(FACTORY_PINS.length - 1)
+  })
+  it('[NAV-AC-19] the one-time replacement swaps edited old factory pins for navbar v1, keeps a person\'s pin after them, and is a no-op the second time', async () => {
+    const old = ['todo', 'apps', 'catalog', 'skills', 'agents', 'projects', 'conversations', 'automate', 'academy']
+    await db.collection(COLLECTIONS.navbarPins).insertMany(
+      old.filter((t) => t !== 'skills').map((type, i) => ({
+        pinId: `pin_old_${i}`, workspaceId: WS, scope: 'workspace', window: { type, props: { workspaceId: WS } },
+        key: pinKey({ type, props: { workspaceId: WS } }), labelKey: `nav.${type}`, icon: 'x', display: 'row',
+        enabled: true, order: i, factory: true, createdBy: { kind: 'system', id: 'factory' }, createdAt: 'x', updatedAt: 'x',
+      })),
+    )
+    const mine = await service.pin({ workspaceId: WS, scope: 'workspace', window: { type: 'chat', props: { channelId: 'ch_1' } }, label: 'Mine' }, ALICE)
+    // A person's own pin of the Tasks window: the factory Tasks row replaces it.
+    await db.collection(COLLECTIONS.navbarPins).updateOne({ pinId: 'pin_old_0' }, { $set: { factory: false, createdBy: { kind: 'user', id: ALICE } } })
+    expect(await service.replaceFactoryPins(WS)).toBe(true)
+    const pins = await service.list(WS, ALICE)
+    expect(pins.map((p) => p.window.type)).toEqual(['agents', 'todo', 'conversations', 'apps', 'catalog', 'skills', 'todo', 'academy', 'automate', 'chat'])
+    expect(pins[pins.length - 1].pinId).toBe(mine.pin.pinId)
+    expect(await service.replaceFactoryPins(WS)).toBe(false)
+    expect((await service.list(WS, ALICE)).map((p) => p.pinId)).toEqual(pins.map((p) => p.pinId))
+  })
+})
+
+describe('integrated widgets', () => {
+  it('[NAV-AC-20] "integrated" is stored on the pin through navbar.update and read back by navbar.list', async () => {
+    const { pin } = await service.pin({ workspaceId: WS, scope: 'workspace', window: { type: 'agents', props: { workspaceId: WS } }, display: 'widget' }, ALICE)
+    const update = createUpdatePinHandler(service)
+    await update({ userId: ALICE } as any, { pinId: pin.pinId, display: 'integrated' })
+    expect((await service.list(WS, BOB)).find((p) => p.pinId === pin.pinId)!.display).toBe('integrated')
+    await expect(update({ userId: ALICE } as any, { pinId: pin.pinId, display: 'card' })).rejects.toThrow('display must be row, widget or integrated')
+  })
+
+  it('[NAV-AC-22] the migration integrates the three factory widgets, leaves one an admin switched to row as a row, and a second run changes nothing', async () => {
+    await service.seedFactoryPins(WS, ALICE)
+    await service.seedFactoryPins(WS2, ALICE)
+    const pins = db.collection(COLLECTIONS.navbarPins)
+    // Both workspaces as the previous release left them: the three factory widgets shown as widgets.
+    await pins.updateMany({ factory: true, display: 'integrated' }, { $set: { display: 'widget' } })
+    const ws2Conversations = (await service.list(WS2, ALICE)).find((p) => p.window.type === 'conversations')!
+    await service.update(ws2Conversations.pinId, { display: 'row' }, ALICE)
+    // A person's own widget of another window is not a factory widget.
+    await service.pin({ workspaceId: WS, scope: 'workspace', window: { type: 'todo', props: { workspaceId: WS, view: 'today' } }, display: 'widget' }, ALICE)
+
+    await integrateFactoryWidgets.up(db)
+    const displays = async (ws: string) => (await service.list(ws, ALICE)).map((p) => `${p.window.type}:${p.display}`)
+    expect(await displays(WS)).toEqual([
+      'agents:integrated', 'todo:integrated', 'conversations:integrated',
+      'apps:row', 'catalog:row', 'skills:row', 'todo:row', 'academy:row', 'automate:row', 'todo:widget',
+    ])
+    expect((await displays(WS2)).slice(0, 3)).toEqual(['agents:integrated', 'todo:integrated', 'conversations:row'])
+
+    const before = await pins.find({}).sort({ pinId: 1 }).toArray()
+    await integrateFactoryWidgets.up(db)
+    expect(await pins.find({}).sort({ pinId: 1 }).toArray()).toEqual(before)
   })
 })

@@ -1,3 +1,7 @@
 {
-  "provider": "whisper"
+  "provider": "whisper",
+  "whisper": {
+    "baseUrl": "https://api.openai.com/v1",
+    "model": "whisper-1"
+  }
 }

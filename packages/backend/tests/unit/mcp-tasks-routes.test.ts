@@ -381,7 +381,11 @@ describe("ClaudeCodeRunner", () => {
     expect(started.channelId ?? null).toBeNull()
 
     const create = calls.find((c) => c.action === "terminal.create")!
-    expect(create.params.preset).toBe("claude")
+    expect(create.params.preset).toBeUndefined()
+    expect(create.params.launch.command).toContain("claude")
+    expect(create.params.launch.setup).toContain("teros-agent-state")
+    expect(create.params.launch.setup).toContain("hasTrustDialogAccepted")
+    expect(create.params.launch.wake).toContain('claude --resume "$TEROS_AGENT_SESSION"')
     expect(create.params.appId).toBe(BASH_APP)
     expect(create.params.title).toBe("Runner task")
     expect(create.params.agentId).toBe(RUNNER)
@@ -604,7 +608,13 @@ describe("ClaudeCodeRunner", () => {
         calls.push({ action, params, ctx })
         const data =
           action === "terminal.wait"
-            ? { met: false, reason: "timeout", alive: true, command: "claude", needsAuth: "claude" }
+            ? {
+                met: false,
+                reason: "timeout",
+                alive: true,
+                command: "claude",
+                screen: { lines: ["Select login method:", " ❯ 1. Claude account with subscription"] },
+              }
             : { ok: true }
         ws.send(JSON.stringify({ type: "response", requestId, data }))
       },

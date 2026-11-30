@@ -1,5 +1,6 @@
 # Google Forms MCA Credentials
 
-Uses OAuth2 credentials shared with Drive and Gmail in `.secrets/google/credentials.json`.
+Put `{"CLIENT_ID": "...", "CLIENT_SECRET": "..."}` in
+`.secrets/mcas/mca.google.forms/credentials.json`.
 
-Each instance stores its token in the instance directory.
+User tokens are stored by Teros after the OAuth connect.

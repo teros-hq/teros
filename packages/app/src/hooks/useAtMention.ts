@@ -13,7 +13,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getTerosClient } from '../services/terosClientSingleton';
+import { callTodo } from '../windows/TodoWindow/data/todoApi';
 import { useWorkspaceStore } from '../store/workspaceStore';
+import i18n from "i18next"
+import { displayChannelName } from "../lib/channelTitle"
+
+/** The Tasks app: projects are nodes of its tree. */
+const TODO_MCA_ID = 'mca.teros.todo-list';
 
 // ============================================================================
 // Types
@@ -54,14 +60,14 @@ export interface MentionChip {
 // Constants
 // ============================================================================
 
-const GROUP_LABELS: Record<MentionResourceType, string> = {
-  agent: 'Agentes',
-  project: 'Proyectos',
-  app: 'Apps',
-  skill: 'Skills',
-  conversation: 'Conversaciones',
-  file: 'Ficheros',
-  workspace: 'Workspaces',
+const GROUP_LABEL_KEYS: Record<MentionResourceType, string> = {
+  agent: 'mention.groups.agent',
+  project: 'mention.groups.project',
+  app: 'mention.groups.app',
+  skill: 'mention.groups.skill',
+  conversation: 'mention.groups.conversation',
+  file: 'mention.groups.file',
+  workspace: 'mention.groups.workspace',
 };
 
 const GROUP_ORDER: MentionResourceType[] = [
@@ -246,27 +252,13 @@ export function useAtMention(options: UseAtMentionOptions = {}): UseAtMentionRet
       console.warn('[useAtMention] agents fetch failed:', e);
     }
 
-    // ── Projects ─────────────────────────────────────────────────────────────
-    try {
-      const res = await client.project.list(workspaceId);
-      console.log('[useAtMention] projects raw response:', res);
-      for (const p of res.projects ?? []) {
-        resources.push({
-          id: p.projectId,
-          type: 'project',
-          name: p.name,
-          subtitle: p.description,
-        });
-      }
-      console.log('[useAtMention] projects loaded:', res.projects?.length ?? 0);
-    } catch (e) {
-      console.warn('[useAtMention] projects fetch failed:', e);
-    }
-
     // ── Apps ─────────────────────────────────────────────────────────────────
+    /** The workspace's Tasks app, whose tree holds the projects (UTT-REQ-1). */
+    let todoAppId: string | null = null;
     try {
       const res = await client.workspace.listWorkspaceApps(workspaceId);
       console.log('[useAtMention] apps raw response:', res);
+      todoAppId = (res.apps ?? []).find((a) => a.mcaId === TODO_MCA_ID)?.appId ?? null;
       for (const a of res.apps ?? []) {
         resources.push({
           id: a.appId,
@@ -278,6 +270,28 @@ export function useAtMention(options: UseAtMentionOptions = {}): UseAtMentionRet
       console.log('[useAtMention] apps loaded:', res.apps?.length ?? 0);
     } catch (e) {
       console.warn('[useAtMention] apps fetch failed:', e);
+    }
+
+    // ── Projects: the project nodes of the Tasks tree (archived ones left out) ──
+    if (todoAppId) {
+      try {
+        const res = await callTodo<{ projects: Array<{ nodeId: string; name: string; description: string }> }>(
+          todoAppId,
+          'list-projects',
+          {},
+        );
+        for (const p of res.projects) {
+          resources.push({
+            id: p.nodeId,
+            type: 'project',
+            name: p.name,
+            subtitle: p.description,
+          });
+        }
+        console.log('[useAtMention] projects loaded:', res.projects.length);
+      } catch (e) {
+        console.warn('[useAtMention] projects fetch failed:', e);
+      }
     }
 
     // ── Skills ───────────────────────────────────────────────────────────────
@@ -308,7 +322,7 @@ export function useAtMention(options: UseAtMentionOptions = {}): UseAtMentionRet
         resources.push({
           id: c.channelId,
           type: 'conversation',
-          name: c.title || `Chat ${c.channelId.slice(0, 8)}`,
+          name: displayChannelName(c.title) || `Chat ${c.channelId.slice(0, 8)}`,
           subtitle: (c as any).agentName,
         });
       }
@@ -362,7 +376,7 @@ export function useAtMention(options: UseAtMentionOptions = {}): UseAtMentionRet
             (r.subtitle ?? '').toLowerCase().includes(q)),
       );
       if (items.length > 0) {
-        result.push({ type, label: GROUP_LABELS[type], items });
+        result.push({ type, label: i18n.t(GROUP_LABEL_KEYS[type]), items });
       }
     }
     return result;

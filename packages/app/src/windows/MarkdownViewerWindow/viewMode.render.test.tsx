@@ -46,8 +46,8 @@ vi.mock("../TodoWindow/data/todoApi", () => ({
 
 function task(id: string, output: NodeIO | null): NodeDetail {
   return {
-    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", state: "review",
-    blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
+    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "review",
+    blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
     output, hasInput: false, hasOutput: !!output, plannedFor: null, dayOrder: null,
     plannedTime: null, assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0,
     log: [], createdAt: 0, updatedAt: 0,

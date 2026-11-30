@@ -10,7 +10,7 @@
 import { HealthCheckBuilder, type ToolConfig } from '@teros/mca-sdk';
 import { emitEvent, invoke, structured } from './client';
 import type { NodeIO, NodeState } from './lib/types';
-import { getAutoplay, openRunnerTerminal, removeAgent, setAgentPlay, setAgentScope, setAgentSlots, setGlobalPlay, startNode, stopAutoplay, withCaller } from './tools/autoplay';
+import { getAutoplay, openRunnerTerminal, removeAgent, setAgentPlay, setAgentScope, setAgentSlots, setGlobalPlay, stopAutoplay, withCaller } from './tools/autoplay';
 import { listTodoSubscriptions, subscribeToTodo, unsubscribeFromTodo } from './tools/subscriptions';
 
 // =============================================================================
@@ -115,7 +115,7 @@ export const healthCheck: ToolConfig = {
 
 export const addNode: ToolConfig = {
   description:
-    'Add a new node to the tree. If parentId is omitted or null, adds as a root-level node. If parentId is provided, it must be an existing node ID — a wrong or truncated parentId returns "Parent node not found" and no node is created. kind "task" (default) is completable and has a state (default "planning" — an idea not yet ready; pass "pending" when the task is ready to start); kind "group" is a non-completable container (Home, Work…) with no state. A task cannot contain groups (GROUP_IN_TASK). Returns: { node: { nodeId, parentId, text, description, instructions, kind, state, blockedReason, reportedProgress, completed, collapsed, position, createdAt, updatedAt }, parentText: string | null } — node.nodeId is the complete ID of the created node.',
+    'Add a new node to the tree. If parentId is omitted or null, adds as a root-level node. If parentId is provided, it must be an existing node ID — a wrong or truncated parentId returns "Parent node not found" and no node is created. kind "task" (default) is completable and has a state (default "planning" — an idea not yet ready; pass "pending" when the task is ready to start); kind "group" is a non-completable container (Home, Work…) with no state; kind "project" is a container like a group that also carries a context — text is the project name, context is the text injected into the prompt of every conversation linked to the project or started for one of its tasks. A project goes at root level, inside a group or inside another project. A task cannot contain groups (GROUP_IN_TASK) or projects (PROJECT_IN_TASK). A task may carry tags (stored trimmed and lower-cased, each once). Returns: { node: { nodeId, parentId, text, description, instructions, kind, state, blockedReason, reportedProgress, context, tags, completed, collapsed, position, createdAt, updatedAt }, parentText: string | null } — node.nodeId is the complete ID of the created node.',
   parameters: {
     type: 'object',
     properties: {
@@ -126,13 +126,15 @@ export const addNode: ToolConfig = {
       text: { type: 'string', description: 'The node title. Max 2000 chars.' },
       description: { type: 'string', description: 'Short description under the title. Max 2000 chars.' },
       instructions: { type: 'string', description: 'Detailed markdown instructions for what to do with this task. Max 10000 chars.' },
-      kind: { type: 'string', enum: ['task', 'group'], description: 'task (default, completable) or group (container without state). A group cannot go inside a task.' },
+      kind: { type: 'string', enum: ['task', 'group', 'project'], description: 'task (default, completable), group (container without state) or project (container without state that carries a context). Neither a group nor a project can go inside a task.' },
       state: {
         type: 'string',
         enum: ['planning', 'pending', 'working', 'review', 'done'],
-        description: 'Initial state of a task (default planning — an idea not yet ready; pass pending when the task is ready to start). Not for groups. To block a task use set-state with a reason.',
+        description: 'Initial state of a task (default planning — an idea not yet ready; pass pending when the task is ready to start). Not for groups or projects. To block a task use set-state with a reason.',
       },
       expectedOutput: EXPECTED_OUTPUT_SCHEMA,
+      context: { type: 'string', description: 'kind=project only: the project context injected into the prompt of its conversations. Max 50000 chars.' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Tasks only: tags of the task (max 50, each max 100 chars). Stored trimmed and lower-cased, each once.' },
     },
     required: ['text'],
   },
@@ -147,7 +149,7 @@ export const addNode: ToolConfig = {
 
 export const getNode: ToolConfig = {
   description:
-    'Get full detail of a single node, including instructions and the complete log. Use this when you need the full content of a task (get-tree only returns lightweight fields). Returns: { node: { nodeId, parentId, text, description, instructions, kind, state, blockedReason, allowedTransitions, progress, reportedProgress, input, output, hasInput, hasOutput, expectedOutput, completed, collapsed, position, log: [{ timestamp, text, actor }], createdAt, updatedAt } }. actor is who wrote the log entry ({ kind: user|agent|system, id? }), missing on older entries. progress is the effective % (reported, else 100 for review/done, else derived from the children); input/output are { format: markdown|form|file, ... } or null (a file carries objectId, url, name, mime, size); expectedOutput is the output the task must deliver ({ format, description?, fileType?, fields? }) or null.',
+    'Get full detail of a single node, including instructions and the complete log. Use this when you need the full content of a task (get-tree only returns lightweight fields). Returns: { node: { nodeId, parentId, text, description, instructions, kind, project, context, tags, state, blockedReason, blockedFrom, allowedTransitions, progress, reportedProgress, input, output, hasInput, hasOutput, expectedOutput, completed, collapsed, position, log: [{ timestamp, text, actor }], createdAt, updatedAt } }. project is the nearest ancestor of kind project ({ nodeId, name }) or null; context is the context of a project (null for tasks and groups); tags are the tags of a task. actor is who wrote the log entry ({ kind: user|agent|system, id? }), missing on older entries. progress is the effective % (reported, else 100 for review/done, else derived from the children); input/output are { format: markdown|form|file, ... } or null (a file carries objectId, url, name, mime, size); expectedOutput is the output the task must deliver ({ format, description?, fileType?, fields? }) or null.',
   parameters: {
     type: 'object',
     properties: {
@@ -161,7 +163,7 @@ export const getNode: ToolConfig = {
 
 export const getTree: ToolConfig = {
   description:
-    'Get the tree of nodes for the current user as a nested hierarchy (Workflowy-style). Archived nodes are hidden by default (pass includeArchived: true to see them, subtrees under archived ancestors included). Returns: { tree: [{ nodeId, parentId, text, description, kind, state, blockedReason, completed, collapsed, position, progress, reportedProgress, hasInput, hasOutput, archived, archivedAt, completedAt, childCount, completedChildren, children?: [...] }] } — kind is task|group (groups have state null), progress is the effective % (reported, else 100 for review/done, else derived from the children), completedAt is when the task reached done/cancelled (null while open). Pass nodeId to get only the subtree rooted at that node. Pass depth=0 to get only root-level nodes without children (lazy loading — each node still reports childCount/completedChildren so the UI can show expand arrows). depth=-1 (default) returns the full nested tree. depth=N returns N levels of children. Tree nodes do NOT include instructions or log — use get-node for full detail.',
+    'Get the tree of nodes for the current user as a nested hierarchy (Workflowy-style). Archived nodes are hidden by default (pass includeArchived: true to see them, subtrees under archived ancestors included). Pass tagsAny and/or tagsAll to get only the tasks carrying those tags, plus the path to them. Returns: { tree: [{ nodeId, parentId, text, description, kind, project, tags, state, blockedReason, completed, collapsed, position, progress, reportedProgress, hasInput, hasOutput, archived, archivedAt, completedAt, childCount, completedChildren, children?: [...] }] } — kind is task|group|project (groups and projects have state null), project is the nearest ancestor of kind project ({ nodeId, name }) or null, progress is the effective % (reported, else 100 for review/done, else derived from the children), completedAt is when the task reached done/cancelled (null while open). Pass nodeId to get only the subtree rooted at that node. Pass depth=0 to get only root-level nodes without children (lazy loading — each node still reports childCount/completedChildren so the UI can show expand arrows). depth=-1 (default) returns the full nested tree. depth=N returns N levels of children. Tree nodes do NOT include instructions or log — use get-node for full detail.',
   parameters: {
     type: 'object',
     properties: {
@@ -172,15 +174,17 @@ export const getTree: ToolConfig = {
         default: -1,
       },
       includeArchived: { type: 'boolean', description: 'Include archived nodes and their subtrees (default false — they are hidden).' },
+      tagsAny: { type: 'array', items: { type: 'string' }, description: 'Only tasks carrying at least one of these tags (plus their ancestors).' },
+      tagsAll: { type: 'array', items: { type: 'string' }, description: 'Only tasks carrying every one of these tags (plus their ancestors).' },
     },
   },
-  annotations: { readOnlyHint: true, version: '2.3.0', stability: 'stable', idempotentHint: true },
+  annotations: { readOnlyHint: true, version: '2.4.0', stability: 'stable', idempotentHint: true },
   handler: async (args, context) => structured(await invoke(context, 'get-tree', args ?? {})),
 };
 
 export const updateNode: ToolConfig = {
   description:
-    'Update the text, description, instructions and/or expected output definition of a node. Omitted fields are unchanged. Returns: { node: { nodeId, text, description, instructions, expectedOutput, updatedAt } }.',
+    'Update the text, description, instructions, expected output definition, context (projects only) and/or tags (tasks only) of a node. Omitted fields are unchanged. For a project, text is its name and context is the text injected into the prompt of its conversations (NOT_A_PROJECT on any other node). tags replaces the whole list of a task (stored trimmed and lower-cased, each once; NOT_A_TASK on a group or a project). Returns: { node: { nodeId, text, description, instructions, expectedOutput, context, tags, updatedAt } }.',
   parameters: {
     type: 'object',
     properties: {
@@ -189,14 +193,16 @@ export const updateNode: ToolConfig = {
       description: { type: 'string', description: 'New short description. Max 2000 chars. Pass empty string to clear.' },
       instructions: { type: 'string', description: 'New detailed markdown instructions. Max 10000 chars. Pass empty string to clear.' },
       expectedOutput: EXPECTED_OUTPUT_SCHEMA,
+      context: { type: 'string', description: 'Projects only: the new project context. Max 50000 chars. Pass empty string to clear.' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Tasks only: the new list of tags (replaces the current one; [] clears it). Max 50, each max 100 chars.' },
     },
     required: ['nodeId'],
   },
   // safeWriteHint: the user's own personal list — reversible, private, non-notifying.
-  annotations: { readOnlyHint: false, safeWriteHint: true, version: '2.0.0', stability: 'stable', idempotentHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true, version: '2.1.0', stability: 'stable', idempotentHint: true },
   handler: async (args, context) => {
     const result = await invoke<NodeResult>(context, 'update-node', withCaller(context, args));
-    const updatedFields = ['text', 'description', 'instructions', 'expectedOutput'].filter((f) => args?.[f] !== undefined);
+    const updatedFields = ['text', 'description', 'instructions', 'expectedOutput', 'context', 'tags'].filter((f) => args?.[f] !== undefined);
     emitEvent(context, 'node.updated', { nodeId: result.node.nodeId, text: result.node.text, fields: updatedFields });
     return structured(result);
   },
@@ -297,17 +303,70 @@ export const deleteNode: ToolConfig = {
 
 export const searchNodes: ToolConfig = {
   description:
-    'Search nodes by text across all of the user\'s nodes. Case-insensitive. Archived nodes are hidden by default (pass includeArchived: true to find archived work too). Returns: { results: [{ nodeId, text, description, completed, path, updatedAt }] } where path is a breadcrumb like "Parent / Child / Match". Max 50 results.',
+    'Search nodes by text across all of the user\'s nodes. Case-insensitive. Archived nodes are hidden by default (pass includeArchived: true to find archived work too). Pass tagsAny and/or tagsAll to keep only the tasks carrying those tags. Returns: { results: [{ nodeId, text, description, kind, project, tags, state, completed, path, updatedAt }] } where project is the nearest ancestor of kind project ({ nodeId, name }) or null and path is a breadcrumb like "Parent / Child / Match". Max 50 results.',
   parameters: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Search text (case-insensitive). Min 1 char, max 500.' },
       includeArchived: { type: 'boolean', description: 'Include archived nodes in the results (default false — they are hidden).' },
+      tagsAny: { type: 'array', items: { type: 'string' }, description: 'Only tasks carrying at least one of these tags.' },
+      tagsAll: { type: 'array', items: { type: 'string' }, description: 'Only tasks carrying every one of these tags.' },
     },
     required: ['query'],
   },
-  annotations: { readOnlyHint: true, version: '2.1.0', stability: 'stable', idempotentHint: true },
+  annotations: { readOnlyHint: true, version: '2.2.0', stability: 'stable', idempotentHint: true },
   handler: async (args, context) => structured(await invoke(context, 'search-nodes', args)),
+};
+
+// =============================================================================
+// PROJECTS (UTT-REQ-12) — a project is a node of kind "project": create it
+// with add-node (kind "project", context), read it with get-node, update it
+// with update-node, archive it with set-archived. These two list them and
+// read their status.
+// =============================================================================
+
+/** @spec UTT-REQ-12 */
+export const listProjects: ToolConfig = {
+  description:
+    'List the projects of the workspace in tree order. A project is a node of kind "project": create one with add-node (kind "project", text = name, description, context), read it with get-node, change its name/description/context with update-node, archive or restore it with set-archived, and list what it holds with get-tree (nodeId = the project). Archived projects are hidden by default (pass includeArchived: true). Returns: { projects: [{ nodeId, parentId, name, description, context, project, archived, archivedAt, counts: { planning, pending, working, blocked, review, done, cancelled }, total, createdAt, updatedAt }] } — context is the text injected into the prompt of the project\'s conversations, project is the project this one is nested in ({ nodeId, name }) or null, counts/total cover every non-archived task below it at any depth.',
+  parameters: {
+    type: 'object',
+    properties: {
+      includeArchived: { type: 'boolean', description: 'Include archived projects (default false — they are hidden).' },
+    },
+  },
+  annotations: { readOnlyHint: true, version: '1.0.0', stability: 'stable', idempotentHint: true },
+  handler: async (args, context) => structured(await invoke(context, 'list-projects', args ?? {})),
+};
+
+/** @spec UTT-REQ-12 */
+export const getProjectStatus: ToolConfig = {
+  description:
+    'Read the status of a project: how many tasks it holds per state, which tasks are running (an agent turn in progress) and which are blocked (with the reason). Counts every non-archived task below the project at any depth, nested projects included. Fails with NOT_A_PROJECT when the node is not a project. Returns: { project: { nodeId, name, archived }, counts: { planning, pending, working, blocked, review, done, cancelled }, total, running: [{ nodeId, text, state, assignee, channelId }], blocked: [{ nodeId, text, blockedReason, assignee }] }.',
+  parameters: {
+    type: 'object',
+    properties: {
+      projectId: { type: 'string', description: 'Node ID of the project (see list-projects).' },
+    },
+    required: ['projectId'],
+  },
+  annotations: { readOnlyHint: true, version: '1.0.0', stability: 'stable', idempotentHint: true },
+  handler: async (args, context) => structured(await invoke(context, 'get-project-status', args)),
+};
+
+/** @spec UTTV-REQ-10 */
+export const getProjectActivity: ToolConfig = {
+  description:
+    'Read the recent activity and the daily statistics of a project: the 50 newest events recorded for the tasks of the project and of the projects nested in it (newest first), and the statistics of each of the last 7 UTC days (today last), added up over those projects. Fails with NOT_A_PROJECT when the node is not a project. Returns: { project: { nodeId, name }, events: [{ eventId, projectId, taskId, taskTitle, eventType, actor, timestamp, details }], daily: [{ date, tasksCreated, tasksMoved, tasksCompleted, tasksBlocked, tasksArchived, tasksStarted, progressNotesPosted, dependenciesAdded, dependenciesRemoved, assignmentsMade, unassignmentsMade }] }.',
+  parameters: {
+    type: 'object',
+    properties: {
+      projectId: { type: 'string', description: 'Node ID of the project (see list-projects).' },
+    },
+    required: ['projectId'],
+  },
+  annotations: { readOnlyHint: true, version: '1.0.0', stability: 'stable', idempotentHint: true },
+  handler: async (args, context) => structured(await invoke(context, 'get-project-activity', args)),
 };
 
 // =============================================================================
@@ -318,7 +377,7 @@ export const searchNodes: ToolConfig = {
 
 export const setArchived: ToolConfig = {
   description:
-    'Archive or unarchive one node to keep the tree clean: archived nodes disappear from get-tree, get-day and search-nodes (pass includeArchived: true to see them) and are recoverable (archived: false). Does NOT cascade: only this node is archived, and a node with non-archived children fails with HAS_ACTIVE_CHILDREN — archive children first (bottom-up). Unarchiving does not touch the descendants; a node under an archived parent stays hidden until the ancestors are unarchived too. Groups can be archived. Adds a log entry "archived"/"unarchived". Idempotent. Returns: { node: { nodeId, archived, archivedAt, ... } }.',
+    'Archive or unarchive one node to keep the tree clean: archived nodes disappear from get-tree, get-day and search-nodes (pass includeArchived: true to see them) and are recoverable (archived: false). Does NOT cascade: only this node is archived, and a node with non-archived children fails with HAS_ACTIVE_CHILDREN — archive children first (bottom-up). Unarchiving does not touch the descendants; a node under an archived parent stays hidden until the ancestors are unarchived too. Groups can be archived. A project is the exception to HAS_ACTIVE_CHILDREN: it archives as a whole — everything below it is hidden with it and comes back when it is unarchived. Adds a log entry "archived"/"unarchived". Idempotent. Returns: { node: { nodeId, archived, archivedAt, ... } }.',
   parameters: {
     type: 'object',
     properties: {
@@ -329,7 +388,7 @@ export const setArchived: ToolConfig = {
   },
   // safeWriteHint: reversible by design (that is the point of an archive),
   // private, non-notifying.
-  annotations: { readOnlyHint: false, safeWriteHint: true, version: '1.0.0', stability: 'stable', idempotentHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true, version: '1.1.0', stability: 'stable', idempotentHint: true },
   handler: async (args, context) => {
     const result = await invoke<NodeResult>(context, 'set-archived', withCaller(context, args));
     emitEvent(context, 'node.updated', { nodeId: result.node.nodeId, text: result.node.text, fields: ['archived'] });
@@ -382,7 +441,7 @@ export const addLogEntry: ToolConfig = {
 
 export const setState: ToolConfig = {
   description:
-    'Move a task to another state: planning (idea, not defined yet) · pending (defined, ready to start) · working (started) · blocked (cannot continue — reason required) · review (work finished, awaiting a check) · done · cancelled (this task is no longer happening — from any open state). Allowed moves: planning→pending|cancelled; pending→working|done|planning|cancelled; working→review|blocked|pending|done|cancelled; blocked→working|planning|cancelled; review→done|working|cancelled; done→working (reopen — give a reason); cancelled→pending (reopen). Anything else fails with INVALID_TRANSITION. Entering review or done sets progress to 100; leaving them for an open state clears a 100 (any other value is kept). Cancelling removes the task from the day plan and clears its progress; a cancelled task is ignored by autoplay and does not count for its parent\'s derived progress. Groups have no state (NOT_A_TASK). Adds a log entry "from → to". Returns: { node: { nodeId, parentId, text, kind, state, blockedReason, reportedProgress, completed, hasInput, hasOutput, updatedAt, ... }, transition: { from, to } }.',
+    'Move a task to another state: planning (idea, not defined yet) · pending (defined, ready to start) · working (started) · blocked (cannot continue — reason required) · review (work finished, awaiting a check) · done · cancelled (this task is no longer happening — from any open state). Allowed moves: planning→pending|cancelled; pending→working|done|planning|cancelled; working→review|blocked|pending|done|cancelled; blocked→working|planning|cancelled for a task blocked while working, blocked→review|planning|cancelled for a task blocked while in review (unblocking returns it to review and its reviewer gets a new review round); review→done|working|blocked|cancelled; done→working (reopen — give a reason); cancelled→pending (reopen). Anything else fails with INVALID_TRANSITION. Entering review or done sets progress to 100; leaving them for an open state clears a 100 (any other value is kept). Cancelling removes the task from the day plan and clears its progress; a cancelled task is ignored by autoplay and does not count for its parent\'s derived progress. A person moving an agent\'s pending task to working leaves it pending, first in that agent\'s autoplay queue, which starts it (transition pending → pending). Groups have no state (NOT_A_TASK). Adds a log entry "from → to". Returns: { node: { nodeId, parentId, text, kind, state, blockedReason, reportedProgress, completed, hasInput, hasOutput, updatedAt, ... }, transition: { from, to } }.',
   parameters: {
     type: 'object',
     properties: {
@@ -394,7 +453,7 @@ export const setState: ToolConfig = {
       },
       reply: {
         type: 'string',
-        description: 'Only for blocked → working (the answer to the blocked question, logged as "Reply: <text>") or review → working (why the task is sent back, logged as "Sent back: <text>"). When the task has a conversation it is posted there (a send-back as "Sent back from review: <text>") and its agent continues. Max 2000 chars.',
+        description: 'Only for unblocking (blocked → working, or blocked → review for a task blocked while in review: the answer to the blocked question, logged as "Reply: <text>") or review → working (why the task is sent back, logged as "Sent back: <text>"). When the task goes to working and has a conversation it is posted there (a send-back as "Sent back from review: <text>") and its agent continues. Max 2000 chars.',
       },
     },
     required: ['nodeId', 'state'],
@@ -417,17 +476,17 @@ export const setState: ToolConfig = {
 
 export const setKind: ToolConfig = {
   description:
-    'Convert a node between task and group, keeping its children. A group is a non-completable container (no state, progress or output); a task can be completed and contains only tasks. To group: fails with GROUP_IN_TASK if its parent is a task and HAS_OUTPUT if it has an output. To task: fails with GROUP_IN_TASK if it contains groups; it starts pending. Adds a log entry. Returns: { node: { nodeId, parentId, text, kind, state, ... } }.',
+    'Convert a node between task, group and project, keeping its children. A group is a non-completable container (no state, progress or output); a project is a group that also carries a context; a task can be completed and contains only tasks. To group or project: fails with GROUP_IN_TASK / PROJECT_IN_TASK if its parent is a task and HAS_OUTPUT if it is a task with an output; a new project starts with an empty context (set it with update-node), and a project turned into a group loses its context. To task: fails with GROUP_IN_TASK / PROJECT_IN_TASK if it contains groups or projects; it starts pending with no tags. Adds a log entry. Returns: { node: { nodeId, parentId, text, kind, state, ... } }.',
   parameters: {
     type: 'object',
     properties: {
       nodeId: { type: 'string', description: 'Node ID to convert.' },
-      kind: { type: 'string', enum: ['task', 'group'], description: 'Target kind.' },
+      kind: { type: 'string', enum: ['task', 'group', 'project'], description: 'Target kind.' },
     },
     required: ['nodeId', 'kind'],
   },
   // safeWriteHint: the user's own personal list — reversible, private, non-notifying.
-  annotations: { readOnlyHint: false, safeWriteHint: true, version: '1.0.0', stability: 'stable', idempotentHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true, version: '1.1.0', stability: 'stable', idempotentHint: true },
   handler: async (args, context) => {
     const result = await invoke<NodeResult>(context, 'set-kind', withCaller(context, args));
     emitEvent(context, 'node.updated', { nodeId: result.node.nodeId, text: result.node.text, fields: ['kind'] });
@@ -749,6 +808,9 @@ export const TOOLS: Record<string, ToolConfig> = {
   'move-node': moveNode,
   'delete-node': deleteNode,
   'search-nodes': searchNodes,
+  'list-projects': listProjects,
+  'get-project-status': getProjectStatus,
+  'get-project-activity': getProjectActivity,
   'set-archived': setArchived,
   'archive-finished': archiveFinished,
   'add-log-entry': addLogEntry,
@@ -771,7 +833,6 @@ export const TOOLS: Record<string, ToolConfig> = {
   'stop-autoplay': stopAutoplay,
   'set-agent-scope': setAgentScope,
   'remove-agent': removeAgent,
-  'start-node': startNode,
   'open-runner-terminal': openRunnerTerminal,
   'subscribe-to-todo': subscribeToTodo,
   'unsubscribe-from-todo': unsubscribeFromTodo,

@@ -18,6 +18,7 @@ import { getResolvedFlag, useFeatureFlagsStore } from "../../store/featureFlagsS
 import { useAuthStore } from "../../store/authStore"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
+import { CLOUD_LAUNCHER_SUBS } from "../../cloud/LauncherExtras"
 import { useColors } from "../../components/mca/primitives/useColors"
 import {
   Card,
@@ -37,35 +38,28 @@ interface Props {
 
 /** Default one-line descriptions (overridable through i18n `launcher.sub.<type>`). */
 const SUB_DEFAULT: Record<string, string> = {
-  conversations: "Busca en el contenido de todos los chats",
-  "archived-conversations": "Lo que ya cerrasteis",
-  "pending-approvals": "Lo que tus agentes esperan que apruebes",
-  "create-agent": "Plantillas de rol para empezar",
-  board: "Tableros y Autoplay",
-  todo: "Tus tareas pendientes",
-  apps: "Instaladas en este workspace",
-  catalog: "Instala apps nuevas",
-  skills: "Instrucciones reutilizables",
-  academy: "Videotutoriales por fases",
-  workspaces: "Chats, agentes, apps y proyectos",
-  providers: "Tus claves de LLM",
-  profile: "Tu cuenta y preferencias",
-  users: "Cuentas, roles y acceso",
-  mcas: "Estado y salud de las apps",
-  "agent-cores": "Plantillas base de los agentes",
-  monitoring: "Métricas del sistema",
-  "model-health": "Latencia y errores por modelo",
-  "agent-usage": "Actividad de los agentes",
-  "billing-requests": "Solicitudes de facturación",
-  "billing-teams": "Equipos y planes",
-  "billing-audit": "Registro de cambios de facturación",
-  "feature-flags": "Interruptores de producto",
-  "latitude-signals": "Señales de evaluación",
-  console: "Logs y eventos en vivo",
-  terminal: "Una shell en el volumen",
-  "file-browser": "Los archivos del workspace",
-  flowList: "Automatizaciones paso a paso",
-  automate: "Horarios, webhooks y eventos que crean trabajo",
+  conversations: "Search the content of every chat",
+  "archived-conversations": "What you've already closed",
+  "pending-approvals": "What your agents are waiting for you to approve",
+  "create-agent": "Role templates to start with",
+  todo: "Your pending tasks",
+  apps: "Installed in this workspace",
+  catalog: "Install new apps",
+  skills: "Reusable instructions",
+  academy: "Video tutorials by phase",
+  workspaces: "Chats, agents, apps and projects",
+  providers: "Your LLM keys",
+  profile: "Your account and preferences",
+  users: "Accounts, roles and access",
+  mcas: "Status and health of the apps",
+  "agent-cores": "Base templates of the agents",
+  ...CLOUD_LAUNCHER_SUBS,
+  "feature-flags": "Product switches",
+  console: "Live logs and events",
+  terminal: "A shell in the volume",
+  "file-browser": "The workspace files",
+  flowList: "Step-by-step automations",
+  automate: "Schedules, webhooks and events that create work",
 }
 
 export function LauncherWindowContent({ windowId }: Props) {
@@ -75,13 +69,14 @@ export function LauncherWindowContent({ windowId }: Props) {
   const { shouldOpenInNewTab } = useClickModifiers()
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
   const userRole = useAuthStore((s) => s.user?.role)
+  const edition = useAuthStore((s) => s.user?.edition)
   // Subscribe to flags cache so the launcher re-renders when flags change
   const flags = useFeatureFlagsStore((s) => s.flags)
   const devtools = !!getResolvedFlag<boolean>({ flags }, "devtools.enabled")
   const [query, setQuery] = useState("")
   const launchers = launcherTypes(
     windowRegistry.getAll(),
-    { role: userRole, devtools },
+    { role: userRole, devtools, edition },
     (flag) => !!getResolvedFlag<boolean>({ flags }, flag),
   )
   const [showNewConversationModal, setShowNewConversationModal] = useState(false)

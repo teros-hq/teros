@@ -58,6 +58,11 @@ export const light = {
   gTx: "#1CA24D",
   rBg: "#FEE2E2",
   rTx: "#D92D20",
+  // The dependency lock (Pablo, 17-nov): one red for both themes, tuned per
+  // sheet. Light #D92D20 → 4.6:1 on the crema sheet (#FAF9FC) and on a white
+  // card; never the raw #EF4444, which only reaches 3.6:1 there. Dark #F87171
+  // → 6.6:1 on #17131E (the pale rTx #FFB4B4 reads pink, too soft for a lock).
+  depLock: "#D92D20",
   iBg: "#E7DCFF",
   iTx: "#6F27FF",
   ring: "rgba(156,107,255,0.28)",
@@ -107,6 +112,7 @@ export const dark: TodoTokens = {
   gTx: "#86E0A5",
   rBg: "rgba(239,68,68,0.10)",
   rTx: "#FFB4B4",
+  depLock: "#F87171",
   iBg: "rgba(156,107,255,0.18)",
   iTx: "#E7DCFF",
   ring: "rgba(111,39,255,0.28)",

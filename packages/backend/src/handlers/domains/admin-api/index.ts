@@ -78,6 +78,7 @@ import type { McaService } from "../../../services/mca-service"
 import type { SessionManager } from "../../../services/session-manager"
 import type { WorkspaceService } from "../../../services/workspace-service"
 import type { WsRouter } from "../../../ws-framework/WsRouter"
+import { withCloudOnlyGate } from "../edition-gate"
 import {
   createAccessGrantHandler,
   createAccessListHandler,
@@ -214,7 +215,8 @@ export interface AdminApiDomainDeps {
   usageService?: import("../../../services/usage-service").UsageService | null
 }
 
-export function register(router: WsRouter, deps: AdminApiDomainDeps): void {
+export function register(baseRouter: WsRouter, deps: AdminApiDomainDeps): void {
+  const router = withCloudOnlyGate(baseRouter)
   const {
     db,
     mcaService,

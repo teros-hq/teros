@@ -47,14 +47,12 @@ import { captureException } from '../lib/sentry';
 
 import type { AuthManager } from '../auth/auth-manager';
 import type { SecretsManager } from '../secrets/secrets-manager';
-import { type BoardService, buildTaskInitialMessage } from './board-service';
 import type { ChannelManager } from './channel-manager';
 import type { WorkspaceService } from './workspace-service';
 import type { VolumeService } from './volume-service';
 import type { SessionManager } from './session-manager';
 import type { PubSubService } from './pubsub-service';
 import type { MCAEventSubscriptionService } from './mca-event-subscription-service';
-import type { BoardSubscriptionService } from './board-subscription-service';
 import type { ActionBridgeManager } from './workflow-action-bridge';
 import type {
   AppInfo,
@@ -88,13 +86,10 @@ export class McaConnectionManager extends EventEmitter {
   private secretsManager?: SecretsManager;
   private authManager?: AuthManager;
   private channelManager?: ChannelManager;
-  private boardService?: BoardService;
-  private reviewClaimService?: import('./review-claim-service').ReviewClaimService;
   private sessionManager?: SessionManager;
   private wsRouter?: WsRouter;
   private pubSubService?: PubSubService;
   private mcaEventSubscriptionService?: MCAEventSubscriptionService;
-  private boardSubscriptionService?: BoardSubscriptionService;
   private workspaceService?: WorkspaceService;
   private volumeService?: VolumeService;
   private actionBridgeManager?: ActionBridgeManager;
@@ -114,13 +109,10 @@ export class McaConnectionManager extends EventEmitter {
     this.secretsManager = config?.secretsManager;
     this.authManager = config?.authManager;
     this.channelManager = config?.channelManager;
-    this.boardService = config?.boardService;
-    this.reviewClaimService = config?.reviewClaimService;
     this.sessionManager = config?.sessionManager;
     this.wsRouter = config?.wsRouter;
     this.pubSubService = config?.pubSubService;
     this.mcaEventSubscriptionService = config?.mcaEventSubscriptionService;
-    this.boardSubscriptionService = config?.boardSubscriptionService;
     this.workspaceService = config?.workspaceService;
     this.volumeService = config?.volumeService;
     this.actionBridgeManager = config?.actionBridgeManager;
@@ -638,11 +630,8 @@ export class McaConnectionManager extends EventEmitter {
     const ctx: QueryHandlerContext = {
       db: this.db,
       channelManager: this.channelManager,
-      boardService: this.boardService,
-      reviewClaimService: this.reviewClaimService,
       pubSubService: this.pubSubService,
       mcaEventSubscriptionService: this.mcaEventSubscriptionService,
-      boardSubscriptionService: this.boardSubscriptionService,
       workspaceService: this.workspaceService,
       volumeService: this.volumeService,
       actionBridgeManager: this.actionBridgeManager,
@@ -1267,7 +1256,7 @@ export class McaConnectionManager extends EventEmitter {
 
   /**
    * Dispatch an action to the WsRouter and return the result data.
-   * Used by query_conversations cases that delegate to board WsRouter handlers.
+   * Used by query_conversations cases that delegate to WsRouter handlers.
    * Resolves the real userId when ownerId is a workspace (same logic as handleQueryConversations).
    */
   private async dispatchToRouter(

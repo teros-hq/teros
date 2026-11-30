@@ -20,7 +20,7 @@ export interface CreateAgentWindowProps {
 export const createAgentWindowDefinition: WindowTypeDefinition<CreateAgentWindowProps> = {
   type: "create-agent",
   audience: "user",
-  displayName: "Crear Agente",
+  displayName: "Create Agent",
   icon: UserPlus,
   phIcon: "user-plus",
   color: "#8B5CF6",

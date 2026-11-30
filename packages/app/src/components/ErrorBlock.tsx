@@ -4,14 +4,12 @@ import { useTranslation } from "react-i18next"
 import { Platform, Pressable, View } from "react-native"
 import { useColors } from "./mca/primitives/useColors"
 import { getDateLocale } from "../i18n"
-import { AutomateQuotaWidget } from "./billing/AutomateQuotaWidget"
-import { HoursExhaustedWidget } from "./billing/HoursExhaustedWidget"
-import { PaymentDueWidget } from "./billing/PaymentDueWidget"
+import { type CloudErrorType, cloudErrorWidget } from "../cloud/ErrorExtras"
 import { ProviderErrorWidget, isProviderErrorClass } from "./ProviderErrorWidget"
 import { Btn, Ph, T } from "./ui/ds"
 
 export interface ErrorBlockProps {
-  errorType: "llm" | "tool" | "session" | "validation" | "network" | "unknown" | "upgrade_required"
+  errorType: "llm" | "tool" | "session" | "validation" | "network" | "unknown" | CloudErrorType
   userMessage: string
   technicalMessage?: string
   context?: Record<string, any>
@@ -78,9 +76,6 @@ export const ErrorBlock: React.FC<ErrorBlockProps> = ({
   const resolvedMessage =
     context?.i18nKey && t(context.i18nKey) !== context.i18nKey ? t(context.i18nKey) : userMessage
 
-  // Provider (LLM) errors get the honest, warm, per-class widget (TER-699):
-  // capacity/overloaded → transient with a countdown + Retry; billing/model/auth
-  // → persistent with Change model. The precise cause stays in the ops dashboard.
   if (errorType === "llm" && isProviderErrorClass(context?.errorClass)) {
     return (
       <ProviderErrorWidget
@@ -97,52 +92,8 @@ export const ErrorBlock: React.FC<ErrorBlockProps> = ({
     )
   }
 
-  // Agent-hours hard block (FASE 6, decision #10): the turn was rejected because
-  // the user exhausted their plan's agent-hours. Render the request-access CTA
-  // instead of a plain error so they can ask for a boost without leaving the chat.
-  const isHoursExhausted = errorType === "upgrade_required" && context?.reason === "hours_exhausted"
-  if (isHoursExhausted) {
-    return (
-      <HoursExhaustedWidget
-        used={context?.used}
-        limit={context?.limit}
-        tier={context?.tier}
-        planName={context?.planName}
-        periodEnd={context?.periodEnd}
-      />
-    )
-  }
-
-  // Automate daily quota (2026-10-15): the automation that messages this channel
-  // was skipped because the creator's plan budget of runs per day is spent.
-  // Same 'upgrade_required' carrier, disambiguated by reason === 'automate_quota'.
-  const isAutomateQuota = errorType === "upgrade_required" && context?.reason === "automate_quota"
-  if (isAutomateQuota) {
-    return (
-      <AutomateQuotaWidget
-        used={context?.used}
-        limit={context?.limit}
-        planName={context?.planName}
-        resetsAt={context?.resetsAt}
-        starterName={context?.starterName}
-        topStarters={context?.topStarters}
-      />
-    )
-  }
-
-  // Transversal payment block (FASE 9, decision B): the turn was rejected because
-  // the account has an unpaid invoice past grace. Carried on the same
-  // 'upgrade_required' errorType, disambiguated by reason === 'payment_due'.
-  const isPaymentDue = errorType === "upgrade_required" && context?.reason === "payment_due"
-  if (isPaymentDue) {
-    return (
-      <PaymentDueWidget
-        amount={context?.amount}
-        currency={context?.currency}
-        hostedInvoiceUrl={context?.hostedInvoiceUrl}
-      />
-    )
-  }
+  const cloudWidget = cloudErrorWidget(errorType, context)
+  if (cloudWidget) return cloudWidget
 
   const getErrorTitle = (type: string) => {
     switch (type) {

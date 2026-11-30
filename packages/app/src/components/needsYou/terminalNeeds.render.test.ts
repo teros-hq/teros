@@ -17,6 +17,7 @@ import {
   needKey,
   selectTerminalNeeds,
   terminalNeedKey,
+  terminalNeedToToolCall,
   useTerminalNeedsStore,
   writableWorkspaceIds,
 } from "./terminalNeeds"
@@ -211,7 +212,7 @@ describe("an agent asking to use a session is a pending notice too", () => {
     at,
   })
   const mine = (extra: Partial<TerminalSession> = {}) =>
-    s({ createdBy: ME, space: "personal", agentState: null, ...extra })
+    s({ createdBy: ME, agentState: null, ...extra })
 
   it("[FLOAT-AC-21] a pending request is listed as its own kind of notice, next to blocked sessions", () => {
     const feeds = {
@@ -262,19 +263,10 @@ describe("an agent asking to use a session is a pending notice too", () => {
     ])
   })
 
-  it("[FLOAT-AC-20] a colleague's personal session is never a notice of mine, asked for or blocked", () => {
+  it("[TOM-AC-5] a session a colleague or an agent opened is a notice for every write member", () => {
     const theirs = s({
       terminalId: "theirs",
       createdBy: "u_other",
-      space: "personal",
-      watchable: true,
-      wheelRequest: request(1),
-    })
-    expect(selectTerminalNeeds({ w1: [theirs] }, [ws("w1")], ME)).toEqual([])
-    const shared = s({
-      terminalId: "ours",
-      createdBy: "u_other",
-      space: "shared",
       agentState: null,
       wheelRequest: request(1),
     })
@@ -284,7 +276,71 @@ describe("an agent asking to use a session is a pending notice too", () => {
       agentState: null,
       wheelRequest: request(2),
     })
-    const needs = selectTerminalNeeds({ w1: [shared, agents] }, [ws("w1", "write")], ME)
-    expect(needs.map((n) => n.session.terminalId)).toEqual(["ours", "agents"])
+    const needs = selectTerminalNeeds({ w1: [theirs, agents] }, [ws("w1", "write")], ME)
+    expect(needs.map((n) => n.session.terminalId)).toEqual(["theirs", "agents"])
+    expect(selectTerminalNeeds({ w1: [theirs] }, [ws("w1", "read")], ME)).toEqual([])
+  })
+})
+
+describe("a person's step the agent handed over is a pending notice too", () => {
+  const handOver = {
+    kind: "outside" as const,
+    prompt: "! First copy your one-time code: F543-4BB3",
+    links: ["https://github.com/login/device"],
+    codes: ["F543-4BB3"],
+    at: 3,
+  }
+  const shell = (extra: Partial<TerminalSession> = {}) => s({ kind: "shell", command: "gh", agentState: null, ...extra })
+
+  it("[TOM-AC-19] a session with a hand-over is listed as its own kind of notice", () => {
+    const needs = selectTerminalNeeds({ w1: [shell({ handOver })] }, [ws("w1")], "u1")
+    expect(needs.map((n) => [n.kind, n.session.terminalId])).toEqual([["handover", "t1"]])
+    expect(terminalNeedKey(needs[0])).toBe("t1:handover")
+  })
+
+  it("[TOM-AC-19] it leaves the list once the step is done, and never reaches a read-only member", () => {
+    expect(selectTerminalNeeds({ w1: [shell({ handOver: null })] }, [ws("w1")], "u1")).toEqual([])
+    expect(selectTerminalNeeds({ w1: [shell({ handOver })] }, [ws("w1", "read")], "u1")).toEqual([])
+  })
+
+})
+
+describe("a terminal notice is drawn as the same tool row permission requests use", () => {
+  const handOver = {
+    kind: "outside" as const,
+    prompt: "! First copy your one-time code: F543-4BB3",
+    links: ["https://github.com/login/device"],
+    codes: ["F543-4BB3"],
+    at: 3,
+  }
+  const base = { workspaceId: "w1", workspaceName: "Acme" }
+
+  it("[TOM-AC-19] a hand-over is a terminal tool row for its session, with the step, the link and the code in its result", () => {
+    const tool = terminalNeedToToolCall({ ...base, kind: "handover", session: s({ kind: "shell", agentState: null, handOver }) })
+    expect(tool).toMatchObject({ mcaId: "mca.teros.terminal", status: "completed", input: { terminalId: "t1", session: "Tests" } })
+    expect(tool.output).toContain("A person has to act here")
+    expect(tool.output).toContain("https://github.com/login/device")
+    expect(tool.output).toContain("F543-4BB3")
+    expect(tool.toolCallId).toBe("notice:t1:handover")
+  })
+
+  it("[TOM-AC-19] a control request says who asks and why, and how to allow it from the session", () => {
+    const request = { agent: { id: "agent_ada", name: "Ada" }, reason: "run the tests", at: 5 }
+    const tool = terminalNeedToToolCall({ ...base, kind: "request", session: s({ kind: "shell", agentState: null, wheelRequest: request }) })
+    expect(tool.toolName).toBe("terminal-request-control")
+    expect(tool.output).toContain("Ada asks to use Tests")
+    expect(tool.output).toContain("run the tests")
+    expect(tool.output).toContain('"Agent"')
+  })
+
+  it("[TOM-AC-19] a blocked coding agent lists its question and options, answered in the session", () => {
+    const tool = terminalNeedToToolCall(
+      { ...base, kind: "blocked", session: s() },
+      { question: "Do you want to proceed?", detail: "npm test", options: [{ key: "1", label: "Yes", selected: true }, { key: "2", label: "No", selected: false }] },
+    )
+    expect(tool.output).toContain("Do you want to proceed?")
+    expect(tool.output).toContain("npm test")
+    expect(tool.output).toContain("1. Yes")
+    expect(tool.output).toContain("A person has to act here")
   })
 })

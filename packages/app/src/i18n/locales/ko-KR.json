@@ -142,6 +142,8 @@
     "selfHostedNotice3": "얼리 알파: 기능이 바뀌고 다듬어지지 않은 부분이 있습니다",
     "selfHostedNotice4": "업데이트 전에 data 폴더와 Docker 볼륨을 백업하세요",
     "termsCheckboxSelfHosted": "Teros가 얼리 알파 단계임을 이해하고 <1>라이선스</1>에 동의합니다",
+    "helpLineSelfHosted": "로그인할 수 없나요? 이 Teros를 운영하는 사람에게 접근 복구를 요청하세요.",
+    "footerNoteSelfHosted": "Teros · 이 브라우저에서 세션은 30일 동안 유지됩니다",
     "sendResetCodeIn": "{{seconds}}초 후 새 코드를 요청할 수 있습니다",
     "resetSessionExpired": "재설정 세션이 만료되었습니다. 새 코드를 요청하여 계속하세요.",
     "backToForgot": "새 코드 요청",
@@ -230,6 +232,7 @@
     "makeLocal": "{{name}}에서만",
     "showAsWidget": "위젯으로 표시",
     "showAsRow": "행으로 표시",
+    "showIntegrated": "통합하여 표시",
     "openInNewTab": "새 탭에서 열기",
     "nothingPinned": "아직 고정된 항목이 없습니다",
     "dragHere": "탭을 여기로 끌어오세요",
@@ -247,15 +250,20 @@
     "administration": "관리",
     "monitoring": "모니터링",
     "latitudeSignals": "Latitude Signals",
-    "noAgents": "아직 에이전트가 없습니다"
+    "noAgents": "아직 에이전트가 없습니다",
+    "archivedProjects": "보관됨"
   },
   "accessGate": {
-    "privateBeta": "비공개 베타",
-    "description": "신규 사용자를 신중하게 온보딩하고 있습니다. 창업자가 계정을 검토하고 접근 권한을 부여하며 — 승인되면 이메일을 받게 됩니다.",
-    "noActionNeeded": "별도 조치가 필요하지 않습니다",
-    "reviewPersonally": "모든 계정을 직접 검토합니다",
-    "emailWhenIn": "승인되는 즉시 이메일을 받게 됩니다",
-    "signOut": "로그아웃"
+    "talkToSales": "영업팀과 상담하기",
+    "signOut": "로그아웃",
+    "selfHosted": {
+      "badge": "접근 대기 중",
+      "title": "계정이 접근 승인을 기다리고 있습니다",
+      "description": "이 Teros를 운영하는 사람이 새 계정에 접근 권한을 부여합니다.",
+      "whatNow": "다음 단계",
+      "adminGrants": "관리자가 사용자 화면에서 접근 권한을 부여합니다",
+      "reload": "접근 권한을 받으면 이 페이지를 새로고침하세요"
+    }
   },
   "errors": {
     "usageLimitReached": "잠시만요, 지금 좀 붐벼요",
@@ -348,6 +356,9 @@
     },
     "windowContentLoadFailed": "창 콘텐츠를 불러오는 데 오류가 발생했습니다",
     "retryLoad": "다시 시도",
+    "toolViewFailed": "이 앱의 자체 보기를 표시할 수 없습니다.",
+    "toolNotDisplayed": "{{tool}}을(를) 표시할 수 없습니다",
+    "messageNotDisplayed": "이 메시지를 표시할 수 없습니다",
     "mcas": {
       "loadFailed": "Agent App을 불러오는 데 실패했습니다",
       "updateFailed": "Agent App을 업데이트하는 데 실패했습니다"
@@ -595,6 +606,9 @@
     "sending": "전송 중...",
     "sendFailed": "전송 실패",
     "transcriptionFailed": "음성 변환 실패",
+    "transcriptionFailedReason": "음성 변환 실패: {{reason}}",
+    "transcriptionFailedUnknown": "알 수 없는 오류",
+    "noTranscriptionService": "이 서버에 음성 변환 서비스가 설정되어 있지 않습니다",
     "generatingTranscription": "음성 변환 중",
     "download": "다운로드",
     "retrySending": "다시 보내기",
@@ -692,7 +706,6 @@
     "myApps": "내 앱",
     "configureApp": "앱 설정",
     "archivedConversations": "보관됨",
-    "board": "보드",
     "catalog": "카탈로그",
     "conversations": "대화",
     "conversationsInactive": "비활성",
@@ -720,8 +733,6 @@
       "kpi": {
         "total": "전체",
         "active": "활성",
-        "nearLimit": "한도 임박",
-        "exhausted": "소진됨",
         "admins": "관리자"
       },
       "columns": {
@@ -729,8 +740,6 @@
         "email": "이메일",
         "role": "역할",
         "status": "상태",
-        "plan": "플랜",
-        "hours": "시간",
         "lastAccess": "마지막 접속",
         "apps": "앱",
         "convs": "대화",
@@ -739,9 +748,7 @@
       },
       "filters": {
         "status": "상태",
-        "role": "역할",
-        "plan": "플랜",
-        "usage": "한도"
+        "role": "역할"
       },
       "status": {
         "all": "전체",
@@ -755,17 +762,6 @@
         "admin": "관리자",
         "super": "슈퍼"
       },
-      "plan": {
-        "all": "모든 플랜"
-      },
-      "usage": {
-        "all": "전체",
-        "near": "한도 임박",
-        "exhausted": "소진됨",
-        "hasBoost": "부스트 있음",
-        "unmetered": "무제한",
-        "noSub": "구독 없음"
-      },
       "empty": {
         "noMatch": "필터와 일치하는 사용자가 없습니다",
         "none": "사용자가 없습니다",
@@ -777,16 +773,13 @@
         "enrichmentError": "전체 상세 정보를 불러오지 못했습니다.",
         "tabs": {
           "resumen": "요약",
-          "billing": "청구",
           "access": "접근"
         },
         "stats": {
           "apps": "앱",
           "conversations": "대화",
           "agents": "에이전트",
-          "workspaces": "워크스페이스",
-          "cost": "총 비용",
-          "tokens": "토큰"
+          "workspaces": "워크스페이스"
         },
         "activityTitle": "활동 · 최근 7일",
         "noActivity": "최근 활동 없음",
@@ -813,7 +806,7 @@
       "actions": {
         "sectionRole": "역할",
         "sectionStatus": "상태",
-        "sectionWaitlist": "대기자 명단",
+        "sectionWaitlist": "접근 대기 중",
         "sectionSession": "세션",
         "suspend": "정지",
         "restore": "접근 복원",
@@ -866,111 +859,6 @@
             "confirm": "가장 시작"
           }
         }
-      },
-      "billing": {
-        "title": "결제",
-        "edit": "편집",
-        "cancel": "취소",
-        "save": "저장",
-        "saving": "저장 중…",
-        "viewAudit": "감사 보기",
-        "exportCsv": "CSV 내보내기",
-        "plan": "요금제",
-        "hoursUsed": "사용 시간",
-        "price": "가격",
-        "status": "상태",
-        "free": "무료",
-        "period": "기간",
-        "team": "팀",
-        "notes": "메모",
-        "pctUsed": "{{pct}}% 사용",
-        "overage": "{{hours}}시간 초과",
-        "boost": "{{hours}}시간 부스트",
-        "limitReached": "한도 도달",
-        "noSubscription": "구독을 찾을 수 없습니다",
-        "createSubscription": "구독 생성",
-        "createFailed": "구독을 생성할 수 없습니다. 다시 시도하세요.",
-        "saveFailed": "변경 사항을 저장할 수 없습니다. 다시 시도하세요.",
-        "internalTier": "· 내부",
-        "customPrice": "맞춤 가격 (€)",
-        "permanentLimit": "영구 시간 한도",
-        "permanentLimitHint": "사용자별 영구 한도입니다. 임시 기간 부스트는 별도로 관리됩니다.",
-        "periodHours": {
-          "title": "기간 시간",
-          "temporaryTag": "임시",
-          "grantCta": "+ 추가 시간 부여",
-          "unmetered": "무제한 플랜 — 기간 부스트가 적용되지 않습니다.",
-          "baseLimit": "플랜 기본 한도",
-          "activeExtra": "활성 추가 시간",
-          "effectiveLimit": "유효 기간 한도",
-          "usage": "사용량",
-          "disclaimer": "현재 기간에만 적용 — 갱신 시 만료됩니다 ({{date}}). 영구 한도는 변경되지 않습니다.",
-          "noBoosts": "이번 기간에 활성 부스트가 없습니다.",
-          "grantedBy": "{{who}} 부여 · {{date}}",
-          "revoke": "취소",
-          "revokeTitle": "추가 시간을 취소할까요?",
-          "revokeConsequence": "기간 한도가 {{from}}에서 {{to}}시간으로 감소합니다.",
-          "revokeConfirm": "취소",
-          "revokeFailed": "부스트를 취소하지 못했습니다. 다시 시도하세요.",
-          "grantTitle": "추가 시간 부여",
-          "grantHoursLabel": "시간 ({{min}}–{{max}})",
-          "grantHoursPlaceholder": "예: 20",
-          "grantNoteLabel": "메모 (선택)",
-          "grantNotePlaceholder": "예: 출시 주간 임시 초과분",
-          "grantPreview": "기간 한도: {{from}} → {{to}} 시간",
-          "grantConfirm": "부여",
-          "grantFailed": "시간을 부여하지 못했습니다. 다시 시도하세요.",
-          "origin": {
-            "grant": "관리자 부여",
-            "purchase": "구매",
-            "request": "액세스 요청"
-          }
-        },
-        "usePlanDefault": "요금제 기본값 사용",
-        "priceNote": "가격 메모",
-        "priceNotePlaceholder": "예: 파트너 할인",
-        "subStatus": "구독 상태",
-        "subStatusName": {
-          "active": "활성",
-          "paused": "일시중지",
-          "cancelled": "취소됨",
-          "past_due": "연체"
-        },
-        "providerConfig": "Teros 제공자 구성",
-        "configDefaultOption": "기본값 — {{name}}",
-        "manageConfigs": "구성 관리",
-        "noTeam": "팀 없음 (개별 결제)",
-        "teamOption": "{{name}} ({{used}}/{{max}}석)",
-        "teamOverrideHint": "팀에 가입하면 이 사용자의 요금제와 시간이 공유 풀로 대체됩니다.",
-        "notesPlaceholder": "이 구독에 대한 내부 메모",
-        "error": {
-          "price": "가격은 0 이상의 숫자여야 합니다.",
-          "limit": "시간 한도는 0 이상의 정수여야 합니다.",
-          "team": "팀을 지정하기 전에 맞춤 가격과 한도를 지우세요 — 팀 풀이 이를 대체합니다."
-        },
-        "configTitle": "Teros 제공자 구성",
-        "close": "닫기",
-        "delete": "삭제",
-        "configDefault": "기본값",
-        "configEmpty": "아직 구성이 없습니다",
-        "configName": "새 구성 이름",
-        "configNamePlaceholder": "예: 보안 테넌트",
-        "configKey": "Fireworks API 키",
-        "configKeyPlaceholder": "fw_...",
-        "configCreate": "구성 생성",
-        "configCreateFailed": "구성을 생성할 수 없습니다.",
-        "configDeleteFailed": "구성을 삭제할 수 없습니다.",
-        "configDeleteTitle": "“{{name}}”을(를) 삭제할까요?",
-        "configDeleteBody": "이 제공자 구성이 제거됩니다. 이 구성에 지정된 사용자는 기본값으로 되돌아갑니다.",
-        "editTitle": "결제 편집",
-        "unsavedChanges": "저장되지 않은 변경사항",
-        "sections": {
-          "plan": "플랜 및 가격",
-          "limit": "시간 한도",
-          "routing": "라우팅 및 팀",
-          "status": "구독 상태",
-          "notes": "메모"
-        }
       }
     },
     "usersSub": "사용자 관리",
@@ -980,7 +868,6 @@
     "terminal": "터미널",
     "browser": "브라우저",
     "newTab": "새 탭",
-    "project": "프로젝트",
     "fileBrowser": "파일 브라우저",
     "chat": "채팅",
     "pendingApprovals": "대기 중인 승인",
@@ -1002,8 +889,7 @@
     "browserDesktopOnly": "브라우저는 데스크톱 앱 창입니다",
     "browserDesktopOnlyText": "브라우저 창은 Teros 데스크톱 앱에서만 사용할 수 있습니다. 데스크톱의 런처에서 열어 실제 브라우저로 웹을 탐색하세요.",
     "browserDesktopOnlyCta": "데스크톱 앱 받기",
-    "agents": "에이전트",
-    "projects": "프로젝트"
+    "agents": "에이전트"
   },
   "archivedConversations": {
     "searchPlaceholder": "보관된 대화 검색...",
@@ -1198,20 +1084,6 @@
       "off": "평가를 위한 공유를 중지했습니다",
       "error": "설정을 저장하지 못했습니다. 다시 시도해 주세요."
     },
-    "plan": {
-      "automateRunsPerDay": "하루 Automate 실행 {{runs}}회",
-      "automateRunsUnlimited": "Automate 실행 무제한",
-      "payment": {
-        "countryLabel": "청구 국가",
-        "taxIdLabel": "VAT / 세금 ID (선택)",
-        "taxIdPlaceholder": "ESB12345678",
-        "taxIdHint": "청구서에 표시되며 올바른 부가세를 적용하는 데 사용됩니다.",
-        "returnSuccess": "카드가 저장되었습니다.",
-        "returnFailed": "카드 설정이 완료되지 않았습니다. 다시 시도해 주세요."
-      },
-      "linkOnFile": "Link · {{email}}",
-      "sepaOnFile": "SEPA ···· {{last4}}"
-    },
     "dangerZone": {
       "section": "위험 구역",
       "signOutSub": "이 기기에서 Teros를 로그아웃합니다. 언제든 다시 로그인할 수 있습니다."
@@ -1340,6 +1212,7 @@
     "burnCompleted": "완료",
     "burnRemaining": "남음",
     "burnBlocked": "차단",
+    "depWaitsOn": "대기 중",
     "burnNoData": "데이터 없음",
     "burnToday": "오늘",
     "burnProjection": "예측",
@@ -1383,6 +1256,72 @@
     "input": {
       "typed": "입력 아티팩트 · {{id}}",
       "untyped": "입력 데이터(유형 없음)"
+    },
+    "kanbanHint": "카드를 다른 열로 끌어 상태를 변경하세요. 카드는 트리의 순서를 따릅니다.",
+    "openCount": "{{count}}개 진행 중",
+    "openCount_other": "{{count}}개 진행 중",
+    "newTaskCaps": "작업",
+    "moreActions": "추가 작업",
+    "projectSettings": "프로젝트 설정",
+    "copyProjectId": "프로젝트 ID 복사",
+    "projectIdCopied": "프로젝트 ID가 복사되었습니다",
+    "deleteProject": "프로젝트 삭제",
+    "confirmDeleteProject": "확인: 프로젝트 삭제",
+    "projectDeleted": "프로젝트가 삭제되었습니다",
+    "addTask": "작업 추가",
+    "moveRefused": "작업을 {{from}}에서 {{to}}(으)로 옮길 수 없습니다. {{from}}에서 옮길 수 있는 상태: {{allowed}}.",
+    "depWouldUnblock": "차단이 해제됩니다",
+    "depWouldRemainBlocked": "계속 차단됩니다",
+    "mission": {
+      "activity": "활동",
+      "activityEmpty": "아직 활동이 없습니다. 프로젝트의 작업이 움직이면 여기에 표시됩니다.",
+      "activityError": "활동을 불러올 수 없습니다.",
+      "eventCount": "이벤트 {{count}}개",
+      "eventCount_other": "이벤트 {{count}}개",
+      "today": "오늘",
+      "yesterday": "어제",
+      "daysAgo": "{{date}} ({{count}}일 전)",
+      "daysAgo_other": "{{date}} ({{count}}일 전)",
+      "system": "시스템",
+      "metaTasks": "작업 {{count}}개",
+      "metaTasks_other": "작업 {{count}}개",
+      "metaTeam": "팀원 {{count}}명",
+      "metaTeam_other": "팀원 {{count}}명",
+      "metaDone": "{{percent}}% 완료",
+      "doneToday": "오늘 완료",
+      "doneTodaySub": "처리량",
+      "running": "실행 중",
+      "runningEmpty": "실행 중인 작업이 없습니다.",
+      "blocked": "차단됨",
+      "blockedEmpty": "차단된 작업이 없습니다.",
+      "team": "팀",
+      "teamEmpty": "아직 이 프로젝트에 작업이 있는 사람이 없습니다.",
+      "roleAgent": "에이전트",
+      "rolePerson": "사람",
+      "working": "작업 중",
+      "idle": "대기",
+      "planningCount": "계획 중인 작업 {{count}}개",
+      "planningCount_other": "계획 중인 작업 {{count}}개",
+      "doneCount": "완료된 작업 {{count}}개",
+      "doneCount_other": "완료된 작업 {{count}}개",
+      "verb": {
+        "created": "이 작업을 만들었습니다",
+        "started": "이 작업을 시작했습니다",
+        "completed": "이 작업을 완료했습니다",
+        "moved": "이동했습니다",
+        "status_changed": "상태를 변경했습니다",
+        "blocked": "이 작업을 차단했습니다",
+        "cancelled": "이 작업을 취소했습니다",
+        "assigned": "다음에게 할당했습니다",
+        "unassigned": "할당을 해제했습니다",
+        "progress_note": "노트를 추가했습니다",
+        "updated": "이 작업을 업데이트했습니다",
+        "archived": "이 작업을 보관했습니다",
+        "unarchived": "이 작업을 복원했습니다",
+        "deleted": "이 작업을 삭제했습니다",
+        "dependency_added": "종속성을 추가했습니다",
+        "dependency_removed": "종속성을 제거했습니다"
+      }
     }
   },
   "agent": {
@@ -1521,7 +1460,12 @@
       "rolePlaceholder": "예: 개인 비서",
       "introPlaceholder": "에이전트가 사용할 간략한 소개...",
       "responseStylePlaceholder": "예: 친근한, 공식적인, 간결한"
-    }
+    },
+    "runnerTitle": "Claude Code 러너",
+    "runnerHint": "이 에이전트의 작업을 직접 처리하는 대신 워크스페이스 터미널의 Claude Code 세션에서 실행합니다.",
+    "runnerClaudeCode": "Claude Code로 작업 처리",
+    "runnerClaudeCodeDesc": "자체 LLM 모델이 없습니다: 이 에이전트에 할당된 모든 작업은 워크스페이스 터미널의 Claude Code 세션에서 처리됩니다.",
+    "runnerActiveWarning": "러너가 켜져 있는 동안 이 에이전트의 모델은 사용되지 않습니다. 작업에는 Terminal 기능과 워크스페이스에 로그인된 Claude Code가 필요합니다."
   },
   "apps": {
     "searchPlaceholder": "검색...",
@@ -1532,6 +1476,7 @@
     "categoryProductivity": "생산성",
     "categoryGoogleSuite": "Google Suite",
     "categoryMicrosoftSuite": "Microsoft 제품군",
+    "categoryAtlassianSuite": "Atlassian 제품군",
     "categoryCommunication": "커뮤니케이션",
     "categoryIntegration": "통합",
     "categoryAi": "인공지능",
@@ -1823,7 +1768,6 @@
     "connectProvider": "AI 제공자 연결",
     "connectProviderDescription": "에이전트가 생각할 수 있도록 최소 하나의 제공자를 선택하세요.",
     "terosRecommended": "추천",
-    "terosCardInfo": "Teros 요금제에 포함됨. 데이터를 저장하거나 학습에 사용하지 않습니다(Zero Data Retention). 사용 시 요금제의 에이전트 시간을 소비하며, 외부 제공자는 본인의 API 키를 사용합니다.",
     "connected": "연결됨",
     "connectedWithModels": "● 연결됨 • {{count}}개 모델",
     "connectedWithModels_other": "● 연결됨 • {{count}}개 모델",
@@ -1888,7 +1832,7 @@
     "addProvider": {
       "title": "프로바이더 추가",
       "callbackPlaceholder": "https://console.anthropic.com/oauth/code/callback?code=…",
-      "urlPlaceholder": "https://tower.romerolabs.dev",
+      "urlPlaceholder": "https://llm.example.com/v1",
       "autoDiscoverPlaceholder": "/v1/models에서 자동 검색",
       "apiKeyPlaceholder": "sk-...",
       "clientIdPlaceholder": "CF-Access-Client-Id",
@@ -1898,7 +1842,7 @@
     "selectProviderType": "제공자 유형 선택",
     "displayName": "표시 이름",
     "displayNamePlaceholderUrl": "내 Ollama 서버",
-    "displayNamePlaceholderDefault": "내 Anthropic 계정",
+    "displayNamePlaceholderDefault": "내 제공업체",
     "noConfigNeeded": "구성 필요 없음",
     "noConfigNeededDescription": "Teros 호스팅 모델은 Cloudflare Workers AI에서 실행됩니다. 자격 증명은 서버 측에서 관리됩니다 — 제공자 추가를 클릭하여 활성화하세요.",
     "noConfigNeededModels": "사용 가능한 모델: Kimi K2.5 · Kimi K2.6 (262K 컨텍스트, 도구, 비전)",
@@ -1986,6 +1930,7 @@
     "categoryProductivity": "생산성",
     "categoryGoogleSuite": "Google Suite",
     "categoryMicrosoftSuite": "Microsoft 제품군",
+    "categoryAtlassianSuite": "Atlassian 제품군",
     "categoryCommunication": "커뮤니케이션",
     "categoryIntegration": "통합",
     "categoryAi": "인공지능",
@@ -2091,15 +2036,8 @@
     "webOnly": "라이브 뷰는 웹에서만 사용할 수 있습니다"
   },
   "project": {
-    "contextPlaceholder": "관련 대화에 주입될 프로젝트 컨텍스트 추가...",
-    "fallbackTitle": "프로젝트",
-    "boardButton": "보드 열기",
-    "total": "전체",
-    "done": "완료",
-    "inProgress": "진행 중",
-    "blocked": "차단됨",
-    "activeTasks": "활성 작업",
-    "contextTitle": "컨텍스트"
+    "agentOpenTasks": "진행 중인 작업 {{count}}개",
+    "agentOpenTasks_other": "진행 중인 작업 {{count}}개"
   },
   "terminal": {
     "title": "터미널",
@@ -2128,7 +2066,8 @@
     "status": {
       "active": "활성",
       "error": "오류",
-      "disabled": "비활성"
+      "disabled": "비활성",
+      "unverified": "응답 없음"
     }
   },
   "workspace": {
@@ -2257,9 +2196,18 @@
     "contextPlaceholder": "이 앱에 대한 컨텍스트 추가..."
   },
   "mca": {
+    "setup": {
+      "section": "설정",
+      "enabledLocked": "설정이 끝날 때까지 꺼져 있습니다. {{reason}} 이 앱의 행에서 설정을 저장하면 자동으로 켜집니다.",
+      "enabledLockedOff": "설정이 끝날 때까지 꺼져 있습니다. {{reason}} 이 앱의 행에서 설정을 저장한 뒤 여기서 켤 수 있습니다."
+    },
+    "login": {
+      "lead": "사람들이 이 Teros에 로그인하는 방법입니다. 각 방법은 작동하면 로그인 페이지에 버튼이 표시됩니다."
+    },
     "status": {
       "tabManagement": "제어",
       "tabStatus": "상태",
+      "tabLogin": "로그인",
       "summary": {
         "operational": "정상",
         "failed": "실패",
@@ -2311,6 +2259,7 @@
       "categories": {
         "google": "Google Suite",
         "microsoft": "Microsoft 제품군",
+        "atlassian": "Atlassian 제품군",
         "productivity": "생산성",
         "development": "개발",
         "ai": "인공지능",
@@ -3430,16 +3379,6 @@
           "running": "Automate 사용 중",
           "completed": "Automate 사용함",
           "failed": "Automate를 사용하지 못함"
-        },
-        "getQuota": {
-          "pending": "일일 Automate 예산 확인",
-          "running": "일일 Automate 예산 확인 중",
-          "completed": "일일 예산 확인됨: {{used}} / {{limit}}회",
-          "failed": "일일 Automate 예산을 확인하지 못했습니다",
-          "pendingGeneric": "일일 Automate 예산 확인",
-          "runningGeneric": "일일 Automate 예산 확인 중",
-          "completedGeneric": "일일 Automate 예산 확인됨",
-          "failedGeneric": "일일 Automate 예산을 확인하지 못했습니다"
         }
       }
     },
@@ -3552,13 +3491,7 @@
       "sessions": "세션",
       "tokens": "토큰",
       "cost": "비용",
-      "agentActive": "에이전트 활성",
-      "costInfo": {
-        "title": "비용 계산 방식"
-      }
-    },
-    "quotaBurn": {
-      "title": "할당량 소모"
+      "agentActive": "에이전트 활성"
     },
     "cacheSavings": {
       "title": "캐시 및 절감"
@@ -3599,12 +3532,6 @@
     "loadError": "할 일을 불러오지 못했습니다.",
     "retry": "다시 시도",
     "loading": "불러오는 중…",
-    "view": {
-      "label": "보기",
-      "tree": "트리",
-      "day": "날짜별"
-    },
-    "summary": "작업 {{tasks}}개 · 열림 {{open}}개",
     "search": {
       "placeholder": "트리 검색",
       "clear": "검색 지우기"
@@ -3666,9 +3593,11 @@
       "working_pending": "보류",
       "working_done": "완료",
       "blocked_working": "막힘 해제",
+      "blocked_review": "막힘 해제",
       "blocked_planning": "재정의",
       "review_done": "수락",
       "review_working": "반려",
+      "review_blocked": "막기",
       "done_working": "다시 열기",
       "planning_cancelled": "취소",
       "pending_cancelled": "취소",
@@ -3687,9 +3616,11 @@
       "working_pending": "보류",
       "working_done": "완료",
       "blocked_working": "막힘 해제",
+      "blocked_review": "막힘 해제",
       "blocked_planning": "계획으로 돌아가기",
       "review_done": "수락",
       "review_working": "반려",
+      "review_blocked": "막기",
       "done_working": "다시 열기",
       "planning_cancelled": "작업 취소",
       "pending_cancelled": "작업 취소",
@@ -3709,7 +3640,8 @@
       "group": "그룹",
       "archive": "{{title}} 보관",
       "unarchive": "{{title}} 보관 해제",
-      "archivedBadge": "보관됨"
+      "archivedBadge": "보관됨",
+      "project": "프로젝트"
     },
     "focus": {
       "exit": "집중 종료",
@@ -3722,7 +3654,9 @@
       "inGroup": "{{title}}에 새 작업…",
       "newGroup": "새 그룹",
       "menuTask": "새 작업",
-      "menuGroup": "새 그룹"
+      "menuGroup": "새 그룹",
+      "newProject": "새 프로젝트",
+      "menuProject": "새 프로젝트"
     },
     "empty": {
       "treeTitle": "트리가 비어 있습니다",
@@ -3803,7 +3737,8 @@
       "noReason": "사유 없음",
       "replyPlaceholder": "답변",
       "reply": "답변하고 계속",
-      "footer": "답변하면 진행 중으로 돌아갑니다"
+      "footer": "답변하면 진행 중으로 돌아갑니다",
+      "footerReview": "답변하면 검토 중으로 돌아갑니다"
     },
     "sendBack": {
       "region": "되돌려 보내기",
@@ -3918,7 +3853,8 @@
       "exitFocus": "집중 종료",
       "writeDescription": "설명 작성",
       "archive": "보관",
-      "unarchive": "보관 해제"
+      "unarchive": "보관 해제",
+      "toProject": "프로젝트로 변환"
     },
     "delete": {
       "title": "“{{title}}”을(를) 삭제할까요?",
@@ -3956,6 +3892,7 @@
     },
     "dep": {
       "waitsOn": "대기 중:",
+      "blocked": "해결되지 않은 의존성으로 차단됨",
       "blockedBy": "차단 항목",
       "blocks": "차단하는 항목",
       "add": "의존성 추가",
@@ -4009,6 +3946,14 @@
         "missing": "브랜치 삭제됨",
         "choose": "{{name}}이(가) 추가로 가져오는 작업"
       },
+      "unplanned": {
+        "label": "계획일 없음:",
+        "off": "건너뜀",
+        "on": "함께 가져옴",
+        "offItem": "계획일이 없는 작업은 건너뛰기",
+        "onItem": "계획일이 없는 작업도 가져오기",
+        "choose": "{{name}}이(가) 계획일이 없는 작업을 처리하는 방식"
+      },
       "close": "닫기",
       "config": "자동 재생 설정",
       "pausedGlobal": "일시정지 · 전역",
@@ -4025,6 +3970,7 @@
     },
     "conversation": {
       "open": "대화",
+      "review": "리뷰",
       "chip": "대화",
       "start": "시작"
     },
@@ -4077,10 +4023,7 @@
       "title": "보기",
       "hideFinished": "완료된 항목 숨기기",
       "showArchived": "보관된 항목 표시",
-      "archiveFinished": "완료된 항목 보관",
-      "autoArchive": "완료된 항목 자동 보관",
-      "autoOff": "끔",
-      "autoDays": "{{count}}일 후"
+      "archiveFinished": "완료된 항목 보관"
     },
     "finished": {
       "title": "완료됨 ({{count}})",
@@ -4270,8 +4213,8 @@
       "instructionsTemplateRequired": "지시사항 템플릿이 필요합니다",
       "messageRequired": "메시지가 필요합니다",
       "templateInvalid": "지원되지 않는 템플릿 문법: {{error}}",
-      "cronQuotaWarning": "이 일정은 하루 약 {{runs}}회 실행되지만, 플랜은 모든 자동화를 합쳐 하루 {{limit}}회의 Automate 실행만 허용합니다. 한도를 넘는 실행은 건너뛰어집니다. 간격을 늘리거나 플랜을 업그레이드하세요.",
-      "channelHint": "메시지가 이 대화에 전달되고 해당 에이전트를 깨웁니다."
+      "channelHint": "메시지가 이 대화에 전달되고 해당 에이전트를 깨웁니다.",
+      "state": "상태"
     },
     "webhook": {
       "section": "웹훅",
@@ -4304,32 +4247,7 @@
       "none": "아직 실행이 없습니다.",
       "ok": "성공",
       "failed": "실패",
-      "skipped": "건너뜀",
-      "skippedQuota": "건너뜀: 플랜의 일일 Automate 예산을 모두 사용했습니다",
-      "skippedBilling": "건너뜀: 에이전트 시간 또는 결제 문제로 차단됨"
-    },
-    "quota": {
-      "usage": "오늘 {{used}} / {{limit}}회 실행 · {{plan}} 플랜 · {{time}}에 초기화",
-      "exhausted": "{{plan}} 플랜의 오늘 실행 {{limit}}회를 모두 사용했습니다 · {{time}}에 재개",
-      "busiest": "“{{name}}”이(가) 오늘 {{count}}회 실행됨",
-      "review": "검토",
-      "upgrade": "플랜 업그레이드"
-    }
-  },
-  "billing": {
-    "automateQuota": {
-      "title": "“{{name}}”이(가) 건너뛰어졌습니다: 오늘의 Automate 실행 횟수를 모두 사용했습니다",
-      "titleGeneric": "오늘의 Automate 실행 횟수를 모두 사용했습니다",
-      "body": "{{plan}} 플랜은 모든 자동화를 합쳐 하루 {{limit}}회의 Automate 실행을 허용합니다. 예산은 {{time}}에 초기화됩니다.",
-      "bodyGeneric": "오늘의 Automate 실행 횟수를 모두 사용했습니다. 예산은 {{time}}에 초기화됩니다.",
-      "busiest": "“{{name}}”이(가) 오늘 {{count}}회 실행되었습니다.",
-      "ctaUpgrade": "플랜 업그레이드",
-      "openAutomate": "Automate 열기",
-      "bannerTitle": "{{plan}} 플랜의 오늘 Automate 실행 {{limit}}회를 모두 사용했습니다",
-      "bannerDetail": "{{time}}에 예산이 초기화될 때까지 실행이 건너뛰어집니다. 자동화 간격을 늘리거나 일시 중지하거나 플랜을 업그레이드하세요.",
-      "bannerDetailBusiest": "“{{name}}”이(가) 오늘 {{count}}회 실행되었습니다. {{time}}까지 실행이 건너뛰어집니다: 간격을 늘리거나 일시 중지하거나 플랜을 업그레이드하세요.",
-      "toastTitle": "오늘의 Automate 실행 {{limit}}회({{plan}})를 모두 사용했습니다",
-      "toastBody": "“{{name}}”이(가) 건너뛰어졌습니다. 일일 초기화 후 재개되며, 플랜을 업그레이드할 수도 있습니다."
+      "skipped": "건너뜀"
     }
   },
   "permissions": {
@@ -4406,8 +4324,74 @@
     "saved": "저장됨",
     "dirty": "저장되지 않은 변경",
     "default": "기본",
-    "assigned": "Billing에서 사용자별 할당",
     "noConfigs": "Teros 프로바이더 설정 없음",
     "loadError": "Teros 프로바이더 설정을 불러올 수 없음"
+  },
+  "flowEditor": {
+    "taskTarget": {
+      "state": "작업 상태",
+      "stateHint": "작업이 생성되는 상태입니다. 기본값은 계획입니다."
+    },
+    "taskEvents": {
+      "group": "작업",
+      "task_created": "작업 생성됨",
+      "task_started": "작업 시작됨",
+      "task_completed": "작업 완료됨",
+      "task_blocked": "작업 차단됨",
+      "task_state_changed": "작업 상태 변경됨",
+      "task_assigned": "작업 할당됨"
+    }
+  },
+  "tasks": {
+    "workspace": "워크스페이스",
+    "back": "뒤로",
+    "crumbs": "범위",
+    "view": {
+      "forYou": "나에게",
+      "today": "오늘",
+      "projects": "프로젝트",
+      "tree": "트리",
+      "summary": "요약",
+      "board": "보드"
+    },
+    "forYou": {
+      "asking": "나에게 묻는 중",
+      "review": "검토 대기",
+      "mine": "내 작업",
+      "nothing": "없음"
+    },
+    "today": {
+      "teamNow": "지금 팀",
+      "free": "한가함"
+    },
+    "projects": {
+      "new": "새 프로젝트",
+      "namePlaceholder": "프로젝트 이름",
+      "create": "만들기",
+      "none": "아직 프로젝트가 없습니다.",
+      "archived": "보관됨 · {{count}}",
+      "done": "{{percent}}% 완료",
+      "blocked_one": "{{count}}개 차단됨",
+      "blocked_other": "{{count}}개 차단됨"
+    },
+    "tree": {
+      "open": "열기",
+      "openLabel": "{{title}} 열기"
+    },
+    "summary": {
+      "name": "프로젝트 이름",
+      "description": "설명",
+      "descriptionEmpty": "설명 추가",
+      "context": "에이전트용 컨텍스트",
+      "contextEmpty": "프로젝트 대화가 받을 컨텍스트를 추가하세요",
+      "editHint": "편집"
+    },
+    "panel": {
+      "back": "{{view}}(으)로 돌아가기",
+      "noProject": "프로젝트 없음",
+      "pin": "탭으로 고정",
+      "close": "닫기"
+    },
+    "complete": "{{title}} 완료"
   }
 }

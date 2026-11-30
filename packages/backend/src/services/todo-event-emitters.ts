@@ -48,6 +48,10 @@ export interface TodoNodeLike {
   /** TODORV — who reviews the task when it enters `review`. */
   reviewer?: { kind: 'agent' | 'user'; id: string } | null;
   channelId?: string | null;
+  /** task | group | project (absent = task). */
+  kind?: string;
+  /** Whether the node is archived (task_updated with the `archived` field). */
+  archived?: boolean;
 }
 
 /** Callback that publishes an event on the MCA event bus (set at bootstrap). */
@@ -61,6 +65,28 @@ let busDispatch: TodoBusDispatchFn | null = null;
 /** Wire the bus publisher (called once at bootstrap; null disables bus publishing). */
 export function setTodoBusDispatch(fn: TodoBusDispatchFn | null): void {
   busDispatch = fn;
+}
+
+/**
+ * Callback that records an event and raises the day's statistics
+ * (TodoEventRecorder.record — set at bootstrap).
+ * @spec UTT-REQ-14
+ */
+export type TodoEventRecordFn = (
+  workspaceId: string,
+  eventType: TodoEventType,
+  payload: TodoEventPayload,
+) => Promise<void>;
+
+/** Module-level recorder — injected from server-bootstrap, like the bus publisher. */
+let recordEvent: TodoEventRecordFn | null = null;
+
+/**
+ * Wire the event recorder (called once at bootstrap; null disables recording).
+ * @spec UTT-REQ-14
+ */
+export function setTodoEventRecorder(fn: TodoEventRecordFn | null): void {
+  recordEvent = fn;
 }
 
 /**
@@ -102,6 +128,17 @@ function emit(
         });
     } catch (err) {
       console.error(`[todo-event-emitters] bus dispatch threw for ${topic}:`, err);
+    }
+  }
+
+  // 3. The event record and the day's statistics (UTT-REQ-14).
+  if (recordEvent) {
+    try {
+      recordEvent(workspaceId, eventType, payload).then(() => undefined, (err: unknown) => {
+        console.error(`[todo-event-emitters] recording failed for ${topic}:`, err);
+      });
+    } catch (err) {
+      console.error(`[todo-event-emitters] recording threw for ${topic}:`, err);
     }
   }
 }
@@ -153,8 +190,8 @@ export function emitTaskCreated(
 }
 
 /**
- * todo.task_started — a task entered `working` (autoplay start, start-node,
- * or a manual set-state). Call once per start, with the post-transition node.
+ * todo.task_started — a task entered `working` (autoplay start, or a
+ * set-state). Call once per start, with the post-transition node.
  */
 export function emitTaskStarted(
   svc: TodoSubscriptionService,
@@ -389,6 +426,9 @@ export function emitTaskUpdated(
     parentId: node.parentId,
     state: node.state ?? undefined,
     ...(fields ? { fields } : {}),
+    // The archive flag travels with the change that set it (UTT-REQ-14: the
+    // record tells an archive from a restore).
+    ...(fields?.includes('archived') ? { archived: node.archived === true } : {}),
     ...assigneeFields(node),
     ...actor,
   });
@@ -435,6 +475,8 @@ export function emitTaskDeleted(
     text: node.text,
     parentId: node.parentId,
     state: node.state ?? undefined,
+    // The node is gone when the event is handled: its kind travels with it.
+    kind: node.kind ?? 'task',
     descendantCount,
     ...actor,
   });

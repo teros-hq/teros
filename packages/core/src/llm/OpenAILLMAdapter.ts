@@ -29,6 +29,12 @@ import { isContextLengthExceeded } from "./context-length-error"
 import { ImagePipeline, type ProcessedImage } from "./ImagePipeline"
 import { populateRateLimitContext } from "./rate-limit-context"
 import { uncachedInputTokens } from "./usage-normalize"
+import {
+  buildOpenAIChatParams,
+  recoverChatParams,
+  recordParamRepair,
+  type OpenAIChatCapabilities,
+} from "./openai-model-capabilities"
 
 export interface OpenAIConfig {
   apiKey: string
@@ -39,6 +45,12 @@ export interface OpenAIConfig {
   baseUrl?: string
   /** Organization ID (optional) */
   organization?: string
+  /**
+   * Per-model transport overrides. Optional: core ships a measured default
+   * matrix (openai-model-capabilities.ts) and the backend - which owns the
+   * model catalog - may override any flag when the catalog knows better.
+   */
+  capabilities?: Partial<OpenAIChatCapabilities>
 }
 
 /**
@@ -54,6 +66,7 @@ export class OpenAILLMAdapter implements ILLMClient {
   private logger = createLogger("OpenAILLM")
   private imagePipeline = new ImagePipeline()
   private documentExtractor = new DocumentExtractor()
+  private capabilities?: Partial<OpenAIChatCapabilities>
 
   constructor(config: OpenAIConfig) {
     if (!config.model) {
@@ -66,6 +79,7 @@ export class OpenAILLMAdapter implements ILLMClient {
     })
     this.defaultModel = config.model
     this.defaultMaxTokens = config.defaultMaxTokens || 8192
+    this.capabilities = config.capabilities
   }
 
   /**
@@ -91,27 +105,50 @@ export class OpenAILLMAdapter implements ILLMClient {
       },
     }))
 
-    log.info("OpenAILLM", "Calling OpenAI API", {
-      model: model || this.defaultModel,
-      messageCount: openaiMessages.length,
-      toolCount: openaiTools?.length || 0,
-      maxTokens: maxTokens || this.defaultMaxTokens,
-      temperature: temperature ?? 0.7,
+    const maxTokensValue = maxTokens || this.defaultMaxTokens
+    const modelName = model || this.defaultModel
+
+    // Parameters come from the per-model capability table, NOT from a name
+    // prefix. `startsWith("o")` used to be the whole rule, and it was wrong for
+    // every GPT-5.4+ / 5.6 / 6 model: a hard 400 on the user's first message for
+    // 12 of the 14 active catalog models. The measured matrix and the rationale
+    // for each flag live in openai-model-capabilities.ts.
+    const plan = buildOpenAIChatParams({
+      model: modelName,
+      temperature,
+      maxTokens: maxTokensValue,
+      hasTools: (openaiTools?.length ?? 0) > 0,
+      capabilities: this.capabilities,
     })
 
+    log.info("OpenAILLM", "Calling OpenAI API", {
+      model: modelName,
+      messageCount: openaiMessages.length,
+      toolCount: openaiTools?.length || 0,
+      maxTokens: maxTokensValue,
+      // Log what is actually sent, not what we wished we sent: an omitted
+      // temperature means "model default" (1), not 0.7.
+      temperature: plan.params.temperature ?? "default",
+      reasoningEffort: plan.params.reasoning_effort ?? "omitted",
+    })
+
+    for (const warning of plan.warnings) {
+      log.warn("OpenAILLM", warning, { model: modelName })
+    }
+
     try {
-      // Determine max tokens parameter
-      // O-series models use max_completion_tokens, others use max_tokens
-      const maxTokensValue = maxTokens || this.defaultMaxTokens
-      const modelName = model || this.defaultModel
+      if (plan.fatalError) {
+        // A clear, actionable error beats a cryptic provider 400. Responses-only
+        // models and the astra / 6.1-sol tools Catch-22 land here.
+        throw new LLMError(
+          "This model cannot be used for this request. Please pick a different model.",
+          plan.fatalError,
+          { model: modelName, toolCount: openaiTools?.length || 0 },
+        )
+      }
 
-      // Check if model uses max_completion_tokens (O-series)
-      const isOSeries = modelName.startsWith("o")
-
-      // Create streaming request with dynamic parameter
       const createParams: any = {
         model: modelName,
-        temperature: temperature ?? 0.7,
         messages: openaiMessages,
         tools: openaiTools?.length ? openaiTools : undefined,
         stream: true,
@@ -120,19 +157,10 @@ export class OpenAILLMAdapter implements ILLMClient {
         // cache for direct-OpenAI (BYOK). Same class as the OpenAI-compatible
         // fix (63e1f031); this adapter had the identical gap.
         stream_options: { include_usage: true },
+        ...plan.params,
       }
 
-      // Add the appropriate token parameter
-      if (isOSeries) {
-        createParams.max_completion_tokens = maxTokensValue
-      } else {
-        createParams.max_tokens = maxTokensValue
-      }
-
-      // Create streaming request
-      const stream = (await this.client.chat.completions.create(createParams, {
-        signal,
-      })) as unknown as AsyncIterable<any>
+      const stream = (await this.createChatStream(createParams, signal, modelName)) as unknown as AsyncIterable<any>
 
       let hasToolCalls = false
       const toolCalls: Map<number, { id: string; name: string; arguments: string }> = new Map()
@@ -256,7 +284,7 @@ export class OpenAILLMAdapter implements ILLMClient {
       // comment in OpenAICompatibleLLMAdapter for why both fields are logged.
       log.debug("OpenAILLM", "Response complete", {
         stopReason,
-        maxTokensSent: maxTokensValue,
+        maxTokensSent: createParams.max_completion_tokens,
         rawFinishReason: finishReason,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
@@ -282,6 +310,14 @@ export class OpenAILLMAdapter implements ILLMClient {
         }
       }
 
+      // Errors we raised ourselves (fatal capability mismatch) already carry a
+      // precise, actionable technical message. Re-wrapping them as a generic
+      // "cannot connect" error would throw that diagnosis away.
+      if (error instanceof LLMError) {
+        log.agentError("OpenAILLM", error)
+        throw error
+      }
+
       // Create structured error
       const llmError = this.createLLMError(error, {
         model: model || this.defaultModel,
@@ -293,6 +329,53 @@ export class OpenAILLMAdapter implements ILLMClient {
 
       // Throw the structured error
       throw llmError
+    }
+  }
+
+  /**
+   * Open the chat completions stream, repairing ONE unsupported parameter if the
+   * provider rejects it.
+   *
+   * The capability table above is measured, but a hardcoded table is precisely
+   * what rotted last time (`startsWith("o")`). So when the API answers 400 with a
+   * message we recognise, we fix the single offending parameter from the
+   * provider's own words and retry once. A 400 happens inside `create()`, before
+   * any chunk is emitted, so the retry cannot duplicate streamed text.
+   *
+   * Anything we do not recognise is rethrown untouched: masking an unknown
+   * upstream error would be worse than the crash we are fixing.
+   */
+  private async createChatStream(params: any, signal?: AbortSignal, model?: string) {
+    try {
+      return await this.client.chat.completions.create(params, { signal })
+    } catch (error: any) {
+      const status = error?.status ?? error?.response?.status
+      const message: string = error?.message || ""
+      if (status !== 400) throw error
+
+      const recovery = recoverChatParams(params, message)
+      if (!recovery) throw error
+
+      // NOT silent, on purpose. An adapter that self-heals without telling anyone
+      // hides exactly the drift this fix exists to surface: a model whose real
+      // behaviour no longer matches the capability table is repaired on every
+      // request and, if nobody logs it, the table never gets corrected and we pay
+      // a wasted round-trip forever. So: warn with the concrete before/after, and
+      // bump an aggregate counter that can be alerted on.
+      if (model) recordParamRepair(model, recovery.signature)
+      log.warn("OpenAILLM", `Repaired unsupported parameter, retrying once: ${recovery.diagnosis}`, {
+        model,
+        signature: recovery.signature,
+        parameter: recovery.parameter,
+        before: recovery.before ?? "(absent)",
+        after: recovery.after ?? "(absent)",
+        note: "recurring repairs for one model mean its capability table entry is wrong",
+      })
+
+      const sent: any = { ...recovery.params }
+      // `max_completion_tokens` must survive the repair, and never travel with
+      // the retired `max_tokens` name of the same value.
+      return await this.client.chat.completions.create(sent, { signal })
     }
   }
 
@@ -339,14 +422,8 @@ export class OpenAILLMAdapter implements ILLMClient {
         (p): p is FilePart => p.type === "file" && p.mime?.startsWith("image/") && role === "user",
       )
       let processedImages: Map<string, ProcessedImage> = new Map()
-      if (imageParts.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
-        try {
-          processedImages = await this.imagePipeline.processImages(imageParts, "openai")
-        } catch (error: any) {
-          log.error("OpenAILLM", "Failed to process images for message", undefined, {
-            reason: error.message,
-          })
-        }
+      if (imageParts.length > 0) {
+        processedImages = (await this.imagePipeline.prepareImages(this.defaultModel, imageParts, "openai", "user message")).images
       }
 
       // Extract text + embedded images from non-image documents (PPTX/DOCX/XLSX/ODT/PDF/RTF/plain text)
@@ -374,10 +451,7 @@ export class OpenAILLMAdapter implements ILLMClient {
               if (processed) documentEmbeddedImages.push(processed)
             }
           } else if (flat.length > 0) {
-            log.warn(
-              "OpenAILLM",
-              `Model ${this.defaultModel} not vision-capable — skipping ${flat.length} embedded image(s) from document(s)`,
-            )
+            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images')
           }
         } catch (error: any) {
           log.error("OpenAILLM", "Failed to extract documents for message", undefined, {
@@ -457,17 +531,8 @@ export class OpenAILLMAdapter implements ILLMClient {
 
       // Process tool result images through the pipeline
       let processedToolResultImages: Map<string, ProcessedImage> = new Map()
-      if (toolResultImageParts.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
-        try {
-          processedToolResultImages = await this.imagePipeline.processImages(
-            toolResultImageParts,
-            "openai",
-          )
-        } catch (error: any) {
-          log.error("OpenAILLM", "Failed to process tool result images", undefined, {
-            reason: error.message,
-          })
-        }
+      if (toolResultImageParts.length > 0) {
+        processedToolResultImages = (await this.imagePipeline.prepareImages(this.defaultModel, toolResultImageParts, "openai", "tool result")).images
       }
 
       // Add the main message

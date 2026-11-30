@@ -4,6 +4,7 @@
  * Handles: get_app_auth_status, configure_app_credentials, disconnect_app_auth
  */
 
+import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from '../../auth/credential-owner';
 import type { AppAuthInfo } from '@teros/core';
 import type { WebSocket } from 'ws';
 import type { AppAuthCommandsDeps } from './types';
@@ -54,8 +55,14 @@ export function createAppAuthCommands(deps: AppAuthCommandsDeps) {
         }
         console.log(`[handleGetAppAuthStatus] Found MCA: ${mca.name}`);
 
-        // Get auth status
-        const authStatus = await mcaOAuth.getAuthStatus(userId, appId, mca);
+        // A private app of another member does not exist for the caller (MUW-REQ-13).
+        if (!mcaService.isAppVisibleTo(app, userId)) {
+          sendError(ws, 'ACCESS_DENIED', `You don't have access to app ${appId}`);
+          return;
+        }
+
+        // Get auth status — that of the installer's credentials (MUW-REQ-29)
+        const authStatus = await mcaOAuth.getAuthStatus(credentialUserOf(app) ?? '', appId, mca);
         console.log(`[handleGetAppAuthStatus] Auth status for ${appId}: ${authStatus.status}`);
 
         sendMessage(ws, {
@@ -103,13 +110,20 @@ export function createAppAuthCommands(deps: AppAuthCommandsDeps) {
           return;
         }
 
+        // MUW-REQ-29: only the installer changes the credentials, stored under them.
+        const mca = await mcaService.getMcaFromCatalog(app.mcaId);
+        if (!canChangeCredentials(app, userId)) {
+          sendError(ws, 'ACCESS_DENIED', NOT_INSTALLER_MESSAGE);
+          return;
+        }
+        const credentialUser = credentialUserOf(app) as string;
+
         // Save credentials
-        await mcaOAuth.saveApiKeyCredentials(userId, appId, app.mcaId, credentials);
+        await mcaOAuth.saveApiKeyCredentials(credentialUser, appId, app.mcaId, credentials);
 
         // Get updated auth status
-        const mca = await mcaService.getMcaFromCatalog(app.mcaId);
         const authStatus = mca
-          ? await mcaOAuth.getAuthStatus(userId, appId, mca)
+          ? await mcaOAuth.getAuthStatus(credentialUser, appId, mca)
           : { status: 'ready' as const, authType: 'apikey' as const };
 
         sendMessage(ws, {
@@ -147,18 +161,26 @@ export function createAppAuthCommands(deps: AppAuthCommandsDeps) {
       }
 
       try {
+        // MUW-REQ-29: only the installer disconnects the app's credentials.
+        const app = await mcaService.getApp(appId);
+        if (!app) {
+          sendError(ws, 'APP_NOT_FOUND', `App ${appId} not found`);
+          return;
+        }
+        const mca = await mcaService.getMcaFromCatalog(app.mcaId);
+        if (!canChangeCredentials(app, userId)) {
+          sendError(ws, 'ACCESS_DENIED', NOT_INSTALLER_MESSAGE);
+          return;
+        }
+        const credentialUser = credentialUserOf(app) as string;
+
         // Disconnect
-        await mcaOAuth.disconnect(userId, appId);
+        await mcaOAuth.disconnect(credentialUser, appId);
 
         // Get updated auth status
-        const app = await mcaService.getApp(appId);
         let authStatus: AppAuthInfo = { status: 'needs_user_auth', authType: 'none' };
-
-        if (app) {
-          const mca = await mcaService.getMcaFromCatalog(app.mcaId);
-          if (mca) {
-            authStatus = await mcaOAuth.getAuthStatus(userId, appId, mca);
-          }
+        if (mca) {
+          authStatus = await mcaOAuth.getAuthStatus(credentialUser, appId, mca);
         }
 
         sendMessage(ws, {

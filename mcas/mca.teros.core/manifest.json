@@ -25,8 +25,7 @@
     "ui": false,
     "permissions": false,
     "auth": {
-      "type": "api-key",
-      "systemSecrets": ["ADMIN_API_URL", "ADMIN_API_KEY"]
+      "type": "none"
     },
     "agent": false
   },

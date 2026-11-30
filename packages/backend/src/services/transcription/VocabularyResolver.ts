@@ -182,18 +182,19 @@ export class VocabularyResolver {
   }
 
   /**
-   * Get active project names from a specific workspace.
+   * Get the names of the projects of a specific workspace that are not
+   * archived: the project nodes of its Tasks tree (UTT-REQ-1).
    */
   private async getProjectNamesForWorkspace(workspaceId?: string): Promise<string[]> {
     if (!workspaceId) return []
     const projects = await this.db
-      .collection("projects")
+      .collection("todo_nodes")
       .find(
-        { workspaceId, status: "active" },
-        { projection: { name: 1 } },
+        { workspaceId, kind: "project", archived: { $ne: true } },
+        { projection: { text: 1 } },
       )
       .toArray()
-    return projects.map((p) => p.name).filter((n): n is string => typeof n === "string" && n.length > 0)
+    return projects.map((p) => p.text).filter((n): n is string => typeof n === "string" && n.length > 0)
   }
 
   /**

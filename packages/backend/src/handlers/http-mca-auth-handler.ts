@@ -17,6 +17,7 @@
  * requests are rejected with 401 — there is no anonymous fallback.
  */
 
+import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from "../auth/credential-owner"
 import type { IncomingMessage, ServerResponse } from "http"
 import { config } from '../config';
 import { renderOAuthResultPage, scriptJson } from '../lib/oauth-result-page';
@@ -118,11 +119,18 @@ export class HttpMcaAuthHandler {
       // because the external SDK requires it. Prefer that value over the generic
       // backend callback path.
       const mca = await this.mcaService.getMcaFromCatalog(app.mcaId)
+      // MUW-REQ-29: only the member who installed the app connects it, and the
+      // credentials are stored under them.
+      if (!canChangeCredentials(app, userId)) {
+        this.sendError(res, 403, NOT_INSTALLER_MESSAGE)
+        return
+      }
+      const credentialUser = credentialUserOf(app) as string
       const manifestRedirectUri = (mca?.auth as { oauth?: { redirectUri?: string } } | undefined)?.oauth?.redirectUri
       const redirectUri = manifestRedirectUri || this.getOAuthCallbackUri(req)
 
       // Generate OAuth URL
-      const { url } = await this.mcaOAuth.generateAuthUrl(appId, userId, app.mcaId, redirectUri)
+      const { url } = await this.mcaOAuth.generateAuthUrl(appId, credentialUser, app.mcaId, redirectUri)
 
       // If the client prefers JSON (fetch-based flow), return the URL as JSON
       // so the frontend can open it without ever putting the token in the URL.
@@ -279,8 +287,15 @@ export class HttpMcaAuthHandler {
         return
       }
 
+      // MUW-REQ-29: only the member who installed the app disconnects it.
+      const mca = await this.mcaService.getMcaFromCatalog(app.mcaId)
+      if (!canChangeCredentials(app, userId)) {
+        this.sendJsonError(res, 403, NOT_INSTALLER_MESSAGE)
+        return
+      }
+
       // Disconnect
-      await this.mcaOAuth.disconnect(userId, appId)
+      await this.mcaOAuth.disconnect(credentialUserOf(app) as string, appId)
 
       // Send success
       res.writeHead(200, { "Content-Type": "application/json" })

@@ -23,6 +23,7 @@ import type { Db, Document, Filter } from 'mongodb';
 import type { DeletionReason } from '../models/deletion-log';
 import { getDeletionLogService } from './deletion-log-service';
 import { deleteAgentAvatarObjects } from './platform-objects';
+import { handOverInstanceProviders } from './instance-providers';
 
 interface Step {
   collection: string;
@@ -78,11 +79,9 @@ export class DeletionService {
       await this.run({ reason: 'agent_delete', actor, trigger, metadata: { agentId } }, [
         { collection: 'agent_app_access', filter: { agentId } },
         { collection: 'agent_skill_access', filter: { agentId } },
-        { collection: 'agent_project_relationships', filter: { agentId } },
         { collection: 'subscriptions_agent', filter: { agentId } },
         // A starter's lifetime is bounded by its target's (TER-650/G7)
         { collection: 'automate_starters', filter: { 'action.agentId': agentId } },
-        { collection: 'tasks', filter: { assignedAgentId: agentId }, unset: 'assignedAgentId' },
         { collection: 'agents', filter: { agentId } },
       ]),
     );
@@ -92,33 +91,12 @@ export class DeletionService {
     return report;
   }
 
-  /** A project, its board and everything on it. */
-  async deleteProject(projectId: string, actor: string, trigger = 'project.delete'): Promise<CascadeReport> {
-    const project = await this.db.collection('projects').findOne({ projectId });
-    const boardIds = (
-      await this.db.collection('boards').find({ $or: [{ projectId }, ...(project?.boardId ? [{ boardId: project.boardId }] : [])] }, { projection: { boardId: 1 } }).toArray()
-    ).map((b) => b.boardId as string);
-
-    const boardSteps: Step[] =
-      boardIds.length > 0
-        ? [
-            { collection: 'tasks', filter: { boardId: { $in: boardIds } } },
-            { collection: 'board_events', filter: { boardId: { $in: boardIds } } },
-            { collection: 'board_daily_stats', filter: { boardId: { $in: boardIds } } },
-            { collection: 'board_subscriptions', filter: { boardId: { $in: boardIds } } },
-            { collection: 'boards', filter: { boardId: { $in: boardIds } } },
-          ]
-        : [];
-
-    return this.run({ reason: 'project_delete', actor, trigger, metadata: { projectId, boardIds } }, [
-      ...boardSteps,
-      { collection: 'agent_project_relationships', filter: { projectId } },
-      { collection: 'automate_starters', filter: { 'action.projectId': projectId } },
-      { collection: 'projects', filter: { projectId } },
-    ]);
-  }
-
-  /** A workspace and everything in it: agents, projects, channels, apps, members. */
+  /**
+   * A workspace and everything in it: agents, channels, apps, members.
+   * The old board collections (`projects`, `boards`, `tasks`,
+   * `agent_project_relationships`) are not touched: after the unified task tree
+   * nothing reads or writes them (UTT-REQ-1).
+   */
   async deleteWorkspace(workspaceId: string, actor: string, trigger = 'workspace.delete'): Promise<CascadeReport> {
     const report: CascadeReport = {};
     const ids = async (col: string, field: string) =>
@@ -128,9 +106,6 @@ export class DeletionService {
 
     for (const agentId of await ids('agents', 'agentId')) {
       merge(report, await this.deleteAgent(agentId, actor, trigger));
-    }
-    for (const projectId of await ids('projects', 'projectId')) {
-      merge(report, await this.deleteProject(projectId, actor, trigger));
     }
     for (const channelId of await ids('channels', 'channelId')) {
       merge(report, await this.deleteChannel(channelId, actor, trigger));
@@ -186,6 +161,7 @@ export class DeletionService {
       if (ws.type !== 'private' && others > 0) blocked.push(ws.workspaceId as string);
     }
     if (blocked.length > 0) throw new AccountDeletionBlockedError(blocked);
+    await handOverInstanceProviders(this.db, userId);
 
     const report: CascadeReport = {};
     for (const ws of owned) {
@@ -288,7 +264,6 @@ export class DeletionService {
       { collection: 'automate_starters', filter: { 'action.channelId': channelId } },
       // Legacy placeholder rows (MOD-2)
       { collection: 'agent_configs', filter: { channelId } },
-      { collection: 'tasks', filter: { channelId }, unset: 'channelId' },
       { collection: 'api_tokens', filter: { channelId }, unset: 'channelId' },
       { collection: 'channels', filter: { channelId } },
     ];

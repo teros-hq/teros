@@ -28,10 +28,12 @@ import { useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Pressable, View, type ViewStyle } from "react-native"
 import {
+  isAvailableInEdition,
   SYSTEM_CAPABILITIES,
   type SystemCapabilityDef,
   type SystemCapabilityGroup,
 } from "@teros/shared"
+import { useEdition } from "../config/edition"
 import { getTerosClient } from "../services/terosClientSingleton"
 import { useTilingStore } from "../store/tilingStore"
 import { useColors } from "./mca/primitives/useColors"
@@ -40,7 +42,8 @@ import { Badge, LGroup, LRow, Ph, SectionLabel, Switch, T, Tile } from "./ui/ds"
 /** Window each capability opens, when it has a dedicated surface. */
 const CAPABILITY_WINDOWS: Record<string, { type: string; props?: Record<string, unknown> }> = {
   tasks: { type: "todo" },
-  boards: { type: "board" },
+  // TASKW-REQ-12: boards are a view of the Tasks window.
+  boards: { type: "todo" },
   automate: { type: "automate" },
   workflows: { type: "flowList" },
 }
@@ -105,6 +108,7 @@ export function SystemCapabilitiesSection({
   const c = useColors()
   const { openWindow } = useTilingStore()
   const client = getTerosClient()
+  const edition = useEdition()
 
   const [ambientOpen, setAmbientOpen] = useState(false)
   const [toggling, setToggling] = useState<string | null>(null)
@@ -122,10 +126,10 @@ export function SystemCapabilitiesSection({
       power: [],
     }
     for (const cap of Object.values(SYSTEM_CAPABILITIES)) {
-      byGroup[cap.group].push(cap)
+      if (isAvailableInEdition(cap.edition, edition)) byGroup[cap.group].push(cap)
     }
     return byGroup
-  }, [])
+  }, [edition])
 
   /** Flip one capability for the target agent via agent.update (PUT lists). */
   const toggleCapability = async (cap: SystemCapabilityDef, next: boolean) => {
@@ -230,9 +234,7 @@ export function SystemCapabilitiesSection({
       <SectionLabel
         label={t("caps.sectionTitle", { defaultValue: "System capabilities" })}
         count={
-          Object.keys(SYSTEM_CAPABILITIES).length -
-          groups.ambient.length +
-          groups.ambient.length // all of them; ambient counted in the collapsed line
+          groups.toggleable.length + groups.power.length + groups.ambient.length
         }
       />
 

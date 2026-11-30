@@ -10,6 +10,7 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { uploadDir } from '../lib/static-paths';
+import { assertCanCreateChannel } from './channel-authz';
 import type { ActiveConnection, QueryHandlerContext } from './mca-connection-manager.types';
 import { assertSafePath } from './volume-service';
 
@@ -23,7 +24,7 @@ import { assertSafePath } from './volume-service';
  *
  * A missing scope is treated as 'personal' (defense in depth, NFR-3).
  * The caller channel id comes from the MCA tool params (`callerChannelId`, the
- * race-free path also used by board-manager/delegate-task) with the connection
+ * race-free path also used by board-manager) with the connection
  * context as a fallback for stdio MCAs.
  */
 async function resolveCallerScope(
@@ -65,6 +66,10 @@ async function assertCallerCanReadChannel(
 
 /**
  * Handle conversation/channel query actions.
+ * `create_channel` creates a normal conversation in the calling conversation's
+ * workspace, never a child of it, and wakes nobody.
+ * @spec APO-REQ-3
+ * @spec APO-REQ-4
  * @returns result data to send back to the MCA
  */
 export async function handleConversationAction(
@@ -257,73 +262,42 @@ case 'get_channel_summary': {
 }
 
 case 'create_channel': {
+  // create-conversation (APO-REQ-4): a new, normal conversation of the given
+  // agent in the workspace of the conversation that calls — listed like any
+  // other, never the child of the caller (APO-REQ-3: no originChannelId, no
+  // subscription of the caller to it). No message is sent and nobody is woken;
+  // the agent gives it work with send_message.
+  // Workspace is sovereign (ENGINEERING-PRINCIPLES.md): the workspace is the
+  // calling conversation's, which the MCA reads from its execution context
+  // (`callerChannelId`), never from the model's arguments.
   const agentId = params.agentId as string;
   const name = params.name as string | undefined;
-  const parentChannelId = params.parentChannelId as string | undefined;
-
-  console.log(`[McaConnectionManager] create_channel: parentChannelId=${parentChannelId}, name=${name}, agentId=${agentId}`);
+  const callerChannelId = params.callerChannelId as string | undefined;
 
   if (!agentId) {
     throw new Error('[McaConnectionManager.create_channel] agentId is required');
   }
-
-  if (!parentChannelId) {
+  if (!callerChannelId) {
     throw new Error(
-      `[McaConnectionManager.create_channel] parentChannelId is required. ` +
-      `Sub-channels must always specify their parent channel to inherit workspaceId.`
+      '[McaConnectionManager.create_channel] callerChannelId is required: a conversation is created in the workspace of the conversation that calls.',
     );
   }
-
-  // Workspace is sovereign — resolve workspaceId from the parent channel (ENGINEERING-PRINCIPLES.md)
-  // We always read from the parent channel directly rather than relying on connection!.currentWorkspaceId,
-  // which is not set for HTTP-based MCAs (context is per-call, not per-connection).
-  const parentChannel = await ctx.channelManager!.getChannel(parentChannelId);
-  if (!parentChannel) {
-    throw new Error(
-      `[McaConnectionManager.create_channel] parentChannelId "${parentChannelId}" not found. Cannot inherit workspaceId.`
-    );
+  const callerChannel = await ctx.channelManager!.getChannel(callerChannelId);
+  if (!callerChannel) {
+    throw new Error(`[McaConnectionManager.create_channel] calling conversation "${callerChannelId}" not found.`);
   }
-  if (!parentChannel.workspaceId) {
-    throw new Error(
-      `[McaConnectionManager.create_channel] parentChannel "${parentChannelId}" has no workspaceId. Cannot inherit workspaceId.`
-    );
+  if (!callerChannel.workspaceId) {
+    throw new Error(`[McaConnectionManager.create_channel] calling conversation "${callerChannelId}" has no workspace.`);
   }
-
-  const newChannel = await ctx.channelManager!.createChannel(
-    userId,
-    agentId,
-    name ? { name } : undefined,
-    {
-      workspaceId: parentChannel.workspaceId,
-      originChannelId: parentChannelId,
-    },
-  );
-
-  // When delegate-task creates a sub-channel, atomically register 2 subscriptions
-  // in subscriptions_channel so the parent channel receives channel events:
-  //   1. channel:*            → notify  (any event from the sub-channel)
-  //   2. channel:turn_end     → wake    (sub-agent finished, parent must react)
-  // Permission notification to the parent now uses the dual-broadcast WS path in
-  // permission-manager.ts:broadcastToChannelAndObservers (TER-338). The old
-  // 'channel:permission_request' wake rule has been removed — nobody dispatched
-  // that topic in the codebase (verified with grep), so the subscription was
-  // dead weight.
-  if (parentChannelId && ctx.mcaEventSubscriptionService) {
-    await ctx.mcaEventSubscriptionService.createChannelSubscriptionsBatch([
-      {
-        topic: 'channel:*',
-        channelId: parentChannelId,
-        rules: [{ channelId: newChannel.channelId }],
-        mode: 'notify',
-      },
-      {
-        topic: 'channel:turn_end',
-        channelId: parentChannelId,
-        rules: [{ channelId: newChannel.channelId }],
-        mode: 'wake',
-      },
-    ]);
+  if (!(await ctx.channelManager!.canAccessChannel(callerChannelId, userId, effectiveAgentId))) {
+    throw new Error('Access denied');
   }
+  // The caller must be a member of the workspace and allowed to use the agent in it (SEC-2).
+  await assertCanCreateChannel(ctx.db, ctx.workspaceService ?? null, userId, callerChannel.workspaceId, agentId);
+
+  const newChannel = await ctx.channelManager!.createChannel(userId, agentId, name ? { name } : undefined, {
+    workspaceId: callerChannel.workspaceId,
+  });
 
   data = {
     channelId: newChannel.channelId,

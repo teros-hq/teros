@@ -72,6 +72,7 @@ const task = (nodeId: string, text: string, extra: Partial<DayTask> = {}): DayTa
   text,
   state: "pending",
   blockedReason: null,
+  blockedFrom: null,
   progress: null,
   reportedProgress: null,
   plannedFor: "2026-10-31",
@@ -105,7 +106,7 @@ beforeEach(() => {
 })
 
 const mount = () =>
-  renderWithTamagui(<DayView appId={APP} workspaceId={WS} phone={false} narrow={false} onError={() => {}} />)
+  renderWithTamagui(<DayView appId={APP} workspaceId={WS} phone={false} narrow={false} onError={() => {}} onOpenTask={() => {}} />)
 
 /** The plan-header ⋮ button ("View options" a11y label) and the menu's
  *  "Completed at the bottom" row. The Modal portals to document.body, so

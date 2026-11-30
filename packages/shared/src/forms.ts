@@ -239,3 +239,9 @@ export function validateFormValues(spec: FormSpec, rawValues: unknown): FormVali
 
   return { ok: errors.length === 0, values, errors };
 }
+
+const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isEmailAddress(value: string): boolean {
+  return EMAIL_ADDRESS.test(value);
+}

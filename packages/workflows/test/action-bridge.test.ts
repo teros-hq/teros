@@ -84,9 +84,9 @@ class InMemoryBoardControl implements BoardControl {
   movedTasks: Array<{ taskId: string; targetSlug: string }> = [];
   progressNotes: Array<{ taskId: string; text: string }> = [];
 
-  async moveTaskBySlug(taskId: string, columnSlug: string): Promise<{ taskId: string; status: string } | null> {
-    this.movedTasks.push({ taskId, targetSlug: columnSlug });
-    return { taskId, status: columnSlug };
+  async setTaskState(taskId: string, state: 'working' | 'blocked', _reason: string): Promise<{ taskId: string; status: string } | null> {
+    this.movedTasks.push({ taskId, targetSlug: state });
+    return { taskId, status: state };
   }
 
   async addProgressNote(taskId: string, text: string): Promise<void> {
@@ -109,7 +109,7 @@ class InMemoryBoardControl implements BoardControl {
 }
 
 function setupEngineAndBridge(flow: Flow, options?: {
-  rejectionStrategy?: 'in_progress' | 'blocked';
+  rejectionStrategy?: 'working' | 'blocked';
   boardControl?: BoardControl | null;
 }) {
   const store = new InMemoryWorkflowStore();
@@ -490,8 +490,8 @@ describe('ActionBridge — validation failure and retry', () => {
     expect(failResult.validationErrors).toBeDefined();
     expect(failResult.validationErrors!.length).toBeGreaterThan(0);
 
-    // Task should be moved back to in_progress
-    expect(boardControl.wasMovedTo(taskId, 'in_progress')).toBe(true);
+    // Task should be sent back to working
+    expect(boardControl.wasMovedTo(taskId, 'working')).toBe(true);
 
     // Execution should still be paused (not failed)
     const statusAfterFail = await engine.getExecutionStatus(execId);
@@ -596,8 +596,8 @@ describe('ActionBridge — validation failure and retry', () => {
     expect(failResult.validationErrors).toBeDefined();
     expect(failResult.validationErrors!.length).toBeGreaterThan(0);
 
-    // Task should be moved back to in_progress
-    expect(boardControl.wasMovedTo(taskId, 'in_progress')).toBe(true);
+    // Task should be sent back to working
+    expect(boardControl.wasMovedTo(taskId, 'working')).toBe(true);
 
     // Execution should still be paused (not failed)
     const statusAfterFail = await engine.getExecutionStatus(execId);
@@ -629,7 +629,7 @@ describe('ActionBridge — validation failure and retry', () => {
 // ============================================================================
 
 describe('ActionBridge — status guard (defense-in-depth)', () => {
-  it('ignores onTaskCompleted when status is in_progress (not completed)', async () => {
+  it('ignores onTaskCompleted when status is working (not completed)', async () => {
     const outGate = makeSignalGate('g_out');
     const actionIn = makeSignalGate('g_action_in');
     const actionOut = makeSignalGate('g_action_out');
@@ -661,11 +661,11 @@ describe('ActionBridge — status guard (defense-in-depth)', () => {
     const execId = startResult.execution.executionId;
     const taskId = startResult.pendingTaskIds[0];
 
-    // Simulate a premature call with status='in_progress' (the bug scenario:
-    // start-task moved the task to in_progress, something triggered advance)
+    // Simulate a premature call with status='working' (the bug scenario:
+    // the task was started, something triggered advance)
     const result = await actionBridge.onTaskCompleted({
       taskId,
-      status: 'in_progress',
+      status: 'working',
       workflowExecutionId: execId,
       workflowNodeId: 'n_action',
       outputData: 'some output',
@@ -731,5 +731,67 @@ describe('ActionBridge — status guard (defense-in-depth)', () => {
     // Execution should be completed
     const status = await engine.getExecutionStatus(execId);
     expect(status.execution.status).toBe('completed');
+  });
+});
+
+// ============================================================================
+// TESTS: the action node creates its task as a node of the Tasks tree (UTTX)
+// ============================================================================
+
+describe('Action node — task creation parameters (UTTX-REQ-2)', () => {
+  function flowWithTarget(data: Record<string, unknown> | undefined): Flow {
+    const { flow } = makeSimpleFlow();
+    flow.nodes.find((n) => n.nodeId === 'n_action')!.data = data;
+    return flow;
+  }
+
+  it('passes the target column of the node to the bridge, as a string or as { columnId }', async () => {
+    for (const [data, expected] of [
+      [{ targetColumn: 'todo' }, 'todo'],
+      [{ targetColumn: { columnId: 'pending', name: 'Pending' } }, 'pending'],
+      [undefined, undefined],
+    ] as Array<[Record<string, unknown> | undefined, string | undefined]>) {
+      const flow = flowWithTarget(data);
+      const { engine, boardBridge } = setupEngineAndBridge(flow);
+      const started = await engine.startExecution(flow.flowId, 'manual', 'x');
+      const params = boardBridge.getTaskParams(started.pendingTaskIds[0])!;
+      expect(params.targetColumn).toBe(expected);
+    }
+  });
+
+  it('creates the task with the workflow linkage and no priority (the tree has none)', async () => {
+    const flow = flowWithTarget(undefined);
+    const { engine, boardBridge } = setupEngineAndBridge(flow);
+    const started = await engine.startExecution(flow.flowId, 'manual', 'x');
+    const taskId = started.pendingTaskIds[0];
+    const params = boardBridge.getTaskParams(taskId)!;
+    expect(params).not.toHaveProperty('priority');
+    expect(params.projectId).toBe('proj_test');
+    expect(params.workflowExecutionId).toBe(started.execution.executionId);
+    expect(params.workflowNodeId).toBe('n_action');
+    expect((await boardBridge.getTask(taskId))!.status).toBe('planning');
+  });
+
+  it('a rejected output sends the task back with the reason of the rejection', async () => {
+    const { flow } = makeSimpleFlow();
+    const calls: Array<{ taskId: string; state: string; reason: string }> = [];
+    const boardControl: BoardControl = {
+      async setTaskState(taskId, state, reason) {
+        calls.push({ taskId, state, reason });
+        return { taskId, status: state };
+      },
+    };
+    const { actionBridge } = setupEngineAndBridge(flow, { boardControl, rejectionStrategy: 'blocked' });
+    // An execution that does not exist makes the engine throw: the bridge rejects the task.
+    const result = await actionBridge.onTaskCompleted({
+      taskId: 'task_x',
+      status: 'done',
+      workflowExecutionId: 'exec_missing',
+      workflowNodeId: 'n_action',
+    });
+    expect(result.rejected).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].state).toBe('blocked');
+    expect(calls[0].reason).toContain('Workflow output rejected');
   });
 });

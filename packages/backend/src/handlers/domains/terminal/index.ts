@@ -67,23 +67,25 @@
 
 import {
   type AccessAction,
-  isSpace,
   type Principal,
-  type Space,
   type TerminalDriver,
   type TerminalWatcher,
+  type WsHandler,
   type WsHandlerContext,
 } from "@teros/shared"
 import { type LaunchOptions, appendLaunchArgs, parseLaunchOptions } from "../../../services/terminal/launch-options"
+import { redactKeys, secretsOf } from "../../../services/terminal/redact-keys"
 import { execSync } from "child_process"
 import { randomBytes } from "crypto"
 import type { Db } from "mongodb"
 import { canAccessWorkspace, canWriteWorkspace } from "../../../auth/workspace-access"
 import { COLLECTIONS, collection } from "../../../db"
 import type { McaManager } from "../../../services/mca-manager"
+import { appContainerPrefix } from "../../../services/install-scope"
 import type { McaService } from "../../../services/mca-service"
 import type { ProviderService } from "../../../services/provider-service"
 import type {
+  HandOver,
   PtyManager,
   ReadResult,
   SessionInfo,
@@ -93,33 +95,25 @@ import type {
   WakeResult,
 } from "../../../services/pty-manager"
 import type { PubSubService } from "../../../services/pubsub-service"
-import { agentProviderEnv } from "../../../services/terminal/agent-provider-key"
+import { agentSessionEnv } from "../../../services/terminal/agent-provider-key"
 import { detectBlocked, detectMenu } from "../../../services/terminal/agent-heuristics"
 import {
-  AGENT_LAUNCH_LINES,
-  AGENT_TITLES,
-  claudeApproveKeyScript,
-  claudeSessionPrepScript,
-  claudeHooksSetupScript,
-  claudeOnboardingScript,
-  claudeResumeLine,
-  isPreset,
   resumeHistoryScript,
   resumePlan,
   resumeWindowCommand,
-  type TerminalPreset,
   wakeCwdOf,
-} from "../../../services/terminal/agent-hooks"
+} from "../../../services/terminal/resume"
 import { isWaitUntil, makeWaitCheck, type WaitOutcome } from "../../../services/terminal/agent-wait"
 import { CrewIdentities } from "../../../services/terminal/crew-identity"
 import { LeaseError } from "../../../services/terminal/driver-lease"
 import { TerminalSleepStore } from "../../../services/terminal/sleep-store"
 import type { TerminalStreamServer } from "../../../services/terminal/stream-server"
-import { hostPersonOf, spaceOfSession, type TermHost } from "../../../services/terminal/term-host"
+import type { TermHost } from "../../../services/terminal/term-host"
 import {
   checkTerminalAccess,
   mayReachSession,
   mayUseHostPty as mayUseHostPtyFor,
+  sessionRefusal,
   terminalPrincipal,
 } from "../../../services/terminal/terminal-access"
 import type { WsRouter } from "../../../ws-framework/WsRouter"
@@ -129,6 +123,14 @@ const MAX_TERMINAL_ID = 128
 
 /** terminal.wait: longest single wait (the MCA's tool call must answer within 120 s). */
 const MAX_STATE_WAIT_MS = 100_000
+
+interface ClosedSession {
+  terminalId: string
+  title: string
+  openedBy: "person" | "agent"
+  agentControl: false
+  closed: true
+}
 
 export interface TerminalDomainDeps {
   pubSubService: PubSubService
@@ -174,20 +176,25 @@ function isBridgeCall(ctx: WsHandlerContext): boolean {
   return ctx.actor !== undefined || ctx.sessionId.startsWith("mca:")
 }
 
+function handOverOf(value: unknown, bridge: boolean): Omit<HandOver, "at"> | null {
+  if (!bridge) throw new HandlerError("INVALID_HAND_OVER", "only an agent reports a person's step")
+  if (value === null) return null
+  const v = value as Partial<HandOver> | undefined
+  if (!v || (v.kind !== "outside" && v.kind !== "secret") || typeof v.prompt !== "string")
+    throw new HandlerError("INVALID_HAND_OVER", "handOver needs kind (outside | secret) and prompt")
+  const strings = (list: unknown, max: number) =>
+    (Array.isArray(list) ? list : []).filter((x): x is string => typeof x === "string").slice(0, 5).map((x) => x.slice(0, max))
+  return {
+    kind: v.kind,
+    prompt: v.prompt.slice(0, 500),
+    links: strings(v.links, 2000).filter((l) => /^https:\/\//.test(l)),
+    codes: strings(v.codes, 40),
+  }
+}
+
 /** Identity recorded as the typist / creator for a bridge call. */
 function agentId(ctx: WsHandlerContext): string {
   return `agent:${ctx.sessionId.startsWith("mca:") ? ctx.sessionId.slice(4) : "domain"}`
-}
-
-function requestedSpace(value: unknown, bridge: boolean): Space {
-  if (value === undefined || value === null) return bridge ? "shared" : "personal"
-  if (!isSpace(value)) throw new HandlerError("INVALID_SPACE", 'space must be "personal" or "shared"')
-  if (bridge && value === "personal")
-    throw new HandlerError(
-      "INVALID_SPACE",
-      "A terminal an agent opens is always shared: a personal terminal belongs to a person",
-    )
-  return value
 }
 
 /** A driver's identity, to tell a change of hands from a refresh. */
@@ -218,7 +225,7 @@ async function ensureContainerRunning(
 
   // Find the container by appId suffix
   const suffix = appId.replace("app_", "").slice(-8)
-  const pattern = `mca-teros-bash-${suffix}`
+  const pattern = `${appContainerPrefix()}mca-teros-bash-${suffix}`
   try {
     const result = exec(`docker ps --filter "name=${pattern}" --format "{{.Names}}"`).trim()
     if (result) return result
@@ -228,8 +235,14 @@ async function ensureContainerRunning(
   throw new Error(`Container ${pattern} not found after warmup`)
 }
 
-export function register(router: WsRouter, deps: TerminalDomainDeps): void {
+export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
   const { pubSubService, ptyManager, mcaService, mcaManager, db } = deps
+  const router = {
+    register: (action: string, handler: WsHandler) =>
+      baseRouter.register(action, async (ctx: WsHandlerContext, data: unknown) =>
+        withoutKeys(ctx, await handler(ctx, data)),
+      ),
+  }
   const stream = deps.stream ?? null
   // MCA containers may run on a remote execution host (TWO-HOST-SEPARATION-PLAN
   // phase 3): TERMINAL_DOCKER_HOST points the docker CLI there. Scoped env,
@@ -273,14 +286,12 @@ export function register(router: WsRouter, deps: TerminalDomainDeps): void {
       return
     }
     const session = ptyManager.describe(terminalId)
-    if (reason === "watchable" || reason === "control" || reason === "exit")
-      revokeOutput(terminalId, workspaceId, session)
+    if (reason === "control" || reason === "exit") revokeOutput(terminalId, workspaceId, session)
     if (workspaceId) announce(terminalId, workspaceId, reason, session)
     if (reason === "exit") stream?.notifyExit(terminalId, 0)
     else stream?.notifyState(terminalId, session)
   })
 
-  const privateOpeners = new Map<string, string>()
   const outputSubscribers = new Map<string, Map<string, Principal>>()
 
   async function subscribeOutput(ctx: WsHandlerContext, terminalId: string): Promise<void> {
@@ -319,12 +330,8 @@ export function register(router: WsRouter, deps: TerminalDomainDeps): void {
     )
   }
 
-  function personalOwnerOf(session: SessionInfo | null): string | null {
-    return session ? hostPersonOf(session) : null
-  }
-
-  function sessionsTopic(workspaceId: string, opener?: string | null): string {
-    return opener ? `terminals:${workspaceId}:${opener}` : `terminals:${workspaceId}`
+  function sessionsTopic(workspaceId: string): string {
+    return `terminals:${workspaceId}`
   }
 
   function announce(
@@ -341,20 +348,7 @@ export function register(router: WsRouter, deps: TerminalDomainDeps): void {
         reason: why,
         session: shown ? describe(shown) : null,
       })
-    const owner = personalOwnerOf(session)
-    const opener = owner && !session?.watchable ? owner : null
-    const wasPrivateOf = privateOpeners.get(terminalId) ?? null
-    if (opener) privateOpeners.set(terminalId, opener)
-    else privateOpeners.delete(terminalId)
-    if (!session) {
-      send(sessionsTopic(workspaceId, wasPrivateOf), null)
-      return
-    }
-    if (opener && !wasPrivateOf && reason === "watchable") {
-      send(sessionsTopic(workspaceId), null, "unwatchable")
-      stream?.dropViewers(terminalId, (userId) => userId === opener)
-    }
-    send(sessionsTopic(workspaceId, opener), session)
+    send(sessionsTopic(workspaceId), session)
   }
 
   async function bridgeWorkspace(ctx: WsHandlerContext): Promise<string | null> {
@@ -397,11 +391,6 @@ export function register(router: WsRouter, deps: TerminalDomainDeps): void {
         "Write access to the workspace is required",
       )
     }
-    if (denial === "TERMINAL_VIEW_ONLY")
-      throw new HandlerError(
-        "TERMINAL_VIEW_ONLY",
-        "This is someone's personal terminal: they let the workspace watch it, and only they can type in it or change it.",
-      )
     throw new HandlerError("FORBIDDEN_TERMINAL", `No access to terminal ${terminalId}`)
   }
 
@@ -429,26 +418,7 @@ export function register(router: WsRouter, deps: TerminalDomainDeps): void {
    * asleep → wakeSession). The result says what it woke from, null when it
    * was awake. A session that cannot be woken is TERMINAL_WAKE_FAILED.
    */
-  async function refuseWakeToWatchers(ctx: WsHandlerContext, terminalId: string): Promise<void> {
-    const lifecycle = ptyManager.describe?.(terminalId)?.lifecycle
-    if (!lifecycle || lifecycle === "awake") return
-    const bridge = isBridgeCall(ctx)
-    const denial = await checkTerminalAccess(
-      db,
-      ptyManager,
-      { userId: ctx.userId, bridge, workspaceId: bridge ? await bridgeWorkspace(ctx) : null },
-      terminalId,
-      "use",
-    )
-    if (denial === "TERMINAL_VIEW_ONLY")
-      throw new HandlerError(
-        "TERMINAL_ASLEEP",
-        "This terminal is asleep: only its person can wake it",
-      )
-  }
-
   async function wake(ctx: WsHandlerContext, terminalId: string): Promise<WakeResult | null> {
-    await refuseWakeToWatchers(ctx, terminalId)
     try {
       return (await ptyManager.ensureAwake?.(terminalId, { userId: ctx.userId })) ?? null
     } catch (err) {
@@ -475,74 +445,78 @@ export function register(router: WsRouter, deps: TerminalDomainDeps): void {
     return String(workspace?.ownerId ?? "")
   }
 
-  async function hostFor(
-    appId: string,
-    workspaceId: string,
-    warmAs: string,
-    person: string | null,
-  ): Promise<TermHost> {
-    const termHosts = ptyManager.termHostManager
-    if (!termHosts) throw new Error("terminal hosts are not available")
-    const running = await termHosts.running(appId, person)
-    if (running) return running
-    const seedSharedHome = person !== null && person === (await workspaceOwner(workspaceId))
-    return termHosts.ensure(
-      appId,
-      workspaceId,
-      () => ensureContainerRunning(mcaManager, appId, warmAs, workspaceId, exec),
-      person ? { person, seedSharedHome } : undefined,
+  function isBash(app: { mcaId?: string } | null | undefined): boolean {
+    return app?.mcaId === "mca.teros.bash"
+  }
+
+  async function machineApp(workspaceId: string) {
+    const running = await ptyManager.termHostManager?.running(workspaceId)
+    const apps = (await mcaService.listWorkspaceApps(workspaceId)).filter(isBash)
+    const byAge = [...apps].sort((a, b) =>
+      String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")),
+    )
+    return (
+      (running && apps.find((a) => a.appId === running.appId)) ??
+      byAge.find((a) => a.scope === "shared") ??
+      byAge[0] ??
+      null
     )
   }
 
-  async function agentClaudeEnv(
-    host: TermHost,
-    workspaceId: string,
-    cwd: string,
-  ): Promise<Record<string, string> | undefined> {
-    const env = await agentProviderEnv(deps.providerService, await workspaceOwner(workspaceId))
-    if (!env) return undefined
-    const scripts = [claudeSessionPrepScript(cwd)]
-    if (env.ANTHROPIC_API_KEY) scripts.push(claudeApproveKeyScript(env.ANTHROPIC_API_KEY))
-    const prep = await host
-      .runScript(scripts.join("\n"))
-      .catch((err: unknown) => ({ code: 1, stderr: String(err) }))
-    if (prep.code !== 0) console.warn(`[terminal] claude session prep failed: ${prep.stderr.trim()}`)
-    return env
+  async function hostFor(workspaceId: string, warmAs: string, appId?: string): Promise<TermHost> {
+    const termHosts = ptyManager.termHostManager
+    if (!termHosts) throw new Error("terminal hosts are not available")
+    const running = await termHosts.running(workspaceId)
+    if (running) return running
+    const template = (await machineApp(workspaceId))?.appId ?? appId
+    if (!template) throw new Error("this workspace has no Bash app")
+    return termHosts.ensure(workspaceId, template, () =>
+      ensureContainerRunning(mcaManager, template, warmAs, workspaceId, exec),
+    )
   }
 
-  /**
-   * Wake a sleeping session (PtyManager's SessionWaker): the workspace's host
-   * (started when it was hibernated), what ran in it again with the same
-   * credentials as at create — Claude Code on its conversation —, the old
-   * scrollback printed dimmed in the same cwd. `userId`: whoever wakes it (the
-   * bash app warmup is signed for them); credentials stay the creator's.
-   */
+  async function agentEnv(workspaceId: string): Promise<Record<string, string> | undefined> {
+    return (await agentSessionEnv(deps.providerService, await workspaceOwner(workspaceId))) ?? undefined
+  }
+
+  const keyCache = new Map<string, { at: number; secrets: string[] }>()
+
+  async function workspaceSecrets(workspaceId: string): Promise<string[]> {
+    const cached = keyCache.get(workspaceId)
+    if (cached && Date.now() - cached.at < 30_000) return cached.secrets
+    const secrets = secretsOf(await agentEnv(workspaceId).catch(() => undefined))
+    keyCache.set(workspaceId, { at: Date.now(), secrets })
+    return secrets
+  }
+
+  async function withoutKeys<T>(ctx: WsHandlerContext, result: T): Promise<T> {
+    if (!isBridgeCall(ctx) || result === undefined || result === null) return result
+    const workspaceId = await bridgeWorkspace(ctx).catch(() => null)
+    return workspaceId ? redactKeys(result, await workspaceSecrets(workspaceId)) : result
+  }
+
+  async function runSetup(host: TermHost, setup: string | undefined, terminalId: string): Promise<void> {
+    if (!setup) return
+    const ran = await host.runScript(setup).catch((err: unknown) => ({ code: 1, stderr: String(err) }))
+    if (ran.code !== 0) console.warn(`[terminal] setup of ${terminalId} failed: ${ran.stderr.trim()}`)
+  }
+
+  async function wakeEnv(record: SleepRecord, relaunched: boolean): Promise<Record<string, string> | undefined> {
+    const env = record.createdBy.startsWith("agent:") ? await agentEnv(record.workspaceId) : undefined
+    if (!relaunched || !record.agentSession) return env
+    return { ...(env ?? {}), TEROS_AGENT_SESSION: record.agentSession }
+  }
+
   async function wakeSession(record: SleepRecord, userId: string): Promise<void> {
     const termHosts = ptyManager.termHostManager
     if (!termHosts) throw new Error("terminal hosts are not available")
-    const app = await mcaService.getApp(record.appId)
-    if (!app || app.ownerId !== record.workspaceId)
-      throw new Error(`its Bash app ${record.appId} is gone`)
-    const host = await hostFor(record.appId, record.workspaceId, userId, hostPersonOf(record))
+    const host = await hostFor(record.workspaceId, userId)
     const plan = resumePlan(record)
-    const bridge = record.createdBy.startsWith("agent:")
     const file = `/tmp/teros-resume-${randomBytes(6).toString("hex")}`
     const prep = await host.runScript(resumeHistoryScript(file, record.history, record.cwd || "/"))
-    // The single boot cwd (Pablo, 2-nov): a runner session always comes back
-    // in /workspace — never in the dir Claude had cd'ed into before sleeping
-    // (that both breaks `--resume` and can hit an untrusted dir's trust
-    // dialog, fb_53dc509e82f7b0c0). A person's session keeps its own cwd.
-    const cwd = wakeCwdOf(bridge, plan.agent, record.cwd, prep.stdout.includes("cwd-ok"))
-    if (plan.agent === "claude") {
-      const setup = await host.runScript(
-        `${claudeHooksSetupScript()}
-${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
-      )
-      if (setup.code !== 0)
-        console.warn(`[terminal.wake] claude hooks setup failed: ${setup.stderr.trim()}`)
-    }
-    const env =
-      bridge && record.kind === "claude" ? await agentClaudeEnv(host, record.workspaceId, cwd) : undefined
+    const cwd = wakeCwdOf(record.relaunch, record.cwd, prep.stdout.includes("cwd-ok"))
+    if (plan.launch) await runSetup(host, record.relaunch?.setup, record.terminalId)
+    const env = await wakeEnv(record, plan.launch !== null)
     await ptyManager.createInHost(
       host,
       record.terminalId,
@@ -555,7 +529,7 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         createdBy: record.createdBy,
         appId: record.appId,
         auth: record.auth,
-        space: spaceOfSession(record),
+        ...(record.relaunch ? { relaunch: record.relaunch } : {}),
       },
       {
         cwd,
@@ -570,16 +544,7 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         },
       },
     )
-    const launch =
-      plan.agent === "claude"
-        ? claudeResumeLine(record.agentSession, bridge ? "fresh" : "continue")
-        : plan.launch
-    if (launch)
-      ptyManager.write(
-        record.terminalId,
-        `${launch}
-`,
-      )
+    if (plan.launch) ptyManager.write(record.terminalId, `${plan.launch}\n`)
   }
 
   if (ptyManager.termHostManager) ptyManager.useSleepStore?.(new TerminalSleepStore(db))
@@ -651,13 +616,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
    * container); legacy `docker exec -it` PTY when the image has no terminal
    * host. (The host mode that used to exist for the retired mca.teros.admin.bash
    * was removed on 2026-10-19 — see the @todo in the file header.)
-   *
-   * Options: title, kind, cwd, command (typed into the fresh shell), preset ('claude' installs the
-   * agent-state hooks and starts Claude Code), subscribe (default true: also
-   * stream output as JSON terminal_output events on the main WS — the
-   * /ws/terminal data plane doesn't need it). `pinned` is accepted and ignored
-   * (every session is kept until closed). An existing terminalId is reused —
-   * and woken when it sleeps (`woke`).
    */
   /**
    * terminal.create calls in flight, by terminalId. A client that timed out
@@ -696,10 +654,9 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       kind?: string
       cwd?: string
       command?: string
-      preset?: TerminalPreset
+      preset?: string
       subscribe?: boolean
       reveal?: boolean
-      space?: unknown
     }
 
     if (!data.terminalId) throw new HandlerError("MISSING_TERMINAL_ID", "terminalId is required")
@@ -710,11 +667,12 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       )
     }
     if (!data.appId) throw new HandlerError("MISSING_APP_ID", "appId is required")
-    if (data.preset !== undefined && !isPreset(data.preset)) {
-      throw new HandlerError("INVALID_PRESET", 'preset must be "shell" or "claude"')
+    if (data.preset !== undefined && data.preset !== "shell") {
+      throw new HandlerError(
+        "INVALID_PRESET",
+        "the terminal starts no program of its own: send the command, or launch.command with launch.setup",
+      )
     }
-    const space = requestedSpace(data.space, isBridgeCall(ctx))
-
     // Verify user has access to the app (apps are workspace-owned:
     // ownerType 'workspace', ownerId === workspaceId)
     const app = await mcaService.getApp(data.appId)
@@ -732,19 +690,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         "Write access to the workspace is required",
       )
     }
-    if (!isBridgeCall(ctx) && mcaService.isAppVisibleTo?.(app, ctx.userId) === false) {
-      throw new HandlerError(
-        "FORBIDDEN_APP",
-        "This Bash app is another member's personal app: ask them to share it with the workspace",
-      )
-    }
-    if (!isBridgeCall(ctx) && space === "shared" && app.scope === "personal") {
-      throw new HandlerError(
-        "PERSONAL_APP",
-        "A shared terminal runs in the workspace's machine, and that needs a shared Bash app. This Bash app is personal: switch it to shared in My Apps → Settings, or open a personal terminal.",
-      )
-    }
-
     // The mode (host vs container) is the app's, never the client's: the
     // frontend echoes the app's mcaId (or null when it was given an appId),
     // anything else is refused outright.
@@ -795,7 +740,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
     // 2026-10-19 — see the @todo in the file header.)
 
     const bridge = isBridgeCall(ctx)
-    const preset: TerminalPreset = data.preset ?? "shell"
     // Launch options (CCR-REQ-2/3): bridge callers only — extra TEROS_* env and
     // extra args for the coding agent's launch line (the Claude Code runner).
     let launchOptions: LaunchOptions | null = null
@@ -811,22 +755,14 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       try {
         // Reuse the running host; only a first session pays the bash warmup
         // (its container is the template the host is cloned from).
-        const host = await hostFor(
-          data.appId,
-          workspaceId,
-          ctx.userId,
-          space === "personal" ? ctx.userId : null,
-        )
+        const host = await hostFor(workspaceId, ctx.userId, isBash(app) ? app.appId : undefined)
         const cwd = data.cwd ?? "/workspace"
-        if (preset === "claude") {
-          const setup = await host.runScript(
-            `${claudeHooksSetupScript()}\n${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
-          )
-          if (setup.code !== 0)
-            console.warn(`[terminal.create] claude hooks setup failed: ${setup.stderr.trim()}`)
-        }
-        const env =
-          bridge && preset === "claude" ? await agentClaudeEnv(host, workspaceId, cwd) : undefined
+        await runSetup(host, launchOptions?.setup, data.terminalId)
+        const env = bridge ? await agentEnv(workspaceId) : undefined
+        const relaunch =
+          launchOptions?.setup || launchOptions?.wake
+            ? { setup: launchOptions.setup, wake: launchOptions.wake, cwd }
+            : undefined
         await ptyManager.createInHost(
           host,
           data.terminalId,
@@ -834,25 +770,21 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
           rows,
           workspaceId,
           {
-            title: (data.title ?? (preset === "shell" ? "" : AGENT_TITLES[preset])).slice(0, 200),
-            kind:
-              preset === "shell"
-                ? (data.kind ?? (bridge ? "agent" : "shell")).slice(0, 32)
-                : preset,
+            title: (data.title ?? "").slice(0, 200),
+            kind: (data.kind ?? (bridge ? "agent" : "shell")).slice(0, 32),
             createdBy: bridge ? agentId(ctx) : ctx.userId,
-            appId: data.appId,
+            appId: host.appId,
             auth: env ? "API key" : "",
-            space,
+            ...(relaunch ? { relaunch } : {}),
           },
           {
             cwd,
             env: launchOptions?.env ? { ...(env ?? {}), ...launchOptions.env } : env,
           },
         )
-        const launch =
-          preset === "shell"
-            ? data.command
-            : appendLaunchArgs(AGENT_LAUNCH_LINES[preset], launchOptions?.args ?? [])
+        const launch = launchOptions?.command
+          ? appendLaunchArgs(launchOptions.command, launchOptions.args)
+          : data.command
         if (launch) ptyManager.write(data.terminalId, `${launch}\r`)
         // A session an agent opens is the agent's to drive from the start.
         if (bridge)
@@ -860,7 +792,7 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         if (subscribe) await subscribeOutput(ctx, data.terminalId)
         if (data.reveal) ptyManager.reveal?.(data.terminalId)
         console.log(
-          `✅ [terminal.create] terminal=${data.terminalId} user=${ctx.userId} host=${host.container} preset=${preset} space=${space}`,
+          `✅ [terminal.create] terminal=${data.terminalId} user=${ctx.userId} host=${host.container}`,
         )
         return { terminalId: data.terminalId, cols, rows, persistent: true }
       } catch (err) {
@@ -896,7 +828,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       rows,
       workspaceId,
       isBridgeCall(ctx) ? agentId(ctx) : ctx.userId,
-      space,
     )
     if (isBridgeCall(ctx))
       await seatAgent(ctx, data.terminalId, (rawData as { agentId?: unknown }).agentId)
@@ -1174,12 +1105,13 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
             ? { reason: "driver" }
             : inner(view)
       : inner
-    if (me) ptyManager.agentWatching?.(terminalId, me, true)
+    const answers = me && (!ctx.actor || !!ctx.actor.channelId) ? me : null
+    if (answers) ptyManager.agentWatching?.(terminalId, answers, true)
     let outcome: WaitOutcome | null
     try {
       outcome = await ptyManager.waitUntil(terminalId, check, { timeoutMs })
     } finally {
-      if (me) ptyManager.agentWatching?.(terminalId, me, false)
+      if (answers) ptyManager.agentWatching?.(terminalId, answers, false)
     }
     await assertTerminalAccess(ctx, terminalId, "see")
     const session = ptyManager.describe(terminalId)
@@ -1196,7 +1128,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       alive: session !== null,
       command: session?.command ?? null,
       agentState: session?.agentState ?? null,
-      needsAuth: session?.needsAuth ?? null,
       screen,
       ...(woke ? { woke } : {}),
     }
@@ -1299,8 +1230,10 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
     if (data.title !== undefined && typeof data.title !== "string") {
       throw new HandlerError("INVALID_TITLE", "title must be a string")
     }
-    await requireSession(ctx, data.terminalId, "manage")
+    const handOver = "handOver" in data ? handOverOf((data as { handOver?: unknown }).handOver, isBridgeCall(ctx)) : undefined
+    await requireSession(ctx, data.terminalId, data.title === undefined && handOver !== undefined ? "use" : "manage")
     if (data.title !== undefined) await ptyManager.rename(data.terminalId, data.title)
+    if (handOver !== undefined) ptyManager.setHandOver?.(data.terminalId, handOver)
     const session = ptyManager.describe(data.terminalId)
     return { session: session ? describe(session) : null }
   })
@@ -1347,7 +1280,8 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
   async function visibleSessions(
     ctx: WsHandlerContext,
     workspaceId?: string,
-  ): Promise<SessionInfo[]> {
+    closedForAgents = false,
+  ): Promise<Array<SessionInfo | ClosedSession>> {
     await ptyManager.whenAdopted?.()
     if (isBridgeCall(ctx)) {
       const own = await bridgeWorkspace(ctx)
@@ -1355,7 +1289,7 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       workspaceId = own
     }
     const sessions: SessionInfo[] = ptyManager.list()
-    const visible: SessionInfo[] = []
+    const visible: Array<SessionInfo | ClosedSession> = []
     let hostAllowed: boolean | undefined
     const principals = new Map<string, Principal>()
     for (const session of sessions) {
@@ -1368,7 +1302,18 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
       }
       const principal = principals.get(owner) ?? (await callerPrincipal(ctx, owner))
       principals.set(owner, principal)
-      if (!mayReachSession(session, owner, principal)) continue
+      const refusal = sessionRefusal(session, owner, principal)
+      if (refusal === "agents_off" && closedForAgents) {
+        visible.push({
+          terminalId: session.terminalId,
+          title: session.title,
+          openedBy: session.openedBy,
+          agentControl: false,
+          closed: true,
+        })
+        continue
+      }
+      if (refusal) continue
       visible.push(describe(session))
     }
     return visible
@@ -1396,7 +1341,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
     }
     if (!isBridgeCall(ctx)) {
       pubSubService.subscribeSession(ctx.sessionId, sessionsTopic(data.workspaceId))
-      pubSubService.subscribeSession(ctx.sessionId, sessionsTopic(data.workspaceId, ctx.userId))
     }
     return { workspaceId: data.workspaceId, sessions: await visibleSessions(ctx, data.workspaceId) }
   })
@@ -1405,8 +1349,25 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
     const data = rawData as { workspaceId: string }
     if (!data.workspaceId) throw new HandlerError("MISSING_WORKSPACE_ID", "workspaceId is required")
     pubSubService.unsubscribeSession(ctx.sessionId, sessionsTopic(data.workspaceId))
-    pubSubService.unsubscribeSession(ctx.sessionId, sessionsTopic(data.workspaceId, ctx.userId))
     return { workspaceId: data.workspaceId }
+  })
+
+  router.register("terminal.machine", async (ctx: WsHandlerContext, rawData: unknown) => {
+    const data = (rawData ?? {}) as { workspaceId?: unknown }
+    if (typeof data.workspaceId !== "string" || !data.workspaceId)
+      throw new HandlerError("MISSING_WORKSPACE_ID", "workspaceId is required")
+    if (isBridgeCall(ctx) && (await bridgeWorkspace(ctx)) !== data.workspaceId)
+      throw new HandlerError("FORBIDDEN_WORKSPACE", `No access to workspace ${data.workspaceId}`)
+    if (!(await canWriteWorkspace(db, ctx.userId, data.workspaceId)))
+      throw new HandlerError(
+        "FORBIDDEN_WORKSPACE_ROLE",
+        "Write access to the workspace is required",
+      )
+    const app = await machineApp(data.workspaceId)
+    return {
+      workspaceId: data.workspaceId,
+      machine: app ? { appId: app.appId, mcaId: app.mcaId, status: app.status ?? null } : null,
+    }
   })
 
   /**
@@ -1445,7 +1406,7 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
    */
   router.register("terminal.list", async (ctx: WsHandlerContext, rawData: unknown) => {
     const data = (rawData ?? {}) as { workspaceId?: string }
-    return { sessions: await visibleSessions(ctx, data.workspaceId) }
+    return { sessions: await visibleSessions(ctx, data.workspaceId, isBridgeCall(ctx)) }
   })
 
   /**
@@ -1485,31 +1446,13 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
     return identities.human(ctx.userId)
   }
 
-  async function openerWhoAnswers(terminalId: string): Promise<string | null> {
-    const opener = personalOwnerOf(ptyManager.describe(terminalId))
-    if (!opener) return null
-    const workspaceId = ptyManager.ownerOf(terminalId)
-    return workspaceId && (await canWriteWorkspace(db, opener, workspaceId)) ? opener : null
-  }
-
-  async function wheelAnswerer(
-    terminalId: string,
-    userId: string,
-  ): Promise<{ id: string; typing: boolean } | null> {
-    const busy = ptyManager.busyPerson?.(terminalId, userId) ?? null
-    if (busy) return { id: busy.id, typing: true }
-    const opener = await openerWhoAnswers(terminalId)
-    return opener ? { id: opener, typing: false } : null
-  }
-
   async function assertMayAnswerWheel(userId: string, terminalId: string): Promise<void> {
-    const answerer = await wheelAnswerer(terminalId, userId)
-    if (!answerer || answerer.id === userId) return
-    const { name } = await identities.human(answerer.id)
-    const role = answerer.typing ? "is typing in this session" : "opened this session"
+    const busy = ptyManager.busyPerson?.(terminalId, userId) ?? null
+    if (!busy || busy.id === userId) return
+    const { name } = await identities.human(busy.id)
     throw new HandlerError(
       "NOT_YOUR_WHEEL",
-      `${name || "Someone else"} ${role}: only they can switch Agent on or answer this request.`,
+      `${name || "Someone else"} is typing in this session: only they can switch Agent on or answer this request.`,
     )
   }
 
@@ -1603,21 +1546,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
     return { ok: true, agentControl: session?.agentControl ?? false, driver: session?.driver ?? null }
   })
 
-  router.register("terminal.watchable", async (ctx: WsHandlerContext, rawData: unknown) => {
-    const data = (rawData ?? {}) as { terminalId?: unknown; enabled?: unknown }
-    await wheelCaller(ctx, data.terminalId, "manage")
-    if (typeof data.enabled !== "boolean")
-      throw new HandlerError("INVALID_ENABLED", "enabled must be a boolean")
-    const terminalId = data.terminalId as string
-    if (!personalOwnerOf(ptyManager.describe(terminalId)))
-      throw new HandlerError(
-        "NOT_WATCHABLE",
-        "A shared terminal is already the workspace's: every member with write access sees it",
-      )
-    ptyManager.setWatchable(terminalId, data.enabled)
-    return { ok: true, watchable: ptyManager.describe(terminalId)?.watchable ?? false }
-  })
-
   type AnsweredBy = { id: string; name: string }
   type WheelAnswer = (outcome: "approved" | "denied", by: AnsweredBy) => void
   const wheelWaiters = new Map<string, Set<WheelAnswer>>()
@@ -1641,7 +1569,13 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         `timeoutMs must be between 1 and ${MAX_STATE_WAIT_MS}`,
       )
     const terminalId = data.terminalId
-    await requireSession(ctx, terminalId, "use")
+    const owner = ptyManager.ownerOf(terminalId)
+    const listed = owner ? ptyManager.describe(terminalId) : null
+    const closedToAgents =
+      !!owner &&
+      !!listed &&
+      sessionRefusal(listed, owner, await callerPrincipal(ctx, owner), "use") === "agents_off"
+    if (!closedToAgents) await requireSession(ctx, terminalId, "use")
     const who = await identities.agent(ctx, data.agentId)
     const held = ptyManager.agentMayWrite?.(terminalId, who) ?? null
     if (!held) {
@@ -1652,7 +1586,6 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         ...(await crewNews(ctx, terminalId, data.agentId)),
       }
     }
-    const openerAnswers = (await openerWhoAnswers(terminalId)) !== null
     const pending = ptyManager.describe(terminalId)?.wheelRequest
     if (pending && pending.agent.id !== who.id)
       return {
@@ -1665,7 +1598,7 @@ ${claudeOnboardingScript(bridge ? { trustDir: cwd } : {})}`,
         terminalId,
         who,
         typeof data.reason === "string" ? data.reason : null,
-        openerAnswers,
+        false,
       )
     const key = wheelKey(terminalId, who.id)
     const waiters = wheelWaiters.get(key) ?? new Set<WheelAnswer>()

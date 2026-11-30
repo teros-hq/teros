@@ -22,7 +22,6 @@ import { register } from '../../src/handlers/domains/automate'
 import { WsRouter } from '../../src/ws-framework/WsRouter'
 import { WorkspaceService } from '../../src/services/workspace-service'
 import { AutomateModel } from '../../src/models/automate'
-import { seedBillingPlans } from '../../src/models/billing'
 import { AutomateRunner } from '../../src/services/automate-runner'
 import { config } from '../../src/config'
 
@@ -33,7 +32,6 @@ const TEST_API_BASE_URL = config.share.baseUrl
 const USER_ALICE = 'user_aaaaaaaaaaaaaaaa'
 const WORKSPACE_A = 'work_aaaaaaaaaaaaaaaa'
 const PROJECT_A = 'proj_aaaaaaaaaaaaaaaa'
-const BOARD_A = 'board_aaaaaaaaaaaaaaaa'
 const AGENT_A = 'agent_aaaaaaaaaaaaaaaa'
 const CH_A = 'ch_aaaaaaaaaaaaaaaa'
 const FLOW_A = 'flow_aaaaaaaaaaaaaaaa'
@@ -75,22 +73,8 @@ beforeAll(async () => {
     status: 'active',
     members: [{ userId: USER_ALICE, role: 'owner' }],
   })
-  await db.collection('projects').insertOne({
-    projectId: PROJECT_A,
-    workspaceId: WORKSPACE_A,
-    name: 'Project A',
-    status: 'active',
-    boardId: BOARD_A,
-  })
-  await db.collection('boards').insertOne({
-    boardId: BOARD_A,
-    projectId: PROJECT_A,
-    columns: [
-      { columnId: 'col_backlog', slug: 'backlog', name: 'Backlog', position: 0 },
-      { columnId: 'col_todo', slug: 'todo', name: 'To Do', position: 1 },
-      { columnId: 'col_done', slug: 'done', name: 'Done', position: 2 },
-    ],
-  })
+  // A project is a project node of the workspace's Tasks tree (UTTX-REQ-2).
+  await db.collection('todo_nodes').insertOne({ nodeId: PROJECT_A, parentId: null, workspaceId: WORKSPACE_A, text: 'Project A', description: '', instructions: '', completed: false, collapsed: false, position: 0, log: [], createdAt: 1, updatedAt: 1, kind: 'project', context: '', input: null, unarchivedAt: null })
   await db.collection('agents').insertOne({
     agentId: AGENT_A,
     name: 'Agent A',
@@ -112,8 +96,7 @@ beforeAll(async () => {
     nodes: [],
   })
   // Another tenant: its targets exist but must never be reachable from A.
-  await db.collection('projects').insertOne({ projectId: PROJECT_B, workspaceId: WORKSPACE_B, name: 'Project B', status: 'active' })
-  await db.collection('boards').insertOne({ boardId: 'board_b', projectId: PROJECT_B, columns: [{ columnId: 'col_b', slug: 'todo', name: 'To Do', position: 0 }] })
+  await db.collection('todo_nodes').insertOne({ nodeId: PROJECT_B, parentId: null, workspaceId: WORKSPACE_B, text: 'Project B', description: '', instructions: '', completed: false, collapsed: false, position: 0, log: [], createdAt: 1, updatedAt: 1, kind: 'project', context: '', input: null, unarchivedAt: null })
   await db.collection('agents').insertOne({ agentId: AGENT_B, name: 'Agent B', status: 'active', workspaceId: WORKSPACE_B })
   await db.collection('channels').insertOne({ channelId: CH_B, name: 'Channel B', workspaceId: WORKSPACE_B, agentId: AGENT_B })
 
@@ -183,7 +166,7 @@ describe('automate.create-starter', () => {
     // Scheduled from the start: a fresh starter waits for its cron slot
     // instead of firing on the runner's next tick.
     expect(new Date(result.starter.trigger.nextRunAt).getTime()).toBeGreaterThan(Date.now())
-    expect(result.starter.action).toMatchObject({ type: 'create-task', projectId: PROJECT_A, agentId: AGENT_A, targetColumnId: 'col_todo' })
+    expect(result.starter.action).toMatchObject({ type: 'create-task', projectId: PROJECT_A, agentId: AGENT_A, targetColumnId: 'pending' })
     expect(result.url).toBeUndefined()
   })
 
@@ -479,11 +462,6 @@ describe('automate.test-webhook', () => {
     const runner = new AutomateRunner({
       db,
       model,
-      boardService: { getBoardByProject: async () => ({ boardId: BOARD_A }), createTask: async (_b: string, _a: string, input: any) => {
-        const taskId = `task_${Date.now().toString(36)}`
-        await db.collection('tasks').insertOne({ taskId, boardId: BOARD_A, title: input.title, columnId: input.columnId, tags: input.tags, progressNotes: [] })
-        return { taskId }
-      }, getTask: async (id: string) => db.collection('tasks').findOne({ taskId: id }), addProgressNote: async () => {} } as any,
       handleScheduledEvent: async () => ({ success: true }),
       actionBridgeManager: null,
     })
@@ -501,8 +479,10 @@ describe('automate.test-webhook', () => {
     expect(result.taskId).toBeDefined()
     expect(result.outcome).toBe('created')
 
-    const task = await db.collection('tasks').findOne({ taskId: result.taskId })
-    expect(task!.title).toBe('Tarea desde test')
+    const task = await db.collection('todo_nodes').findOne({ workspaceId: WORKSPACE_A, nodeId: result.taskId })
+    expect(task!.text).toBe('Tarea desde test')
+    expect(task!.parentId).toBe(PROJECT_A)
+    expect(task!.state).toBe('pending')
 
     const call = await db.collection('automate_webhook_calls').findOne({ starterId })
     expect(call).not.toBeNull()
@@ -630,29 +610,54 @@ describe('automate.list-calls', () => {
   })
 })
 
-describe('automate.quota', () => {
-  it('devuelve el presupuesto diario del usuario que llama: plan, usadas, restantes, reset y starters más activos', async () => {
-    await seedBillingPlans(db)
-    await db.collection('billing_subscriptions').deleteMany({ userId: USER_ALICE })
-    const starter = await model.createStarter({
-      name: 'Cada minuto',
-      createdBy: USER_ALICE,
-      workspaceId: WORKSPACE_A,
-      trigger: { type: 'scheduler', cronExpression: '* * * * *' },
-      action: { type: 'channel-event', channelId: CH_A, agentId: AGENT_A, eventTemplate: 'tick' },
-    })
-    for (let i = 0; i < 3; i++) {
-      await model.recordExecution({ starterId: starter.starterId, workspaceId: WORKSPACE_A, source: 'scheduler', ok: true, createdBy: USER_ALICE })
-    }
-    await model.recordExecution({ starterId: starter.starterId, workspaceId: WORKSPACE_A, source: 'scheduler', ok: false, createdBy: USER_ALICE, refused: true, error: 'quota-automate_daily_limit: x' })
+// ===========================================================================
+// create-task on the Tasks tree (UTTX-REQ-2)
+// ===========================================================================
 
-    const res = (await h('automate.quota')(ctx(USER_ALICE), {})) as Record<string, any>
-    expect(res.limit).toBe(5) // sin suscripción activa → plan Seed
-    expect(res.used).toBe(3) // la fila refused no cuenta
-    expect(res.remaining).toBe(2)
-    expect(res.exhausted).toBe(false)
-    expect(res.planName).toBe('Seed')
-    expect(res.resetsAt).toMatch(/T00:00:00\.000Z$/)
-    expect(res.topStarters).toEqual([{ starterId: starter.starterId, name: 'Cada minuto', workspaceId: WORKSPACE_A, count: 3 }])
+describe('create-task targets a project node and a task state', () => {
+  const action = (extra: Record<string, unknown>) => ({
+    type: 'create-task',
+    projectId: PROJECT_A,
+    agentId: AGENT_A,
+    titleTemplate: 'T',
+    instructionsTemplate: 'Do it',
+    ...extra,
+  })
+  const create = (name: string, extra: Record<string, unknown>) =>
+    h('automate.create-starter')(ctx(USER_ALICE), {
+      workspaceId: WORKSPACE_A,
+      name,
+      trigger: { type: 'event', eventPattern: 'x.y' },
+      action: action(extra),
+    }) as Promise<any>
+
+  it('accepts a state or a default column slug as the column and stores the state', async () => {
+    expect((await create('Slug', { targetColumnId: 'backlog' })).starter.action.targetColumnId).toBe('planning')
+    expect((await create('State', { targetColumnId: 'working' })).starter.action.targetColumnId).toBe('working')
+    expect((await create('None', {})).starter.action.targetColumnId).toBe('pending')
+  })
+
+  it('rejects a board column id and the states a task cannot be created in', async () => {
+    for (const targetColumnId of ['col_todo', 'blocked', 'cancelled']) {
+      await expect(create(`Bad ${targetColumnId}`, { targetColumnId })).rejects.toThrow('is not a state a task can be created in')
+    }
+  })
+
+  it('rejects an archived project and a node that is not a project', async () => {
+    await db.collection('todo_nodes').insertMany([
+      { nodeId: 'proj_archived00000001', parentId: null, workspaceId: WORKSPACE_A, text: 'Old', kind: 'project', archived: true },
+      { nodeId: 'tn_group000000000001', parentId: null, workspaceId: WORKSPACE_A, text: 'A group', kind: 'group' },
+    ])
+    for (const projectId of ['proj_archived00000001', 'tn_group000000000001']) {
+      await expect(create(`Bad ${projectId}`, { projectId })).rejects.toThrow('Project not found in workspace')
+    }
+  })
+
+  it('returns the project node name and the state as the column name', async () => {
+    const created = await create('Named', { targetColumnId: 'todo' })
+    const got = (await h('automate.get')(ctx(USER_ALICE), { starterId: created.starter.starterId })) as any
+    expect(got.starter.projectName).toBe('Project A')
+    expect(got.starter.columnName).toBe('pending')
+    expect(got.starter.action.targetColumnId).toBe('pending')
   })
 })

@@ -18,6 +18,9 @@ function createMockDb(collections: Record<string, Array<Record<string, unknown>>
           const members = doc.members as Array<{ userId: string }> | undefined
           return members?.some((m) => m.userId === value) ?? false
         }
+        if (typeof value === "object" && value !== null && "$ne" in value) {
+          return doc[key] !== (value as { $ne: unknown }).$ne
+        }
         if (typeof value === "object" && value !== null && "$in" in value) {
           const arr = (value as { $in: unknown[] }).$in
           return arr.includes(doc[key])
@@ -87,10 +90,10 @@ describe("VocabularyResolver", () => {
           { workspaceId: "work_1", name: "Teros HQ", ownerId: "user_1", members: [] },
           { workspaceId: "work_2", name: "Other WS", ownerId: "user_1", members: [] },
         ],
-        projects: [
-          { projectId: "proj_1", name: "Platform Development", workspaceId: "work_1", status: "active" },
-          { projectId: "proj_2", name: "Marketing Site", workspaceId: "work_1", status: "active" },
-          { projectId: "proj_3", name: "Other Project", workspaceId: "work_2", status: "active" },
+        todo_nodes: [
+          { kind: "project", text: "Platform Development", workspaceId: "work_1" },
+          { kind: "project", text: "Marketing Site", workspaceId: "work_1" },
+          { kind: "project", text: "Other Project", workspaceId: "work_2" },
         ],
         agents: [
           { agentId: "agent_1", name: "Nira", status: "active", workspaceId: "work_1" },
@@ -137,7 +140,7 @@ describe("VocabularyResolver", () => {
     it("prioritizes static vocabulary first, then agents, projects, workspaces, skills, apps", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "MyWorkspace", ownerId: "user_1" }],
-        projects: [{ name: "MyProject", workspaceId: "work_1", status: "active" }],
+        todo_nodes: [{ kind: "project", text: "MyProject", workspaceId: "work_1" }],
         agents: [{ name: "MyAgent", status: "active", workspaceId: "work_1" }],
         skills: [{ name: "MySkill", workspaceId: "work_1" }],
         apps: [{ name: "MyApp", ownerId: "work_1" }],
@@ -166,7 +169,7 @@ describe("VocabularyResolver", () => {
     it("deduplicates terms case-insensitively", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "Teros HQ", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -185,9 +188,9 @@ describe("VocabularyResolver", () => {
     it("excludes archived projects", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [
-          { name: "ActiveProject", workspaceId: "work_1", status: "active" },
-          { name: "ArchivedProject", workspaceId: "work_1", status: "archived" },
+        todo_nodes: [
+          { kind: "project", text: "ActiveProject", workspaceId: "work_1" },
+          { kind: "project", text: "ArchivedProject", workspaceId: "work_1", archived: true },
         ],
         agents: [],
         skills: [],
@@ -205,7 +208,7 @@ describe("VocabularyResolver", () => {
     it("excludes inactive agents", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [
           { name: "ActiveAgent", status: "active", workspaceId: "work_1" },
           { name: "InactiveAgent", status: "inactive", workspaceId: "work_1" },
@@ -228,7 +231,7 @@ describe("VocabularyResolver", () => {
           { workspaceId: "work_1", name: "WS1", ownerId: "user_1" },
           { workspaceId: "work_2", name: "WS2", ownerId: "user_1" },
         ],
-        projects: [],
+        todo_nodes: [],
         agents: [
           { name: "MyAgent", status: "active", workspaceId: "work_1" },
           { name: "OtherAgent", status: "active", workspaceId: "work_2" },
@@ -254,7 +257,7 @@ describe("VocabularyResolver", () => {
           { workspaceId: "work_1", name: "OwnedWS", ownerId: "user_1", members: [] },
           { workspaceId: "work_2", name: "MemberWS", ownerId: "other_user", members: [{ userId: "user_1", role: "write" }] },
         ],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -271,7 +274,7 @@ describe("VocabularyResolver", () => {
     it("returns empty array when user has no workspaces and no static vocab", async () => {
       const db = createMockDb({
         workspaces: [],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -287,7 +290,7 @@ describe("VocabularyResolver", () => {
     it("returns only static vocabulary when workspace has no entities", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -307,7 +310,7 @@ describe("VocabularyResolver", () => {
     it("returns only static vocabulary when no workspaceId is passed", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [{ name: "Project", workspaceId: "work_1", status: "active" }],
+        todo_nodes: [{ kind: "project", text: "Project", workspaceId: "work_1" }],
         agents: [{ name: "Agent", status: "active", workspaceId: "work_1" }],
         skills: [{ name: "Skill", workspaceId: "work_1" }],
         apps: [{ name: "App", ownerId: "work_1" }],
@@ -337,7 +340,7 @@ describe("VocabularyResolver", () => {
 
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents,
         skills: [],
         apps: [],
@@ -362,7 +365,7 @@ describe("VocabularyResolver", () => {
       // Apps should be dropped
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "MyWS", ownerId: "user_1" }],
-        projects: [{ name: "MyProject", workspaceId: "work_1", status: "active" }],
+        todo_nodes: [{ kind: "project", text: "MyProject", workspaceId: "work_1" }],
         agents: [{ name: "MyAgent", status: "active", workspaceId: "work_1" }],
         skills: [{ name: "MySkill", workspaceId: "work_1" }],
         apps: [{ name: "MyApp", ownerId: "work_1" }],
@@ -387,7 +390,7 @@ describe("VocabularyResolver", () => {
     it("caches results and returns from cache on second call", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "CachedWS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -409,7 +412,7 @@ describe("VocabularyResolver", () => {
           { workspaceId: "work_1", name: "WS1", ownerId: "user_1" },
           { workspaceId: "work_2", name: "WS2", ownerId: "user_1" },
         ],
-        projects: [],
+        todo_nodes: [],
         agents: [
           { name: "Agent1", status: "active", workspaceId: "work_1" },
           { name: "Agent2", status: "active", workspaceId: "work_2" },
@@ -432,7 +435,7 @@ describe("VocabularyResolver", () => {
     it("invalidateCache clears cache for a specific user+workspace", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -451,7 +454,7 @@ describe("VocabularyResolver", () => {
     it("invalidateCache without userId clears all caches", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -471,7 +474,7 @@ describe("VocabularyResolver", () => {
       const longName = "A".repeat(51)
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: longName, ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -488,7 +491,7 @@ describe("VocabularyResolver", () => {
       const name50 = "B".repeat(50)
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: name50, ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [],
         skills: [],
         apps: [],
@@ -504,7 +507,7 @@ describe("VocabularyResolver", () => {
     it("uses only agent name (not fullName)", async () => {
       const db = createMockDb({
         workspaces: [{ workspaceId: "work_1", name: "WS", ownerId: "user_1" }],
-        projects: [],
+        todo_nodes: [],
         agents: [
           { name: "Nira", fullName: "Nira Solana", status: "active", workspaceId: "work_1" },
         ],

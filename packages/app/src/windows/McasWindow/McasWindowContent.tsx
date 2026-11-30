@@ -9,6 +9,7 @@
  * - View tools, secrets, and auth configuration
  */
 
+import type { Requirement } from "@teros/shared"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
@@ -18,11 +19,20 @@ import { getTerosClient } from "../../services/terosClientSingleton"
 import { FullscreenLoader } from "../../components/ui"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { McaIcon } from "../../components/mca/McaIcon"
+import { RequirementList } from "../../components/setup/RequirementList"
+import { appNeedsSetup, appRequirementFor, pendingAppIds } from "../../components/setup/appRequirements"
+import { requirementReason } from "../../components/setup/requirementText"
+import { useEdition } from "../../config/edition"
+import { useAgentAppsSeenStore } from "../../store/agentAppsSeenStore"
+import { useSetupStore } from "../../store/setupStore"
+import { SetupRowBody } from "../SetupWindow/SetupRowBody"
 import {
   Badge,
   type BadgeTone,
   Btn,
   ChipBtn,
+  DisabledReason,
+  Dot,
   EmptyState,
   IconBtn,
   LGroup,
@@ -69,9 +79,12 @@ const ROLE_TONE: Record<string, BadgeTone> = {
 
 interface McaCardProps {
   mca: Mca
+  enabled: boolean
   expanded: boolean
   onToggle: () => void
   onEdit: () => void
+  setup?: Requirement
+  onSetupSaved?: () => void
 }
 
 /** A mono-pill list (tools, secrets). */
@@ -87,10 +100,11 @@ function PillList({ items }: { items: string[] }) {
   )
 }
 
-function McaCard({ mca, expanded, onToggle, onEdit }: McaCardProps) {
+function McaCard({ mca, enabled, expanded, onToggle, onEdit, setup, onSetupSaved }: McaCardProps) {
+  const { t } = useTranslation()
   const c = useColors()
   const roleTone = ROLE_TONE[mca.availability.role] || ROLE_TONE["user"]
-  const isDisabled = !mca.availability.enabled
+  const isDisabled = !enabled
 
   const meta = [
     mca.category,
@@ -102,7 +116,7 @@ function McaCard({ mca, expanded, onToggle, onEdit }: McaCardProps) {
     .join(" · ")
 
   return (
-    <View style={{ opacity: isDisabled ? 0.7 : 1 }}>
+    <View testID={`mca-row-${mca.mcaId}`} style={{ opacity: isDisabled ? 0.7 : 1 }}>
       {/* Header */}
       <LRow hov gap={12} onPress={onToggle}>
         <Tile sm tone={isDisabled ? "muted" : "accent"}>
@@ -120,6 +134,11 @@ function McaCard({ mca, expanded, onToggle, onEdit }: McaCardProps) {
             <T step="sm" numberOfLines={1} style={{ flexShrink: 1 }}>
               {mca.name}
             </T>
+            {setup && setup.state !== "ready" ? (
+              <View testID={`mca-needs-setup-${mca.mcaId}`}>
+                <Dot color={c.tint.a.tx} />
+              </View>
+            ) : null}
             {isDisabled ? (
               <Badge tone="r" sm pill icon="lock">
                 disabled
@@ -163,6 +182,22 @@ function McaCard({ mca, expanded, onToggle, onEdit }: McaCardProps) {
             {mca.description}
           </T>
 
+          {setup ? (
+            <View style={{ gap: 8 }} testID={`mca-setup-${mca.mcaId}`}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Ph name="wrench" size={12} color={c.text3} />
+                <T step="xs" tone="text3">
+                  {t("mca.setup.section")}
+                </T>
+              </View>
+              <RequirementList
+                items={[setup]}
+                expandedId={setup.id}
+                renderBody={(r) => <SetupRowBody item={r} onSaved={() => onSetupSaved?.()} />}
+              />
+            </View>
+          ) : null}
+
           {/* Availability Settings (Read-only with Edit button) */}
           <View style={{ gap: 8 }}>
             <View
@@ -182,12 +217,12 @@ function McaCard({ mca, expanded, onToggle, onEdit }: McaCardProps) {
             </View>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               <Badge
-                tone={mca.availability.enabled ? "g" : "r"}
+                tone={enabled ? "g" : "r"}
                 sm
                 pill
-                icon={mca.availability.enabled ? "lock-open" : "lock"}
+                icon={enabled ? "lock-open" : "lock"}
               >
-                {mca.availability.enabled ? "Enabled" : "Disabled"}
+                {enabled ? "Enabled" : "Disabled"}
               </Badge>
               <Badge tone={roleTone} sm pill icon="users-three">
                 {mca.availability.role}
@@ -283,6 +318,8 @@ function SwitchRow({
   sub,
   on,
   onToggle,
+  disabledReason,
+  testID,
 }: {
   icon: string
   iconColor: string
@@ -290,6 +327,8 @@ function SwitchRow({
   sub: string
   on: boolean
   onToggle: () => void
+  disabledReason?: string
+  testID?: string
 }) {
   return (
     <LRow>
@@ -299,21 +338,32 @@ function SwitchRow({
         <T step="12" tone="text3">
           {sub}
         </T>
+        {disabledReason ? (
+          <DisabledReason testID={testID ? `${testID}-reason` : undefined} style={{ maxWidth: undefined, marginTop: 4 }}>
+            {disabledReason}
+          </DisabledReason>
+        ) : null}
       </View>
-      <Switch on={on} onToggle={onToggle} />
+      <Switch on={on} onToggle={onToggle} disabled={!!disabledReason} />
     </LRow>
   )
 }
 
 export interface McasWindowContentProps {
   windowId: string
+  focus?: string
 }
 
-export function McasWindowContent({ windowId }: McasWindowContentProps) {
+export function McasWindowContent({ windowId, focus }: McasWindowContentProps) {
   const { t } = useTranslation()
   const c = useColors()
   const client = getTerosClient()
   const insets = useSafeAreaInsets()
+  const selfHosted = useEdition() === "self-hosted"
+  const setupStatus = useSetupStore((s) => (selfHosted ? s.status : null))
+  const refreshSetup = useSetupStore((s) => s.refresh)
+  const markAppsSeen = useAgentAppsSeenStore((s) => s.markSeen)
+  const [onlyNeedsSetup, setOnlyNeedsSetup] = useState(false)
 
   const [mcas, setMcas] = useState<Mca[]>([])
   const [loading, setLoading] = useState(true)
@@ -412,6 +462,24 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
     }
   }, [client])
 
+  useEffect(() => {
+    if (selfHosted) void refreshSetup()
+  }, [selfHosted, refreshSetup])
+
+  useEffect(() => {
+    if (selfHosted) markAppsSeen(pendingAppIds(setupStatus))
+  }, [selfHosted, setupStatus, markAppsSeen])
+
+  useEffect(() => {
+    if (!focus || loading) return
+    setExpandedMcas((prev) => new Set(prev).add(focus))
+    const timer = setTimeout(() => {
+      const doc = (globalThis as any).document
+      doc?.querySelector?.(`[data-testid="mca-row-${focus}"]`)?.scrollIntoView?.({ block: "start", behavior: "smooth" })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [focus, loading])
+
   if (loading) {
     return <FullscreenLoader variant="default" label={t("common.loading")} />
   }
@@ -424,6 +492,8 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
     )
   }
 
+  const isEnabled = (m: Mca) => m.availability.enabled && !appNeedsSetup(setupStatus, m.mcaId)
+
   // Get categories
   const categories = [...new Set(mcas.map((m) => m.category))].sort()
 
@@ -433,7 +503,7 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
     filteredMcas = filteredMcas.filter((m) => m.category === filterCategory)
   }
   if (!showDisabled) {
-    filteredMcas = filteredMcas.filter((m) => m.availability.enabled)
+    filteredMcas = filteredMcas.filter(isEnabled)
   }
   if (!showSystem) {
     filteredMcas = filteredMcas.filter((m) => !m.availability.system)
@@ -441,38 +511,43 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
   if (!showHidden) {
     filteredMcas = filteredMcas.filter((m) => !m.availability.hidden)
   }
+  if (onlyNeedsSetup) {
+    filteredMcas = filteredMcas.filter((m) => appNeedsSetup(setupStatus, m.mcaId))
+  }
+  const needsSetupCount = mcas.filter((m) => appNeedsSetup(setupStatus, m.mcaId)).length
+  const editingSetup = editingMca ? appNeedsSetup(setupStatus, editingMca.mcaId) : undefined
 
   // Sort MCAs by name
   const sortedMcas = [...filteredMcas].sort((a, b) => a.name.localeCompare(b.name))
 
   // Stats
-  const enabledCount = mcas.filter((m) => m.availability.enabled).length
+  const enabledCount = mcas.filter(isEnabled).length
   const systemCount = mcas.filter((m) => m.availability.system).length
   const hiddenCount = mcas.filter((m) => m.availability.hidden).length
-  const disabledCount = mcas.filter((m) => !m.availability.enabled).length
+  const disabledCount = mcas.filter((m) => !isEnabled(m)).length
   const totalTools = mcas.reduce((acc, m) => acc + m.tools.length, 0)
 
   // Group MCAs by availability type
   const groups = {
     system: sortedMcas.filter(
-      (m) => m.availability.system && m.availability.enabled && !m.availability.hidden,
+      (m) => m.availability.system && isEnabled(m) && !m.availability.hidden,
     ),
     admin: sortedMcas.filter(
       (m) =>
         !m.availability.system &&
-        m.availability.enabled &&
+        isEnabled(m) &&
         !m.availability.hidden &&
         (m.availability.role === "admin" || m.availability.role === "super"),
     ),
     user: sortedMcas.filter(
       (m) =>
         !m.availability.system &&
-        m.availability.enabled &&
+        isEnabled(m) &&
         !m.availability.hidden &&
         m.availability.role === "user",
     ),
-    hidden: sortedMcas.filter((m) => m.availability.enabled && m.availability.hidden),
-    disabled: sortedMcas.filter((m) => !m.availability.enabled),
+    hidden: sortedMcas.filter((m) => isEnabled(m) && m.availability.hidden),
+    disabled: sortedMcas.filter((m) => !isEnabled(m)),
   }
 
   const groupConfig = [
@@ -558,6 +633,17 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
               >
                 Hidden
               </ChipBtn>
+              {needsSetupCount > 0 || onlyNeedsSetup ? (
+                <ChipBtn
+                  testID="mcas-filter-needs-setup"
+                  icon="wrench"
+                  on={onlyNeedsSetup}
+                  count={needsSetupCount}
+                  onPress={() => setOnlyNeedsSetup(!onlyNeedsSetup)}
+                >
+                  {t("setup.catalog.needsSetup")}
+                </ChipBtn>
+              ) : null}
             </View>
           </View>
 
@@ -574,9 +660,12 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
                       <McaCard
                         key={mca.mcaId}
                         mca={mca}
+                        enabled={isEnabled(mca)}
                         expanded={expandedMcas.has(mca.mcaId)}
                         onToggle={() => toggleMca(mca.mcaId)}
                         onEdit={() => openEditSheet(mca)}
+                        setup={selfHosted ? appRequirementFor(setupStatus, mca.mcaId) : undefined}
+                        onSetupSaved={() => void refreshSetup()}
                       />
                     ))}
                   </LGroup>
@@ -635,12 +724,20 @@ export function McasWindowContent({ windowId }: McasWindowContentProps) {
               {/* Toggle Controls */}
               <LGroup>
                 <SwitchRow
-                  icon={editForm.enabled ? "lock-open" : "lock"}
-                  iconColor={editForm.enabled ? c.tint.g.tx : c.tint.r.tx}
+                  icon={editForm.enabled && !editingSetup ? "lock-open" : "lock"}
+                  iconColor={editForm.enabled && !editingSetup ? c.tint.g.tx : c.tint.r.tx}
                   title="Enabled"
                   sub="Allow this MCA to be installed"
-                  on={editForm.enabled}
+                  on={editForm.enabled && !editingSetup}
                   onToggle={() => setEditForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                  testID="mca-edit-enabled"
+                  disabledReason={
+                    editingSetup
+                      ? t(editForm.enabled ? "mca.setup.enabledLocked" : "mca.setup.enabledLockedOff", {
+                          reason: requirementReason(t, editingSetup) ?? "",
+                        })
+                      : undefined
+                  }
                 />
                 <SwitchRow
                   icon="shield-check"

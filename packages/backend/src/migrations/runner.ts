@@ -108,6 +108,16 @@ import migration_20261109_001 from './20261109_001_teros_lanes.js';
 import migration_20261109_002 from './20261109_002_conversation_summary_pref.js';
 import migration_20261110_001 from './20261110_001_drop_coding_agent_credentials.js';
 import migration_20261113_001 from './20261113_001_agent_avatars_to_objects.js';
+import migration_20261114_001 from './20261114_001_remap_deprecated_models.js';
+import migration_20261126_001 from './20261126_001_unified_task_tree.js';
+import migration_20261126_002 from './20261126_002_automate_columns_to_states.js';
+import migration_20261126_003 from './20261126_003_runner_pick_unplanned.js';
+import migration_20261126_004 from './20261126_004_tasks_app_everywhere.js';
+import migration_20261126_005 from './20261126_005_navbar_factory_v1_copy.js';
+import migration_20261126_006 from './20261126_006_navbar_factory_widgets_integrated.js';
+import migration_20261126_007 from './20261126_007_review_conversation.js';
+import migration_20261126_008 from './20261126_008_blocked_from.js';
+import migration_20261126_009 from './20261126_009_drop_delegation_subscriptions.js';
 
 export interface MigrationEntry {
   name: string;
@@ -454,6 +464,52 @@ export const MIGRATIONS: MigrationEntry[] = [
   {
     name: '20261113_001_agent_avatars_to_objects',
     migration: migration_20261113_001,
+  },
+  {
+    name: '20261114_001_remap_deprecated_models',
+    migration: migration_20261114_001,
+  },
+  {
+    name: '20261126_001_unified_task_tree',
+    migration: migration_20261126_001,
+  },
+  {
+    name: '20261126_002_automate_columns_to_states',
+    migration: migration_20261126_002,
+  },
+  {
+    // After the unified task tree: the runners it leaves carry the field already (UTT-REQ-20).
+    name: '20261126_003_runner_pick_unplanned',
+    migration: migration_20261126_003,
+  },
+  {
+    // Every workspace has the Tasks app (UTT-REQ-25).
+    name: '20261126_004_tasks_app_everywhere',
+    migration: migration_20261126_004,
+  },
+  {
+    name: '20261126_005_navbar_factory_v1_copy',
+    migration: migration_20261126_005,
+  },
+  {
+    // The factory widgets are integrated by default (NAV-REQ-25).
+    name: '20261126_006_navbar_factory_widgets_integrated',
+    migration: migration_20261126_006,
+  },
+  {
+    // Task nodes carry the review conversation (APO-REQ-6).
+    name: '20261126_007_review_conversation',
+    migration: migration_20261126_007,
+  },
+  {
+    // Task nodes remember the state they were blocked from (APO-REQ-8).
+    name: '20261126_008_blocked_from',
+    migration: migration_20261126_008,
+  },
+  {
+    // No delegation: the parent subscriptions of delegated conversations go (APO-REQ-3).
+    name: '20261126_009_drop_delegation_subscriptions',
+    migration: migration_20261126_009,
   },
 ];
 

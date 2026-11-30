@@ -28,6 +28,8 @@ export interface AgentData {
    * disabled (default-ON caps) / enabled (default-OFF power caps). */
   disabledSystemApps?: string[]
   enabledSystemApps?: string[]
+  /** CCR-REQ-1: 'claude-code' when this agent is a Claude Code runner. */
+  runner?: "claude-code" | null
 }
 
 export interface AgentCoreData {
@@ -77,6 +79,7 @@ export interface AgentProvidersData {
   selectedProviderId: string | null
   selectedModelId: string | null
   providers: ProviderData[]
+  resolved?: { providerId: string | null; modelId: string | null; source: string }
 }
 
 // ============================================================================
@@ -120,6 +123,8 @@ export class AgentApi {
     /** System-capability toggles (v1.4.4) — full-list PUT semantics. */
     disabledSystemApps?: string[]
     enabledSystemApps?: string[]
+    /** CCR-REQ-1: 'claude-code' marks the agent a runner, null clears it. */
+    runner?: "claude-code" | null
   }): Promise<{ agent: AgentData }> {
     return this.transport.request('agent.update', data as Record<string, unknown>)
   }

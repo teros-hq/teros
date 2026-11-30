@@ -1,5 +1,4 @@
 import { LinearGradient } from "expo-linear-gradient"
-import { useChatStore } from "../store/chatStore"
 import { useRouter } from "expo-router"
 import type React from "react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -20,19 +19,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useTranslation } from "react-i18next"
 import { getTerosClient } from "../services/terosClientSingleton"
 import { useClickModifiers } from "../hooks/useClickModifiers"
-import {
-  useNavbarRealtimeSync,
-  type NavbarRealtimeConversation,
-  type NavbarRealtimeProject,
-} from "../hooks/navbar/useNavbarRealtimeSync"
-import { useBillingStore } from "../store/billingStore"
+import { useNavbarRealtimeSync } from "../hooks/navbar/useNavbarRealtimeSync"
+import { useRecentConversations } from "../hooks/navbar/useRecentConversations"
+import { createProject } from "../windows/TodoWindow/data/todoStore"
+import { useProjects } from "../windows/TodoWindow/data/useProjects"
+import { openTasks } from "../windows/TodoWindow/scope/openTasks"
+import { type CloudAdminNavType, type CloudNavEntry, useCloudAdminNavEntries } from "../cloud/NavExtras"
 import { getResolvedFlag, useFeatureFlagsStore } from "../store/featureFlagsStore"
-import { useVoiceSession } from "../contexts/VoiceSessionContext"
-import { PresenceDot } from "./voice/PresenceDot"
 import { VoicePresenceBlock } from "./voice/VoicePresenceBlock"
 import { useNavbarStore } from "../store/navbarStore"
 import { type LayoutNode, selectActiveContainerId, useTilingStore } from "../store/tilingStore"
-import { belongsInWorkspaceList } from "@teros/shared"
 import { useWorkspaceStore } from "../store/workspaceStore"
 import { useUiPreferencesStore } from "../store/uiPreferencesStore"
 import { Avatar } from "./Avatar"
@@ -42,6 +38,11 @@ import { TerosLogo } from "./TerosLogo"
 import { TerosWordmark } from "./TerosWordmark"
 import { WorkspaceIcon } from "./WorkspaceIcon"
 import { PermissionIndicator } from "./navbar/PermissionIndicator"
+import { AgentRows, ConversationRows, liveProjects, ProjectRows, SideItem } from "./navbar/sectionRows"
+import { type AdminNavType, visibleAdminNavTypes } from "./navbar/adminNavTypes"
+import { pendingSetupCount, useEnsureSetupStatus, useSetupStore } from "../store/setupStore"
+import { useAgentAppsUnseen } from "../store/agentAppsSeenStore"
+import { useWindowViewer } from "../hooks/useWindowViewer"
 import { FrameMelt } from "./workspace/FrameMelt"
 import { useColors } from "./mca/primitives/useColors"
 import { colors as semanticColors } from "./mca/primitives/colors"
@@ -50,7 +51,7 @@ import { fx } from "../styles/fx"
 import {
   Btn,
   CountPill,
-  EmptyHint,
+  Dot,
   Field,
   FieldLabel,
   IconBtn,
@@ -122,7 +123,11 @@ export function Navbar({
   } = useNavbarStore()
 
   const { openWindow } = useTilingStore()
-  const pendingBillingRequests = useBillingStore((s) => s.pendingAdminRequests)
+  const cloudAdminNavEntries = useCloudAdminNavEntries()
+  const pendingSetup = useSetupStore((s) => pendingSetupCount(s.status))
+  const agentAppsUnseen = useAgentAppsUnseen()
+  useEnsureSetupStatus()
+  const windowViewer = useWindowViewer()
   const { shouldOpenInNewTab } = useClickModifiers()
 
   // Academy gate (academy.enabled) — hidden until the real video content lands
@@ -132,105 +137,25 @@ export function Navbar({
   // Automate gate (automate_v1) — scheduler + webhook starters management
   const automateFlags = useFeatureFlagsStore((s) => s.flags)
   const automateEnabled = getResolvedFlag<boolean>({ flags: automateFlags }, "automate_v1")
-
-  // v2 (ui-evolution §3.7): voice presence in the navbar. The provider already
-  // wraps the Navbar (app/(workspace)/_layout.tsx) — the dot just reads the
-  // context. Gated behind voice.enabled && voice.mode-ui: with the flag off,
-  // the agent rows render exactly as before (zero regression).
-  const voiceModeUiFlags = useFeatureFlagsStore((s) => s.flags)
-  const voiceModeUiEnabled =
-    getResolvedFlag<boolean>({ flags: voiceModeUiFlags }, "voice.enabled") &&
-    getResolvedFlag<boolean>({ flags: voiceModeUiFlags }, "voice.mode-ui")
-  const voiceSession = useVoiceSession()
-  const voiceActiveAgentId =
-    voiceModeUiEnabled && voiceSession.presence !== "off" ? voiceSession.activeAgentId : null
   // Active workspace
   const { activeWorkspaceId, setActiveWorkspace, hydrateActiveWorkspace } = useWorkspaceStore()
 
-  // Recent conversations state (loaded from backend)
-  const [recentConversations, setRecentConversations] = useState<
-    Array<{
-      channelId: string
-      title: string
-      agentId?: string
-      agentName?: string
-      agentAvatarUrl?: string
-      lastMessageAt?: string
-    }>
-  >([])
-  const [totalActiveConvs, setTotalActiveConvs] = useState(0)
-  const [totalInactiveConvs, setTotalInactiveConvs] = useState(0)
-  const [totalArchivedConvs, setTotalArchivedConvs] = useState(0)
+  // Recent conversations (top-10 + bucket totals), shared with the conversations widget (NAV-REQ-22).
+  const {
+    recentConversations,
+    totals: conversationTotals,
+    refreshConversations,
+    handleConversationChange,
+  } = useRecentConversations()
 
-  // Loads the conversation list (top-10 recent + per-bucket totals) from the
-  // backend and recomputes the derived state. Called on initial load AND after
-  // structural channel mutations (create/archive) so the totals that feed the
-  // "N more" button stay in sync with the list instead of drifting until the
-  // next full reload. Reads the agents cache from the navbar store (hydrated by
-  // loadData) so it needs no agent args.
-  //
-  // Bumped by every realtime conversation event. A `created` event triggers this refresh,
-  // and a rename landing right after it is applied from its own `updated` event; if the
-  // list response was read before the rename, writing it would put the old title back
-  // (the whole list is replaced). So a response that raced an event is discarded and the
-  // list re-fetched — the next read already includes the change.
-  const conversationEventSeq = useRef(0)
-  const refreshConversations = useCallback(async () => {
-    const currentWorkspaceId = useWorkspaceStore.getState().activeWorkspaceId
-    let channels: any[]
-    for (let attempt = 0; ; attempt++) {
-      const seqAtStart = conversationEventSeq.current
-      channels = (await client.channel.list(currentWorkspaceId ?? undefined)).channels
-      if (conversationEventSeq.current === seqAtStart || attempt >= 2) break
-    }
-    const threeHoursAgo = Date.now() - 3 * 60 * 60 * 1000
-
-    // Exclude headless and sub-conversations (delegated); split into buckets.
-    const parentChannels = channels.filter((ch: any) => !ch.headless && !ch.originChannelId)
-    const archivedChannels = parentChannels.filter((ch: any) => ch.status === "closed")
-    const nonClosedChannels = parentChannels.filter((ch: any) => ch.status !== "closed")
-    const isActive = (ch: any) => {
-      const lastActivity = ch.lastMessageAt || ch.lastMessage?.timestamp || ch.updatedAt
-      return !!lastActivity && new Date(lastActivity).getTime() >= threeHoursAgo
-    }
-    const activeChannels = nonClosedChannels.filter(isActive)
-    const inactiveChannels = nonClosedChannels.filter((ch: any) => !isActive(ch))
-
-    setTotalActiveConvs(activeChannels.length)
-    setTotalInactiveConvs(inactiveChannels.length)
-    setTotalArchivedConvs(archivedChannels.length)
-
-    // Top-10 most recent (active first, then inactive), resolved against the
-    // navbar agents cache. Backend already sorts by lastMessageAt desc — no re-sort here.
-    const agents = useNavbarStore.getState().agents
-    const sortedChannels = [...activeChannels, ...inactiveChannels].slice(0, 10)
-
-    setRecentConversations(
-      sortedChannels.map((ch: any) => {
-        const agent = agents.find((a) => a.agentId === ch.agentId)
-        if (!ch.workspaceId) {
-          // Superagents (workspaceId: null on the agent) are valid — no workspace.
-          const isSuperagent = agent && !agent.workspaceId
-          if (!isSuperagent) {
-            console.warn(
-              `[Navbar] Channel ${ch.channelId} has no workspaceId and agent is not a superagent — possible data integrity issue`,
-            )
-          }
-        }
-        return {
-          channelId: ch.channelId,
-          title: ch.metadata?.name || t("nav.chat"),
-          agentId: ch.agentId,
-          agentName: agent?.name,
-          agentAvatarUrl: agent?.avatarUrl,
-          lastMessageAt: ch.lastMessageAt || ch.lastMessage?.timestamp || ch.updatedAt,
-        }
-      }),
-    )
-  }, [client, t])
-
-  // Projects state
-  const [projects, setProjects] = useState<Array<{ projectId: string; name: string }>>([])
+  // Projects: the project nodes of the active workspace's Tasks tree, live (UTTV-REQ-4).
+  const { appId: projectsAppId, projects: treeProjects, reloadIfFailed: reloadProjectsIfFailed } = useProjects(activeWorkspaceId)
+  // Opening the projects section (the expanded sidebar or the mobile menu)
+  // loads the list again when its last load failed (UTTV-REQ-9).
+  useEffect(() => {
+    if (isExpanded || isMobileMenuOpen) reloadProjectsIfFailed()
+  }, [isExpanded, isMobileMenuOpen, reloadProjectsIfFailed])
+  const projects = useMemo(() => liveProjects(treeProjects), [treeProjects])
   const [creatingProject, setCreatingProject] = useState(false)
   const [newProjectName, setNewProjectName] = useState("")
   const [newProjectDescription, setNewProjectDescription] = useState("")
@@ -362,20 +287,6 @@ export function Navbar({
           }
         }
 
-        // Load projects from active workspace board
-        const activeWsId = useWorkspaceStore.getState().activeWorkspaceId
-        if (activeWsId) {
-          try {
-            const { projects: boardProjects } = await client.board.listProjects(activeWsId)
-            if (mounted) {
-              setProjects(boardProjects.map((p: any) => ({ projectId: p.projectId, name: p.name })))
-            }
-          } catch (err) {
-            console.warn("[Navbar] Failed to load projects:", err)
-            if (mounted) setProjects([])
-          }
-        }
-
         // Load agents from each workspace (in parallel)
         const workspaceAgentsPromises = userWorkspaces.map((ws: any) =>
           client.agent
@@ -454,98 +365,10 @@ export function Navbar({
   }, [activeWorkspaceId])
 
   // Realtime NavBar sync (TER-304) — agents/workspaces/apps update the store
-  // directly; conversations/projects flow through these callbacks because they
-  // are local component state with NavBar-specific logic (top-10, buckets).
-  const handleConversationChange = useCallback(
-    (action: "created" | "updated" | "deleted", payload: NavbarRealtimeConversation) => {
-      conversationEventSeq.current++
-      if (action === "deleted") {
-        setRecentConversations((prev) => prev.filter((c) => c.channelId !== payload.channelId))
-        // Reconcile the bucket totals ("N more" button) with the backend — the
-        // optimistic removal above only touches the visible top-10 list.
-        void refreshConversations()
-        return
-      }
-      // Resolve missing fields from (1) the previous entry (preserve agentName/
-      // avatar across partial `updated` payloads like rename) and (2) the
-      // navbar agents cache as final fallback. Defense-in-depth: even if a
-      // backend handler emits a partial payload, the conversation keeps its
-      // identity instead of regressing to a generic "Chat" without avatar.
-      const navAgents = useNavbarStore.getState().agents
-
-      setRecentConversations((prev) => {
-        const prevEntry = prev.find((c) => c.channelId === payload.channelId)
-        // The event reaches every session of the user, whatever workspace it
-        // shows, and also fires for headless runs and sub-conversations. A
-        // channel the list does not show yet is added only if it belongs in
-        // this workspace's list (CHAN-REQ-12); otherwise it would appear as a
-        // nameless "Chat" with a generic avatar.
-        if (
-          !prevEntry &&
-          !belongsInWorkspaceList(payload, useWorkspaceStore.getState().activeWorkspaceId)
-        ) {
-          return prev
-        }
-        const next = prev.filter((c) => c.channelId !== payload.channelId)
-
-        const agentId = payload.agentId ?? prevEntry?.agentId
-        const agent = agentId ? navAgents.find((a) => a.agentId === agentId) : undefined
-        const merged = [
-          {
-            channelId: payload.channelId,
-            title:
-              payload.title && payload.title !== "Chat"
-                ? payload.title
-                : prevEntry?.title || agent?.name || payload.title || t("nav.chat"),
-            agentId,
-            agentName: payload.agentName ?? prevEntry?.agentName ?? agent?.name,
-            agentAvatarUrl: payload.agentAvatarUrl ?? prevEntry?.agentAvatarUrl ?? agent?.avatarUrl,
-            lastMessageAt: payload.lastMessageAt ?? prevEntry?.lastMessageAt,
-          },
-          ...next,
-        ]
-        return merged
-          .sort((a, b) => {
-            const da = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0
-            const db = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0
-            return db - da
-          })
-          .slice(0, 10)
-      })
-
-      // A newly created channel changes the active total; reconcile it (an
-      // `updated` event only mutates an existing row, so totals don't move).
-      if (action === "created") {
-        void refreshConversations()
-      }
-    },
-    [refreshConversations, t],
-  )
-
-  const handleProjectChange = useCallback(
-    (action: "created" | "updated" | "deleted", payload: NavbarRealtimeProject) => {
-      if (action === "deleted") {
-        setProjects((prev) => prev.filter((p) => p.projectId !== payload.projectId))
-        return
-      }
-      setProjects((prev) => {
-        const exists = prev.some((p) => p.projectId === payload.projectId)
-        if (action === "created" && exists) return prev
-        if (action === "updated" && !exists) return prev
-        if (action === "created") {
-          return [...prev, { projectId: payload.projectId, name: payload.name ?? "" }]
-        }
-        return prev.map((p) =>
-          p.projectId === payload.projectId ? { ...p, name: payload.name ?? p.name } : p,
-        )
-      })
-    },
-    [],
-  )
-
+  // directly; conversations flow through this callback because they are local
+  // state with NavBar-specific logic (top-10, buckets — useRecentConversations).
   useNavbarRealtimeSync({
     onConversationChange: handleConversationChange,
-    onProjectChange: handleProjectChange,
   })
 
   // Close mobile menu when switching to desktop
@@ -566,12 +389,6 @@ export function Navbar({
       { agentId, workspaceId: useWorkspaceStore.getState().activeWorkspaceId ?? undefined },
       inNewTab,
     )
-  }
-
-  const handleOpenConversation = (channelId: string, e?: any) => {
-    setMobileMenuOpen(false)
-    const inNewTab = e && shouldOpenInNewTab(e)
-    openWindow("chat", { channelId }, inNewTab)
   }
 
   const handleOpenApps = (e?: any) => {
@@ -607,7 +424,8 @@ export function Navbar({
   const handleOpenTodo = (e?: any) => {
     setMobileMenuOpen(false)
     const inNewTab = e && shouldOpenInNewTab(e)
-    openWindow("todo", { workspaceId: activeWorkspaceId ?? undefined }, inNewTab)
+    // @spec TASKW-REQ-12 — the workspace in its Tasks window, reused when open.
+    openTasks(activeWorkspaceId, { scopeId: null }, { inNewTab: !!inNewTab })
   }
 
   const handleNewConversation = () => {
@@ -665,6 +483,12 @@ export function Navbar({
     openWindow("latitude-signals", {}, inNewTab)
   }
 
+  const handleOpenSetup = (e?: any) => {
+    setMobileMenuOpen(false)
+    const inNewTab = e && shouldOpenInNewTab(e)
+    openWindow("setup", {}, inNewTab)
+  }
+
   const handleOpenFeatureFlags = (e?: any) => {
     setMobileMenuOpen(false)
     const inNewTab = e && shouldOpenInNewTab(e)
@@ -677,16 +501,10 @@ export function Navbar({
     openWindow("teros-provider", {}, inNewTab)
   }
 
-  const handleOpenBillingRequests = (e?: any) => {
+  const openAdminWindow = (type: string, e?: any) => {
     setMobileMenuOpen(false)
     const inNewTab = e && shouldOpenInNewTab(e)
-    openWindow("billing-requests", {}, inNewTab)
-  }
-
-  const handleOpenBillingTeams = (e?: any) => {
-    setMobileMenuOpen(false)
-    const inNewTab = e && shouldOpenInNewTab(e)
-    openWindow("billing-teams", {}, inNewTab)
+    openWindow(type, {}, inNewTab)
   }
 
   const handleOpenProviders = (e?: any) => {
@@ -731,6 +549,102 @@ export function Navbar({
   const isOn = (type: string, match?: (props: Record<string, any>) => boolean) =>
     !!activeWin && activeWin.type === type && (match ? match(activeWin.props ?? {}) : true)
 
+  const cloudAdminNavItems = Object.fromEntries(
+    Object.entries(cloudAdminNavEntries as Record<string, CloudNavEntry>).map(([type, entry]) => [
+      type,
+      <SideItem
+        key={type}
+        testID={entry.testID}
+        icon={entry.icon}
+        label={entry.label}
+        on={isOn(type)}
+        onPress={(e?: any) => openAdminWindow(type, e)}
+        trailing={entry.count !== undefined ? <CountPill n={entry.count} /> : undefined}
+      />,
+    ]),
+  ) as Record<CloudAdminNavType, React.ReactNode>
+
+  const adminNavItems: Record<AdminNavType, React.ReactNode> = {
+    "setup": (
+      <SideItem
+        key="setup"
+        testID="nav-setup"
+        icon="wrench"
+        label={t("nav.setup")}
+        on={isOn("setup")}
+        onPress={handleOpenSetup}
+        trailing={pendingSetup > 0 ? <CountPill n={pendingSetup} /> : undefined}
+      />
+    ),
+    "agent-cores": (
+      <SideItem
+        key="agent-cores"
+        icon="cpu"
+        label={t("nav.agentCores")}
+        on={isOn("agent-cores")}
+        onPress={handleOpenAgentCores}
+      />
+    ),
+    "mcas": (
+      <SideItem
+        key="mcas"
+        icon="package"
+        label={t("nav.mcas")}
+        on={isOn("mcas")}
+        onPress={handleOpenMcas}
+        trailing={agentAppsUnseen ? <View testID="nav-mcas-unseen"><Dot color={c.accent} /></View> : undefined}
+      />
+    ),
+    "users": (
+      <SideItem
+        key="users"
+        testID="nav-users"
+        icon="users-three"
+        label={t("nav.users")}
+        on={isOn("users")}
+        onPress={handleOpenUsers}
+      />
+    ),
+    "monitoring": (
+      <SideItem
+        key="monitoring"
+        icon="gauge"
+        label="Monitoring"
+        on={isOn("monitoring")}
+        onPress={handleOpenMonitoring}
+      />
+    ),
+    "latitude-signals": (
+      <SideItem
+        key="latitude-signals"
+        icon="lightning"
+        label="Latitude Signals"
+        on={isOn("latitude-signals")}
+        onPress={handleOpenLatitudeSignals}
+      />
+    ),
+    "feature-flags": (
+      <SideItem
+        key="feature-flags"
+        icon="flag"
+        label={t("nav.featureFlags")}
+        on={isOn("feature-flags")}
+        onPress={handleOpenFeatureFlags}
+      />
+    ),
+    "teros-provider": (
+      <SideItem
+        key="teros-provider"
+        testID="nav-teros-provider"
+        icon="cpu"
+        label={t("nav.terosProvider")}
+        on={isOn("teros-provider")}
+        onPress={handleOpenTerosProvider}
+      />
+    ),
+    ...cloudAdminNavItems,
+  }
+
   const activeWs = workspaces.find((ws) => ws.workspaceId === activeWorkspaceId)
   const firstSuperAgent = superAgents[0]
   const extraSuperAgents = Math.max(0, superAgents.length - 1)
@@ -764,24 +678,11 @@ export function Navbar({
   const submitCreateProject = async () => {
     const name = newProjectName.trim()
     const description = newProjectDescription.trim() || undefined
-    if (!name) return
+    if (!name || !projectsAppId) return
     try {
-      const { project } = await getTerosClient().board.createProject(
-        activeWorkspaceId!,
-        name,
-        description,
-      )
-      const newProject = { projectId: project.projectId, name: project.name }
-      // Idempotent: the WS event `project.created` may already have added it
-      // via useNavbarRealtimeSync.
-      setProjects((prev) =>
-        prev.some((p) => p.projectId === newProject.projectId) ? prev : [...prev, newProject],
-      )
-      openWindow(
-        "board",
-        { projectId: newProject.projectId, projectName: newProject.name, view: "mission" },
-        false,
-      )
+      // @spec UTTV-REQ-4 — a project created here is a project node at the root of the tree.
+      const project = await createProject(projectsAppId, name, description)
+      openTasks(activeWorkspaceId, { scopeId: project.nodeId })
     } catch (err) {
       console.warn("[Navbar] Failed to create project:", err)
     } finally {
@@ -996,7 +897,7 @@ export function Navbar({
           />
           <RailBtn
             icon="list-checks"
-            on={isOn("todo")}
+            on={isOn("todo", (p) => !p.scopeId)}
             onPress={handleOpenTodo}
             label={t("nav.todo")}
           />
@@ -1183,40 +1084,7 @@ export function Navbar({
                   title={t("nav.createAgent", { defaultValue: "Crear agente" })}
                 />
               </SecH>
-              {workspaceAgents.map((agent) => {
-                const firstName = agent.name.split(" ")[0]
-                return (
-                  <SideItem
-                    key={agent.agentId}
-                    on={isOn("agent", (p) => p.agentId === agent.agentId)}
-                    onPress={(e) => handleOpenAgent(agent.agentId, e)}
-                    leading={
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                        <Avatar name={agent.name} imageUrl={agent.avatarUrl} size={28} isAgent />
-                        {voiceActiveAgentId === agent.agentId && (
-                          <PresenceDot
-                            presence={voiceSession.presence}
-                            mode={voiceSession.mode}
-                            activity={voiceSession.activity}
-                          />
-                        )}
-                      </View>
-                    }
-                    label={firstName}
-                    sub={agent.role}
-                    action={
-                      <IconBtn
-                        icon="chat-circle"
-                        plain
-                        sm
-                        onPress={(e) => startChatWith(agent, e)}
-                        title={t("nav.newChat")}
-                      />
-                    }
-                    tight
-                  />
-                )
-              })}
+              <AgentRows agents={workspaceAgents} />
             </View>
 
             {/* Projects */}
@@ -1233,25 +1101,11 @@ export function Navbar({
                   title={t("nav.newProject")}
                 />
               </SecH>
-              {!creatingProject && projects.length === 0 ? (
-                <EmptyHint>{t("nav.noProjects")}</EmptyHint>
-              ) : null}
-              {projects.map((project) => (
-                <SideItem
-                  key={project.projectId}
-                  on={isOn("board", (p) => p.projectId === project.projectId)}
-                  onPress={(e) => {
-                    setMobileMenuOpen(false)
-                    openWindow(
-                      "board",
-                      { projectId: project.projectId, projectName: project.name, view: "mission" },
-                      shouldOpenInNewTab(e),
-                    )
-                  }}
-                  icon="kanban"
-                  label={project.name}
-                />
-              ))}
+              <ProjectRows
+                workspaceId={activeWorkspaceId}
+                projects={projects}
+                showEmpty={!creatingProject}
+              />
             </View>
 
             {/* Conversations */}
@@ -1286,54 +1140,7 @@ export function Navbar({
                   title={t("nav.viewAll")}
                 />
               </SecH>
-              {recentConversations.map((conv) => (
-                <SideItem
-                  key={conv.channelId}
-                  on={isOn("chat", (p) => p.channelId === conv.channelId)}
-                  onPress={(e) => handleOpenConversation(conv.channelId, e)}
-                  leading={
-                    <ConversationAvatar
-                      channelId={conv.channelId}
-                      name={conv.agentName || conv.title || "C"}
-                      imageUrl={conv.agentAvatarUrl}
-                    />
-                  }
-                  label={conv.title || t("nav.newConversation")}
-                  meta={relTime(conv.lastMessageAt)}
-                  tight
-                />
-              ))}
-              {(totalActiveConvs > 10 || totalInactiveConvs > 0) && (
-                <SideItem
-                  grp
-                  icon="caret-right"
-                  label={
-                    totalActiveConvs > 10
-                      ? t("nav.moreConversations", { count: totalActiveConvs - 10 })
-                      : t("nav.inactive")
-                  }
-                  meta={totalActiveConvs > 10 ? undefined : String(totalInactiveConvs)}
-                  onPress={() => {
-                    setMobileMenuOpen(false)
-                    openWindow("conversations", { workspaceId: activeWorkspaceId ?? undefined })
-                  }}
-                />
-              )}
-              {totalArchivedConvs > 0 && (
-                <SideItem
-                  grp
-                  icon="caret-right"
-                  label={t("nav.archived")}
-                  meta={String(totalArchivedConvs)}
-                  on={isOn("archived-conversations")}
-                  onPress={() => {
-                    setMobileMenuOpen(false)
-                    openWindow("archived-conversations", {
-                      workspaceId: activeWorkspaceId ?? undefined,
-                    })
-                  }}
-                />
-              )}
+              <ConversationRows conversations={recentConversations} totals={conversationTotals} />
             </View>
 
             {/* Apps */}
@@ -1361,7 +1168,7 @@ export function Navbar({
               <SideItem
                 icon="list-checks"
                 label={t("nav.todo")}
-                on={isOn("todo")}
+                on={isOn("todo", (p) => !p.scopeId)}
                 onPress={handleOpenTodo}
               />
               {academyEnabled && (
@@ -1414,69 +1221,7 @@ export function Navbar({
             {isAdmin && (
               <View>
                 <SecH label={t("nav.admin")} />
-                <SideItem
-                  icon="cpu"
-                  label={t("nav.agentCores")}
-                  on={isOn("agent-cores")}
-                  onPress={handleOpenAgentCores}
-                />
-                <SideItem
-                  icon="package"
-                  label={t("nav.mcas")}
-                  on={isOn("mcas")}
-                  onPress={handleOpenMcas}
-                />
-                <SideItem
-                  testID="nav-users"
-                  icon="users-three"
-                  label={t("nav.users")}
-                  on={isOn("users")}
-                  onPress={handleOpenUsers}
-                />
-                <SideItem
-                  icon="gauge"
-                  label="Monitoring"
-                  on={isOn("monitoring")}
-                  onPress={handleOpenMonitoring}
-                />
-                <SideItem
-                  icon="lightning"
-                  label="Latitude Signals"
-                  on={isOn("latitude-signals")}
-                  onPress={handleOpenLatitudeSignals}
-                />
-                <SideItem
-                  icon="flag"
-                  label={t("nav.featureFlags")}
-                  on={isOn("feature-flags")}
-                  onPress={handleOpenFeatureFlags}
-                />
-                <SideItem
-                  testID="nav-teros-provider"
-                  icon="cpu"
-                  label={t("nav.terosProvider")}
-                  on={isOn("teros-provider")}
-                  onPress={handleOpenTerosProvider}
-                />
-                <SideItem
-                  testID="nav-billing-requests"
-                  icon="credit-card"
-                  label={t("nav.billingRequests")}
-                  on={isOn("billing-requests")}
-                  onPress={handleOpenBillingRequests}
-                  trailing={
-                    pendingBillingRequests > 0 ? (
-                      <CountPill n={pendingBillingRequests > 99 ? "99+" : pendingBillingRequests} />
-                    ) : undefined
-                  }
-                />
-                <SideItem
-                  testID="nav-billing-teams"
-                  icon="buildings"
-                  label={t("nav.billingTeams")}
-                  on={isOn("billing-teams")}
-                  onPress={handleOpenBillingTeams}
-                />
+                {visibleAdminNavTypes(windowViewer).map((type) => adminNavItems[type])}
               </View>
             )}
           </ScrollView>
@@ -1591,95 +1336,6 @@ export function Navbar({
   )
 }
 
-// ========================================
-// SIDEBAR ITEM (`.item`)
-// ========================================
-
-interface SideItemProps {
-  label: string
-  sub?: string
-  icon?: string
-  leading?: React.ReactNode
-  trailing?: React.ReactNode
-  action?: React.ReactNode
-  meta?: string
-  on?: boolean
-  /** Group row (Inactivas / Archivadas): smaller, quieter. */
-  grp?: boolean
-  /** Avatar rows hug the left edge (`.item.ag`). */
-  tight?: boolean
-  onPress?: (e?: any) => void
-  testID?: string
-}
-
-function SideItem({
-  label,
-  sub,
-  icon,
-  leading,
-  trailing,
-  action,
-  meta,
-  on,
-  grp,
-  tight,
-  onPress,
-  testID,
-}: SideItemProps) {
-  const c = useColors()
-  const styles = useNavbarStyles()
-  const [hover, setHover] = useState(false)
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      onPress={onPress}
-      {...(Platform.OS === "web"
-        ? { onHoverIn: () => setHover(true), onHoverOut: () => setHover(false) }
-        : {})}
-      style={({ pressed }) => [
-        styles.item,
-        grp && styles.itemGrp,
-        tight && styles.itemTight,
-        (hover || pressed) && !on && styles.itemHover,
-        on && styles.itemOn,
-        pressed && { transform: [{ scale: 0.985 }] },
-      ]}
-    >
-      {on ? <View {...fx("pip")} style={styles.itemPip} /> : null}
-      {leading ??
-        (icon ? (
-          <Ph name={icon} size={grp ? 12 : 16} color={on ? c.accent : grp ? c.text3 : c.text2} />
-        ) : null)}
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-        <Text
-          style={[
-            styles.itemText,
-            grp && styles.itemGrpText,
-            (hover || on) && { color: on ? c.accent : c.text },
-            // With a role beside it the name never gives way: the role is what
-            // truncates. (Alone, a long label still ellipsizes.)
-            sub ? { flexShrink: 0, maxWidth: "100%" } : null,
-          ]}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-        {sub ? (
-          <Text
-            style={[styles.itemSub, { minWidth: 0 }, on && { color: c.accent, opacity: 0.8 }]}
-            numberOfLines={1}
-          >
-            · {sub}
-          </Text>
-        ) : null}
-      </View>
-      {action && hover ? action : meta ? <Text style={styles.itemMeta}>{meta}</Text> : null}
-      {trailing}
-    </Pressable>
-  )
-}
-
 function RailBtn({
   icon,
   label,
@@ -1720,21 +1376,6 @@ function findActiveWindowId(
   if (!node || !containerId) return null
   if (node.type === "container") return node.id === containerId ? node.activeWindowId : null
   return findActiveWindowId(node.first, containerId) || findActiveWindowId(node.second, containerId)
-}
-
-/** Compact relative time for the conversation rows (language-neutral). */
-function relTime(iso?: string): string | undefined {
-  if (!iso) return undefined
-  const ms = Date.now() - new Date(iso).getTime()
-  if (!Number.isFinite(ms) || ms < 0) return undefined
-  const m = Math.floor(ms / 60000)
-  if (m < 1) return "now"
-  if (m < 60) return `${m} min`
-  const h = Math.floor(m / 60)
-  if (h < 24) return `${h} h`
-  const d = Math.floor(h / 24)
-  if (d < 30) return `${d} d`
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" })
 }
 
 // ========================================
@@ -1916,54 +1557,8 @@ const buildStyles = (c: ReturnType<typeof useColors>) =>
       zIndex: 10,
     },
 
-    // ── Items (`.item`) ──
-    item: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      minHeight: 30,
-      paddingVertical: 4,
-      paddingLeft: 12,
-      paddingRight: 8,
-      borderRadius: 10,
-      position: "relative",
-      ...(Platform.OS === "web" &&
-        ({ cursor: "pointer", transition: "background 0.2s, color 0.2s" } as any)),
-    },
-    itemTight: { paddingLeft: 4 },
+    // ── Items (`.item`, rows in navbar/sectionRows) — the rail buttons' hover ──
     itemHover: { backgroundColor: c.wash },
-    itemOn: { backgroundColor: c.navActive },
-    itemPip: {
-      position: "absolute",
-      left: -8.5,
-      top: "50%",
-      marginTop: -2.5,
-      width: 5,
-      height: 5,
-      borderRadius: 3,
-      backgroundColor: semanticColors.purple300,
-    },
-    itemText: {
-      fontFamily: FONT_SANS,
-      fontSize: 12.5,
-      lineHeight: 17,
-      color: c.text2,
-      flexShrink: 1,
-    },
-    itemSub: {
-      fontFamily: FONT_SANS,
-      fontSize: 12.5,
-      lineHeight: 17,
-      color: c.text3,
-      flexShrink: 1,
-    },
-    itemMeta: {
-      fontFamily: FONT_MONO,
-      fontSize: 10,
-      color: c.text3,
-    },
-    itemGrp: { minHeight: 28 },
-    itemGrpText: { fontSize: 12, color: c.text3 },
 
     // ── Layout segment (desktops) ──
     // Pablo (31-oct): with the navbar EXPANDED the desktop dots must sit
@@ -2125,24 +1720,5 @@ function ThemeToggleButton() {
       onPress={toggleTheme}
       title={isDark ? "Light theme" : "Dark theme"}
     />
-  )
-}
-
-/**
- * The agent's avatar in a sidebar conversation row: it shows the working
- * state (the thinking glow) while that agent is working in THAT channel.
- */
-function ConversationAvatar({
-  channelId,
-  name,
-  imageUrl,
-}: {
-  channelId: string
-  name: string
-  imageUrl?: string | null
-}) {
-  const working = useChatStore((state) => state.channels[channelId]?.isTyping ?? false)
-  return (
-    <Avatar name={name} imageUrl={imageUrl} size={28} isAgent status={working ? "busy" : "live"} />
   )
 }

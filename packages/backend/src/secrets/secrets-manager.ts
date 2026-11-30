@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "fs"
 import { join } from "path"
 import type { MCASecretsRegistry, SystemSecretsRegistry } from "./types"
 import { auditLogger } from "../lib/audit-logger"
+import { installSetting } from "./install-settings"
 
 interface SecretFile {
   [key: string]: any
@@ -67,7 +68,7 @@ class SecretsManager {
     if (!existsSync(filePath)) {
       // Ensure stale cache entry is removed if file was deleted
       this.mcaSecrets.delete(mcaId)
-      return undefined
+      return installSetting("mca", mcaId)
     }
     try {
       const content = this.readSecretFile(filePath)
@@ -90,7 +91,7 @@ class SecretsManager {
     const filePath = this.getSystemPath(name)
     if (!existsSync(filePath)) {
       this.systemSecrets.delete(name)
-      return undefined
+      return installSetting("system", name)
     }
     try {
       const content = this.readSecretFile(filePath)
@@ -109,7 +110,7 @@ class SecretsManager {
   system<T = SecretFile>(name: string): T | undefined
   system(name: string): any {
     this.ensureLoaded()
-    return this.systemSecrets.get(name)
+    return this.systemSecrets.get(name) ?? installSetting("system", name)
   }
 
   /**
@@ -119,7 +120,7 @@ class SecretsManager {
   mca<T = SecretFile>(mcaId: string): T | undefined
   mca(mcaId: string): any {
     this.ensureLoaded()
-    return this.mcaSecrets.get(mcaId)
+    return this.mcaSecrets.get(mcaId) ?? installSetting("mca", mcaId)
   }
 
   /**
@@ -168,7 +169,7 @@ class SecretsManager {
    */
   hasSystem(name: string): boolean {
     this.ensureLoaded()
-    return this.systemSecrets.has(name)
+    return this.systemSecrets.has(name) || installSetting("system", name) !== undefined
   }
 
   /**
@@ -176,7 +177,14 @@ class SecretsManager {
    */
   hasMCA(mcaId: string): boolean {
     this.ensureLoaded()
-    return this.mcaSecrets.has(mcaId)
+    return this.mcaSecrets.has(mcaId) || installSetting("mca", mcaId) !== undefined
+  }
+
+  sourceOf(kind: "system" | "mca", name: string): "file" | "product" | undefined {
+    this.ensureLoaded()
+    const files = kind === "system" ? this.systemSecrets : this.mcaSecrets
+    if (files.has(name)) return "file"
+    return installSetting(kind, name) !== undefined ? "product" : undefined
   }
 
   /**

@@ -24,6 +24,7 @@ import {
   generateAuthorizationUrl,
 } from '@teros/core';
 import { ProviderService } from '../services/provider-service';
+import { canManageProviders, PROVIDERS_ADMIN_ONLY } from '../services/instance-providers';
 import type { SessionManager } from '../services/session-manager';
 
 // ============================================================================
@@ -159,6 +160,11 @@ async function handleAnthropicStart(
     return;
   }
 
+  if (!(await canManageProviders(config.db, authenticatedUserId))) {
+    sendError(res, 403, PROVIDERS_ADMIN_ONLY);
+    return;
+  }
+
   try {
     // Generate authorization URL with PKCE
     const { url, verifier } = generateAuthorizationUrl();
@@ -230,7 +236,7 @@ async function handleAnthropicCallback(
 
     if (existing) {
       // Update existing provider with new tokens
-      await providerService.updateProvider(session.userId, existing.providerId, {
+      await providerService.updateProvider(existing.userId, existing.providerId, {
         auth: {
           accessToken: tokens.accessToken,
           refreshToken: tokens.refreshToken,

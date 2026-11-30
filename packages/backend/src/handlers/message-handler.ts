@@ -24,7 +24,8 @@ import {
   type ToolPart,
   WorkerCancelledError,
 } from "@teros/core"
-import { channelListScope } from "@teros/shared"
+import { channelListScope, getFeatureFlagDefinition, isCloudEdition } from "@teros/shared"
+import { voiceNotesState } from "../services/setup/feature-checks"
 import type {
   GetMessagesRequest,
   Message,
@@ -38,7 +39,6 @@ import type { Db } from "mongodb"
 import { COLLECTIONS, collection } from "../db"
 import * as path from "path"
 import type { WebSocket } from "ws"
-import { buildAvatarUrl } from "../lib/avatar-url"
 import { config } from "../config"
 import { captureException } from "../lib/sentry"
 import { redactMessagesForViewer } from "../auth/redact-messages"
@@ -54,7 +54,6 @@ import {
 } from "../services/voice-fast-llm"
 import type { SecretsManager } from "../secrets/secrets-manager"
 import { assertTerosHoursAvailable, getUserTerosProviderConfig } from "../services/billing-gate"
-import type { BoardService } from "../services/board-service"
 import type { ChannelManager } from "../services/channel-manager"
 import type { FeatureFlagService } from "../services/feature-flag-service"
 import type { McaManager } from "../services/mca-manager"
@@ -65,6 +64,7 @@ import { getChannelWorkerRegistry } from "../services/channel-worker-host"
 import { McaMemoryHooks } from "../services/mca-memory-hooks"
 import { McaService } from "../services/mca-service"
 import { McaToolExecutor, type IToolExecutor } from "../services/mca-tool-executor"
+import { actingAgentOf, ToolExecutorCache } from "../services/tool-executor-cache"
 import { SkillService, type SkillInterpolationContext } from "../services/skill-service"
 import { ModelService, reconcileWithRuntimeModel } from "../services/model-service"
 import { ProviderService, type ResolvedProvider } from "../services/provider-service"
@@ -89,7 +89,6 @@ import type { MCAEventSubscriptionService } from "../services/mca-event-subscrip
 import type { VoiceHandler } from "./voice-handler"
 import type { VoiceLoop } from "./voice-loop"
 import type { VoiceModeToolsAdapter } from "../services/mca-tool-executor"
-import { BillingGateService, UpgradeRequiredError } from "../services/billing-gate.js"
 
 // Import extracted modules
 import {
@@ -116,8 +115,12 @@ import type { AwaitingAuthRegistry } from "./message/awaiting-auth-registry"
 import { updateTodoNodeRunning } from "./message/todo-running"
 import type { TodoAutoplayService } from "../services/todo-autoplay-service"
 import { createLogger } from '../lib/logger'
+import { isMemoryConfigured } from '../mca-actions/memory-settings'
+import { canManageProviders, NO_INSTANCE_MODEL, NO_MODEL_FOR_ADMIN } from "../services/instance-providers"
 
 const log = createLogger('MessageHandler')
+
+let memoryNotConfiguredLogged = false
 
 /**
  * Escapa el nombre de archivo antes de incrustarlo en el markdown de referencia
@@ -134,10 +137,6 @@ function sanitizeAttachmentLabel(name: string): string {
 
 const TOOL_EXECUTOR_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 
-interface CachedToolExecutor {
-  executor: McaToolExecutor
-  createdAt: number
-}
 
 // @todo alice - 2026.05.14 : createChannelBoundExecutor removed — McaToolExecutor is now
 // per-conversation (channelId) so channelId is baked into the executor at construction.
@@ -155,7 +154,6 @@ export class MessageHandler {
   private permissionManager: PermissionManager
   private formManager: FormManager
   private mockToolExecutor?: McaToolExecutor
-  private boardService?: BoardService
   private eventHandler?: EventHandler
   private pubSubService?: PubSubService
   private mcaEventSubscriptionService?: MCAEventSubscriptionService
@@ -197,7 +195,7 @@ export class MessageHandler {
 
   private vocabularyResolver: VocabularyResolver | null = null
 
-  private toolExecutorCache = new Map<string, CachedToolExecutor>()
+  private toolExecutorCache = new ToolExecutorCache<McaToolExecutor>(TOOL_EXECUTOR_CACHE_TTL_MS)
 
 
   // Typing heartbeat intervals per channel
@@ -424,11 +422,10 @@ export class MessageHandler {
   }
 
   /**
-   * Set board service and event handler for task running detection.
-   * Called after construction since these depend on the full initialization chain.
+   * Set the event handler (scheduled events into conversations).
+   * Called after construction since it depends on the full initialization chain.
    */
-  setTaskServices(boardService: BoardService, eventHandler: EventHandler): void {
-    this.boardService = boardService
+  setEventHandler(eventHandler: EventHandler): void {
     this.eventHandler = eventHandler
   }
 
@@ -553,7 +550,7 @@ export class MessageHandler {
       return this.mockToolExecutor
     }
 
-    const cacheKey = channelId
+    const cacheKey = `${channelId}:${agentId}`
     log.debug({ cacheKey, agentId, workspaceId }, "getToolExecutor")
     if (!this.mcaManager) {
       log.warn("No McaManager configured")
@@ -628,11 +625,11 @@ export class MessageHandler {
       }
     }
 
-    const cached = this.toolExecutorCache.get(cacheKey)
+    const fresh = await this.toolExecutorCache.fresh(channelId, agentId)
+    const cached = fresh ? { executor: fresh } : null
     if (cached) {
-      const age = Date.now() - cached.createdAt
-      if (age < TOOL_EXECUTOR_CACHE_TTL_MS) {
-        log.debug({ cacheKey, ageMs: age }, "Using cached tool executor")
+      {
+        log.debug({ cacheKey }, "Using cached tool executor")
         cached.executor.setProxyEnabled(await resolveProxyEnabled())
         cached.executor.setFormsEnabled(await resolveFormsEnabled())
         cached.executor.setFlowsEnabled(await resolveFlowsEnabled())
@@ -650,8 +647,6 @@ export class MessageHandler {
         }
         return cached.executor
       }
-      log.debug({ cacheKey }, "Tool executor cache expired, reinitializing")
-      this.toolExecutorCache.delete(cacheKey)
     }
 
     // Create tool executor for this conversation (channelId is baked in)
@@ -687,7 +682,7 @@ export class MessageHandler {
 
     try {
       await executor.initialize()
-      this.toolExecutorCache.set(cacheKey, { executor, createdAt: Date.now() })
+      this.toolExecutorCache.set(channelId, agentId, executor)
       log.debug({ cacheKey, agentId }, "Tool executor initialized")
       return executor
     } catch (error) {
@@ -760,14 +755,7 @@ export class MessageHandler {
    * call initialize() from scratch and get the current state from the DB.
    */
   async invalidateToolCache(agentId: string): Promise<void> {
-    const matchingEntries: Array<{ key: string; executor: McaToolExecutor }> = []
-
-    for (const [key, cached] of this.toolExecutorCache.entries()) {
-      // Access the private agentId field through the executor
-      if ((cached.executor as any).agentId === agentId) {
-        matchingEntries.push({ key, executor: cached.executor })
-      }
-    }
+    const matchingEntries = this.toolExecutorCache.forAgent(agentId)
 
     if (matchingEntries.length === 0) {
       log.debug({ agentId }, "No cached executors, nothing to invalidate")
@@ -779,7 +767,7 @@ export class MessageHandler {
       try {
         await executor.refresh()
         // Reset TTL so the refreshed executor stays alive for a full cache window
-        this.toolExecutorCache.set(cacheKey, { executor, createdAt: Date.now() })
+        this.toolExecutorCache.touch(cacheKey)
         log.debug({ cacheKey, agentId }, "Tool executor refreshed")
       } catch (error) {
         // If refresh fails for any reason, fall back to evicting the cache
@@ -900,7 +888,8 @@ export class MessageHandler {
 
     // Get the tool executor for this conversation (channelId is baked in)
 // load_skill not available in user-direct restored-tool path — only LLM path
-    const toolExecutor = await this.getToolExecutor(channel.agentId, channelId, resolvedWorkspaceId, channel.userId, undefined, undefined)
+    const actingAgentId = actingAgentOf(await this.channelManager.getMessage(messageId), channel.agentId)
+    const toolExecutor = await this.getToolExecutor(actingAgentId, channelId, resolvedWorkspaceId, channel.userId, undefined, undefined)
     if (!toolExecutor) {
       throw new Error("Tool executor not available")
     }
@@ -1912,17 +1901,23 @@ export class MessageHandler {
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
-      log.error({ errorMessage }, "Failed to transcribe voice")
+      const notConfigured =
+        !isCloudEdition() && !!this.secretsManager && !voiceNotesState(this.secretsManager).ready
+      if (notConfigured) {
+        log.info({ errorMessage }, "Voice note not transcribed: voice notes are not set up")
+      } else {
+        log.error({ errorMessage }, "Failed to transcribe voice")
 
-      captureException(
-        error,
-        {
-          context: "processVoiceContent",
-          messageId,
-          mimeType: voiceContent.mimeType,
-        },
-        { userId, channelId, agentId },
-      )
+        captureException(
+          error,
+          {
+            context: "processVoiceContent",
+            messageId,
+            mimeType: voiceContent.mimeType,
+          },
+          { userId, channelId, agentId },
+        )
+      }
 
       try {
         const updatedContent = {
@@ -1947,7 +1942,9 @@ export class MessageHandler {
         log.error({ err: updateError }, "Failed to update message with error")
       }
 
-      this.sendError(ws, "VOICE_PROCESSING_FAILED", `Failed to process voice: ${errorMessage}`)
+      if (!notConfigured) {
+        this.sendError(ws, "VOICE_PROCESSING_FAILED", `Failed to process voice: ${errorMessage}`)
+      }
     }
   }
 
@@ -2307,7 +2304,7 @@ export class MessageHandler {
       let voiceHistoryLimit: number | undefined
       let voiceLlmLeg: "agent" | "fast" = "agent"
       let voiceToolCountForTrace = 0
-      if (voiceTurn && this.featureFlagService && channel.userId) {
+      if (voiceTurn && this.featureFlagService && channel.userId && getFeatureFlagDefinition("voice.llm")) {
         try {
           const [llmFlag, fastModelFlag, fastEffortFlag] = await Promise.all([
             this.featureFlagService.resolve("voice.llm", { userId: channel.userId, workspaceId }),
@@ -2510,6 +2507,15 @@ export class MessageHandler {
         ? resolveStrategy('post_turn_fifo')
         : resolveStrategy('boundary_aware')
 
+      const memoryAppInstalled = !!boundExecutor && boundExecutor.hasMca('mca.teros.memory')
+      const memoryHooksEnabled = memoryAppInstalled && (isCloudEdition() || isMemoryConfigured(this.secretsManager))
+      if (memoryAppInstalled && !memoryHooksEnabled && !memoryNotConfiguredLogged) {
+        memoryNotConfiguredLogged = true
+        log.info(
+          'Memory app is installed but .secrets/mcas/mca.teros.memory/credentials.json is not configured — memory hooks are off',
+        )
+      }
+
       const conversationManager = new ConversationManager(
         this.sessionStore,
         effectiveLlmClient,
@@ -2521,7 +2527,7 @@ export class MessageHandler {
           enableStreaming: true,
           clock: this.clock,
           memoryHooks:
-            boundExecutor && boundExecutor.hasMca('mca.teros.memory')
+            boundExecutor && memoryHooksEnabled
               ? new McaMemoryHooks(boundExecutor, agentId)
               : undefined,
           interruptStrategy: turnStrategy,
@@ -2532,10 +2538,6 @@ export class MessageHandler {
             userId: channel.userId,
             workspaceId,
           })) === true ? 'parallel' : 'sequential',
-          // Mid-turn billing hard cut (FASE 0.5): only wired when THIS turn uses
-          // the Teros model. Re-checks remaining hours before each LLM call after
-          // the first; throws HoursExhaustedError to end the turn. BYOK turns are
-          // not gated by Teros hours.
           billingGate:
             resolvedProviderType === 'teros'
               ? (userId: string) => assertTerosHoursAvailable(this.db, userId)
@@ -2987,6 +2989,8 @@ export class MessageHandler {
 
     // Provider is now required - no fallback to environment variables
     if (!resolvedCredentials) {
+      if (!(await canManageProviders(this.db, userId))) throw new Error(NO_INSTANCE_MODEL)
+      if (!isCloudEdition()) throw new Error(NO_MODEL_FOR_ADMIN)
       throw new Error(
         `No AI provider is configured. Go to Providers in your settings to add one (e.g. Anthropic, OpenAI), then assign it to this agent.`,
       )
@@ -3105,10 +3109,6 @@ export class MessageHandler {
   }
 
   /**
-   * Update the running flag on a task linked to a channel and emit event to origin.
-   * No-op if boardService is not set or channel is not linked to a task.
-   */
-  /**
    * Set the running flag of the To Do task linked to a channel (TODOAP-REQ-8).
    * Fire and forget; a no-op when autoplay is not wired or no task is linked.
    */
@@ -3123,41 +3123,17 @@ export class MessageHandler {
     if (!this.eventHandler) return
 
     try {
-      // --- Board task path (existing behaviour) ---
-      const task = this.boardService ? await this.boardService.getTaskByChannel(channelId) : null
-
-      if (task) {
-        const updated = await this.boardService!.setRunning(task.taskId, running, task.assignedAgentId || 'system')
-        if (!updated) return // No change (already in desired state)
-
-        // Broadcast to board UI subscribers
-        this.pubSubService?.broadcastToTopic(`board:${updated.boardId}`, {
-          type: "board_task_updated",
-          task: updated,
-        })
-
-        // Emit event to origin channel if available (board path)
-        if (updated.originChannelId) {
-          await this.emitTurnEvent({
-            originChannelId: updated.originChannelId,
-            running,
-            agentId: updated.assignedAgentId || "unknown",
-            taskTitle: updated.title,
-            boardTaskId: updated.taskId,
-          })
-        }
-
-        return
-      }
-
+      // Board tasks are gone (UTT-REQ-1); the running flag of a task of the
+      // tree is set by updateTodoRunning.
       // --- Channel-only path (voice workers and other headless channels) ---
       const channel = (await this.channelManager.getChannel(channelId)) as any
       const agentId = channel?.agentId || "unknown"
       const channelName = channel?.metadata?.name || channelId
 
       // Dispatch channel:turn_start / channel:turn_end via MCAEventSubscriptionService.
-      // This is the single delivery path for turn events: any observer (voice handler,
-      // delegate-task, etc.) must hold a subscriptions_channel entry to receive them.
+      // This is the single delivery path for turn events: any observer (the voice
+      // handler) must hold a subscriptions_channel entry to receive them. No conversation
+      // is woken by another's turn any more (APO-REQ-3).
       // observedChannelId/observedChannelName mirror the metadata shape of
       // channel_permission / channel_resolved so consumers read one canonical shape.
       const topic = running ? 'channel:turn_start' : 'channel:turn_end'
@@ -3179,58 +3155,6 @@ export class MessageHandler {
       // Don't let task tracking errors break message processing
       log.error({ err: error }, "Error updating task running state")
     }
-  }
-
-  /**
-   * Emit a passive (start) or active (stop) task_update event to the origin channel
-   * of a board task, via handleScheduledEvent (persisted; wakes the agent on finish).
-   * Channel-only turn events (voice workers, delegate-task) do NOT go through here —
-   * they are dispatched via MCAEventSubscriptionService.
-   */
-  private async emitTurnEvent(params: {
-    originChannelId: string
-    running: boolean
-    agentId: string
-    taskTitle: string
-    boardTaskId?: string
-  }): Promise<void> {
-    const { originChannelId, running, agentId, taskTitle, boardTaskId } = params
-    const wakeUpAgent = !running
-
-    let agentName = agentId
-    let agentAvatar: string | undefined
-
-    if (agentId !== "unknown") {
-      const agent = await this.db.collection("agents").findOne({ agentId })
-      if (agent) {
-        agentName = agent.name || agentId
-        // Single source of truth for avatar URL resolution (idempotent: passes
-        // absolute URLs through, prepends the static base to bare filenames).
-        agentAvatar = buildAvatarUrl(agent.avatarUrl)
-      }
-    }
-
-    const emoji = running ? "🔄" : "✅"
-    const verb = running ? "started working on" : "finished their turn on"
-    const message = `${emoji} ${agentName} ${verb} "${taskTitle}"`
-
-    const eventType = running ? "channel_started" : "channel_finished"
-    const metadata = {
-      boardTaskId,
-      taskTitle,
-      running,
-      agentId,
-      agentName,
-      agentAvatar,
-    }
-
-    await this.eventHandler!.handleScheduledEvent({
-      channelId: originChannelId,
-      message,
-      eventType,
-      wakeUpAgent,
-      metadata,
-    })
   }
 
   /**

@@ -48,8 +48,8 @@ vi.mock("../data/todoApi", () => ({
 
 function task(id: string, extra: Partial<NodeDetail> = {}): NodeDetail {
   return {
-    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", state: "review",
-    blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
+    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "review",
+    blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
     output: { format: "markdown", markdown: "# Done" }, hasInput: false, hasOutput: true, plannedFor: null, dayOrder: null,
     plannedTime: null, assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0,
     log: [], createdAt: 0, updatedAt: 0, ...extra,
@@ -166,14 +166,33 @@ describe("detail header", () => {
     })
   })
 
-  it("[TODODH-AC-3] the bottom bar shows each state's actions; Start on an agent task (pending, or working without a conversation) calls start-node; the blocked box has no Back to planning of its own; Accept sets done; Send back opens the note box; a group has no bar", async () => {
-    // Per state, as TODODH-REQ-3 lists them: secondaries to the left, the primary last (right end).
+  it("[APO-AC-1] an agent's task offers no Start: pending, working without a conversation, and working with one", async () => {
+    const agentTask = (id: string, extra: Partial<NodeDetail>) =>
+      task(id, { output: null, hasOutput: false, assignee: { kind: "agent", id: "atlas" }, ...extra }) as unknown as Record<string, unknown>
+    const cases: Array<[string, Partial<NodeDetail>, string[]]> = [
+      ["pa", { state: "pending" }, ["Complete", "Back to planning", "Cancel task"]],
+      ["wa", { state: "working" }, ["Complete", "Block", "Park", "Cancel task", "Send to review"]],
+      ["wc", { state: "working", channelId: "ch_1" }, ["Complete", "Block", "Park", "Cancel task", "Send to review"]],
+    ]
+    for (const [id, extra, labels] of cases) {
+      h.state.nodes = { [id]: agentTask(id, extra) }
+      const r = await open(id)
+      expect(barLabels(r), id).toEqual(labels)
+      expect(within(r.getByTestId("todo-action-bar")).queryByText("Start"), id).toBeNull()
+      r.unmount()
+    }
+    expect(barActions({ kind: "task", state: "pending", assignee: { kind: "agent", id: "atlas" } })?.primary ?? null).toBeNull()
+    expect(h.calls.some((c) => c.tool === "start-node")).toBe(false)
+  })
+
+  it("[TODODH-AC-5] the bottom bar shows each state's actions; Start on a person's task sets working; the blocked box has no Back to planning of its own; Accept sets done; Send back opens the note box; a group has no bar", async () => {
+    // Per state, as TODODH-REQ-5 lists them: secondaries to the left, the primary last (right end).
     const expected: Array<[NodeState, Partial<NodeDetail>, string[], string | null]> = [
       ["planning", {}, ["Cancel task", "Mark as pending"], "planning_pending"],
       ["pending", {}, ["Complete", "Back to planning", "Cancel task", "Start"], "pending_working"],
       ["working", {}, ["Complete", "Block", "Park", "Cancel task", "Send to review"], "working_review"],
-      ["blocked", { blockedReason: "Need the VAT id" }, ["Back to planning", "Cancel task"], null],
-      ["review", {}, ["Send back", "Cancel task", "Accept"], "review_done"],
+      ["blocked", { blockedReason: "Need the VAT id", blockedFrom: "working" }, ["Back to planning", "Cancel task"], null],
+      ["review", {}, ["Send back", "Block", "Cancel task", "Accept"], "review_done"],
       ["done", {}, ["Reopen"], "done_working"],
     ]
     for (const [state, extra, labels, primary] of expected) {
@@ -187,32 +206,12 @@ describe("detail header", () => {
       r.unmount()
     }
 
-    // Start on an agent-assigned pending task calls start-node; on a human task it sets working.
-    h.state.nodes = { a: task("a", { state: "pending", assignee: { kind: "agent", id: "atlas" } }) as unknown as Record<string, unknown> }
-    const agent = await open("a")
-    fireEvent.click(within(agent.getByTestId("todo-action-bar")).getByText("Start"))
-    await waitFor(() => expect(h.calls.some((c) => c.tool === "start-node" && c.input.nodeId === "a")).toBe(true))
-    expect(h.calls.some((c) => c.tool === "set-state")).toBe(false)
-    agent.unmount()
+    // Start on a person's task sets working.
     h.state.nodes = { u: task("u", { state: "pending" }) as unknown as Record<string, unknown> }
     const human = await open("u")
     fireEvent.click(within(human.getByTestId("todo-action-bar")).getByText("Start"))
     await waitFor(() => expect(h.calls.some((c) => c.tool === "set-state" && c.input.state === "working")).toBe(true))
     human.unmount()
-
-    // Working, agent-assigned, no conversation yet: Start is a secondary that calls start-node; with a conversation it is gone.
-    h.calls.length = 0
-    h.state.nodes = { wa: task("wa", { state: "working", output: null, hasOutput: false, assignee: { kind: "agent", id: "atlas" } }) as unknown as Record<string, unknown> }
-    const workingAgent = await open("wa")
-    expect(barLabels(workingAgent)).toEqual(["Complete", "Block", "Park", "Start", "Cancel task", "Send to review"])
-    fireEvent.click(within(workingAgent.getByTestId("todo-action-bar")).getByText("Start"))
-    await waitFor(() => expect(h.calls.some((c) => c.tool === "start-node" && c.input.nodeId === "wa")).toBe(true))
-    expect(h.calls.some((c) => c.tool === "set-state")).toBe(false)
-    workingAgent.unmount()
-    h.state.nodes = { wc: task("wc", { state: "working", output: null, hasOutput: false, channelId: "ch_1", assignee: { kind: "agent", id: "atlas" } }) as unknown as Record<string, unknown> }
-    const workingLinked = await open("wc")
-    expect(barLabels(workingLinked)).toEqual(["Complete", "Block", "Park", "Cancel task", "Send to review"])
-    workingLinked.unmount()
 
     // Block opens the block-reason flow (the state chip's menu); nothing is sent yet.
     h.calls.length = 0

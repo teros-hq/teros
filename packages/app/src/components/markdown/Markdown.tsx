@@ -31,7 +31,7 @@ import { useColors } from "../mca/primitives/useColors"
 
 import { parseSegments, parseMarkdown, parseHtml } from "./parse"
 import { RENDERERS, ELEMENT_MODELS, buildRenderersProps } from "./richRenderers"
-import { buildTagsStyles, buildWebCss, buildWebTypography, type MarkdownVariant } from "./styles"
+import { buildTagsStyles, buildWebCss, buildWebTypography, renderHtmlTagsStyles, type MarkdownVariant } from "./styles"
 import { SyntaxHighlighter, prismStyle } from "./highlight"
 import { TYPEIN_CSS } from "../chat/bubbles/TypeIn"
 import { revealHtml } from "../chat/bubbles/typeInReveal"
@@ -190,7 +190,7 @@ export function Markdown({
   }, [richHtml, streaming, chat, text, end, boundary, unheard, imagesAllowed])
 
   const tagsStyles = useMemo(
-    () => buildTagsStyles(c, variant, scale, color),
+    () => renderHtmlTagsStyles(buildTagsStyles(c, variant, scale, color)),
     [c, variant, scale, color],
   )
 

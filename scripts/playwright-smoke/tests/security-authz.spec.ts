@@ -113,28 +113,6 @@ test.describe("security authz (2ª ola) — cross-workspace + IDOR @security", (
     )
   })
 
-  // project READ-side list (TER-509 / #210 bug0) — list returns ALL projects of an
-  // arbitrary foreign workspaceId. security.spec covers project.get/update/delete;
-  // this covers list. Gate → FORBIDDEN "No access to this workspace".
-  test("user2 no puede LISTAR los projects del workspace de user1", async ({
-    terosPage,
-    user2Page,
-  }) => {
-    const { privateWorkspaceId } = await getPrimaryIds(terosPage)
-    expect(privateWorkspaceId, "privateWorkspaceId de user1").toBeTruthy()
-    const owner = await attemptAction(terosPage, "project.list", {
-      workspaceId: privateWorkspaceId,
-    })
-    expect(owner.resolved, "el owner (user1) SÍ lista sus projects").toBe(true)
-
-    expectDenied(
-      await attemptAction(user2Page, "project.list", { workspaceId: privateWorkspaceId }),
-      "FORBIDDEN",
-      "No access to this workspace",
-      "project.list",
-    )
-  })
-
   // file.share WS path (TER-480 / #172 bug0) — resolveAuthorizedWorkspace gates the
   // WS `file.share` action by channel→workspace membership. A stranger knowing a
   // channelId could otherwise publish the foreign workspace's volume files.

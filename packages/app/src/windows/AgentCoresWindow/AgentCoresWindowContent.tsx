@@ -106,7 +106,7 @@ interface AuditEntry {
 type Selection = { mode: "edit"; core: AgentCore } | { mode: "create" } | null
 
 const EYEBROW_KEY = "admin.platformEyebrow"
-const EYEBROW_DEFAULT = "Administración de la plataforma"
+const EYEBROW_DEFAULT = "Platform administration"
 
 /**
  * The canonical (stable) core of a coreType has `coreId === coreType` (e.g.

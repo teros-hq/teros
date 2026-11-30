@@ -1,0 +1,72 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Internal health check. Verifies transport configuration (mode, which secrets are present — never their values) and, when MAIL_ACCOUNT is configured, a live JMAP session with the derived or explicit password."
+    },
+    "session-info": {
+      "name": "session-info",
+      "description": "Identity of this email instance: mailbox (MAIL_ACCOUNT), JMAP accountId, username, apiUrl, transport mode and password source (derived/user). First call to diagnose connection or credentials."
+    },
+    "list-folders": {
+      "name": "list-folders",
+      "description": "Folders of this mailbox (Inbox, Sent, Drafts, Trash, …) with role, total emails and unread count. Use the returned roles as 'folder' in list-messages."
+    },
+    "list-messages": {
+      "name": "list-messages",
+      "description": "List messages of a folder, most recent first, without bodies (use read-message for the content). Returns { total, offset, messages: [{ id, from, to, subject, receivedAt, seen, flagged, draft, size }] }.",
+      "params": {
+        "folder": "Role ('inbox', 'sent', 'drafts', 'trash', 'junk') or exact folder name. Default 'inbox'.",
+        "limit": "Messages to return (default 20, max 50).",
+        "offset": "Skip this many for pagination (default 0).",
+        "unreadOnly": "Only unread messages (default false)."
+      }
+    },
+    "read-message": {
+      "name": "read-message",
+      "description": "Read a message in full: headers (from/to/cc/replyTo), subject, date and body (text and HTML when present). Does not change the read state (that is mark-read).",
+      "params": {
+        "messageId": "Email id (the one returned by list-messages)."
+      }
+    },
+    "send": {
+      "name": "send",
+      "description": "Send an email from this instance's mailbox (the sender is ALWAYS the configured MAIL_ACCOUNT — never a tool parameter). Draft + submit in one JMAP request; the message is stored in Sent. Confirm with the user before sending to external recipients.",
+      "params": {
+        "to": "Recipient address or list of addresses.",
+        "subject": "Subject.",
+        "text": "Plain-text body (required; the text/plain part).",
+        "html": "Optional HTML body (alternative text/html part).",
+        "fromName": "Display name of the sender. Default: MAIL_FROM_NAME, else the JMAP identity name."
+      }
+    },
+    "mark-read": {
+      "name": "mark-read",
+      "description": "Mark messages as read or unread. Accepts a list (1..100) so a single confirmation covers the batch. Returns { updated, notUpdated }.",
+      "params": {
+        "messageIds": "Email ids to mark (from list-messages).",
+        "seen": "true = read (default), false = unread."
+      }
+    },
+    "destroy": {
+      "name": "destroy",
+      "description": "DESTROY messages permanently — irreversible, they do NOT pass through Trash. Use only with explicit user confirmation. Returns { destroyed, notDestroyed }.",
+      "params": {
+        "messageIds": "Email ids to destroy (from list-messages)."
+      }
+    }
+  },
+  "name": "Email",
+  "description": "Self-hosted email over Stalwart (JMAP) — PERSONAL plane for Teros agents (and humans with a personal mailbox). Each installed instance IS one mailbox (MAIL_ACCOUNT user secret): list folders and messages, read full bodies, send with its own identity, mark read/unread and destroy. The admin plane (domains, accounts, provisioning, DNS, rename) lives in mca.teros.admin.email.",
+  "changelog": [
+    {
+      "notes": "Single direct transport (STALWART_BASE_URL + STALWART_ADMIN_TOKEN, e.g. relay.teros.ai) — the Stalwart Lab proxy mode and its STALWART_LAB_* secrets are removed."
+    },
+    {
+      "notes": "Initial release — one mailbox per installed instance, 12 tools (mail + admin) plus private health check, derived passwords (HMAC-SHA256, base62, 32 chars), dual transport (Stalwart Lab proxy or direct admin token), hardened JMAP error handling (errors inside HTTP 200 are thrown, never swallowed)."
+    },
+    {
+      "notes": "Split: the 5 admin tools (admin-list-domains, admin-list-accounts, admin-create-account, admin-change-password, dns-zone) move to mca.teros.admin.email (admin plane for the human, role:admin). mca.teros.email stays as the personal plane of the agent/human mailbox: 7 tools over its own mailbox."
+    }
+  ]
+}

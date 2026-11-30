@@ -16,7 +16,7 @@ vi.mock("../../services/terosClientSingleton", () => ({
   getTerosClient: () => hoisted.client,
 }))
 vi.mock("../../components/needsYou/useTerminalNeeds", () => ({ useTerminalNeeds: () => [] }))
-vi.mock("../../components/needsYou/TerminalNeedCard", () => ({ TerminalNeedCard: () => null }))
+vi.mock("../../components/needsYou/TerminalNeedRow", () => ({ TerminalNeedRow: () => null }))
 // See PermissionIndicator.render.test.tsx: the registry's fallback renderer.
 vi.mock("../../components/mca", async () => {
   const { DefaultToolCallRenderer } = await import("../../components/mca/DefaultToolCallRenderer")

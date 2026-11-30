@@ -27,7 +27,6 @@ import {
   disableAutomation,
   enableAutomation,
   getAutomation,
-  getQuota,
   healthCheck,
   listAutomations,
   listEventTopics,
@@ -41,6 +40,7 @@ import {
   testWebhook,
   updateAutomation,
 } from './tools';
+import { cloudTools } from './tools/cloud';
 
 const server = new McaServer({
   id: 'mca.teros.automate',
@@ -55,7 +55,7 @@ server.tool('-health-check', healthCheck);
 server.tool('list-automations', listAutomations);
 server.tool('get-automation', getAutomation);
 server.tool('list-executions', listExecutions);
-server.tool('get-quota', getQuota);
+for (const [name, tool] of cloudTools) server.tool(name, tool);
 server.tool('list-webhook-calls', listWebhookCalls);
 server.tool('list-upcoming', listUpcoming);
 server.tool('list-event-topics', listEventTopics);

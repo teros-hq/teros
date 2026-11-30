@@ -19,7 +19,7 @@
 # ─────────────────────────────────────────────────────────────────
 # Stage 1 — builder: bake @teros packages + the union of MCA deps
 # ─────────────────────────────────────────────────────────────────
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS builder
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 
 # Toolchain some native modules need to build (node-gyp etc.)
 RUN apk add --no-cache python3 make g++ bash
@@ -34,9 +34,9 @@ COPY packages/workflows /opt/teros-sdk/workflows
 
 # shared: install (with dev, for tsc) → build → prune to prod deps
 RUN cd /opt/teros-sdk/shared && \
-    npm install --no-audit --no-fund && \
+    npm install --no-audit --no-fund --legacy-peer-deps && \
     npm run build && \
-    npm prune --omit=dev
+    npm prune --omit=dev --legacy-peer-deps
 
 # mca-sdk depends on @teros/shared (a workspace file: link that can't resolve
 # standalone) → strip it, install the rest, symlink to the built shared, build,
@@ -78,7 +78,7 @@ RUN cd /opt/mca-deps && npm install --omit=dev --no-audit --no-fund && \
 # ─────────────────────────────────────────────────────────────────
 # Stage 2 — runtime
 # ─────────────────────────────────────────────────────────────────
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 RUN apk add --no-cache bash curl git openssh-client && rm -rf /var/cache/apk/*
 RUN npm install -g tsx typescript

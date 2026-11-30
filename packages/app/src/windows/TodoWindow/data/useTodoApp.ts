@@ -1,8 +1,11 @@
 /**
  * Resolve the todo-list app of a workspace (audit F5: re-resolves when the
  * active workspace changes instead of latching "not installed").
+ *
+ * A lookup that fails is tried again when the client connects: the navbar
+ * lists the tree's projects (UTTV-REQ-4) and mounts before the socket is up.
  */
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { getTerosClient } from "../../../services/terosClientSingleton"
 import { useWorkspaceStore } from "../../../store/workspaceStore"
 
@@ -22,6 +25,8 @@ export function useTodoApp(props: { workspaceId?: string; appId?: string }) {
     }
     return { status: "resolving", appId: null, ws: workspaceId }
   })
+  /** Bumped by `retry`: resolves the app again after a failed lookup (UTTV-REQ-9). */
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (props.appId) {
@@ -39,21 +44,41 @@ export function useTodoApp(props: { workspaceId?: string; appId?: string }) {
     } else {
       setState({ status: "resolving", appId: null, ws: workspaceId })
     }
-    getTerosClient()
-      .workspace.listWorkspaceApps(workspaceId)
-      .then(({ apps }: { apps: Array<{ appId: string; mcaId: string }> }) => {
-        if (cancelled) return
-        const found = apps.find((a) => a.mcaId === MCA_ID)
-        cache.set(workspaceId, found?.appId ?? null)
-        setState({ status: found ? "ready" : "notInstalled", appId: found?.appId ?? null, ws: workspaceId })
-      })
-      .catch(() => {
-        if (!cancelled && !cache.has(workspaceId)) setState({ status: "error", appId: null, ws: workspaceId })
-      })
+    const client = getTerosClient()
+    let failed = false
+    const resolve = () => {
+      failed = false
+      client.workspace
+        .listWorkspaceApps(workspaceId)
+        .then(({ apps }: { apps: Array<{ appId: string; mcaId: string }> }) => {
+          if (cancelled) return
+          const found = apps.find((a) => a.mcaId === MCA_ID)
+          cache.set(workspaceId, found?.appId ?? null)
+          setState({ status: found ? "ready" : "notInstalled", appId: found?.appId ?? null, ws: workspaceId })
+        })
+        .catch(() => {
+          failed = true
+          if (!cancelled && !cache.has(workspaceId)) setState({ status: "error", appId: null, ws: workspaceId })
+        })
+    }
+    resolve()
+    const onConnected = () => {
+      if (failed && !cancelled) resolve()
+    }
+    client.on("connected", onConnected)
     return () => {
       cancelled = true
+      client.off("connected", onConnected)
     }
-  }, [props.appId, workspaceId])
+  }, [props.appId, workspaceId, attempt])
 
-  return { ...state, workspaceId }
+  /**
+   * Look the app up again when the last lookup failed; nothing otherwise.
+   * @spec UTTV-REQ-9
+   */
+  const retry = useCallback(() => {
+    if (state.status === "error") setAttempt((n) => n + 1)
+  }, [state.status])
+
+  return { ...state, workspaceId, retry }
 }

@@ -53,7 +53,7 @@ function makeService(
   const eventHandler = { handleScheduledEvent } as any;
   const channelManager = { setRunning: mock(async () => {}) } as any;
   return {
-    svc: new ResumeService(db, eventHandler, channelManager, null, sessionStore),
+    svc: new ResumeService(db, eventHandler, channelManager, sessionStore),
     handleScheduledEvent,
   };
 }
@@ -132,8 +132,6 @@ describe('ResumeService.checkAndResumeConversations', () => {
     }));
     // Revalidation inside triggerResumeEvent: still running.
     channels.findOne = mock(async () => ({ running: true }));
-    // No linked board task → normal channel path.
-    col('tasks').findOne = mock(async () => null);
     const { svc, handleScheduledEvent } = makeService(db, null);
 
     await svc.checkAndResumeConversations();
@@ -154,7 +152,6 @@ describe('ResumeService.checkAndResumeConversations', () => {
       ],
     }));
     channels.findOne = mock(async () => ({ running: false }));
-    col('tasks').findOne = mock(async () => null);
     const { svc, handleScheduledEvent } = makeService(db, null);
 
     await svc.checkAndResumeConversations();
@@ -256,112 +253,6 @@ describe('ResumeService.reconcileOrphansAcross', () => {
 
 
 // ---------------------------------------------------------------------------
-// resetTaskRunningForChannel — zombie task running flag cleanup
-// ---------------------------------------------------------------------------
-
-describe('ResumeService.resetTaskRunningForChannel', () => {
-  it('resets running=false on tasks linked to the channel that have running=true', async () => {
-    const { db, col } = makeMockDb();
-    const tasks = col('tasks');
-    tasks.updateMany = mock(async () => ({ matchedCount: 1, modifiedCount: 1 }));
-    const { svc } = makeService(db, null);
-
-    await (svc as any).resetTaskRunningForChannel(CHANNEL);
-
-    expect(tasks.updateMany).toHaveBeenCalledTimes(1);
-    const [filter, update] = tasks.updateMany.mock.calls[0] as any[];
-    expect(filter).toEqual({ channelId: CHANNEL, running: true });
-    expect(update.$set.running).toBe(false);
-    expect(update.$set.updatedAt).toBeDefined();
-    expect(update.$push.activity).toBeDefined();
-  });
-
-  it('does not throw when no tasks match (graceful no-op)', async () => {
-    const { db, col } = makeMockDb();
-    const tasks = col('tasks');
-    tasks.updateMany = mock(async () => ({ matchedCount: 0, modifiedCount: 0 }));
-    const { svc } = makeService(db, null);
-
-    // Should not throw
-    await expect((svc as any).resetTaskRunningForChannel(CHANNEL)).resolves.toBeUndefined();
-  });
-
-  it('logs modifiedCount when tasks are reset', async () => {
-    const { db, col } = makeMockDb();
-    const tasks = col('tasks');
-    tasks.updateMany = mock(async () => ({ matchedCount: 2, modifiedCount: 2 }));
-    const origLog = console.log;
-    let logged = false;
-    console.log = (...args: any[]) => { if (args[0]?.includes?.('Reset running=false')) logged = true; origLog(...args); };
-    const { svc } = makeService(db, null);
-
-    await (svc as any).resetTaskRunningForChannel(CHANNEL);
-
-    console.log = origLog;
-    // The updateMany was called (the log is best-effort, we just verify the call happened)
-    expect(tasks.updateMany).toHaveBeenCalledTimes(1);
-    expect(logged).toBe(true);
-  });
-});
-
-describe('ResumeService.checkAndResumeConversations — zombie task cleanup', () => {
-  it('resets task.running=false when resetting zombie channels', async () => {
-    const { db, col } = makeMockDb();
-    const channels = col('channels');
-    channels.find = mock(() => ({
-      toArray: async () => [
-        {
-          channelId: CHANNEL,
-          running: true,
-          runningAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(), // zombie (old)
-        },
-      ],
-    }));
-    const tasks = col('tasks');
-    tasks.updateMany = mock(async () => ({ matchedCount: 1, modifiedCount: 1 }));
-    const { svc } = makeService(db, null);
-
-    await svc.checkAndResumeConversations();
-
-    // Channel running flag reset
-    const channelReset = channels.updateOne.mock.calls.find(
-      (c: any[]) => c[0].channelId === CHANNEL && c[1].$set?.running === false,
-    );
-    expect(channelReset).toBeDefined();
-
-    // Task running flag also reset
-    const taskReset = tasks.updateMany.mock.calls.find(
-      (c: any[]) => c[0].channelId === CHANNEL && c[0].running === true && c[1].$set?.running === false,
-    );
-    expect(taskReset).toBeDefined();
-  });
-});
-
-describe('ResumeService.clearRunningFlag — task cleanup', () => {
-  it('also resets task.running=false when clearing channel running flag', async () => {
-    const { db, col } = makeMockDb();
-    const tasks = col('tasks');
-    tasks.updateMany = mock(async () => ({ matchedCount: 1, modifiedCount: 1 }));
-    const { svc } = makeService(db, null);
-
-    await (svc as any).clearRunningFlag(CHANNEL);
-
-    // Channel reset
-    const channels = col('channels');
-    expect(channels.updateOne).toHaveBeenCalledTimes(1);
-    const [chFilter, chUpdate] = channels.updateOne.mock.calls[0] as any[];
-    expect(chFilter).toEqual({ channelId: CHANNEL });
-    expect(chUpdate.$set).toEqual({ running: false });
-
-    // Task reset
-    expect(tasks.updateMany).toHaveBeenCalledTimes(1);
-    const [taskFilter, taskUpdate] = tasks.updateMany.mock.calls[0] as any[];
-    expect(taskFilter).toEqual({ channelId: CHANNEL, running: true });
-    expect(taskUpdate.$set.running).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // DEP-REQ-6 — the boot sweep waits until this is the only live instance
 // ---------------------------------------------------------------------------
 describe('ResumeService.startWithDelay (blue/green handoff, DEP)', () => {
@@ -376,7 +267,7 @@ describe('ResumeService.startWithDelay (blue/green handoff, DEP)', () => {
     const eventHandler = { handleScheduledEvent: mock(async () => ({ success: true })) } as any;
     const channelManager = { setRunning: mock(async () => {}) } as any;
 
-    await ResumeService.startWithDelay(db, eventHandler, channelManager, null, null, registry, 0);
+    await ResumeService.startWithDelay(db, eventHandler, channelManager, null, registry, 0);
     await tick();
     expect(registry.waitUntilSoleInstance).toHaveBeenCalledWith({ pollMs: 2000, timeoutMs: 10 * 60 * 1000 });
     expect(channels.find).not.toHaveBeenCalled(); // still waiting: the other color is alive
@@ -390,7 +281,7 @@ describe('ResumeService.startWithDelay (blue/green handoff, DEP)', () => {
     const { db, col } = makeMockDb();
     const eventHandler = { handleScheduledEvent: mock(async () => ({ success: true })) } as any;
     const channelManager = { setRunning: mock(async () => {}) } as any;
-    await ResumeService.startWithDelay(db, eventHandler, channelManager, null, null, null, 0);
+    await ResumeService.startWithDelay(db, eventHandler, channelManager, null, null, 0);
     await tick();
     expect(col('channels').find).toHaveBeenCalled();
   });

@@ -5,13 +5,16 @@
  * API keys are resolved from SecretsManager (.secrets/system/).
  *
  * Supported providers:
- * - 'whisper': OpenAI Whisper API (requires .secrets/system/openai.json)
+ * - 'whisper': OpenAI Whisper API or any OpenAI-compatible /audio/transcriptions endpoint
+ *   (requires .secrets/system/openai.json; optional transcription.json: { "whisper": { "baseUrl", "model" } })
  * - 'elevenlabs': ElevenLabs Scribe API (requires .secrets/system/elevenlabs.json)
  */
 
+import { isCloudEdition } from "@teros/shared"
 import type { SecretsManager } from "../../secrets/secrets-manager"
 import { ElevenLabsTranscriptionProvider } from "./ElevenLabsTranscriptionProvider"
-import type { ITranscriptionProvider } from "./ITranscriptionProvider"
+import type { ITranscriptionProvider, TranscriptionOptions, TranscriptionResult } from "./ITranscriptionProvider"
+import { currentLocalWhisperUrl, LOCAL_WHISPER_FIELDS } from "./local-whisper"
 import { WhisperTranscriptionProvider } from "./WhisperTranscriptionProvider"
 
 export type TranscriptionProviderType = "whisper" | "elevenlabs"
@@ -21,10 +24,52 @@ export interface TranscriptionConfig {
   whisper?: {
     apiKey?: string
     model?: string // Default: 'whisper-1'
+    baseUrl?: string
+    local?: string
+    variant?: string
   }
   elevenlabs?: {
     apiKey?: string
     model?: string // Default: 'scribe_v1'
+  }
+}
+
+export type LocalServiceEnsurer = (serviceId: string) => Promise<void>
+
+let localEnsurer: LocalServiceEnsurer | null = null
+
+export function setLocalServiceEnsurer(ensurer: LocalServiceEnsurer | null): void {
+  localEnsurer = ensurer
+}
+
+export function isUnreachable(err: any): boolean {
+  const code = String(err?.cause?.code ?? err?.code ?? "")
+  return (
+    /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|EHOSTUNREACH|UND_ERR_SOCKET|ConnectionRefused|FailedToOpenSocket/.test(code) ||
+    /fetch failed|Unable to connect|ECONNREFUSED|socket connection was closed/i.test(String(err?.message ?? ""))
+  )
+}
+
+export class LocalServiceProvider implements ITranscriptionProvider {
+  constructor(
+    private readonly inner: ITranscriptionProvider,
+    private readonly serviceId: string,
+    private readonly ensure: () => LocalServiceEnsurer | null = () => localEnsurer,
+  ) {}
+
+  async transcribe(filePath: string, options?: TranscriptionOptions): Promise<TranscriptionResult> {
+    try {
+      return await this.inner.transcribe(filePath, options)
+    } catch (err) {
+      const ensurer = this.ensure()
+      if (!ensurer || !isUnreachable(err)) throw err
+      await ensurer(this.serviceId)
+      return this.inner.transcribe(filePath, options)
+    }
+  }
+
+  getProviderInfo() {
+    return this.inner.getProviderInfo()
   }
 }
 
@@ -110,15 +155,21 @@ export class TranscriptionProviderFactory {
   ): ITranscriptionProvider {
     switch (config.provider) {
       case "whisper": {
-        const apiKey = resolveOpenAIApiKey(secretsManager, config.whisper)
-        return new WhisperTranscriptionProvider({
+        const stored = isCloudEdition() ? undefined : secretsManager.system("transcription")?.whisper
+        const whisper = { ...stored, ...config.whisper }
+        const apiKey = resolveOpenAIApiKey(secretsManager, whisper)
+        const provider = new WhisperTranscriptionProvider({
           apiKey,
-          model: config.whisper?.model,
+          model: whisper.model,
+          baseUrl: whisper.local && whisper.baseUrl ? currentLocalWhisperUrl(whisper.baseUrl) : whisper.baseUrl,
+          ...(whisper.local ? { extraFields: LOCAL_WHISPER_FIELDS } : {}),
         })
+        return whisper.local ? new LocalServiceProvider(provider, whisper.local) : provider
       }
 
       case "elevenlabs": {
-        const apiKey = resolveElevenLabsApiKey(secretsManager, config.elevenlabs)
+        const storedEleven = isCloudEdition() ? undefined : (secretsManager.system("transcription") as TranscriptionConfig | undefined)?.elevenlabs
+        const apiKey = resolveElevenLabsApiKey(secretsManager, { ...storedEleven, ...config.elevenlabs })
         return new ElevenLabsTranscriptionProvider({
           apiKey,
           model: config.elevenlabs?.model,

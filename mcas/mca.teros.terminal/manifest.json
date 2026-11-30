@@ -2,8 +2,8 @@
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.terminal",
   "name": "Terminal",
-  "version": "2.1.0",
-  "description": "Drive terminals the user watches: open Claude Code (or Codex/opencode) and give it tasks, or run shell commands. terminal-create agent=\"claude\" starts Claude Code on the workspace owner's Anthropic API key; terminal-prompt sends a task and waits for its turn to end; terminal-run runs a command and returns its output; terminal-wait waits for a state; terminal-screen shows the screen. Each session has its own window with an \"Agent\" / \"Agent off\" switch. Requires the Bash app (mca.teros.bash).",
+  "version": "2.7.0",
+  "description": "Drive terminals the user watches in the workspace's machine: run commands, install and run any program (coding agent CLIs included) on the workspace's Teros providers, and drive interactive programs like a person at the keyboard. terminal-run runs a command; terminal-prompt gives an interactive program a prompt and waits for its turn; terminal-wait waits for a state; terminal-screen shows the screen. Each session has its own window with an \"Agent\" switch. Requires the Bash app.",
   "type": "utility",
   "icon": "icon.png",
   "category": "development",
@@ -47,12 +47,39 @@
     "shell",
     "interactive",
     "session",
-    "claude code",
-    "coding agent",
-    "codex",
-    "opencode"
+    "coding agent"
   ],
   "changelog": [
+    {
+      "version": "2.7.0",
+      "date": "2026-11-16",
+      "notes": "The terminal is for interactive or long programs, steps the person does and things the person watches; the Bash tool, again in its own container, is for quick commands. Both share the workspace files and home, and system packages installed in one show up in the other on first use. Before saying a person's step worked, the agent confirms it with the program's status command."
+    },
+    {
+      "version": "2.6.0",
+      "date": "2026-11-16",
+      "notes": "The machine has no sudo of its own: commands run as root, so the tools say not to use sudo, and to run a command or install script that fails with `sudo: command not found` again without sudo, or its steps directly. When the user names a program to do the work, that program does it: the agent installs it (looking its package up with the package manager's search) and never does its work instead without saying so."
+    },
+    {
+      "version": "2.5.0",
+      "date": "2026-11-16",
+      "notes": "The terminal names no program. Any program in the foreground is watched the same way: working while it draws, blocked on a question or a menu (found by its shape), done when it goes quiet at its input, and a program that goes quiet without reading input (a server) is idle, not done. terminal-prompt works with any interactive program, and terminal-run refuses to type a command while a program holds the foreground. There is no login screen state any more: a sign-in is a screen like any other, handed over to the person."
+    },
+    {
+      "version": "2.4.0",
+      "date": "2026-11-16",
+      "notes": "A coding agent CLI is a program like any other: terminal-create no longer starts one (no agent, task or model). The agent installs it with its package manager and runs it in the shell. Every session an agent opens has the workspace's Teros providers in its environment (OPENAI_BASE_URL, OPENAI_API_KEY, ANTHROPIC_API_KEY or ANTHROPIC_BASE_URL with ANTHROPIC_AUTH_TOKEN, TEROS_MODELS), also after it wakes from sleep; the agent writes a CLI's config file itself when it needs one, and hands a sign-in over to the person. terminal-run asks for a truthful report of what a command did and who did the work."
+    },
+    {
+      "version": "2.3.0",
+      "date": "2026-11-13",
+      "notes": "Agents use the terminal like a person at the keyboard: they drive any program's prompts and menus and hand the session over only where a person has to act (typing a secret, or a step outside the terminal such as a browser sign-in); every screen they read lists its links whole and marks such a step, with the links and codes to pass on, and the tool result carries it for the chat's session card. The agent never asks for, receives or types a secret. terminal-list names a person's session that reads \"Agent off\" (by its tab's title, e.g. \"Shell 1\") as closed, and the agent can ask for it with terminal-request-control. terminal-destroy asks for confirmed=true before ending a session the agent did not open in this conversation. terminal-run returns the rendered screen while a program still runs. terminal-show says the window is now open."
+    },
+    {
+      "version": "2.2.0",
+      "date": "2026-11-13",
+      "notes": "One machine per workspace: every terminal session of a workspace, the members' and the agents', runs in its one Debian machine with one home; there are no personal or shared terminals any more and terminal-list no longer names a space. terminal-create and terminal-run say plainly that you are root (no sudo needed, sudo also works) and that apt install persists, and that a request to run, install or check something on a machine is done by opening a terminal. terminal-run no longer returns a pasted multi-line command's echo as output."
+    },
     {
       "version": "2.1.0",
       "date": "2026-11-10",

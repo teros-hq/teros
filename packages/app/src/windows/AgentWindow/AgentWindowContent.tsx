@@ -63,6 +63,13 @@ import {
 } from "../../components/ui/ds"
 import { colors as semanticColors } from "../../components/mca/primitives/colors"
 import { AgentHero } from "./AgentHero"
+import { AgentRunnerSection } from "../../components/AgentRunnerSection"
+import i18n from "i18next"
+import { displayChannelName } from "../../lib/channelTitle"
+import { useEdition } from "../../config/edition"
+import { matchesModelQuery, modelOptionTitle, ModelOptionRow, ModelSearchField } from "../../components/providers/ModelOptions"
+import { useAuthStore } from "../../store/authStore"
+import { isAdminRole } from "../../services/windowRegistry"
 
 const RED = semanticColors.red
 
@@ -90,6 +97,8 @@ interface Agent {
   /** System-capability toggles (v1.4.4) — echoed by agent.list/update. */
   disabledSystemApps?: string[]
   enabledSystemApps?: string[]
+  /** CCR-REQ-1: 'claude-code' when this agent is a Claude Code runner. */
+  runner?: "claude-code" | null
 }
 
 interface UserProvider {
@@ -104,8 +113,14 @@ interface UserProvider {
     /** Catalogue display name (Teros sizes read "Model L"); absent on old snapshots. */
     name?: string
     modelString: string
+    kind?: string
+    gone?: boolean
   }>
   status: "active" | "error" | "disabled"
+}
+
+function chatModelsOf(provider: UserProvider, query: string): UserProvider["models"] {
+  return provider.models.filter((m) => (!m.kind || m.kind === "chat") && matchesModelQuery(m, query))
 }
 
 interface App {
@@ -208,6 +223,10 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
   const [agent, setAgent] = useState<Agent | null>(null)
   const [apps, setApps] = useState<AppWithAccess[]>([])
   const [providers, setProviders] = useState<UserProvider[]>([])
+  const [modelQuery, setModelQuery] = useState("")
+  const selfHostedEdition = useEdition() === "self-hosted"
+  const isAdmin = useAuthStore((s) => isAdminRole(s.user?.role))
+  const [systemModel, setSystemModel] = useState<string | null | undefined>(undefined)
   /**
    * Zero Data Retention filter — mirrors the active workspace's
    * `settings.zdrOnly`. When true, the model picker below only offers models
@@ -456,7 +475,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
         .filter((ch: any) => ch.agentId === agent.agentId)
         .map((ch: any) => ({
           channelId: ch.channelId,
-          title: ch.metadata?.name || "Chat",
+          title: displayChannelName(ch.metadata?.name) || "Chat",
           lastMessageAt: ch.lastMessageAt || ch.lastMessage?.timestamp || ch.updatedAt,
           lastMessageContent: ch.lastMessage?.content || "",
           status: ch.status || "active",
@@ -507,7 +526,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
       setSkillsLoaded(true)
     } catch (err) {
       console.error("[AgentWindow] Error loading skills:", err)
-      toast.error("Skills", err instanceof Error ? err.message : "No se pudieron cargar las skills")
+      toast.error("Skills", err instanceof Error ? err.message : i18n.t("agent.skillsLoadError"))
       setSkillsLoaded(true)
     } finally {
       setLoadingSkills(false)
@@ -677,6 +696,22 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
     }
   }, [agentId, workspaceId, activeWorkspaceId, client])
 
+  useEffect(() => {
+    if (!selfHostedEdition || !agent || agent.selectedModelId) return
+    let live = true
+    client.agent
+      .listProviders(agent.agentId)
+      .then((r) => {
+        const p = r.providers.find((x) => x.providerId === r.resolved?.providerId)
+        const m = p?.models.find((x: UserProvider["models"][number]) => x.modelId === r.resolved?.modelId)
+        if (live) setSystemModel(p && m ? modelOptionTitle(m, p.providerType === "openai-compatible", m.name ?? m.modelId) : null)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [selfHostedEdition, agent?.agentId, agent?.selectedModelId])
+
   // Load conversations when switching to conversations tab
   useEffect(() => {
     if (activeTab === "conversations" && agent && !conversationsLoaded) {
@@ -713,7 +748,9 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
 
   const grantedApps = apps.filter((a) => a.hasAccess)
   const grantedSkills = skills.filter((s) => s.hasAccess)
-  const modelLabel = agent?.selectedModelId || t("agent.systemDefault")
+  const modelLabel =
+    agent?.selectedModelId ||
+    (selfHostedEdition && systemModel ? `${t("agent.systemDefault")} · ${systemModel}` : t("agent.systemDefault"))
   const wide = winWidth > 760
 
   const tabs: PTabItem<TabId>[] = [
@@ -1251,6 +1288,17 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
                 }}
                 style={{ marginTop: 28 }}
               />
+
+              {/* Claude Code runner (CCR-REQ-1) — a separate kind of agent,
+                  not a capability: its model stops being used at all. */}
+              <AgentRunnerSection
+                agentId={agent?.agentId}
+                runner={agent?.runner}
+                onChanged={(runner) =>
+                  setAgent((prev) => (prev ? { ...prev, runner } : prev))
+                }
+                style={{ marginTop: 28 }}
+              />
             </View>
           )}
 
@@ -1334,9 +1382,9 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
                             console.error("[AgentWindow] Failed to toggle skill:", err)
                             toast.error(
                               skill.hasAccess
-                                ? "No se pudo desactivar la skill"
-                                : "No se pudo activar la skill",
-                              err instanceof Error ? err.message : "Error desconocido",
+                                ? i18n.t("agent.skillDisableError")
+                                : i18n.t("agent.skillEnableError"),
+                              err instanceof Error ? err.message : i18n.t("agent.unknownError"),
                             )
                           } finally {
                             setTogglingSkill(null)
@@ -1398,7 +1446,11 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
                     <OptionRow
                       on={!agent.selectedModelId}
                       title={t("agent.systemDefault")}
-                      sub={t("agent.systemDefaultHint")}
+                      sub={
+                        selfHostedEdition && !agent.selectedModelId && systemModel !== undefined
+                          ? systemModel ?? t(isAdmin ? "onboarding.noModelForAdmin" : "onboarding.noInstanceModel")
+                          : t("agent.systemDefaultHint")
+                      }
                       right={
                         !agent.selectedModelId ? (
                           savingProvider ? (
@@ -1442,28 +1494,40 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
                     same call. Non-ZDR providers are hidden entirely — with ZDR
                     on, a non-ZDR model must not even appear as an option.
                   */}
+                  <ModelSearchField
+                    count={providers.reduce((n, p) => n + chatModelsOf(p, "").length, 0)}
+                    value={modelQuery}
+                    onChangeText={setModelQuery}
+                    testID="agent-model-search"
+                  />
                   {(zdrOnly
                     ? providers.filter(
                         (p) => resolveRetention(p.providerType, p.config).tier === "zdr",
                       )
                     : providers
-                  ).map((provider) => (
+                  ).filter((provider) => !modelQuery.trim() || chatModelsOf(provider, modelQuery).length > 0)
+                  .map((provider) => (
                     <View key={provider.providerId}>
                       <SectionLabel
                         label={provider.displayName}
-                        count={provider.models.length}
+                        count={chatModelsOf(provider, "").length}
                         dot={false}
                         style={{ marginTop: 0 }}
                       />
                       <Card pad={6}>
-                        {provider.models.map((model) => {
+                        {chatModelsOf(provider, modelQuery).map((model) => {
                           const isSelected = agent.selectedModelId === model.modelId
+                          const discovered = selfHostedEdition && provider.providerType === "openai-compatible"
                           return (
-                            <OptionRow
+                            <ModelOptionRow
                               key={model.modelId}
+                              model={model}
+                              discovered={discovered}
                               on={isSelected}
-                              title={model.name ?? model.modelId}
-                              sub={model.name ? model.modelId : model.modelString}
+                              testID={`agent-model-${model.modelString}`}
+                              disabled={model.gone && !isSelected}
+                              catalogTitle={model.name ?? model.modelId}
+                              catalogSub={model.name ? model.modelId : model.modelString}
                               right={
                                 <View
                                   style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
@@ -1488,7 +1552,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
                                 retentionGuard(
                                   resolveRetention(provider.providerType, provider.config),
                                   model.modelId,
-                                  model.modelId,
+                                  discovered ? model.modelString : model.modelId,
                                   async () => {
                                     setSavingProvider(true)
                                     try {

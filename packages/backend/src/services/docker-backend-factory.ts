@@ -59,5 +59,6 @@ export function createDockerContainerBackend(
     advertiseHost: process.env.CONTAINER_AGENT_ADVERTISE_HOST || undefined,
     callbackHost: process.env.MCA_CALLBACK_HOST || undefined,
     backendContainerName: process.env.BACKEND_CONTAINER_NAME || undefined,
+    agentContainerName: process.env.CONTAINER_AGENT_CONTAINER_NAME || undefined,
   });
 }

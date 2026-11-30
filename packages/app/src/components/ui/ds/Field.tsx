@@ -363,6 +363,8 @@ export function OptionRow({
   onPress,
   kind = "radio",
   right,
+  disabled,
+  testID,
 }: {
   on: boolean
   title: string
@@ -370,14 +372,20 @@ export function OptionRow({
   onPress?: () => void
   kind?: "radio" | "check"
   right?: React.ReactNode
+  disabled?: boolean
+  testID?: string
 }) {
   const c = useColors()
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled, selected: on }}
+      disabled={disabled}
+      testID={testID}
       onPress={onPress}
       style={({ pressed }) => [
         {
+          opacity: disabled ? 0.55 : 1,
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
@@ -386,7 +394,7 @@ export function OptionRow({
           borderRadius: 10,
           backgroundColor: pressed ? c.wash2 : on ? c.navActive : "transparent",
         },
-        Platform.OS === "web" ? ({ cursor: "pointer" } as any) : null,
+        Platform.OS === "web" ? ({ cursor: disabled ? "not-allowed" : "pointer" } as any) : null,
       ]}
     >
       {kind === "radio" ? <Radio on={on} /> : <Check on={on} />}

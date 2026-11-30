@@ -316,25 +316,58 @@ describe("/ws/terminal", () => {
     expect(frames.some((f) => f.kind === "text" && f.data.t === "err")).toBe(false)
   })
 
-  it("passive attach never moves the wheel; a spectator never resizes the pane", async () => {
+  it("[TOM-AC-25] while an agent drives, the person's window sizes the pane: the grid follows the window, never the font", async () => {
     const { url, pty } = await start()
     pty.wheel = { kind: "agent", id: "agent_atlas", name: "Atlas" }
     const { ws, next } = await connect(url(stream!.issueTicket("owner", "Owner")))
     send(ws, { t: "attach", id: "t1", cols: 100, rows: 30 })
     await next((f) => f.kind === "snapshot")
-    // The attach itself: the pane keeps the agent's size, the wheel keeps the agent.
-    expect(pty.size()).toEqual({ cols: 80, rows: 24 })
+    expect(pty.size()).toEqual({ cols: 100, rows: 30 })
     expect(pty.inputs).toEqual([])
     expect(pty.wheel).toMatchObject({ kind: "agent", id: "agent_atlas" })
-    // A resize from the spectator is ignored too.
-    send(ws, { t: "resize", id: "t1", cols: 120, rows: 40 })
+    send(ws, { t: "resize", id: "t1", cols: 132, rows: 44 })
+    await sleep(80)
+    expect(pty.size()).toEqual({ cols: 132, rows: 44 })
+  })
+
+  it("[TOM-AC-25] an agent driving keeps at least 80x24, so it reads a whole screen in a small window", async () => {
+    const { url, pty } = await start()
+    pty.wheel = { kind: "agent", id: "agent_atlas", name: "Atlas" }
+    const { ws, next } = await connect(url(stream!.issueTicket("owner", "Owner")))
+    send(ws, { t: "attach", id: "t1", cols: 100, rows: 30 })
+    await next((f) => f.kind === "snapshot")
+    send(ws, { t: "resize", id: "t1", cols: 60, rows: 18 })
     await sleep(80)
     expect(pty.size()).toEqual({ cols: 80, rows: 24 })
   })
 
-  it("[SPACE-AC-12] in a shared terminal anyone may type: a member's keys are typed although a colleague holds the keyboard", async () => {
+  it("[TOM-AC-25] another person at the wheel keeps their size: a viewer does not resize their pane", async () => {
     const { url, pty } = await start({ owner: "write", quinn: "write" })
-    pty.describe = () => ({ terminalId: "t1", title: "one", createdBy: "owner", space: "shared" })
+    pty.wheel = { kind: "human", id: "owner", name: "Owner" }
+    pty.lastInput = () => ({ kind: "human", id: "owner", at: Date.now() })
+    const { ws, next } = await connect(url(stream!.issueTicket("quinn", "Quinn")))
+    send(ws, { t: "attach", id: "t1", cols: 100, rows: 30 })
+    await next((f) => f.kind === "snapshot")
+    send(ws, { t: "resize", id: "t1", cols: 132, rows: 44 })
+    await sleep(80)
+    expect(pty.size()).toEqual({ cols: 80, rows: 24 })
+  })
+
+  it("[TOM-AC-25] after the pane changes size every viewer is redrawn from tmux's own grid (no stale lines)", async () => {
+    const { url, pty } = await start()
+    pty.wheel = { kind: "agent", id: "agent_atlas", name: "Atlas" }
+    const { ws, next, frames } = await connect(url(stream!.issueTicket("owner", "Owner")))
+    send(ws, { t: "attach", id: "t1", cols: 100, rows: 30 })
+    await next((f) => f.kind === "snapshot")
+    const before = frames.filter((f) => f.kind === "snapshot").length
+    send(ws, { t: "resize", id: "t1", cols: 90, rows: 28 })
+    await next((f) => f.kind === "snapshot" && frames.filter((x) => x.kind === "snapshot").length > before)
+    expect(frames.filter((f) => f.kind === "snapshot").length).toBe(before + 1)
+  })
+
+  it("[TOM-AC-5] anyone may type: a member's keys are typed although a colleague holds the keyboard", async () => {
+    const { url, pty } = await start({ owner: "write", quinn: "write" })
+    pty.describe = () => ({ terminalId: "t1", title: "one", createdBy: "owner" })
     pty.wheel = { kind: "human", id: "owner", name: "Owner" }
     const { ws, next, frames } = await connect(url(stream!.issueTicket("quinn", "Quinn")))
     send(ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
@@ -346,39 +379,12 @@ describe("/ws/terminal", () => {
     expect(frames.some((f) => f.kind === "text" && f.data.t === "err")).toBe(false)
   })
 
-  it("[SPACE-AC-18] a member watching someone's personal terminal sees it; their keys and their size are refused", async () => {
+  it("[TOM-AC-5] a member's window on a session a colleague opened attaches, types, and wakes it from sleep", async () => {
     const { url, pty } = await start({ owner: "write", quinn: "write" })
     pty.describe = () => ({
       terminalId: "t1",
       title: "one",
       createdBy: "owner",
-      space: "personal",
-      watchable: true,
-    })
-    const { ws, next } = await connect(url(stream!.issueTicket("quinn", "Quinn")))
-    send(ws, { t: "attach", id: "t1", cols: 100, rows: 30 })
-    const attached = await next((f) => f.kind === "text" && f.data.t === "attached")
-    expect(attached.data.viewOnly).toBe(true)
-    await next((f) => f.kind === "snapshot")
-    expect(pty.size()).toEqual({ cols: 80, rows: 24 })
-    send(ws, { t: "in", id: "t1", d: "whoami\r" })
-    const err = await next((f) => f.kind === "text" && f.data.t === "err")
-    expect(err.data.code).toBe("TERMINAL_VIEW_ONLY")
-    send(ws, { t: "resize", id: "t1", cols: 120, rows: 40 })
-    await sleep(80)
-    expect(pty.writes).toEqual([])
-    expect(pty.inputs).toEqual([])
-    expect(pty.size()).toEqual({ cols: 80, rows: 24 })
-  })
-
-  it("[SPACE-AC-15] a watcher's window does not wake a sleeping personal terminal: it is told it is asleep", async () => {
-    const { url, pty } = await start({ owner: "write", quinn: "write" })
-    pty.describe = () => ({
-      terminalId: "t1",
-      title: "one",
-      createdBy: "owner",
-      space: "personal",
-      watchable: true,
       lifecycle: "sleeping",
     })
     const woken: string[] = []
@@ -386,55 +392,16 @@ describe("/ws/terminal", () => {
       woken.push(by.userId)
       return { from: "sleeping", ms: 5 }
     }
-    const other = await connect(url(stream!.issueTicket("quinn", "Quinn")))
-    send(other.ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
-    const err = await other.next((f) => f.kind === "text" && f.data.t === "err")
-    expect(err.data.code).toBe("TERMINAL_ASLEEP")
-    expect(woken).toEqual([])
-    expect(other.frames.some((f) => f.kind === "snapshot")).toBe(false)
-    const mine = await connect(url(stream!.issueTicket("owner", "Owner")))
-    send(mine.ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
-    await mine.next((f) => f.kind === "text" && f.data.t === "attached")
-    expect(woken).toEqual(["owner"])
-  })
-
-  it("[SPACE-AC-15] a watch that stops while a window is attaching leaves that window out", async () => {
-    const { url, pty } = await start({ owner: "write", quinn: "write" })
-    let watchable = true
-    let looks = 0
-    pty.describe = () => {
-      looks++
-      return { terminalId: "t1", title: "one", createdBy: "owner", space: "personal", watchable }
-    }
-    const ownerOf = pty.ownerOf
-    pty.ownerOf = (id: string) => {
-      if (looks >= 1) watchable = false
-      return ownerOf(id)
-    }
-    const other = await connect(url(stream!.issueTicket("quinn", "Quinn")))
-    send(other.ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
-    const err = await other.next((f) => f.kind === "text" && f.data.t === "err")
-    expect(err.data.code).toBe("FORBIDDEN_TERMINAL")
-    await sleep(80)
-    expect(other.frames.some((f) => f.kind === "snapshot")).toBe(false)
-    expect(other.frames.some((f) => f.kind === "text" && f.data.t === "attached")).toBe(false)
-  })
-
-  it("[SPACE-AC-18] its person types in it as usual, and a personal terminal nobody may watch refuses the attach", async () => {
-    const { url, pty } = await start({ owner: "write", quinn: "write" })
-    pty.describe = () => ({ terminalId: "t1", title: "one", createdBy: "owner", space: "personal" })
-    const mine = await connect(url(stream!.issueTicket("owner", "Owner")))
-    send(mine.ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
-    const attached = await mine.next((f) => f.kind === "text" && f.data.t === "attached")
-    expect(attached.data.viewOnly).toBe(false)
-    await mine.next((f) => f.kind === "snapshot")
-    send(mine.ws, { t: "in", id: "t1", d: "ls\r" })
-    await mine.next((f) => f.kind === "text" && f.data.t === "state")
+    const { ws, next, frames } = await connect(url(stream!.issueTicket("quinn", "Quinn")))
+    send(ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
+    const attached = await next((f) => f.kind === "text" && f.data.t === "attached")
+    expect(attached.data).not.toHaveProperty("viewOnly")
+    expect(woken).toEqual(["quinn"])
+    await next((f) => f.kind === "snapshot")
+    send(ws, { t: "in", id: "t1", d: "ls\r" })
+    await next((f) => f.kind === "text" && f.data.t === "state")
     expect(pty.writes).toEqual(["ls\r"])
-    const other = await connect(url(stream!.issueTicket("quinn", "Quinn")))
-    send(other.ws, { t: "attach", id: "t1", cols: 80, rows: 24 })
-    const err = await other.next((f) => f.kind === "text" && f.data.t === "err")
-    expect(err.data.code).toBe("FORBIDDEN_TERMINAL")
+    expect(frames.some((f) => f.kind === "text" && f.data.t === "err")).toBe(false)
   })
 
   it("the driver's own keys still reach the pane (the gate is per viewer, not global)", async () => {

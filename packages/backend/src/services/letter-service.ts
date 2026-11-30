@@ -194,77 +194,91 @@ export class LetterService {
         facts.recentThreads = facts.recentThreads.slice(0, 4)
       }
 
-      // Boards with recent activity. Only boards that moved in the LAST WEEK
-      // make it into the letter — anything older is noise. Boards active TODAY
-      // get double detail (more live tasks + project context) because that is
-      // where the user's attention actually is.
+      // Projects with recent activity. Only projects that moved in the LAST
+      // WEEK make it into the letter — anything older is noise. Projects
+      // active TODAY get double detail (more live tasks + project context)
+      // because that is where the user's attention actually is.
+      // A project is a project node of the Tasks tree and its tasks are the
+      // tasks below it (UTT-REQ-1); the old columns map to the tree's states
+      // as the migration mapped them (UTT-REQ-18).
       const nowMs = Date.now()
-      const projects = await this.db
-        .collection('projects')
+      type TreeNode = {
+        nodeId: string
+        parentId: string | null
+        kind?: string
+        text: string
+        context?: string
+        state?: string
+        assignee?: { kind: string; id: string } | null
+        updatedAt: number
+      }
+      const treeNodes = await this.db
+        .collection<TreeNode>('todo_nodes')
         .find(
-          { workspaceId, status: { $ne: 'archived' } },
-          { projection: { projectId: 1, name: 1, boardId: 1, context: 1, updatedAt: 1 }, sort: { updatedAt: -1 } },
+          { workspaceId, archived: { $ne: true } },
+          { projection: { _id: 0, nodeId: 1, parentId: 1, kind: 1, text: 1, context: 1, state: 1, assignee: 1, updatedAt: 1 } },
         )
-        .limit(8)
         .toArray()
+      const nodeById = new Map(treeNodes.map((n) => [n.nodeId, n]))
+      const projectIdOf = (node: TreeNode): string | null => {
+        let parentId = node.parentId
+        while (parentId) {
+          const parent = nodeById.get(parentId)
+          if (!parent) return null
+          if (parent.kind === 'project') return parent.nodeId
+          parentId = parent.parentId
+        }
+        return null
+      }
+      const tasksByProject = new Map<string, TreeNode[]>()
+      for (const n of treeNodes) {
+        if (n.kind === 'project' || n.kind === 'group') continue
+        const projectId = projectIdOf(n)
+        if (!projectId) continue
+        const list = tasksByProject.get(projectId) ?? []
+        list.push(n)
+        tasksByProject.set(projectId, list)
+      }
+      const projects = treeNodes
+        .filter((n) => n.kind === 'project')
+        .sort((x, y) => y.updatedAt - x.updatedAt)
+        .slice(0, 8)
 
       for (const p of projects) {
-        if (!p.boardId) continue
-
-        // Column slug map from the board document (tasks reference columnId)
-        const boardDoc = await this.db.collection('boards').findOne(
-          { boardId: p.boardId },
-          { projection: { columns: 1 } },
-        )
-        const columns: Array<{ columnId: string; slug: string }> = boardDoc?.columns ?? []
-        if (columns.length === 0) continue
-        const slugByColumnId = new Map(columns.map((c: any) => [c.columnId, c.slug]))
-
-        const tasks = await this.db
-          .collection('tasks')
-          .find(
-            { boardId: p.boardId, archived: { $ne: true } },
-            { projection: { columnId: 1, title: 1, assignedAgentId: 1, updatedAt: 1 } },
-          )
-          .limit(200)
-          .toArray()
+        const tasks = (tasksByProject.get(p.nodeId) ?? []).slice(0, 200)
         if (tasks.length === 0) continue
 
-        const bySlug = (slug: string) =>
-          tasks.filter((t: any) => slugByColumnId.get(t.columnId) === slug)
-        const inProgress = bySlug('in_progress')
-        const blocked = bySlug('blocked')
-        const review = bySlug('review')
-        const lastUpdate = tasks.reduce<Date | null>((acc, t: any) => {
-          const d = t.updatedAt instanceof Date ? t.updatedAt : new Date(t.updatedAt ?? 0)
-          return !acc || d > acc ? d : acc
-        }, null)
-        // Boards active today carry double detail — that is where the
+        const byState = (state: string) => tasks.filter((t) => t.state === state)
+        const inProgress = byState('working')
+        const blocked = byState('blocked')
+        const review = byState('review')
+        const lastUpdateMs = Math.max(...tasks.map((t) => t.updatedAt))
+        // Projects active today carry double detail — that is where the
         // user's attention is right now.
-        const activeToday = !!lastUpdate && nowMs - lastUpdate.getTime() < 86400_000
+        const activeToday = nowMs - lastUpdateMs < 86400_000
         const board: BoardFact = {
-          projectId: p.projectId,
-          projectName: p.name,
+          projectId: p.nodeId,
+          projectName: p.text,
           inProgress: inProgress.length,
-          todo: bySlug('todo').length,
+          todo: byState('pending').length,
           blocked: blocked.length,
           review: review.length,
-          backlog: bySlug('backlog').length,
-          blockedTaskTitles: blocked.slice(0, 2).map((t: any) => t.title),
+          backlog: byState('planning').length,
+          blockedTaskTitles: blocked.slice(0, 2).map((t) => t.text),
           liveTaskTitles: [...inProgress, ...blocked, ...review]
-            .sort((a: any, b: any) => (b.updatedAt?.getTime?.() ?? 0) - (a.updatedAt?.getTime?.() ?? 0))
+            .sort((a, b) => b.updatedAt - a.updatedAt)
             .slice(0, activeToday ? 6 : 3)
-            .map((t: any) => t.title),
+            .map((t) => t.text),
           projectContext:
             activeToday && typeof p.context === 'string' && p.context.trim()
               ? p.context.replace(/\s+/g, ' ').slice(0, 400)
               : undefined,
           agents: [],
-          lastActivity: lastUpdate ? lastUpdate.toISOString() : new Date(0).toISOString(),
+          lastActivity: new Date(lastUpdateMs).toISOString(),
         }
 
         // Assigned agent names (for prose links)
-        const agentIds = [...new Set(tasks.map((t: any) => t.assignedAgentId).filter(Boolean))]
+        const agentIds = [...new Set(tasks.filter((t) => t.assignee?.kind === 'agent').map((t) => t.assignee!.id))]
         if (agentIds.length) {
           const found = await this.db
             .collection('agents')

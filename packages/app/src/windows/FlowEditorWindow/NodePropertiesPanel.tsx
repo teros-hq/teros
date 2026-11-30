@@ -17,8 +17,8 @@
 import type { Gate, Artifact, Trigger, TriggerType } from "@teros/workflows"
 import { EmptyState, IconBtn, Ph, T, Tile } from "../../components/ui/ds"
 import { NODE_TYPE_META, type FlowNodeData, type NodeType, createDefaultGate } from "./types"
-import type { ProjectData } from "../../services/ProjectApi"
-import type { BoardColumn } from "../../services/BoardApi"
+import { useTranslation } from "react-i18next"
+import type { ProjectSummary } from "../TodoWindow/data/todoStore"
 import { GateEditor } from "./GateEditor"
 import type { AgentMapEntry, MemberType } from "../BoardWindow/board-utils"
 import { getAvatarBorderColor, inferMemberType } from "../BoardWindow/board-utils"
@@ -39,11 +39,7 @@ interface NodePropertiesPanelProps {
   /** Whether artifacts are currently loading */
   artifactsLoading?: boolean
   /** Available projects for the project override selector (action nodes) */
-  projects?: ProjectData[]
-  /** Board columns for the column selector (action nodes) — from the selected project's board */
-  boardColumns?: BoardColumn[]
-  /** Whether board columns are currently loading */
-  boardColumnsLoading?: boolean
+  projects?: ProjectSummary[]
   /** Workspace members (agents + humans) for the assignee selector (action nodes) */
   workspaceMembers?: Record<string, AgentMapEntry>
   /** Rendering variant: 'inline' = fixed sidebar, 'drawer' = drawer body */
@@ -65,8 +61,6 @@ export function NodePropertiesPanel({
   artifacts = [],
   artifactsLoading = false,
   projects = [],
-  boardColumns = [],
-  boardColumnsLoading = false,
   workspaceMembers = {},
   variant = "inline",
   onClose,
@@ -203,19 +197,12 @@ export function NodePropertiesPanel({
             <label style={s.label}>Project (override)</label>
             <select
               value={nodeData.projectId ?? ""}
-              onChange={(e) => {
-                // When project changes, reset the target column since columns
-                // are project-specific. The parent will reload columns for the
-                // new project.
-                const newData = { ...nodeData.data }
-                delete newData.targetColumn
-                onChange({ projectId: e.target.value || undefined, data: newData })
-              }}
+              onChange={(e) => onChange({ projectId: e.target.value || undefined })}
               style={s.input}
             >
               <option value="">Use flow default</option>
               {projects.map((p) => (
-                <option key={p.projectId} value={p.projectId}>
+                <option key={p.nodeId} value={p.nodeId}>
                   {p.name}
                 </option>
               ))}
@@ -227,15 +214,11 @@ export function NodePropertiesPanel({
           </div>
         )}
 
-        {/* Column selector (only for action nodes) */}
+        {/* State selector (only for action nodes) */}
         {meta.createsTask && (
-          <ColumnSelector
-            columns={boardColumns}
-            loading={boardColumnsLoading}
+          <StateSelector
             value={extractTargetColumnId(nodeData.data)}
-            onChange={(columnId) =>
-              onChange({ data: { ...nodeData.data, targetColumn: columnId } })
-            }
+            onChange={(state) => onChange({ data: { ...nodeData.data, targetColumn: state } })}
           />
         )}
 
@@ -514,7 +497,7 @@ export function AvatarBadge({
 }
 
 // ============================================================================
-// COLUMN SELECTOR — Dropdown for selecting which board column the task goes to
+// STATE SELECTOR — the state the created task lands in (UTTX-REQ-4)
 // ============================================================================
 
 /** Extract the target column ID from node data (stored as node.data.targetColumn). */
@@ -528,48 +511,40 @@ function extractTargetColumnId(data: Record<string, unknown> | undefined): strin
   return undefined
 }
 
-interface ColumnSelectorProps {
-  columns: BoardColumn[]
-  loading: boolean
+/** The states a flow offers for a created task; with none stored the backend creates it in `planning`. */
+const TASK_TARGET_STATES = ["planning", "pending"] as const
+
+interface StateSelectorProps {
   value: string | undefined
-  onChange: (columnId: string | undefined) => void
+  onChange: (state: string) => void
 }
 
-function ColumnSelector({ columns, loading, value, onChange }: ColumnSelectorProps) {
-  const t = useFlowEditorTheme()
+/** @spec UTTX-REQ-4 */
+function StateSelector({ value, onChange }: StateSelectorProps) {
+  const { t } = useTranslation()
   const s = usePanelStyles()
   return (
     <div>
-      <label style={s.label}>Target Column</label>
-      {loading ? (
-        <div style={{ ...s.input, display: "flex", alignItems: "center", color: t.text3 }}>
-          Loading columns…
-        </div>
-      ) : columns.length === 0 ? (
-        <div style={{ ...s.input, display: "flex", alignItems: "center", color: t.text3 }}>
-          No columns available — select a project first
-        </div>
-      ) : (
-        <select
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value || undefined)}
-          style={s.input}
-        >
-          <option value="">Backlog (default)</option>
-          {columns.map((col) => (
-            <option key={col.columnId} value={col.columnId}>
-              {col.name}
-            </option>
-          ))}
-        </select>
-      )}
-      <div style={s.help}>
-        Choose which board column the task is created in. Defaults to the board's first column
-        (Backlog).
-      </div>
+      <label style={s.label}>{t("flowEditor.taskTarget.state")}</label>
+      <select
+        value={value === undefined ? "planning" : value}
+        onChange={(e) => onChange(e.target.value)}
+        style={s.input}
+        data-testid="flow-node-state-select"
+      >
+        {TASK_TARGET_STATES.map((state) => (
+          <option key={state} value={state}>
+            {t(`todo.state.${state}`)}
+          </option>
+        ))}
+      </select>
+      <div style={s.help}>{t("flowEditor.taskTarget.stateHint")}</div>
     </div>
   )
 }
+
+/** The events recorded for tasks of the tree that a flow can start on (UTTX-REQ-4, UTT-REQ-14). */
+const TASK_EVENT_TOPICS = ["task_created", "task_started", "task_completed", "task_blocked", "task_state_changed", "task_assigned"] as const
 
 // ============================================================================
 // TRIGGER CONFIG — Trigger configuration for Start nodes
@@ -592,6 +567,7 @@ interface TriggerConfigProps {
 
 function TriggerConfig({ value, onChange }: TriggerConfigProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const s = usePanelStyles()
   const triggerType: TriggerType = value?.type ?? "manual"
 
@@ -694,11 +670,13 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
             style={{ ...s.input, fontFamily: t.fontMono, fontSize: 12 }}
           >
             <option value="">Select an event…</option>
-            <optgroup label="Board">
-              <option value="board.task_created">Task Created</option>
-              <option value="board.task_completed">Task Completed</option>
-              <option value="board.task_moved">Task Moved</option>
-              <option value="board.task_blocked">Task Blocked</option>
+            {/* The events recorded for tasks of the tree (UTTX-REQ-4). */}
+            <optgroup label={tr("flowEditor.taskEvents.group")}>
+              {TASK_EVENT_TOPICS.map((topic) => (
+                <option key={topic} value={`todo.${topic}`}>
+                  {tr(`flowEditor.taskEvents.${topic}`)}
+                </option>
+              ))}
             </optgroup>
             <optgroup label="Gmail">
               <option value="gmail.email_received">Email Received</option>
@@ -717,8 +695,8 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
             </optgroup>
           </select>
           <div style={s.help}>
-            The flow will execute automatically when this event fires. Wildcards supported: board.*
-            matches all board events. Save and activate to enable.
+            The flow will execute automatically when this event fires. Wildcards supported: todo.*
+            matches all task events. Save and activate to enable.
           </div>
         </div>
       )}

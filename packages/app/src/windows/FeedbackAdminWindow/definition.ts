@@ -29,6 +29,7 @@ export type FeedbackAdminWindowProps = {
 export const feedbackAdminWindowDefinition: WindowTypeDefinition<FeedbackAdminWindowProps> = {
   type: "feedback-admin",
   audience: "admin",
+  edition: "cloud",
   displayName: "Feedback Admin",
   icon: Inbox,
   phIcon: "tray",

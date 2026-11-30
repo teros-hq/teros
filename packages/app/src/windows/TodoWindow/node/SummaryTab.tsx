@@ -387,7 +387,7 @@ export function Children({
   React.useEffect(() => {
     if (addSignal > 0) setAdding(true)
   }, [addSignal])
-  const tasks = kids.filter((k) => k.kind !== "group")
+  const tasks = kids.filter((k) => k.kind === "task")
   const commit = () => {
     const v = draft.trim()
     setDraft("")
@@ -399,7 +399,7 @@ export function Children({
       <Eyebrow count={tasks.length ? `${tasks.filter((k) => k.state === "done").length}/${tasks.length}` : null}>{title}</Eyebrow>
       <View style={{ gap: 1 }}>
         {kids.map((k) => {
-          const isTask = k.kind !== "group"
+          const isTask = k.kind === "task"
           const p = isTask ? Math.max(0, Math.min(100, k.progress ?? 0)) : 0
           const full = p >= 100
           const working = k.state === "working"
@@ -441,7 +441,7 @@ export function Children({
                   }}
                 />
               ) : null}
-              {isTask ? <Dot state={k.state} running={k.running} /> : <Ph name="folder-simple" size={14} color={td.text3} />}
+              {isTask ? <Dot state={k.state} running={k.running} reviewing={k.reviewRunning} /> : <Ph name="folder-simple" size={14} color={td.text3} />}
               <Tx s={13} lh={18} c={k.state === "done" || k.state === "cancelled" ? td.doneTx : td.text} lines={1} style={{ flex: 1, minWidth: 0 }}>
                 {k.text}
               </Tx>

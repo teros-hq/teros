@@ -25,6 +25,8 @@ export interface WsLogEntry {
   ip: string
   userId: string
   sessionId: string
+  /** Client User-Agent captured at the WS handshake; null for raw clients. */
+  userAgent?: string | null
   action: string
   inputBytes: number
   outputBytes: number

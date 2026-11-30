@@ -21,11 +21,10 @@
 
 import { useEffect, useState } from "react"
 import type { TerosClient } from "../../../services/TerosClient"
+import { type CloudDirectoryFields, collectCloudDirectoryFields, emptyCloudDirectoryFields } from "../../../cloud/DirectoryExtras"
 
-export interface FilterDirectory {
+export interface FilterDirectory extends CloudDirectoryFields {
   userIdToName: Map<string, string>
-  /** Per-user real agent-hours plan limit for the dashboard quota (TER-628). */
-  userIdToLimit: Map<string, number>
   agentIdToName: Map<string, string>
   workspaceIdToName: Map<string, string>
   userOptions: { value: string; label: string }[]
@@ -36,7 +35,7 @@ export interface FilterDirectory {
 export function emptyDirectory(): FilterDirectory {
   return {
     userIdToName: new Map(),
-    userIdToLimit: new Map(),
+    ...emptyCloudDirectoryFields(),
     agentIdToName: new Map(),
     workspaceIdToName: new Map(),
     userOptions: [],
@@ -71,11 +70,9 @@ export function useDirectory(
           workspaceId: workspaceId || undefined,
         })
         const userIdToName = new Map<string, string>()
-        const userIdToLimit = new Map<string, number>()
         const userOptions: { value: string; label: string }[] = []
         for (const u of res.users) {
           userIdToName.set(u.userId, u.name)
-          userIdToLimit.set(u.userId, u.agentHoursLimit)
           userOptions.push({ value: u.userId, label: u.name })
         }
         const agentIdToName = new Map<string, string>()
@@ -95,7 +92,7 @@ export function useDirectory(
         workspaceOptions.sort((a, b) => a.label.localeCompare(b.label))
         setDirectory({
           userIdToName,
-          userIdToLimit,
+          ...collectCloudDirectoryFields(res.users),
           agentIdToName,
           workspaceIdToName,
           userOptions,

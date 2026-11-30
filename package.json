@@ -1,8 +1,11 @@
 {
   "name": "teros",
-  "version": "1.0.0-alpha",
+  "version": "1.5.0",
   "private": true,
   "packageManager": "yarn@1.22.22",
+  "engines": {
+    "node": ">=26 <27"
+  },
   "workspaces": [
     "packages/*",
     "mcas/*"
@@ -41,6 +44,7 @@
     "validate:icons": "bun scripts/validate-icons.ts",
     "check:protocol-parity": "bun scripts/check-protocol-parity.ts",
     "lint": "biome check .",
+    "lint:data-layer": "bun scripts/lint-data-layer.ts",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "changelog": "npx tsx scripts/generate-changelog.ts",
@@ -75,7 +79,21 @@
     "@tamagui/web": "1.138.6",
     "**/discord.js/undici": "6.29.1",
     "**/@discordjs/rest/undici": "6.29.1",
-    "**/@qdrant/js-client-rest/undici": "7.30.2"
+    "**/@qdrant/js-client-rest/undici": "7.30.2",
+    "**/@expo/metro-config/postcss": "^8.5.23",
+    "**/refractor/prismjs": "~1.30.0",
+    "**/@expo/cli/minimatch": "^11.0.1",
+    "**/@expo/fingerprint/minimatch": "^11.0.1",
+    "**/@expo/metro-config/minimatch": "^11.0.1",
+    "**/@expo/cli/glob": "^14.0.2",
+    "**/@expo/fingerprint/glob": "^14.0.2",
+    "**/@expo/metro-config/glob": "^14.0.2",
+    "**/@expo/config/glob": "^14.0.2",
+    "**/@expo/config-plugins/glob": "^14.0.2",
+    "**/@cucumber/cucumber/glob": "^14.0.2",
+    "**/gaxios/uuid": "^11.1.1",
+    "**/googleapis-common/uuid": "^11.1.1",
+    "**/officeparser/pdfjs-dist": "6.2.108"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.11",

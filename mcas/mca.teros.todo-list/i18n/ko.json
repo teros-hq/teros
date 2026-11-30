@@ -21,10 +21,12 @@
     },
     "get-tree": {
       "name": "get-tree",
-      "description": "목록의 전체 노드 트리를 중첩 계층 구조로 가져옵니다 (Workflowy 스타일). 반환: { list: {...}, tree: [{ nodeId, text, note, completed, collapsed, position, childCount, completedChildren, children?: [...] }] }. nodeId로 특정 노드 아래의 하위 트리만 가져올 수 있습니다.",
+      "description": "목록의 전체 노드 트리를 중첩 계층 구조로 가져옵니다 (Workflowy 스타일). 반환: { list: {...}, tree: [{ nodeId, text, note, completed, collapsed, position, childCount, completedChildren, children?: [...] }] }. nodeId로 특정 노드 아래의 하위 트리만 가져올 수 있습니다. tagsAny 및/또는 tagsAll을 전달하면 해당 태그를 가진 작업과 그 경로만 반환합니다. 각 노드에는 project(가장 가까운 프로젝트 조상 { nodeId, name } 또는 null)와 tags가 포함되며, kind는 task, group 또는 project입니다.",
       "params": {
         "listId": "트리를 가져올 목록 ID.",
-        "nodeId": "선택사항: 이 노드 아래의 하위 트리만 가져오기."
+        "nodeId": "선택사항: 이 노드 아래의 하위 트리만 가져오기.",
+        "tagsAny": "이 태그 중 하나 이상을 가진 작업만(조상 포함).",
+        "tagsAll": "이 태그를 모두 가진 작업만(조상 포함)."
       }
     },
     "rename-list": {
@@ -44,25 +46,29 @@
     },
     "add-node": {
       "name": "add-node",
-      "description": "목록에 새 항목/노드를 추가합니다. parentId를 생략하거나 null이면 최상위 루트 노드로 추가됩니다. parentId를 제공하면 해당 노드의 하위로 추가됩니다. 반환: { node: { nodeId, listId, parentId, text, note, completed, collapsed, position, createdAt, updatedAt } }.",
+      "description": "목록에 새 항목/노드를 추가합니다. parentId를 생략하거나 null이면 최상위 루트 노드로 추가됩니다. parentId를 제공하면 해당 노드의 하위로 추가됩니다. 반환: { node: { nodeId, listId, parentId, text, note, completed, collapsed, position, createdAt, updatedAt } }. kind \"project\"는 그룹과 같은 컨테이너이며 컨텍스트를 함께 가집니다: text는 프로젝트 이름이고 context는 프로젝트에 연결되었거나 프로젝트의 작업을 위해 시작된 모든 대화의 프롬프트에 주입되는 텍스트입니다. 프로젝트는 루트, 그룹 안 또는 다른 프로젝트 안에 둘 수 있으며, 작업은 프로젝트를 포함할 수 없습니다(PROJECT_IN_TASK). 작업은 태그(tags)를 가질 수 있으며, 태그는 앞뒤 공백을 제거하고 소문자로, 중복 없이 저장됩니다. 반환되는 노드에는 context와 tags가 포함됩니다.",
       "params": {
         "listId": "노드를 추가할 목록 ID.",
         "parentId": "중첩할 부모 노드 ID. 생략 또는 null이면 최상위 루트 노드.",
         "text": "항목 텍스트. 최대 2000자.",
         "note": "항목 아래의 선택적 메모/설명. 최대 2000자.",
-        "kind": "task(기본값, 완료 가능) 또는 group(상태가 없는 컨테이너). 그룹은 작업 안에 넣을 수 없습니다.",
+        "kind": "task(기본값, 완료 가능), group(상태 없는 컨테이너) 또는 project(컨텍스트를 가지는 상태 없는 컨테이너). 그룹과 프로젝트는 작업 안에 둘 수 없습니다.",
         "state": "작업의 초기 상태(기본값 pending). 그룹에는 사용할 수 없습니다. 작업을 차단하려면 사유와 함께 set-state를 사용하세요.",
-        "expectedOutput": "작업이 제출해야 하는 결과: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (file 전용: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (form 전용: 1–40개 필드 [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null이면 지웁니다. set-output은 이와 맞지 않는 결과를 거부합니다 (OUTPUT_MISMATCH). 그룹에는 사용할 수 없습니다."
+        "expectedOutput": "작업이 제출해야 하는 결과: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (file 전용: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (form 전용: 1–40개 필드 [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null이면 지웁니다. set-output은 이와 맞지 않는 결과를 거부합니다 (OUTPUT_MISMATCH). 그룹에는 사용할 수 없습니다.",
+        "context": "kind=project 전용: 프로젝트 대화의 프롬프트에 주입되는 프로젝트 컨텍스트. 최대 50000자.",
+        "tags": "작업 전용: 작업의 태그(최대 50개, 각 최대 100자). 앞뒤 공백을 제거하고 소문자로, 중복 없이 저장됩니다."
       }
     },
     "update-node": {
       "name": "update-node",
-      "description": "노드의 텍스트 및/또는 메모를 업데이트합니다. 생략된 필드는 변경되지 않습니다. 반환: { node: { nodeId, text, note, updatedAt } }.",
+      "description": "노드의 텍스트 및/또는 메모를 업데이트합니다. 생략된 필드는 변경되지 않습니다. 반환: { node: { nodeId, text, note, updatedAt } }. context(프로젝트 전용, 다른 노드에서는 NOT_A_PROJECT)와 tags(작업 전용, 목록 전체를 교체, 그룹이나 프로젝트에서는 NOT_A_TASK)도 수정합니다. 프로젝트에서 text는 프로젝트 이름입니다. 반환되는 노드에는 context와 tags가 포함됩니다.",
       "params": {
         "nodeId": "업데이트할 노드 ID.",
         "text": "새 항목 텍스트. 최대 2000자.",
         "note": "새 메모 텍스트. 최대 2000자. 빈 문자열로 지우기.",
-        "expectedOutput": "작업이 제출해야 하는 결과: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (file 전용: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (form 전용: 1–40개 필드 [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null이면 지웁니다. set-output은 이와 맞지 않는 결과를 거부합니다 (OUTPUT_MISMATCH). 그룹에는 사용할 수 없습니다."
+        "expectedOutput": "작업이 제출해야 하는 결과: { format: \"markdown\"|\"form\"|\"file\", description?, fileType? (file 전용: pdf|docx|xlsx|csv|png|jpg|json|md|txt|html|other), fields? (form 전용: 1–40개 필드 [{ id, type: text|textarea|number|select|radio|checkbox|date|time|datetime, label, required?, options? }]) }. null이면 지웁니다. set-output은 이와 맞지 않는 결과를 거부합니다 (OUTPUT_MISMATCH). 그룹에는 사용할 수 없습니다.",
+        "context": "프로젝트 전용: 새 프로젝트 컨텍스트. 최대 50000자. 빈 문자열을 전달하면 지웁니다.",
+        "tags": "작업 전용: 새 태그 목록(현재 목록을 교체하며 []는 비웁니다). 최대 50개, 각 최대 100자."
       }
     },
     "toggle-complete": {
@@ -97,10 +103,12 @@
     },
     "search-nodes": {
       "name": "search-nodes",
-      "description": "모든 목록(또는 특정 목록)에서 텍스트로 노드를 검색합니다. 대소문자 구분 없음. 반환: { results: [{ nodeId, listId, text, note, completed, path, updatedAt }] }. path는 \"부모 / 자식 / 일치\" 형태의 경로. 최대 50결과.",
+      "description": "모든 목록(또는 특정 목록)에서 텍스트로 노드를 검색합니다. 대소문자 구분 없음. 반환: { results: [{ nodeId, listId, text, note, completed, path, updatedAt }] }. path는 \"부모 / 자식 / 일치\" 형태의 경로. 최대 50결과. tagsAny 및/또는 tagsAll을 전달하면 해당 태그를 가진 작업만 남깁니다. 각 결과에는 kind, project(가장 가까운 프로젝트 조상 또는 null), tags, state가 포함됩니다.",
       "params": {
         "query": "검색 텍스트 (대소문자 구분 없음). 최소 1자, 최대 500자.",
-        "listId": "선택사항: 특정 목록으로 검색 제한."
+        "listId": "선택사항: 특정 목록으로 검색 제한.",
+        "tagsAny": "이 태그 중 하나 이상을 가진 작업만.",
+        "tagsAll": "이 태그를 모두 가진 작업만."
       }
     },
     "set-state": {
@@ -115,10 +123,10 @@
     },
     "set-kind": {
       "name": "set-kind",
-      "description": "자식을 유지한 채 노드를 작업과 그룹 사이에서 변환합니다. 그룹은 완료할 수 없는 컨테이너(상태, 진행률, 출력 없음)이며, 작업은 완료할 수 있고 작업만 포함합니다. 그룹으로: 부모가 작업이면 GROUP_IN_TASK, 출력이 있으면 HAS_OUTPUT으로 실패합니다. 작업으로: 그룹을 포함하면 GROUP_IN_TASK로 실패하며 pending으로 시작합니다. 로그 항목을 추가합니다. 반환: { node: { nodeId, parentId, text, kind, state, ... } }.",
+      "description": "자식을 유지한 채 노드를 작업과 그룹 사이에서 변환합니다. 그룹은 완료할 수 없는 컨테이너(상태, 진행률, 출력 없음)이며, 작업은 완료할 수 있고 작업만 포함합니다. 그룹으로: 부모가 작업이면 GROUP_IN_TASK, 출력이 있으면 HAS_OUTPUT으로 실패합니다. 작업으로: 그룹을 포함하면 GROUP_IN_TASK로 실패하며 pending으로 시작합니다. 로그 항목을 추가합니다. 반환: { node: { nodeId, parentId, text, kind, state, ... } }. 프로젝트(kind \"project\")로 또는 프로젝트에서 변환할 수도 있습니다: 프로젝트는 컨텍스트를 함께 가지는 그룹입니다. 부모가 작업이면 PROJECT_IN_TASK로 실패하고, 빈 컨텍스트로 시작하며(update-node로 설정), 그룹으로 변환된 프로젝트는 컨텍스트를 잃습니다. 작업으로: 프로젝트를 포함하면 PROJECT_IN_TASK로 실패하며 태그 없이 시작합니다.",
       "params": {
         "nodeId": "변환할 노드 ID.",
-        "kind": "대상 종류."
+        "kind": "대상 종류: task, group 또는 project."
       }
     },
     "set-progress": {
@@ -191,11 +199,11 @@
     },
     "get-autoplay": {
       "name": "get-autoplay",
-      "description": "이 워크스페이스의 작업(Tasks) 자동 실행(autoplay) 러너 목록: 자신의 작업(대기 중이며 오늘 또는 그 이전으로 계획된 작업)을 병렬 슬롯 수만큼 스스로 가져가는 에이전트들. activeSlots는 지금 실행 중인 에이전트 작업 수입니다. 반환: { runners: [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing }] }."
+      "description": "이 워크스페이스의 작업(Tasks) 자동 실행(autoplay) 러너 목록: 자신의 작업(대기 중이며 오늘 또는 그 이전으로 계획된 작업)을 병렬 슬롯 수만큼 스스로 가져가는 에이전트들. activeSlots는 지금 실행 중인 에이전트 작업 수입니다. 반환: { runners: [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned }] }."
     },
     "set-agent-slots": {
       "name": "set-agent-slots",
-      "description": "워크스페이스 에이전트가 병렬로 실행할 작업 수를 설정합니다 (러너가 아니면 러너로 만듭니다). 슬롯 0은 일시 정지도 합니다. 에이전트는 워크스페이스에 속해야 합니다 (INVALID_ASSIGNEE). 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "워크스페이스 에이전트가 병렬로 실행할 작업 수를 설정합니다 (러너가 아니면 러너로 만듭니다). 슬롯 0은 일시 정지도 합니다. 에이전트는 워크스페이스에 속해야 합니다 (INVALID_ASSIGNEE). 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "params": {
         "agentId": "에이전트 ID.",
         "slots": "병렬 실행 수 (0 = 목록에는 있지만 실행 불가)."
@@ -203,7 +211,7 @@
     },
     "set-agent-play": {
       "name": "set-agent-play",
-      "description": "에이전트의 자동 실행을 켜거나 끕니다 (러너가 아니면 러너로 만듭니다). 켜져 있으면 Teros가 오늘 또는 그 이전으로 계획된 에이전트의 대기 작업을 슬롯에 맞춰 시작합니다. 슬롯 0으로 켜면 INVALID_STATE로 실패합니다. 일시 정지는 실행 중인 턴을 중단하지 않습니다. 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "에이전트의 자동 실행을 켜거나 끕니다 (러너가 아니면 러너로 만듭니다). 켜져 있으면 Teros가 오늘 또는 그 이전으로 계획된 에이전트의 대기 작업을 슬롯에 맞춰 시작합니다. 슬롯 0으로 켜면 INVALID_STATE로 실패합니다. 일시 정지는 실행 중인 턴을 중단하지 않습니다. 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "params": {
         "agentId": "에이전트 ID.",
         "enabled": "true = 실행, false = 일시 정지."
@@ -211,11 +219,12 @@
     },
     "set-agent-scope": {
       "name": "set-agent-scope",
-      "description": "에이전트 러너의 범위를 설정합니다 (러너가 아니면 러너로 만듭니다). pickUnassigned가 true이면, 에이전트는 자신의 작업 다음으로 범위 그룹 안(모든 깊이; scopeNodeId가 null이면 트리 전체)에서 담당자가 없고 대기 중이며 오늘 이전으로 계획된 작업도 가져갑니다; 각 작업은 시작 전에 에이전트에게 배정됩니다. 에이전트에게 배정된 작업은 위치와 관계없이 가져갑니다. scopeNodeId는 워크스페이스의 그룹이어야 합니다 (INVALID_INPUT). 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing } }.",
+      "description": "에이전트 러너의 범위를 설정합니다 (러너가 아니면 러너로 만듭니다). pickUnassigned가 true이면, 에이전트는 자신의 작업 다음으로 범위 그룹 안(모든 깊이; scopeNodeId가 null이면 트리 전체)에서 담당자가 없고 대기 중이며 오늘 이전으로 계획된 작업도 가져갑니다; 각 작업은 시작 전에 에이전트에게 배정됩니다. 에이전트에게 배정된 작업은 위치와 관계없이 가져갑니다. pickUnplanned가 true이면, 에이전트는 계획일이 없는 대기 작업(자신의 작업과, pickUnassigned가 켜져 있으면 범위 안의 담당자 없는 작업)도 오늘 또는 그 이전으로 계획된 모든 작업 다음에 가져갑니다; 미래 날짜로 계획된 작업은 가져가지 않습니다. pickUnplanned를 생략하면 러너의 현재 값이 유지됩니다. scopeNodeId는 워크스페이스의 그룹이어야 합니다 (INVALID_INPUT). 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { runner: { agentId, name, avatarUrl, slots, playEnabled, activeSlots, scopeNodeId, scopePath, pickUnassigned, scopeMissing, pickUnplanned } }.",
       "params": {
         "agentId": "에이전트 ID.",
         "scopeNodeId": "담당자 없는 작업 가져오기를 제한하는 그룹 노드 ID, 또는 트리 전체는 null.",
-        "pickUnassigned": "true = 범위 안의 담당자 없는 계획된 작업도 가져옵니다."
+        "pickUnassigned": "true = 범위 안의 담당자 없는 계획된 작업도 가져옵니다.",
+        "pickUnplanned": "true = 계획일이 없는 대기 작업도 가져옵니다. 생략하면 현재 값이 유지됩니다."
       }
     },
     "remove-agent": {
@@ -223,13 +232,6 @@
       "description": "자동 실행 러너에서 에이전트를 제거합니다. 실행 중인 턴은 중단되지 않으며 작업은 대화를 유지합니다. 읽기 전용 멤버는 러너를 변경할 수 없습니다 (FORBIDDEN). 반환: { removed: true, agentId }.",
       "params": {
         "agentId": "에이전트 ID."
-      }
-    },
-    "start-node": {
-      "name": "start-node",
-      "description": "작업을 지금 시작합니다: 에이전트에게 할당되고 대기 중인 (또는 대화 없이 진행 중인) 작업을, 계획된 날짜와 러너의 실행/슬롯과 관계없이 시작합니다. working으로 옮기고 에이전트와의 대화를 열거나 재사용하여 작업을 보냅니다. 에이전트에게 할당되지 않음: NOT_AGENT_TASK; 다른 상태: INVALID_STATE. 반환: { node: { nodeId, state, channelId, running, ... }, channelId }.",
-      "params": {
-        "nodeId": "작업 노드 ID."
       }
     },
     "share-io": {
@@ -253,6 +255,27 @@
       "description": "작업의 출력 또는 입력에 대한 공개 링크를 취소합니다; 이후 링크는 404로 응답합니다. 링크를 만든 사용자만 취소할 수 있습니다 (FORBIDDEN). 반환: { ok: true }.",
       "params": {
         "shareId": "share-io가 반환한 공유 ID."
+      }
+    },
+    "list-projects": {
+      "name": "list-projects",
+      "description": "워크스페이스의 프로젝트를 트리 순서로 나열합니다. 프로젝트는 kind가 \"project\"인 노드입니다: add-node(kind \"project\", text = 이름, description, context)로 만들고, get-node로 읽고, update-node로 이름·설명·컨텍스트를 바꾸고, set-archived로 보관하거나 복원하며, get-tree(nodeId = 프로젝트)로 내용을 나열합니다. 보관된 프로젝트는 기본적으로 숨겨집니다(includeArchived: true 전달). 반환: { projects: [{ nodeId, parentId, name, description, context, project, archived, archivedAt, counts: { planning, pending, working, blocked, review, done, cancelled }, total, createdAt, updatedAt }] } — context는 프로젝트 대화의 프롬프트에 주입되는 텍스트, project는 이 프로젝트가 중첩된 상위 프로젝트({ nodeId, name }) 또는 null, counts/total은 그 아래 모든 깊이의 보관되지 않은 작업을 셉니다.",
+      "params": {
+        "includeArchived": "보관된 프로젝트 포함(기본값 false — 숨김)."
+      }
+    },
+    "get-project-status": {
+      "name": "get-project-status",
+      "description": "프로젝트의 상태를 읽습니다: 상태별 작업 수, 실행 중인 작업(에이전트 턴 진행 중), 차단된 작업(사유 포함). 중첩된 프로젝트를 포함하여 프로젝트 아래 모든 깊이의 보관되지 않은 작업을 셉니다. 노드가 프로젝트가 아니면 NOT_A_PROJECT로 실패합니다. 반환: { project: { nodeId, name, archived }, counts: { planning, pending, working, blocked, review, done, cancelled }, total, running: [{ nodeId, text, state, assignee, channelId }], blocked: [{ nodeId, text, blockedReason, assignee }] }.",
+      "params": {
+        "projectId": "프로젝트의 노드 ID(list-projects 참조)."
+      }
+    },
+    "get-project-activity": {
+      "name": "get-project-activity",
+      "description": "프로젝트의 최근 활동과 일별 통계를 읽습니다: 프로젝트와 그 안에 중첩된 프로젝트의 작업에 대해 기록된 최신 이벤트 50개(최신순)와, 최근 7일(UTC, 오늘이 마지막)의 각 날짜 통계를 해당 프로젝트들에 걸쳐 합산한 값. 노드가 프로젝트가 아니면 NOT_A_PROJECT로 실패합니다. 반환: { project: { nodeId, name }, events: [{ eventId, projectId, taskId, taskTitle, eventType, actor, timestamp, details }], daily: [{ date, tasksCreated, tasksMoved, tasksCompleted, tasksBlocked, tasksArchived, tasksStarted, progressNotesPosted, dependenciesAdded, dependenciesRemoved, assignmentsMade, unassignmentsMade }] }.",
+      "params": {
+        "projectId": "프로젝트의 노드 ID(list-projects 참조)."
       }
     }
   }

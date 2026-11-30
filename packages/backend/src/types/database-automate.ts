@@ -76,14 +76,20 @@ export type AutomateTrigger = SchedulerTrigger | OnceTrigger | WebhookTrigger | 
 
 export type AutomateActionType = 'create-task' | 'create-todo-item' | 'channel-event' | 'start-flow'
 
+/**
+ * Creates a task node of the Tasks tree under a project node.
+ * @spec UTTX-REQ-2
+ */
 export interface CreateTaskAction {
   type: 'create-task'
+  /** The project node the task is created under. */
   projectId: string
+  /** The state the task is created in (a column is a state): planning, pending, working, review or done. */
   targetColumnId: string
   agentId: string
   /** Title template (required; grammar in @teros/shared/templates). An empty render fails the execution. */
   titleTemplate: string
-  /** Instructions template (required — the board requires instructions). An empty render fails the execution. */
+  /** Instructions template (required). An empty render fails the execution. */
   instructionsTemplate: string
   /** Description template (optional). Empty render → no description. */
   descriptionTemplate?: string

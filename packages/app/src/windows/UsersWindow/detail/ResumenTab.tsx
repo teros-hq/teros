@@ -1,7 +1,7 @@
 /**
  * ResumenTab — the read-only overview of a user in the admin detail drill-in.
  *
- * Stats (agents/workspaces/cost/tokens) come from the lazy `getUserDetail`
+ * Stats (agents/workspaces, plus the cloud's own figures) come from the lazy `getUserDetail`
  * enrichment; apps/conversations + activity + providers + metadata come from the
  * lightweight list row. The enrichment loads independently, so its KPIs show a
  * placeholder while loading and a RECOVERABLE inline banner on error — the rest
@@ -17,7 +17,8 @@ import { Badge, Btn, Card, EmptyHint, Stat, Stats, T } from "../../../components
 import { Sparkline } from "../../../components/monitoring/Sparkline"
 import { ProviderIcon } from "../../../components/providers/ProviderIcons"
 import type { UserDetailEnrichment, UserSummary } from "../../../services/AdminApi"
-import { formatCompact, formatCost, formatDate, formatRelative } from "../usersModel"
+import { CLOUD_USER_DETAIL_STATS } from "../../../cloud/UserDetailExtras"
+import { formatDate, formatRelative } from "../usersModel"
 
 export interface ResumenTabProps {
   user: UserSummary
@@ -37,6 +38,7 @@ export function ResumenTab({ user, detail, loading, error, onRetry }: ResumenTab
   const { t } = useTranslation()
   const loaded = detail != null
   const s = detail?.stats
+  const statCount = 4 + CLOUD_USER_DETAIL_STATS.length
 
   return (
     <View style={{ gap: 16 }}>
@@ -48,7 +50,7 @@ export function ResumenTab({ user, detail, loading, error, onRetry }: ResumenTab
         />
       ) : null}
 
-      <Stats cols={3}>
+      <Stats cols={statCount % 3 === 0 ? 3 : 2}>
         <Stat label={t("windows.usersPanel.detail.stats.apps")} v={String(user.stats.apps)} />
         <Stat
           label={t("windows.usersPanel.detail.stats.conversations")}
@@ -62,14 +64,9 @@ export function ResumenTab({ user, detail, loading, error, onRetry }: ResumenTab
           label={t("windows.usersPanel.detail.stats.workspaces")}
           v={enrich(loading, loaded, () => String(s?.workspaces ?? 0))}
         />
-        <Stat
-          label={t("windows.usersPanel.detail.stats.cost")}
-          v={enrich(loading, loaded, () => formatCost(s?.totalCost ?? 0))}
-        />
-        <Stat
-          label={t("windows.usersPanel.detail.stats.tokens")}
-          v={enrich(loading, loaded, () => formatCompact(s?.totalTokens ?? 0))}
-        />
+        {CLOUD_USER_DETAIL_STATS.map((stat) => (
+          <Stat key={stat.key} label={t(stat.labelKey)} v={enrich(loading, loaded, () => stat.format(s))} />
+        ))}
       </Stats>
 
       <ActivitySection user={user} />

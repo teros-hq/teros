@@ -12,5 +12,4 @@ export { createPermissionCommands } from './permission-commands';
 export { createToolCommands } from './tool-commands';
 export { createProviderCommands } from './provider-commands';
 export * from './types';
-export { createBoardCommands } from './board-commands';
 export { createWorkspaceCommands } from './workspace-commands';

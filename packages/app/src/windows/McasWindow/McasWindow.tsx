@@ -10,14 +10,18 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { McaStatusDashboard } from "./McaStatusDashboard"
+import { McasLoginTab } from "./McasLoginTab"
 import { McasWindowContent } from "./McasWindowContent"
+import type { McasWindowProps } from "./definition"
+import { useEdition } from "../../config/edition"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { PageHead, PTabs, usePagePadding } from "../../components/ui/ds"
 
-type Tab = "management" | "status"
+type Tab = "management" | "status" | "login"
 
-export function McasWindow({ windowId }: { windowId: string }) {
+export function McasWindow({ windowId, focus }: { windowId: string } & McasWindowProps) {
   const { t } = useTranslation()
+  const selfHosted = useEdition() === "self-hosted"
   const [tab, setTab] = useState<Tab>("management")
   const c = useColors()
   const p = usePagePadding()
@@ -48,12 +52,21 @@ export function McasWindow({ windowId }: { windowId: string }) {
                   icon: "sliders-horizontal",
                 },
                 { key: "status", label: t("mca.status.tabStatus"), icon: "heartbeat" },
+                ...(selfHosted
+                  ? [{ key: "login" as const, label: t("mca.status.tabLogin"), icon: "sign-in" }]
+                  : []),
               ]}
             />
           }
         />
       </View>
-      {tab === "management" ? <McasWindowContent windowId={windowId} /> : <McaStatusDashboard />}
+      {tab === "management" ? (
+        <McasWindowContent windowId={windowId} focus={focus} />
+      ) : tab === "login" && selfHosted ? (
+        <McasLoginTab />
+      ) : (
+        <McaStatusDashboard />
+      )}
     </View>
   )
 }

@@ -12,7 +12,9 @@ const McasWindow = lazyWithRetry(() =>
   import("./McasWindow").then((m) => ({ default: m.McasWindow })),
 )
 
-export type McasWindowProps = {}
+export type McasWindowProps = {
+  focus?: string
+}
 
 export const mcasWindowDefinition: WindowTypeDefinition<McasWindowProps> = {
   type: "mcas",
@@ -29,6 +31,6 @@ export const mcasWindowDefinition: WindowTypeDefinition<McasWindowProps> = {
   getTitle: () => i18n.t("windows.mcaCatalog"),
   getSubtitle: () => i18n.t("windows.mcaCatalogSub"),
 
-  serialize: () => ({}),
-  deserialize: () => ({}),
+  serialize: (props) => (props.focus ? { focus: props.focus } : {}),
+  deserialize: (data) => (data.focus ? { focus: data.focus } : {}),
 }

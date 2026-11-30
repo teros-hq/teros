@@ -53,15 +53,13 @@ function mkUser(): UserSummary {
     providers: [],
     stats: { apps: 3, channels: 5 },
     activity: [],
-    billing: null,
-  } as UserSummary
+  } as unknown as UserSummary
 }
 
-const detail: UserDetailEnrichment = {
+const detail = {
   userId: "u1",
   stats: { agents: 7, workspaces: 2, totalCost: 0, totalTokens: 0 },
-  billing: null,
-}
+} as UserDetailEnrichment
 
 function renderView() {
   return renderWithTamagui(<UserDetailView user={mkUser()} onBack={() => {}} onUpdate={() => {}} />)

@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import '../../../i18n'
 import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { VoiceBubble, formatDuration } from './VoiceBubble'
+import { useAuthStore } from '../../../store/authStore'
+
+const signIn = (edition: 'cloud' | 'self-hosted') =>
+  useAuthStore.setState({ user: { userId: 'u1', email: 'a@example.com', edition } } as any)
+
+afterEach(() => {
+  useAuthStore.setState({ user: null } as any)
+})
 
 /**
  * TER-461 — VoiceBubble: función pura `formatDuration` + render de la transcripción.
@@ -49,5 +58,47 @@ describe('VoiceBubble — render', () => {
       />,
     )
     expect(getByText(/transcripcion ganadora/)).toBeTruthy()
+  })
+
+  it('muestra que no hay servicio de transcripción cuando falta el proveedor', () => {
+    signIn('self-hosted')
+    const { getByText } = renderWithTamagui(
+      <VoiceBubble
+        url="blob:x"
+        transcriptionError={'No transcription provider configured.\nSet .secrets/system/transcription.json: { "provider": "elevenlabs" | "whisper" }'}
+        timestamp={new Date(0)}
+        showTimestamp={false}
+      />,
+    )
+    expect(
+      getByText('Transcription failed: no transcription service is set up on this server'),
+    ).toBeTruthy()
+  })
+
+  it('muestra el mensaje del error guardado en cualquier otro fallo de transcripción', () => {
+    signIn('self-hosted')
+    const { getByText } = renderWithTamagui(
+      <VoiceBubble
+        url="blob:x"
+        transcriptionError="audio file is too long"
+        timestamp={new Date(0)}
+        showTimestamp={false}
+      />,
+    )
+    expect(getByText('Transcription failed: audio file is too long')).toBeTruthy()
+  })
+
+  it('en la nube muestra el texto fijo de dev, sin el error crudo', () => {
+    signIn('cloud')
+    const { getByText, queryByText } = renderWithTamagui(
+      <VoiceBubble
+        url="blob:x"
+        transcriptionError="audio file is too long"
+        timestamp={new Date(0)}
+        showTimestamp={false}
+      />,
+    )
+    expect(getByText('Transcription failed')).toBeTruthy()
+    expect(queryByText(/audio file is too long/)).toBeNull()
   })
 })

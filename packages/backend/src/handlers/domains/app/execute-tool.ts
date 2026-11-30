@@ -134,9 +134,8 @@ export function createExecuteToolHandler(
       'toggle-instruction-item', 'plan-node', 'assign-node',
       // Archive: the flag changes what the default views show.
       'set-archived', 'archive-finished',
-      // To Do autoplay (TODOAP): a manual start writes the node. Runner changes
-      // are not node writes — they broadcast todo_autoplay_changed themselves.
-      'start-node',
+      // To Do autoplay (TODOAP): runner changes are not node writes — they
+      // broadcast todo_autoplay_changed themselves. No manual start (APO-REQ-1).
       // 'toggle-collapse' removed — UI state, doesn't need real-time sync
     ]);
     if (!result.isError && app.mcaId === 'mca.teros.todo-list' && TODO_WRITE_TOOLS.has(tool)) {

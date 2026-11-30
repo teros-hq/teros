@@ -15,6 +15,7 @@
  * never built from user input.
  */
 
+import { isCloudEdition } from "@teros/shared"
 import { randomBytes } from "crypto"
 
 export interface OAuthResultPageOptions {
@@ -176,7 +177,7 @@ export function renderOAuthResultPage(o: OAuthResultPageOptions): OAuthResultPag
            <a class="pill" href="${returnUrl}">${returnLabel}</a>`
     }
   </main>
-  <p class="foot">Teros · private alpha</p>
+  <p class="foot">${isCloudEdition() ? "Teros · private alpha" : "Teros"}</p>
   <script nonce="${nonce}">${o.script}</script>
 </body>
 </html>`

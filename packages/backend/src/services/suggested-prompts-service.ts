@@ -13,6 +13,7 @@
  * is never blocked by suggestion generation.
  */
 
+import { isCloudEdition } from "@teros/shared"
 import { createLogger } from "../lib/logger"
 import type { ChannelManager } from "./channel-manager"
 import type { InternalLLMService } from "./internal-llm-service"
@@ -55,13 +56,17 @@ export class SuggestedPromptsService {
 
       if (!messageContext.trim()) return null
 
+      const languageRules = isCloudEdition()
+        ? `- Write as the USER, first person ("Revisa...", "I want...", depending on language)
+- Same language as the conversation (if the conversation is in Spanish, write in Spanish)`
+        : `- Write as the USER, in the first person
+- Write in the language of the user's last message`
       const prompt = `You write suggested follow-up messages for a chat between a user and their AI assistant.
 
 Based on the conversation below (the LAST assistant message is the most recent turn), write 2 or 3 short messages the USER might naturally send next.
 
 STRICT RULES:
-- Write as the USER, first person ("Revisa...", "I want...", depending on language)
-- Same language as the conversation (if the conversation is in Spanish, write in Spanish)
+${languageRules}
 - Short phrases (max ~12 words each), no quotes, no numbering, no explanations
 - Concrete and contextual to what was just discussed — never generic ("thanks", "ok", "continue")
 - Different intents per suggestion (e.g. one check-status, one new request, one detail/refinement)
@@ -72,7 +77,8 @@ ${messageContext}
 Respond with ONLY a JSON object, no markdown fences:
 {"prompts": ["...", "...", "..."]}`
 
-      const raw = await this.internalLLM.generateStructured(prompt, 800)
+      const owner = this.internalLLM.perPerson ? (await this.channelManager.getChannel(channelId))?.userId : undefined
+      const raw = await this.internalLLM.forUser(owner).generateStructured(prompt, 800)
       if (!raw) return null
 
       const prompts = this.parsePrompts(raw)

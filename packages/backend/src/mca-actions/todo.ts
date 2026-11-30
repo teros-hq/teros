@@ -88,10 +88,13 @@
  * reaches done or cancelled (review does NOT release — board parity);
  * cycles are rejected at write time (CIRCULAR_DEPENDENCY, clear error) and
  * delete purges every reference (zero orphans). Reads expose per node the
- * semáforo `blockStatus` (green/orange/red, board parity with getBlockStatus)
- * plus `blockers` (with state) and `dependents` (the inverse); the autoplay
- * gate (startableTasks) skips waiting tasks with a visible reason and starts
- * them once the blocker releases (≤ the 60 s safety net).
+ * derived `blockStatus` (green/orange/red/circular — kept as a read-only data
+ * field for agents and clients) plus `blockers` (with state) and `dependents`
+ * (the inverse); the autoplay gate (startableTasks) skips waiting tasks with a
+ * visible reason and starts them once the blocker releases (≤ the 60 s safety
+ * net). The UI no longer paints the three-colour semaforo (Pablo, 17-nov): it
+ * draws a single red lock only while a dependency is unresolved, so
+ * `blockers` — not `blockStatus` — is what the frontend reads.
  *
  * Day planning ("Por día" view, docs/specs/tasks/20261024_todo-improvements-plan.md):
  *   - A task may be planned for a calendar day: `plannedFor` ('YYYY-MM-DD' or
@@ -116,10 +119,10 @@
  * format, description, file type or form fields), which `set-output`
  * enforces (OUTPUT_MISMATCH).
  * The runner actions (get-autoplay, set-agent-slots, set-agent-play, set-agent-scope,
- * remove-agent), start-node and set-state's `reply` live here; the
+ * remove-agent) and set-state's `reply` live here; the
  * scheduling triggers (assign-node, plan-node, set-state) fire the service
  * without waiting for it. Actions that act FOR a person (runner changes,
- * start-node, a reply) read the caller from `callerUserId`, which the thin
+ * a reply) read the caller from `callerUserId`, which the thin
  * client fills from the tool's execution context (never from tool args); it
  * must be the owner or an active member of the token's workspace.
  *
@@ -145,6 +148,7 @@ import type { VolumeService } from '../services/volume-service';
 import { getIoShare, shareIo, unshareIo } from '../handlers/domains/todo-share';
 import { SYSTEM_ACTOR, logEntry, pushLogEntry, resolveActor, type LogActor, type LogEntry, type LogWrite } from './todo-log';
 import { TodoSubscriptionService } from '../services/todo-subscription-service';
+import { advanceWorkflowOfTask } from '../services/workflow-action-bridge';
 import {
   actorFromLogActor,
   emitAgentPlayChanged,
@@ -188,7 +192,32 @@ const MAX_IO_FORM_FIELDS = 50;
 
 export const NODE_STATES = ['planning', 'pending', 'working', 'blocked', 'review', 'done', 'cancelled'] as const;
 export type NodeState = (typeof NODE_STATES)[number];
-export type NodeKind = 'group' | 'task';
+/**
+ * The kinds of node. A `project` is a container like a `group` (no state,
+ * assignee, reviewer, planned day or output) that also carries a context.
+ * @spec UTT-REQ-2
+ */
+export const NODE_KINDS = ['group', 'task', 'project'] as const;
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+/**
+ * Mongo filter value for `kind` that matches tasks only (a node without
+ * `kind` is a task): neither a group nor a project.
+ * @spec UTT-REQ-2
+ */
+export const TASK_KINDS_FILTER: { $nin: NodeKind[] } = { $nin: ['group', 'project'] };
+
+/** Max length of a project's context (the text injected into prompts). @spec UTT-REQ-2 */
+export const MAX_PROJECT_CONTEXT = 50000;
+
+/** Max number of tags on a task. @spec UTT-REQ-6 */
+export const MAX_TAGS = 50;
+
+/** Max length of one tag. @spec UTT-REQ-6 */
+export const MAX_TAG_LENGTH = 100;
+
+/** Days a done task stays in the tree after its completion before it archives itself. @spec UTT-REQ-23 */
+export const AUTO_ARCHIVE_AFTER_DAYS = 15;
 
 /**
  * Allowed state transitions for a human actor (task-states spec §7, without
@@ -203,11 +232,36 @@ export const STATE_TRANSITIONS: Record<NodeState, readonly NodeState[]> = {
   planning: ['pending', 'cancelled'],
   pending: ['working', 'done', 'planning', 'cancelled'],
   working: ['review', 'blocked', 'pending', 'done', 'cancelled'],
-  blocked: ['working', 'planning', 'cancelled'],
-  review: ['done', 'working', 'cancelled'],
+  // A blocked task returns to the state it was blocked from (`blockedFrom`):
+  // working or review — allowedTransitionsOf keeps only that one (APO-REQ-8).
+  blocked: ['working', 'review', 'planning', 'cancelled'],
+  review: ['done', 'working', 'blocked', 'cancelled'],
   done: ['working'],
   cancelled: ['pending'],
 };
+
+/**
+ * The open states a task can be blocked from, and so return to when
+ * unblocked (APO-REQ-8).
+ * @spec APO-REQ-8
+ */
+export const BLOCKED_FROM_STATES = ['working', 'review'] as const;
+export type BlockedFrom = (typeof BLOCKED_FROM_STATES)[number];
+
+/**
+ * The states a task may move to from where it is: STATE_TRANSITIONS, except
+ * that a blocked task unblocks only to the state it was blocked from — a task
+ * blocked while in review returns to review, one blocked while working
+ * returns to working (APO-REQ-8).
+ * @spec APO-REQ-8
+ */
+export function allowedTransitionsOf(node: Pick<TodoNode, 'kind' | 'state' | 'blockedFrom' | 'completed'>): readonly NodeState[] {
+  const from = stateOf(node) as NodeState;
+  if (from !== 'blocked') return STATE_TRANSITIONS[from];
+  return STATE_TRANSITIONS.blocked.filter(
+    (to) => !(BLOCKED_FROM_STATES as readonly NodeState[]).includes(to) || to === node.blockedFrom,
+  );
+}
 
 /** States a task can be cancelled FROM (every open state; done never cancels). */
 export const CANCELLABLE_FROM: readonly NodeState[] = ['planning', 'pending', 'working', 'blocked', 'review'];
@@ -258,10 +312,29 @@ export interface TodoNode {
   updatedAt: number;
   /** Absent = task (every node written before groups existed). */
   kind?: NodeKind;
+  /**
+   * Projects only: the text injected into the prompt of the conversations
+   * linked to the project or started for one of its tasks.
+   * @spec UTT-REQ-2
+   */
+  context?: string;
+  /**
+   * Tasks only: the task's tags, each stored trimmed and lower-cased, once.
+   * Written on every task (the unified-task-tree migration backfills it).
+   * @spec UTT-REQ-6
+   */
+  tags?: string[];
   /** Tasks only. Absent on nodes written before the 20261024_001 migration. */
   state?: NodeState;
   /** Set while `state === 'blocked'`, null otherwise. */
   blockedReason?: string | null;
+  /**
+   * The state a blocked task was blocked from — where unblocking returns it
+   * (working or review); null while not blocked (and on groups and projects).
+   * Written on every node; migration 20261126_008_blocked_from backfills it.
+   * @spec APO-REQ-8
+   */
+  blockedFrom: BlockedFrom | null;
   /** Reported progress 0–100 (tasks only). */
   progress?: number | null;
   input?: NodeIO | null;
@@ -290,6 +363,31 @@ export interface TodoNode {
   /** Linked conversation, set on the first start and kept afterwards (TODOAP-REQ-5). */
   channelId?: string | null;
   /**
+   * The review conversation of an agent reviewer, separate from the work
+   * conversation (`channelId`): started by the reviewer's autoplay on the
+   * first review round and woken again on every later one. Null until then
+   * (and on groups). Written on every node; migration
+   * 20261126_007_review_conversation backfills it.
+   * @spec APO-REQ-6
+   */
+  reviewChannelId: string | null;
+  /**
+   * The current review round waits for a turn of the agent reviewer's
+   * autoplay: set when the task enters `review` with an agent reviewer,
+   * cleared when the round is delivered to the review conversation or the
+   * task leaves `review`. Written on every node; migration
+   * 20261126_007_review_conversation backfills it.
+   * @spec APO-REQ-6
+   */
+  reviewPending: boolean;
+  /**
+   * True while an agent turn runs in the task's review conversation
+   * (`reviewChannelId`): the reviewer is reviewing right now. Absent reads
+   * as false.
+   * @spec TODOAP-REQ-39
+   */
+  reviewRunning?: boolean;
+  /**
    * The engine working this task when it has no conversation (CCR-REQ-8).
    * Mental model (Pablo, 31-oct): the agent is an empty identity/seat; the
    * runner is a pluggable engine — teros-core today, claude-code now, Gemini
@@ -304,6 +402,14 @@ export interface TodoNode {
   autoWakeCount?: number;
   /** Consecutive failed autoplay starts (TODOAP-REQ-32); any state transition, progress note or successful start resets it. */
   startFailCount?: number;
+  /**
+   * Set (epoch ms) on an agent's pending task a person moved to working by
+   * hand: the task waits first in its agent's autoplay queue, most recent
+   * first, whatever its planned day. Written only by set-state; removed by
+   * every state transition (the start included). Absent on every other task.
+   * @spec APO-REQ-2
+   */
+  queueHeadAt?: number;
   /** Expected output definition (TODOAP-REQ-14), tasks only. */
   expectedOutput?: ExpectedOutput | null;
   /** Last successful set-output on the node, epoch ms (TODOAP-REQ-17). */
@@ -324,6 +430,14 @@ export interface TodoNode {
   /** When it was archived (epoch ms); null/absent while active. */
   archivedAt?: number | null;
   /**
+   * When it was last restored from the archive (epoch ms); null when it never
+   * was. The auto-archive rule leaves a task restored after its completion
+   * alone until it is completed again. Written on every node (the
+   * unified-task-tree migration backfills it).
+   * @spec UTT-REQ-23
+   */
+  unarchivedAt?: number | null;
+  /**
    * When the task finished — reached done or cancelled (epoch ms; powers
    * archive-finished's olderThanDays). Set by the done/cancelled transitions,
    * cleared when the task leaves them; null for open tasks and groups. Nodes
@@ -331,6 +445,20 @@ export interface TodoNode {
    * (completedAtOf: the last done/cancelled log line, else updatedAt).
    */
   completedAt?: number | null;
+  /**
+   * The workflow execution and node that created the task, and the routing
+   * metadata of the node's input and output gates. Carried over as they were
+   * on the board task (same names, opaque to the tree); present only on
+   * tasks a workflow created.
+   * @spec UTT-REQ-19
+   */
+  workflowExecutionId?: string;
+  /** @spec UTT-REQ-19 */
+  workflowNodeId?: string;
+  /** @spec UTT-REQ-19 */
+  workflowInputGate?: Record<string, unknown>;
+  /** @spec UTT-REQ-19 */
+  workflowOutputGate?: Record<string, unknown>;
 }
 
 export interface Assignee {
@@ -354,6 +482,16 @@ export interface DependencyRef {
   state: NodeState | null;
 }
 
+/**
+ * The project of a node as the reads expose it: the id and the name of its
+ * nearest ancestor of kind project.
+ * @spec UTT-REQ-4
+ */
+export interface ProjectRef {
+  nodeId: string;
+  name: string;
+}
+
 /** Lightweight node for get-tree responses (no instructions/log/input/output). */
 interface FormattedNode {
   nodeId: string;
@@ -363,6 +501,8 @@ interface FormattedNode {
   kind: NodeKind;
   state: NodeState | null;
   blockedReason: string | null;
+  /** APO-REQ-8: where a blocked task returns when unblocked (null while not blocked). */
+  blockedFrom: BlockedFrom | null;
   completed: boolean;
   collapsed: boolean;
   position: number;
@@ -377,7 +517,11 @@ interface FormattedNode {
   assignee: Assignee | null;
   reviewer: Assignee | null;
   channelId: string | null;
+  /** APO-REQ-6: the review conversation (null until the reviewer's autoplay starts one). */
+  reviewChannelId: string | null;
   running: boolean;
+  /** TODOAP-REQ-39: a turn runs in the review conversation. */
+  reviewRunning: boolean;
   autoWakeCount: number;
   startFailCount: number;
   expectedOutput: ExpectedOutput | null;
@@ -396,6 +540,10 @@ interface FormattedNode {
   archivedAt: number | null;
   /** Archive: when the task finished — done/cancelled (epoch ms, null while open). */
   completedAt: number | null;
+  /** The node's project: its nearest ancestor of kind project (UTT-REQ-4). */
+  project: ProjectRef | null;
+  /** The task's tags ([] for a group or a project) (UTT-REQ-6). */
+  tags: string[];
   childCount: number;
   completedChildren: number;
   children?: FormattedNode[];
@@ -477,7 +625,7 @@ function ensureTodoIndexes(db: Db): Promise<void> {
 function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
   const parsed = schema.safeParse(input ?? {});
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
     return fail(
       'INVALID_INPUT',
@@ -489,7 +637,10 @@ function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer
 }
 
 const StateSchema = z.enum(NODE_STATES);
-const KindSchema = z.enum(['group', 'task']);
+const KindSchema = z.enum(NODE_KINDS);
+
+/** A list of tags as the caller sends it (stored through normalizeTags). @spec UTT-REQ-6 */
+const TagsSchema = z.array(z.string().max(MAX_TAG_LENGTH)).max(MAX_TAGS);
 
 /** Max description length and field count of an expected output (TODOAP-REQ-14). */
 const MAX_EXPECTED_DESCRIPTION = 500;
@@ -520,6 +671,10 @@ const AddNodeSchema = z.object({
   kind: KindSchema.optional(),
   state: StateSchema.optional(),
   expectedOutput: ExpectedOutputSchema.nullable().optional(),
+  /** Projects only (UTT-REQ-2). */
+  context: z.string().max(MAX_PROJECT_CONTEXT).optional(),
+  /** Tasks only (UTT-REQ-6). */
+  tags: TagsSchema.optional(),
 });
 
 const NodeIdSchema = z.object({
@@ -539,6 +694,10 @@ const GetTreeSchema = z.object({
   reviewer: z.object({ kind: z.enum(['agent', 'user']), id: z.string().min(1) }).optional(),
   /** Include archived nodes (and the subtrees under archived ancestors). Default false. */
   includeArchived: z.boolean().optional(),
+  /** Only tasks carrying at least one of these tags, plus their ancestors (UTT-REQ-6). */
+  tagsAny: TagsSchema.optional(),
+  /** Only tasks carrying every one of these tags, plus their ancestors (UTT-REQ-6). */
+  tagsAll: TagsSchema.optional(),
 });
 
 const UpdateNodeSchema = z
@@ -548,15 +707,22 @@ const UpdateNodeSchema = z
     description: z.string().max(2000).optional(),
     instructions: z.string().max(10000).optional(),
     expectedOutput: ExpectedOutputSchema.nullable().optional(),
+    /** Projects only (UTT-REQ-2). */
+    context: z.string().max(MAX_PROJECT_CONTEXT).optional(),
+    /** Tasks only: replaces the whole list (UTT-REQ-6). */
+    tags: TagsSchema.optional(),
   })
   .refine(
     (v) =>
       v.text !== undefined ||
       v.description !== undefined ||
       v.instructions !== undefined ||
-      v.expectedOutput !== undefined,
+      v.expectedOutput !== undefined ||
+      v.context !== undefined ||
+      v.tags !== undefined,
     {
-      message: 'At least one of "text", "description", "instructions" or "expectedOutput" must be provided.',
+      message:
+        'At least one of "text", "description", "instructions", "expectedOutput", "context" or "tags" must be provided.',
     },
   );
 
@@ -575,6 +741,10 @@ const SearchNodesSchema = z.object({
   query: z.string().min(1).max(500),
   /** Include archived nodes in the results. Default false. */
   includeArchived: z.boolean().optional(),
+  /** Only tasks carrying at least one of these tags (UTT-REQ-6). */
+  tagsAny: TagsSchema.optional(),
+  /** Only tasks carrying every one of these tags (UTT-REQ-6). */
+  tagsAll: TagsSchema.optional(),
 });
 
 const AddLogEntrySchema = z.object({
@@ -586,9 +756,40 @@ const SetStateSchema = z.object({
   nodeId: z.string().min(1),
   state: StateSchema,
   reason: z.string().max(2000).optional(),
-  /** blocked/review → working only: the operator's answer (TODOAP-REQ-10) or send-back note (TODOAP-REQ-21). */
+  /** blocked/review → working only: the operator's answer (TODOAP-REQ-36) or send-back note (TODOAP-REQ-21). */
   reply: z.string().min(1).max(2000).optional(),
   callerUserId: z.string().min(1).optional(),
+});
+
+/** A project by its node id (get-project-status). @spec UTT-REQ-12 */
+const ProjectIdSchema = z.object({
+  projectId: z.string().min(1),
+});
+
+/** How many of the newest events get-project-activity returns. @spec UTTV-REQ-10 */
+export const PROJECT_ACTIVITY_EVENTS = 50;
+/** How many UTC days of statistics get-project-activity returns, today included. @spec UTTV-REQ-10 */
+export const PROJECT_ACTIVITY_DAYS = 7;
+
+/** The counters of a day's statistics that get-project-activity adds up. @spec UTTV-REQ-10 */
+const PROJECT_DAY_COUNTERS = [
+  'tasksCreated',
+  'tasksMoved',
+  'tasksCompleted',
+  'tasksBlocked',
+  'tasksArchived',
+  'tasksStarted',
+  'progressNotesPosted',
+  'dependenciesAdded',
+  'dependenciesRemoved',
+  'assignmentsMade',
+  'unassignmentsMade',
+] as const;
+
+/** list-projects. @spec UTT-REQ-12 */
+const ListProjectsSchema = z.object({
+  /** Include archived projects (and those under an archived ancestor). Default false. */
+  includeArchived: z.boolean().optional(),
 });
 
 /** Archive / unarchive one node (set-archived). */
@@ -622,13 +823,12 @@ const SetAgentPlaySchema = AgentIdSchema.extend({ enabled: z.boolean() });
 /** @spec TODOAP-REQ-30 — the workspace's global play/pause (no agentId). */
 const SetGlobalPlaySchema = CallerSchema.extend({ playing: z.boolean() });
 
-/** @spec TODOAP-REQ-22 */
+/** @spec TODOAP-REQ-22 @spec TODOAP-REQ-33 — `pickUnplanned` left out keeps the runner's value. */
 const SetAgentScopeSchema = AgentIdSchema.extend({
   scopeNodeId: z.string().min(1).nullable(),
   pickUnassigned: z.boolean(),
+  pickUnplanned: z.boolean().optional(),
 });
-
-const StartNodeSchema = CallerSchema.extend({ nodeId: z.string().min(1) });
 
 const OpenRunnerTerminalSchema = CallerSchema.extend({ nodeId: z.string().min(1) });
 
@@ -980,12 +1180,156 @@ type NodeCore = Pick<TodoNode, 'nodeId' | 'parentId' | 'completed'> &
   Partial<Pick<TodoNode, 'kind' | 'state' | 'progress'>>;
 
 function kindOf(node: Pick<TodoNode, 'kind'>): NodeKind {
-  return node.kind === 'group' ? 'group' : 'task';
+  return node.kind === 'group' || node.kind === 'project' ? node.kind : 'task';
+}
+
+/**
+ * A group or a project: a node that holds other nodes and has no state,
+ * assignee, reviewer, planned day or output of its own.
+ * @spec UTT-REQ-2
+ */
+function isContainer(node: Pick<TodoNode, 'kind'>): boolean {
+  return kindOf(node) !== 'task';
+}
+
+/**
+ * Tags as stored: each trimmed and lower-cased, empty ones dropped, each
+ * kept once (in order of first appearance).
+ * @spec UTT-REQ-6
+ */
+export function normalizeTags(tags: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of tags) {
+    const tag = raw.trim().toLowerCase();
+    if (tag !== '' && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
+
+/** The tags of a node for readers: a task's stored list; a group or a project has none. @spec UTT-REQ-6 */
+function tagsOf(node: Pick<TodoNode, 'kind' | 'tags'>): string[] {
+  return isContainer(node) ? [] : (node.tags as string[]);
+}
+
+/**
+ * Does a task pass a tag filter? `any`: it carries at least one of them;
+ * `all`: it carries every one; both given: both must hold. A group or a
+ * project never matches (it has no tags).
+ * @spec UTT-REQ-6
+ */
+function matchesTags(node: Pick<TodoNode, 'kind' | 'tags'>, any: string[] | null, all: string[] | null): boolean {
+  if (isContainer(node)) return false;
+  const tags = tagsOf(node);
+  if (any !== null && !any.some((t) => tags.includes(t))) return false;
+  if (all !== null && !all.every((t) => tags.includes(t))) return false;
+  return true;
+}
+
+/** A caller's tag filter, normalised; null when it was not sent or holds no tag. @spec UTT-REQ-6 */
+function tagFilterOf(tags: string[] | undefined): string[] | null {
+  if (tags === undefined) return null;
+  const normalized = normalizeTags(tags);
+  return normalized.length > 0 ? normalized : null;
+}
+
+/**
+ * The project of every node in `all` (the full workspace load): its nearest
+ * ancestor of kind project, null without one. Memoised walk up the parents.
+ * @spec UTT-REQ-4
+ */
+function projectMapOf(
+  all: Pick<TodoNode, 'nodeId' | 'parentId' | 'kind' | 'text'>[],
+): Map<string, ProjectRef | null> {
+  const byId = new Map(all.map((n) => [n.nodeId, n]));
+  const memo = new Map<string, ProjectRef | null>();
+  for (const start of all) {
+    // Walk up collecting the chain until a memoised node, a project
+    // ancestor, the root or a (corrupt) parent cycle.
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let found: ProjectRef | null = null;
+    let cur: (typeof all)[number] | undefined = start;
+    while (cur && !seen.has(cur.nodeId)) {
+      if (memo.has(cur.nodeId)) {
+        found = memo.get(cur.nodeId) ?? null;
+        break;
+      }
+      seen.add(cur.nodeId);
+      chain.push(cur.nodeId);
+      const parent: (typeof all)[number] | undefined = cur.parentId ? byId.get(cur.parentId) : undefined;
+      if (parent && kindOf(parent) === 'project') {
+        found = { nodeId: parent.nodeId, name: parent.text };
+        break;
+      }
+      cur = parent;
+    }
+    for (const id of chain) memo.set(id, found);
+  }
+  return memo;
+}
+
+/**
+ * The project of ONE node: its nearest ancestor of kind project, with the
+ * project's context; null without one. One query per ancestor.
+ * Scope: { workspaceId, nodeId }.
+ * @spec UTT-REQ-4
+ */
+export async function projectOfNode(
+  db: Db,
+  wsId: string,
+  node: Pick<TodoNode, 'nodeId' | 'parentId'>,
+): Promise<(ProjectRef & { context: string }) | null> {
+  const seen = new Set<string>([node.nodeId]);
+  let parentId = node.parentId ?? null;
+  while (parentId !== null && !seen.has(parentId)) {
+    seen.add(parentId);
+    const parent: Pick<TodoNode, 'nodeId' | 'parentId' | 'kind' | 'text' | 'context'> | null = await nodes(db).findOne(
+      { workspaceId: wsId, nodeId: parentId },
+      { projection: { _id: 0, nodeId: 1, parentId: 1, kind: 1, text: 1, context: 1 } },
+    );
+    if (!parent) return null;
+    if (kindOf(parent) === 'project') {
+      return { nodeId: parent.nodeId, name: parent.text, context: parent.context as string };
+    }
+    parentId = parent.parentId ?? null;
+  }
+  return null;
+}
+
+/**
+ * The project whose context a conversation receives in its prompt: the
+ * project the conversation is linked to (`linkedProjectId`, the channel's
+ * `projectId`), else the project of the task the conversation was started
+ * for (the task whose `channelId` is this conversation). Null when neither
+ * applies. Everything is read inside the conversation's workspace.
+ * Scope: { workspaceId, nodeId } / { workspaceId, channelId }.
+ * @spec UTT-REQ-5
+ */
+export async function projectContextForChannel(
+  db: Db,
+  wsId: string,
+  channelId: string,
+  linkedProjectId: string | null,
+): Promise<{ name: string; context: string } | null> {
+  if (linkedProjectId !== null) {
+    const project = await nodes(db).findOne(
+      { workspaceId: wsId, nodeId: linkedProjectId, kind: 'project' },
+      { projection: { _id: 0, text: 1, context: 1 } },
+    );
+    return project ? { name: project.text, context: project.context as string } : null;
+  }
+  const task = await nodes(db).findOne(
+    { workspaceId: wsId, channelId },
+    { projection: { _id: 0, nodeId: 1, parentId: 1 } },
+  );
+  if (!task) return null;
+  const project = await projectOfNode(db, wsId, task);
+  return project ? { name: project.name, context: project.context } : null;
 }
 
 /** A task's state (legacy nodes without `state` read from `completed`); null for a group. */
 function stateOf(node: Pick<TodoNode, 'kind' | 'state' | 'completed'>): NodeState | null {
-  if (kindOf(node) === 'group') return null;
+  if (isContainer(node)) return null;
   return node.state ?? (node.completed ? 'done' : 'pending');
 }
 
@@ -1002,7 +1346,7 @@ function archivedOf(node: Pick<TodoNode, 'archived'>): boolean {
  * Groups and open tasks have none (null).
  */
 function completedAtOf(node: TodoNode): number | null {
-  if (kindOf(node) === 'group') return null;
+  if (isContainer(node)) return null;
   const state = stateOf(node);
   if (state !== 'done' && state !== 'cancelled') return null;
   if (typeof node.completedAt === 'number') return node.completedAt;
@@ -1014,6 +1358,44 @@ function completedAtOf(node: TodoNode): number | null {
     }
   }
   return node.updatedAt ?? null;
+}
+
+/**
+ * The task in state `working` that keeps `node` from being archived: the
+ * node itself when it is a working task, or — for a project, which archives
+ * with everything below it — the first non-archived working task at any
+ * depth below it. Null when there is none.
+ * @spec UTT-REQ-26
+ */
+async function workingTaskIn(
+  db: Db,
+  wsId: string,
+  node: Pick<TodoNode, 'nodeId' | 'text' | 'kind' | 'state' | 'completed'>,
+): Promise<Pick<TodoNode, 'nodeId' | 'text'> | null> {
+  if (stateOf(node) === 'working') return node;
+  if (kindOf(node) !== 'project') return null;
+  const all = await nodes(db)
+    .find({ workspaceId: wsId })
+    .project<Pick<TodoNode, 'nodeId' | 'parentId' | 'text' | 'kind' | 'state' | 'completed' | 'archived'>>({
+      _id: 0, nodeId: 1, parentId: 1, text: 1, kind: 1, state: 1, completed: 1, archived: 1,
+    })
+    .toArray();
+  const children = new Map<string, typeof all>();
+  for (const n of all) {
+    if (!n.parentId) continue;
+    children.set(n.parentId, [...(children.get(n.parentId) ?? []), n]);
+  }
+  const stack = [...(children.get(node.nodeId) ?? [])];
+  const walked = new Set<string>();
+  while (stack.length > 0) {
+    const n = stack.pop() as (typeof all)[number];
+    // An archived node and what is below it are already out of the tree.
+    if (walked.has(n.nodeId) || archivedOf(n)) continue;
+    walked.add(n.nodeId);
+    if (stateOf(n) === 'working') return n;
+    stack.push(...(children.get(n.nodeId) ?? []));
+  }
+  return null;
 }
 
 /**
@@ -1131,6 +1513,8 @@ export function nodeSummary(n: TodoNode) {
     kind: kindOf(n),
     state: stateOf(n),
     blockedReason: n.blockedReason ?? null,
+    // APO-REQ-8: read as required (migration 20261126_008).
+    blockedFrom: n.blockedFrom,
     reportedProgress: reportedProgressOf(n),
     completed: n.completed,
     collapsed: n.collapsed,
@@ -1144,6 +1528,8 @@ export function nodeSummary(n: TodoNode) {
     reviewedAt: reviewerOf(n) ? (n.reviewedAt ?? null) : null,
     ...autoplayOf(n),
     dependencies: dependenciesOf(n),
+    /** UTT-REQ-6: the task's tags ([] for a group or a project). */
+    tags: tagsOf(n),
     /** Archive (this file's archive section): the flag and when it finished. */
     archived: archivedOf(n),
     archivedAt: n.archivedAt ?? null,
@@ -1154,16 +1540,20 @@ export function nodeSummary(n: TodoNode) {
 
 /**
  * The autoplay fields of a node, normalised for readers (absent on nodes that
- * never ran): conversation, running flag, re-wake count and expected output
- * definition (groups declare none) and when the output was last saved.
+ * never ran): conversation, review conversation, running flag, re-wake count
+ * and expected output definition (groups declare none) and when the output
+ * was last saved.
  * @spec TODOAP-REQ-14, TODOAP-REQ-17
+ * @spec APO-REQ-6
  */
 function autoplayOf(
-  n: Pick<TodoNode, 'kind' | 'channelId' | 'running' | 'autoWakeCount' | 'startFailCount' | 'expectedOutput' | 'outputUpdatedAt' | 'runner'>,
+  n: Pick<TodoNode, 'kind' | 'channelId' | 'reviewChannelId' | 'running' | 'reviewRunning' | 'autoWakeCount' | 'startFailCount' | 'expectedOutput' | 'outputUpdatedAt' | 'runner'>,
 ): {
   channelId: string | null;
+  reviewChannelId: string | null;
   runner: TaskRunnerRecord | null;
   running: boolean;
+  reviewRunning: boolean;
   autoWakeCount: number;
   startFailCount: number;
   expectedOutput: ExpectedOutput | null;
@@ -1171,9 +1561,12 @@ function autoplayOf(
 } {
   return {
     channelId: n.channelId ?? null,
+    // APO-REQ-6: the review conversation, read as required (migration 20261126_007).
+    reviewChannelId: n.reviewChannelId,
     // CCR-REQ-8: the pluggable engine working the task (tasks only).
     runner: kindOf(n) === 'task' ? (n.runner ?? null) : null,
     running: n.running === true,
+    reviewRunning: n.reviewRunning === true,
     autoWakeCount: typeof n.autoWakeCount === 'number' ? n.autoWakeCount : 0,
     startFailCount: typeof n.startFailCount === 'number' ? n.startFailCount : 0,
     expectedOutput: kindOf(n) === 'task' ? (n.expectedOutput ?? null) : null,
@@ -1187,7 +1580,7 @@ function planOf(n: Pick<TodoNode, 'kind' | 'plannedFor' | 'dayOrder' | 'plannedT
   dayOrder: number | null;
   plannedTime: string | null;
 } {
-  if (kindOf(n) === 'group' || !n.plannedFor) return { plannedFor: null, dayOrder: null, plannedTime: null };
+  if (isContainer(n) || !n.plannedFor) return { plannedFor: null, dayOrder: null, plannedTime: null };
   return {
     plannedFor: n.plannedFor,
     dayOrder: typeof n.dayOrder === 'number' ? n.dayOrder : 0,
@@ -1197,7 +1590,7 @@ function planOf(n: Pick<TodoNode, 'kind' | 'plannedFor' | 'dayOrder' | 'plannedT
 
 /** The assignee of a node, normalised (groups are never assigned). */
 function assigneeOf(n: Pick<TodoNode, 'kind' | 'assignee'>): Assignee | null {
-  if (kindOf(n) === 'group' || !n.assignee || !n.assignee.id) return null;
+  if (isContainer(n) || !n.assignee || !n.assignee.id) return null;
   return { kind: n.assignee.kind === 'agent' ? 'agent' : 'user', id: n.assignee.id };
 }
 
@@ -1207,7 +1600,7 @@ function assigneeOf(n: Pick<TodoNode, 'kind' | 'assignee'>): Assignee | null {
  * evaluates, exactly the previous behaviour.
  */
 function reviewerOf(n: Pick<TodoNode, 'kind' | 'reviewer'>): Assignee | null {
-  if (kindOf(n) === 'group' || !n.reviewer || !n.reviewer.id) return null;
+  if (isContainer(n) || !n.reviewer || !n.reviewer.id) return null;
   return { kind: n.reviewer.kind === 'agent' ? 'agent' : 'user', id: n.reviewer.id };
 }
 
@@ -1220,7 +1613,7 @@ function reviewerOf(n: Pick<TodoNode, 'kind' | 'reviewer'>): Assignee | null {
  * or non-string entries read as none).
  */
 function dependenciesOf(n: Pick<TodoNode, 'kind' | 'dependencies'> | null | undefined): string[] {
-  if (!n || kindOf(n) === 'group' || !Array.isArray(n.dependencies)) return [];
+  if (!n || isContainer(n) || !Array.isArray(n.dependencies)) return [];
   return n.dependencies.filter((id): id is string => typeof id === 'string' && id !== '');
 }
 
@@ -1235,13 +1628,17 @@ function isReleased(state: NodeState | null): boolean {
 }
 
 /**
- * The semáforo of one node from its DIRECT dependencies — board parity with
- * getBlockStatus (no transitive walk): red = some blocker not started
- * (planning/pending); orange = every blocker started (working/blocked/review)
- * but some unreleased; green = no blockers or all released. A blocker that no
- * longer exists is ignored (delete purges the reference — a deleted blocker
- * never keeps a task waiting). `circular` is decided by the graph walks
- * (dependencyStatusMap / loadDependencyFields), not here.
+ * The dependency status of one node from its DIRECT dependencies (no
+ * transitive walk): red = some blocker not started (planning/pending); orange
+ * = every blocker started (working/blocked/review) but some unreleased; green =
+ * no blockers or all released. A blocker that no longer exists is ignored
+ * (delete purges the reference — a deleted blocker never keeps a task
+ * waiting). `circular` is decided by the graph walks (dependencyStatusMap /
+ * loadDependencyFields), not here.
+ *
+ * Data only since 17-nov: the UI dropped the semaforo (it shows the single red
+ * lock from `blockers`), but the field stays in the reads for agents/API
+ * consumers that reason about how far a blocker is.
  */
 export function blockStatusOf(
   node: Pick<TodoNode, 'kind' | 'dependencies'>,
@@ -1502,7 +1899,7 @@ async function scheduleDependentsOf(db: Db, wsId: string, finishedIds: string[])
   if (finishedIds.length === 0) return;
   const dependents = await nodes(db)
     .find(
-      { workspaceId: wsId, dependencies: { $in: finishedIds }, kind: { $ne: 'group' } },
+      { workspaceId: wsId, dependencies: { $in: finishedIds }, kind: TASK_KINDS_FILTER },
       { projection: { _id: 0, nodeId: 1, kind: 1, assignee: 1 } },
     )
     .toArray();
@@ -1515,11 +1912,29 @@ function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function notATask(nodeId: string, what: string): never {
+function notATask(nodeId: string, what: string, kind: NodeKind = 'group'): never {
   return fail(
     'NOT_A_TASK',
-    `Node "${nodeId}" is a group; groups have no ${what}.`,
+    `Node "${nodeId}" is a ${kind}; ${kind}s have no ${what}.`,
     'Convert it to a task first with set-kind, or use a task node.',
+  );
+}
+
+/** @spec UTT-REQ-3 */
+function projectInTask(): never {
+  return fail(
+    'PROJECT_IN_TASK',
+    'A task cannot contain projects.',
+    'Put the project at root level, inside a group or inside another project.',
+  );
+}
+
+/** @spec UTT-REQ-2 */
+function notAProject(nodeId: string): never {
+  return fail(
+    'NOT_A_PROJECT',
+    `Node "${nodeId}" is not a project; only a project has a context.`,
+    'Use a node of kind "project", or convert it with set-kind.',
   );
 }
 
@@ -1581,7 +1996,7 @@ async function escalatePendingAncestors(db: Db, wsId: string, leafParentId: stri
       { workspaceId: wsId, nodeId: parentId },
       { projection: { _id: 0, nodeId: 1, kind: 1, state: 1, parentId: 1, completed: 1 } },
     );
-    if (!ancestor || kindOf(ancestor) === 'group' || stateOf(ancestor) !== 'pending') return;
+    if (!ancestor || isContainer(ancestor) || stateOf(ancestor) !== 'pending') return;
     // Legacy-aware optimistic guard, same pattern as set-state's own guard.
     const guard: Document = ancestor.state ? { state: 'pending' } : { state: { $exists: false } };
     const escalated = await writeNode(db, wsId, ancestor.nodeId, {
@@ -1598,6 +2013,9 @@ async function escalatePendingAncestors(db: Db, wsId: string, leafParentId: stri
  * The state write every transition goes through — set-state, the autoplay
  * start (TODOAP-REQ-5) and the auto-wake exhaustion (TODOAP-REQ-7):
  *   - `blockedReason` is the reason when entering `blocked`, null otherwise;
+ *   - `blockedFrom` is the state the task leaves when entering `blocked`
+ *     (working or review — where unblocking returns it, APO-REQ-8), null
+ *     otherwise;
  *   - entering review/done sets progress 100, leaving them for an open state
  *     clears a stored 100 (the automatic value) and keeps any other value;
  *   - the re-wake count resets (TODOAP-REQ-7) and leaving `working` clears the
@@ -1609,6 +2027,7 @@ async function escalatePendingAncestors(db: Db, wsId: string, leafParentId: stri
  * (TODOLG-REQ-1). Scope: { workspaceId, nodeId }.
  * @spec TODOAP-REQ-5
  * @spec TODOLG-REQ-1
+ * @spec APO-REQ-8
  */
 export async function writeStateTransition(
   db: Db,
@@ -1619,10 +2038,14 @@ export async function writeStateTransition(
 ): Promise<TodoNode | null> {
   const from = stateOf(node) as NodeState;
   const reason = options.reason ?? null;
+  if (to === 'blocked' && !(BLOCKED_FROM_STATES as readonly NodeState[]).includes(from)) {
+    throw new Error(`task ${node.nodeId}: cannot block from "${from}" (only from ${BLOCKED_FROM_STATES.join(' or ')})`);
+  }
   const $set: Record<string, unknown> = {
     state: to,
     completed: to === 'done',
     blockedReason: to === 'blocked' ? reason : null,
+    blockedFrom: to === 'blocked' ? (from as BlockedFrom) : null,
     autoWakeCount: 0,
     startFailCount: 0,
   };
@@ -1636,7 +2059,9 @@ export async function writeStateTransition(
   // reuse the same words must never be mistaken for it and auto-lifted
   // (reminder-loop fix, 1-nov). $unset, not $set: null — a task without a
   // runner record must not grow one.
-  const $unset = from === 'blocked' && to !== 'blocked' ? ['runner.sessionQuestion'] : undefined;
+  // A task waiting at the head of its agent's queue (APO-REQ-2) leaves it on
+  // any transition: its start, or any other state change.
+  const $unset = [...(from === 'blocked' && to !== 'blocked' ? ['runner.sessionQuestion'] : []), 'queueHeadAt'];
   // review/done mean "work finished": entering them sets 100%. Leaving them
   // for an open state clears a stored 100 (taken as the automatic value)
   // and keeps any other value a human or agent set.
@@ -1644,6 +2069,12 @@ export async function writeStateTransition(
   if (finished(to)) $set.progress = 100;
   else if (finished(from) && node.progress === 100) $set.progress = null;
   if (from === 'working' && to !== 'working') $set.running = false;
+  // APO-REQ-6: a review round not yet delivered ends when the task leaves review.
+  if (from === 'review' && to !== 'review') {
+    $set.reviewPending = false;
+    // TODOAP-REQ-39: nobody is reviewing a task that left review.
+    $set.reviewRunning = false;
+  }
   // cancelled (Pablo, 2026-10-30): the task leaves the day plan entirely —
   // it shows in neither the day's list, overdue nor unplanned-open. The
   // stored progress is dropped (a cancelled task reports nothing); reopening
@@ -1663,7 +2094,7 @@ export async function writeStateTransition(
   const guard: Document = node.state ? { state: node.state } : { state: { $exists: false } };
   const updated = await writeNode(db, wsId, node.nodeId, {
     $set,
-    ...($unset ? { $unset } : {}),
+    $unset,
     guard,
     log: { text: options.log ?? `${from} → ${to}${reason ? `: ${reason}` : ''}`, actor: options.actor },
   });
@@ -1674,6 +2105,110 @@ export async function writeStateTransition(
     await escalatePendingAncestors(db, wsId, updated.parentId);
   }
   return updated;
+}
+
+/**
+ * The auto-archive rule (UTT-REQ-23): in every workspace, a task in state
+ * `done` whose completion is AUTO_ARCHIVE_AFTER_DAYS old or older archives
+ * itself — only when every task below it is done or cancelled, and together
+ * with what is below it. Each archived task gets a log entry by the system
+ * and is restored like any archived task (set-archived). The rule emits no
+ * to-do event: a pass may archive thousands of tasks (the first one after
+ * the board migration does), and none of that is news to a subscribed
+ * conversation or an Automate trigger. A task restored after its completion
+ * is left alone — as the rule's subject and as part of a parent's subtree —
+ * until it is completed again.
+ * Completion time: the stored `completedAt` (written by the done transition
+ * and by the unified-task-tree migration), derived from the log for nodes
+ * that finished before the field existed (completedAtOf).
+ * Run by TodoAutoArchiveService once at backend start and once a day; `now`
+ * is a parameter for the tests. Returns how many tasks were archived.
+ * Scope: one distinct over the done tasks to find the workspaces, then per
+ * workspace { workspaceId } reads and { workspaceId, nodeId } writes.
+ * @spec UTT-REQ-23
+ */
+export async function autoArchiveDoneTasks(db: Db, now: number = Date.now()): Promise<{ archived: number }> {
+  const cutoff = now - AUTO_ARCHIVE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  const workspaces = await nodes(db).distinct('workspaceId', {
+    kind: TASK_KINDS_FILTER,
+    archived: { $ne: true },
+    $or: [{ state: 'done' }, { state: { $exists: false }, completed: true }],
+  });
+  let archived = 0;
+  for (const wsId of workspaces) {
+    if (typeof wsId !== 'string' || wsId === '') continue;
+    const all = await nodes(db)
+      .find(
+        { workspaceId: wsId },
+        {
+          projection: {
+            _id: 0, nodeId: 1, parentId: 1, text: 1, kind: 1, state: 1, completed: 1, log: 1, updatedAt: 1,
+            archived: 1, completedAt: 1, unarchivedAt: 1, assignee: 1, channelId: 1,
+          },
+        },
+      )
+      .toArray();
+    const childrenMap = childrenMapOf(all);
+    const descendantsOf = (root: TodoNode): TodoNode[] => {
+      const out: TodoNode[] = [];
+      const seen = new Set<string>([root.nodeId]);
+      const stack = [...(childrenMap.get(root.nodeId) ?? [])];
+      while (stack.length > 0) {
+        const n = stack.pop()!;
+        if (seen.has(n.nodeId)) continue;
+        seen.add(n.nodeId);
+        out.push(n);
+        stack.push(...(childrenMap.get(n.nodeId) ?? []));
+      }
+      return out;
+    };
+    // Restored after its completion: not archived again until completed again.
+    const restoredSinceCompletion = (n: TodoNode): boolean => {
+      const finishedAt = completedAtOf(n);
+      return typeof n.unarchivedAt === 'number' && finishedAt !== null && n.unarchivedAt >= finishedAt;
+    };
+    // Shallowest first: a task that goes with its parent is archived as part
+    // of the parent's subtree, whatever order the nodes were read in.
+    const byId = new Map(all.map((n) => [n.nodeId, n]));
+    const depthOf = (n: TodoNode): number => {
+      let depth = 0;
+      const seen = new Set<string>([n.nodeId]);
+      let parent = n.parentId ? byId.get(n.parentId) : undefined;
+      while (parent && !seen.has(parent.nodeId)) {
+        seen.add(parent.nodeId);
+        depth += 1;
+        parent = parent.parentId ? byId.get(parent.parentId) : undefined;
+      }
+      return depth;
+    };
+    const topDown = all.map((n) => ({ n, depth: depthOf(n) })).sort((a, b) => a.depth - b.depth);
+    const handled = new Set<string>();
+    for (const { n: node } of topDown) {
+      if (handled.has(node.nodeId) || archivedOf(node) || isContainer(node) || stateOf(node) !== 'done') continue;
+      const finishedAt = completedAtOf(node);
+      if (finishedAt === null || finishedAt > cutoff || restoredSinceCompletion(node)) continue;
+      const below = descendantsOf(node);
+      if (below.some((d) => !isContainer(d) && !isReleased(stateOf(d)))) continue;
+      const batch = [node, ...below.filter((d) => !archivedOf(d) && !restoredSinceCompletion(d))];
+      for (const target of batch) {
+        handled.add(target.nodeId);
+        const updated = await writeNode(db, wsId, target.nodeId, {
+          $set: { archived: true, archivedAt: now },
+          guard: { archived: { $ne: true } },
+          log: {
+            text:
+              target.nodeId === node.nodeId
+                ? `Archived automatically: done for ${AUTO_ARCHIVE_AFTER_DAYS} days or more`
+                : `Archived automatically with "${node.text}"`,
+            actor: SYSTEM_ACTOR,
+          },
+        });
+        if (!updated) continue;
+        archived += 1;
+      }
+    }
+  }
+  return { archived };
 }
 
 /** The autoplay service, when the backend wired it (McaActionDeps). */
@@ -1738,25 +2273,30 @@ function scheduleFor(wsId: string, node: Pick<TodoNode, 'kind' | 'assignee'>): v
   void autoplay()?.scheduleAgentTasks(wsId, a.id);
 }
 
+async function closeRunnerSessions(db: Db, wsId: string, node: TodoNode): Promise<void> {
+  const runner = getMcaActionDeps().claudeCodeRunner;
+  const a = assigneeOf(node);
+  if (!runner || !a || a.kind !== 'agent') return;
+  const ws = await collection(db, COLLECTIONS.workspaces).findOne({ workspaceId: wsId }, { projection: { ownerId: 1 } });
+  if (typeof ws?.ownerId !== 'string' || ws.ownerId === '') return;
+  await runner.closeSessions(wsId, node, a.id, ws.ownerId).catch((err) => {
+    console.error(`[todo] CCR: closing the sessions of task ${node.nodeId} failed:`, err);
+  });
+}
+
 /**
- * The reviewer notification (TODORV — docs/specs/todo/reviewer.md): when a
- * task WITH a reviewer enters `review`, tell the reviewer structurally — no
- * hand-made subscription needed (the pattern Alice simulated becomes the
- * product). For an agent reviewer the notification goes to their most recent
- * conversation in the workspace: it lands as a system message and wakes the
- * agent (the self-wake guard in event-handler covers the executor-is-reviewer
- * case). A reviewer agent with no conversation yet still sees the task — the
- * get-tree reviewer filter and the reviewerIds subscription filter both
- * surface it. Human reviewers see it in their pending view (the UI's "mine"
- * filter includes review tasks they review). Fire-and-forget, never throws.
+ * The reviewer of a task entering `review` (TODORV — docs/specs/todo/reviewer.md,
+ * APO-REQ-6). An agent reviewer gets a review round in its autoplay queue:
+ * the task is marked `reviewPending` and the reviewer's scheduling cycle runs,
+ * which starts the task's review conversation (or wakes it on a later round)
+ * at a free slot — nothing is written into the reviewer's latest
+ * conversation. A Claude Code reviewer keeps its own review session
+ * (CCR-REQ-7, `startReview`). Human reviewers see the task in their pending
+ * view (the UI's "mine" filter includes review tasks they review).
+ * Fire-and-forget, never throws.
+ * @spec APO-REQ-6
  */
-async function notifyReviewer(
-  db: Db,
-  wsId: string,
-  node: TodoNode,
-  from: NodeState,
-  actor: { kind: 'user' | 'agent' | 'system'; id?: string },
-): Promise<void> {
+async function notifyReviewer(db: Db, wsId: string, node: TodoNode): Promise<void> {
   const reviewer = reviewerOf(node);
   if (!reviewer || reviewer.kind !== 'agent') return;
   // CCR-REQ-7: a Claude Code runner reviews in a terminal session of its own,
@@ -1777,43 +2317,18 @@ async function notifyReviewer(
     });
     return;
   }
-  const svc = subscriptions();
-  if (!svc) return;
+  // APO-REQ-6: no note in the reviewer's latest conversation. The review
+  // round waits for the reviewer's autoplay, which starts (or wakes) the
+  // task's review conversation at its next free slot.
   try {
-    const channel = await db.collection('channels').findOne(
-      { workspaceId: wsId, agentId: reviewer.id, status: 'active' },
-      { sort: { lastMessageAt: -1 }, projection: { _id: 0, channelId: 1 } },
-    );
-    if (!channel) {
-      console.log(
-        `[todo] TODORV: reviewer agent ${reviewer.id} has no conversation in workspace ${wsId} — ` +
-          `task ${node.nodeId} in review is visible to them via the reviewer filters only`,
-      );
-      return;
-    }
-    const assignee = assigneeOf(node);
-    svc.injectIntoChannel(
-      channel.channelId as string,
-      `Task "${node.text}" entered review and you are its reviewer. ` +
-        `Read it with todo-list get-node (nodeId "${node.nodeId}") — it carries the delivered output — ` +
-        `then accept it (set-state to "done") or send it back (set-state to "working" with a "reply" saying what is missing).`,
-      {
-        workspaceId: wsId,
-        nodeId: node.nodeId,
-        text: node.text,
-        parentId: node.parentId,
-        state: 'review',
-        fromState: from,
-        channelId: node.channelId ?? null,
-        ...(assignee ? { assigneeKind: assignee.kind, assigneeId: assignee.id } : {}),
-        reviewerKind: reviewer.kind,
-        reviewerId: reviewer.id,
-        ...actorFromLogActor(actor),
-      },
-      'task_completed',
-    );
+    const marked = await writeNode(db, wsId, node.nodeId, {
+      $set: { reviewPending: true },
+      guard: { state: 'review', 'reviewer.kind': 'agent', 'reviewer.id': reviewer.id },
+    });
+    if (!marked) return; // the task left review (or changed reviewer) meanwhile
+    void autoplay()?.scheduleAgentTasks(wsId, reviewer.id);
   } catch (err) {
-    console.error('[todo] TODORV: reviewer notification failed:', err);
+    console.error('[todo] APO: queuing the review round failed:', err);
   }
 }
 
@@ -1823,7 +2338,7 @@ async function notifyReviewer(
  * Fire and forget, like scheduleFor.
  */
 function scheduleUnassigned(wsId: string, node: Pick<TodoNode, 'kind' | 'assignee'>): void {
-  if (kindOf(node) === 'group' || assigneeOf(node)) return;
+  if (isContainer(node) || assigneeOf(node)) return;
   void autoplay()?.scheduleUnassignedPickers(wsId);
 }
 
@@ -2260,6 +2775,8 @@ interface DayTask {
   text: string;
   state: NodeState;
   blockedReason: string | null;
+  /** APO-REQ-8: where a blocked task returns when unblocked (null while not blocked). */
+  blockedFrom: BlockedFrom | null;
   progress: number | null;
   reportedProgress: number | null;
   plannedFor: string | null;
@@ -2269,7 +2786,11 @@ interface DayTask {
   assignee: Assignee | null;
   reviewer: Assignee | null;
   channelId: string | null;
+  /** APO-REQ-6: the review conversation (null until the reviewer's autoplay starts one). */
+  reviewChannelId: string | null;
   running: boolean;
+  /** TODOAP-REQ-39: a turn runs in the review conversation. */
+  reviewRunning: boolean;
   autoWakeCount: number;
   startFailCount: number;
   expectedOutput: ExpectedOutput | null;
@@ -2282,8 +2803,51 @@ interface DayTask {
   blockers: DependencyRef[];
   /** TODODEP — the tasks that wait on this one (the inverse). */
   dependents: DependencyRef[];
+  /** The task's project: its nearest ancestor of kind project (UTT-REQ-4). */
+  project: ProjectRef | null;
+  /** The task's tags (UTT-REQ-6). */
+  tags: string[];
   /** Ancestor titles, root first ("Teros", "Launch"). */
   path: string[];
+}
+
+/** parentId (null = root) → children, in the order of `all`. */
+function childrenMapOf(all: TodoNode[]): Map<string | null, TodoNode[]> {
+  const map = new Map<string | null, TodoNode[]>();
+  for (const n of all) {
+    const key = n.parentId ?? null;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(n);
+  }
+  return map;
+}
+
+/**
+ * The tasks below a project at any depth (hidden — archived — ones left out)
+ * and how many there are per state.
+ * @spec UTT-REQ-12
+ */
+function projectStatusOf(
+  project: TodoNode,
+  childrenMap: Map<string | null, TodoNode[]>,
+  hidden: Set<string>,
+): { counts: Record<NodeState, number>; total: number; tasks: TodoNode[] } {
+  const counts = Object.fromEntries(NODE_STATES.map((st) => [st, 0])) as Record<NodeState, number>;
+  const tasks: TodoNode[] = [];
+  const seen = new Set<string>([project.nodeId]);
+  const stack = [...(childrenMap.get(project.nodeId) ?? [])];
+  while (stack.length > 0) {
+    const n = stack.shift()!;
+    if (seen.has(n.nodeId) || hidden.has(n.nodeId)) continue;
+    seen.add(n.nodeId);
+    const state = stateOf(n);
+    if (state !== null) {
+      counts[state] += 1;
+      tasks.push(n);
+    }
+    stack.unshift(...(childrenMap.get(n.nodeId) ?? []));
+  }
+  return { counts, total: tasks.length, tasks };
 }
 
 /**
@@ -2291,7 +2855,12 @@ interface DayTask {
  * position). depth = -1: unlimited; 0: root level only (children omitted);
  * N: N levels below. With rootId, returns `[root]` or `[]` (no error).
  */
-function buildFormattedTree(allNodes: TodoNode[], rootId: string | null, depth: number): FormattedNode[] {
+function buildFormattedTree(
+  allNodes: TodoNode[],
+  rootId: string | null,
+  depth: number,
+  projects: Map<string, ProjectRef | null>,
+): FormattedNode[] {
   const childrenMap = new Map<string | null, TodoNode[]>();
   for (const n of allNodes) {
     const key = n.parentId;
@@ -2315,6 +2884,7 @@ function buildFormattedTree(allNodes: TodoNode[], rootId: string | null, depth: 
       kind: kindOf(n),
       state: stateOf(n),
       blockedReason: n.blockedReason ?? null,
+      blockedFrom: n.blockedFrom,
       completed: n.completed,
       collapsed: n.collapsed,
       position: n.position,
@@ -2330,6 +2900,8 @@ function buildFormattedTree(allNodes: TodoNode[], rootId: string | null, depth: 
       archived: archivedOf(n),
       archivedAt: n.archivedAt ?? null,
       completedAt: completedAtOf(n),
+      project: projects.get(n.nodeId) ?? null,
+      tags: tagsOf(n),
       childCount: kids.length,
       completedChildren: kids.filter((k) => stateOf(k) === 'done').length,
     };
@@ -2392,11 +2964,18 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(AddNodeSchema, body);
       const parentId = input.parentId ?? null;
       const kind: NodeKind = input.kind ?? 'task';
-      if (kind === 'group' && input.state !== undefined) {
-        return fail('INVALID_INPUT', 'A group has no state.', 'Omit "state" when kind is "group".');
+      if (kind !== 'task' && input.state !== undefined) {
+        return fail('INVALID_INPUT', `A ${kind} has no state.`, `Omit "state" when kind is "${kind}".`);
       }
-      if (kind === 'group' && input.expectedOutput !== undefined) {
-        return fail('INVALID_INPUT', 'A group has no output.', 'Omit "expectedOutput" when kind is "group".');
+      if (kind !== 'task' && input.expectedOutput !== undefined) {
+        return fail('INVALID_INPUT', `A ${kind} has no output.`, `Omit "expectedOutput" when kind is "${kind}".`);
+      }
+      // UTT-REQ-2 / UTT-REQ-6: only a project has a context, only a task has tags.
+      if (kind !== 'project' && input.context !== undefined) {
+        return fail('INVALID_INPUT', `A ${kind} has no context.`, 'Pass "context" only with kind "project".');
+      }
+      if (kind !== 'task' && input.tags !== undefined) {
+        return fail('INVALID_INPUT', `A ${kind} has no tags.`, `Omit "tags" when kind is "${kind}".`);
       }
       if (input.state === 'blocked') {
         return fail(
@@ -2421,6 +3000,8 @@ export const todoCapability: McaActionCapability = {
           );
         }
         if (kind === 'group' && kindOf(parent) === 'task') return groupInTask();
+        // UTT-REQ-3: a project sits at the root, in a group or in a project.
+        if (kind === 'project' && kindOf(parent) === 'task') return projectInTask();
       }
 
       // Determine position: append at end of siblings
@@ -2443,9 +3024,22 @@ export const todoCapability: McaActionCapability = {
         updatedAt: now,
         kind,
         input: null,
+        unarchivedAt: null,
+        // APO-REQ-6: written on every node (no review conversation yet).
+        reviewChannelId: null,
+        reviewPending: false,
+        // APO-REQ-8: written on every node (a task cannot be created blocked).
+        blockedFrom: null,
         ...(state !== null
-          ? { state, blockedReason: null, progress: state === 'done' ? 100 : null, output: null }
+          ? {
+              state,
+              blockedReason: null,
+              progress: state === 'done' ? 100 : null,
+              output: null,
+              tags: normalizeTags(input.tags ?? []),
+            }
           : {}),
+        ...(kind === 'project' ? { context: input.context ?? '' } : {}),
         ...(input.expectedOutput !== undefined ? { expectedOutput: input.expectedOutput } : {}),
       };
       await nodes(db).insertOne(node);
@@ -2468,6 +3062,8 @@ export const todoCapability: McaActionCapability = {
           blockedReason: null,
           reportedProgress: reportedProgressOf(node),
           expectedOutput: kind === 'task' ? (node.expectedOutput ?? null) : null,
+          context: kind === 'project' ? (node.context as string) : null,
+          tags: tagsOf(node),
           completed: node.completed,
           collapsed: node.collapsed,
           position: node.position,
@@ -2494,6 +3090,8 @@ export const todoCapability: McaActionCapability = {
       const state = stateOf(node);
       // TODODEP: blockers with their state, the inverse (dependents) and the semáforo.
       const depFields = await loadDependencyFields(db, wsId, node);
+      // UTT-REQ-4: the nearest ancestor of kind project.
+      const project = await projectOfNode(db, wsId, node);
       return {
         node: {
           nodeId: node.nodeId,
@@ -2502,9 +3100,13 @@ export const todoCapability: McaActionCapability = {
           description: node.description,
           instructions: node.instructions,
           kind: kindOf(node),
+          project: project ? { nodeId: project.nodeId, name: project.name } : null,
+          context: kindOf(node) === 'project' ? (node.context as string) : null,
+          tags: tagsOf(node),
           state,
           blockedReason: node.blockedReason ?? null,
-          allowedTransitions: state ? STATE_TRANSITIONS[state] : [],
+          blockedFrom: node.blockedFrom,
+          allowedTransitions: state ? allowedTransitionsOf(node) : [],
           progress,
           reportedProgress: reportedProgressOf(node),
           input: node.input ?? null,
@@ -2555,6 +3157,7 @@ export const todoCapability: McaActionCapability = {
           kind: 1,
           state: 1,
           blockedReason: 1,
+          blockedFrom: 1,
           progress: 1,
           'input.format': 1,
           'output.format': 1,
@@ -2564,8 +3167,10 @@ export const todoCapability: McaActionCapability = {
           assignee: 1,
           reviewer: 1,
           channelId: 1,
+          reviewChannelId: 1,
           runner: 1,
           running: 1,
+          reviewRunning: 1,
           autoWakeCount: 1,
           startFailCount: 1,
           expectedOutput: 1,
@@ -2574,6 +3179,7 @@ export const todoCapability: McaActionCapability = {
           archived: 1,
           archivedAt: 1,
           completedAt: 1,
+          tags: 1,
           updatedAt: 1,
         },
       });
@@ -2614,7 +3220,26 @@ export const todoCapability: McaActionCapability = {
         }
         scoped = scoped.filter((n) => keep.has(n.nodeId));
       }
-      const tree = buildFormattedTree(scoped, input.nodeId ?? null, input.depth);
+      // Tag filter (UTT-REQ-6): same keep-set shape — the matching tasks plus
+      // the path to them.
+      const tagsAny = tagFilterOf(input.tagsAny);
+      const tagsAll = tagFilterOf(input.tagsAll);
+      if (tagsAny !== null || tagsAll !== null) {
+        const byId = new Map(allNodes.map((n) => [n.nodeId, n]));
+        const keep = new Set<string>();
+        for (const n of allNodes) {
+          if (!matchesTags(n, tagsAny, tagsAll)) continue;
+          let cur: TodoNode | undefined = n;
+          while (cur && !keep.has(cur.nodeId)) {
+            keep.add(cur.nodeId);
+            cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+          }
+        }
+        scoped = scoped.filter((n) => keep.has(n.nodeId));
+      }
+      // UTT-REQ-4: the project of every node, from the WHOLE load (scoping
+      // must not change which project a node belongs to).
+      const tree = buildFormattedTree(scoped, input.nodeId ?? null, input.depth, projectMapOf(allNodes));
       return { tree };
     },
 
@@ -2633,12 +3258,25 @@ export const todoCapability: McaActionCapability = {
       if (input.description !== undefined) $set.description = input.description;
       if (input.instructions !== undefined) $set.instructions = input.instructions;
       const filter: Document = { workspaceId: wsId, nodeId: input.nodeId };
-      if (input.expectedOutput !== undefined) {
-        $set.expectedOutput = input.expectedOutput;
+      if (input.expectedOutput !== undefined || input.context !== undefined || input.tags !== undefined) {
         const current = await nodes(db).findOne(filter, { projection: { _id: 0, kind: 1 } });
         if (!current) return nodeNotFound(input.nodeId);
-        if (kindOf(current) === 'group') return notATask(input.nodeId, 'output');
-        filter.kind = { $ne: 'group' };
+        if (input.expectedOutput !== undefined) {
+          if (isContainer(current)) return notATask(input.nodeId, 'output', kindOf(current));
+          $set.expectedOutput = input.expectedOutput;
+        }
+        // UTT-REQ-6: only a task has tags; the list is replaced, normalised.
+        if (input.tags !== undefined) {
+          if (isContainer(current)) return notATask(input.nodeId, 'tags', kindOf(current));
+          $set.tags = normalizeTags(input.tags);
+        }
+        // UTT-REQ-2: only a project has a context.
+        if (input.context !== undefined) {
+          if (kindOf(current) !== 'project') return notAProject(input.nodeId);
+          $set.context = input.context;
+        }
+        // The kind the checks were made against guards the write.
+        filter.kind = kindOf(current) === 'task' ? TASK_KINDS_FILTER : kindOf(current);
       }
       const node = await nodes(db).findOneAndUpdate(filter, { $set }, { returnDocument: 'after' });
       if (!node) return nodeNotFound(input.nodeId);
@@ -2657,6 +3295,8 @@ export const todoCapability: McaActionCapability = {
           description: node.description,
           instructions: node.instructions,
           expectedOutput: kindOf(node) === 'task' ? (node.expectedOutput ?? null) : null,
+          context: kindOf(node) === 'project' ? (node.context as string) : null,
+          tags: tagsOf(node),
           updatedAt: node.updatedAt,
         },
       };
@@ -2679,7 +3319,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(NodeIdSchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'completion');
+      if (isContainer(node)) return notATask(input.nodeId, 'completion', kindOf(node));
       // A cancelled task toggles back to pending (reopen), never to done:
       // the checkbox is the restore path too (Pablo, 2026-10-30).
       const toggleFrom = stateOf(node) as NodeState;
@@ -2692,8 +3332,8 @@ export const todoCapability: McaActionCapability = {
 
       if (newCompleted) {
         await nodes(db).updateMany(
-          { workspaceId: wsId, nodeId: { $in: allIds }, kind: { $ne: 'group' } },
-          { $set: { state: 'done', completed: true, progress: 100, blockedReason: null, autoWakeCount: 0, startFailCount: 0, completedAt: now, updatedAt: now } },
+          { workspaceId: wsId, nodeId: { $in: allIds }, kind: TASK_KINDS_FILTER },
+          { $set: { state: 'done', completed: true, progress: 100, blockedReason: null, blockedFrom: null, autoWakeCount: 0, startFailCount: 0, completedAt: now, updatedAt: now } },
         );
         // TODODEP release: every task that just reached done may unblock dependents.
         await scheduleDependentsOf(db, wsId, allIds);
@@ -2702,7 +3342,7 @@ export const todoCapability: McaActionCapability = {
           .find({
             workspaceId: wsId,
             nodeId: { $in: allIds },
-            kind: { $ne: 'group' },
+            kind: TASK_KINDS_FILTER,
             $or: [{ state: 'done' }, { state: 'cancelled' }, { state: { $exists: false }, completed: true }],
           })
           .project<{ nodeId: string }>({ nodeId: 1 })
@@ -2735,6 +3375,7 @@ export const todoCapability: McaActionCapability = {
 
       const updated = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!updated) return nodeNotFound(input.nodeId);
+      if (newCompleted && updated.runner) void closeRunnerSessions(db, wsId, updated);
       // todo.task_completed / task_state_changed (todo/events spec): the
       // toggle is the "Complete" shortcut — completed when ticking, the
       // generic transition when reopening (done → pending).
@@ -2750,15 +3391,32 @@ export const todoCapability: McaActionCapability = {
           );
         }
       }
+      // Workflow hook (UTTX-REQ-2): every task a workflow created that this
+      // toggle completed advances its execution with the task's output; one
+      // whose output gate rejects it is sent back to working, and the answer
+      // carries the toggled node as it is after that.
+      let answered = updated;
+      if (newCompleted) {
+        const workflowTasks = await nodes(db)
+          .find({ workspaceId: wsId, nodeId: { $in: allIds }, kind: TASK_KINDS_FILTER, workflowExecutionId: { $exists: true } })
+          .toArray();
+        for (const task of workflowTasks) {
+          const sentBack = await advanceWorkflowOfTask(db, wsId, task);
+          if (sentBack && task.nodeId === input.nodeId) {
+            const sentBackNode = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
+            if (sentBackNode) answered = sentBackNode;
+          }
+        }
+      }
       return {
         node: {
-          nodeId: updated.nodeId,
-          text: updated.text,
-          description: updated.description,
-          state: stateOf(updated),
-          reportedProgress: reportedProgressOf(updated),
-          completed: updated.completed,
-          updatedAt: updated.updatedAt,
+          nodeId: answered.nodeId,
+          text: answered.text,
+          description: answered.description,
+          state: stateOf(answered),
+          reportedProgress: reportedProgressOf(answered),
+          completed: answered.completed,
+          updatedAt: answered.updatedAt,
         },
       };
     },
@@ -2831,7 +3489,11 @@ export const todoCapability: McaActionCapability = {
         }
         // A task contains only tasks (and a task's subtree holds no groups, so
         // checking the moved node itself is enough).
-        if (kindOf(node) === 'group' && kindOf(parent) === 'task') return groupInTask();
+        // UTT-REQ-3: neither does a project go into a task.
+        if (kindOf(parent) === 'task') {
+          if (kindOf(node) === 'project') return projectInTask();
+          if (kindOf(node) === 'group') return groupInTask();
+        }
       }
 
       const now = Date.now();
@@ -2904,12 +3566,16 @@ export const todoCapability: McaActionCapability = {
       // Collect all descendant IDs (recursive)
       const toDelete = await collectSubtree(db, wsId, input.nodeId);
       toDelete.push(input.nodeId);
+      const withRunner = await nodes(db)
+        .find({ workspaceId: wsId, nodeId: { $in: toDelete }, runner: { $exists: true } })
+        .toArray();
 
       const result = await nodes(db).deleteMany({
         workspaceId: wsId,
         nodeId: { $in: toDelete },
       });
 
+      for (const n of withRunner) void closeRunnerSessions(db, wsId, n);
       // TODODEP cleanup: no task keeps waiting on a deleted node (zero orphans).
       await purgeDependencyReferences(db, wsId, toDelete);
 
@@ -2948,8 +3614,14 @@ export const todoCapability: McaActionCapability = {
         .toArray();
 
       // Build path for each match (root path = own text)
-      const allNodes = await loadWorkspaceNodes(db, wsId, { projection: { nodeId: 1, parentId: 1, text: 1, archived: 1 } });
+      const allNodes = await loadWorkspaceNodes(db, wsId, {
+        projection: { nodeId: 1, parentId: 1, text: 1, archived: 1, kind: 1 },
+      });
       const nodeMap = new Map(allNodes.map((n) => [n.nodeId, n]));
+      // UTT-REQ-4 / UTT-REQ-6: each result's project, and the tag filter.
+      const projects = projectMapOf(allNodes);
+      const tagsAny = tagFilterOf(input.tagsAny);
+      const tagsAll = tagFilterOf(input.tagsAll);
       // Archive: hide archived matches and matches under an archived ancestor.
       const hidden = input.includeArchived ? new Set<string>() : archiveHiddenIds(allNodes);
 
@@ -2963,11 +3635,14 @@ export const todoCapability: McaActionCapability = {
       return {
         results: matches
           .filter((n) => !hidden.has(n.nodeId))
+          .filter((n) => (tagsAny === null && tagsAll === null) || matchesTags(n, tagsAny, tagsAll))
           .map((n) => ({
             nodeId: n.nodeId,
             text: n.text,
             description: n.description ?? '',
             kind: kindOf(n),
+            project: projects.get(n.nodeId) ?? null,
+            tags: tagsOf(n),
             state: stateOf(n),
             completed: n.completed,
             path: buildPath(n.nodeId),
@@ -2986,9 +3661,16 @@ export const todoCapability: McaActionCapability = {
      * or the whole branch bottom-up. Unarchiving a node whose parent is still
      * archived is allowed but pointless: it stays hidden until its ancestors
      * are unarchived too (reads cascade down). Unarchiving does not touch the
-     * descendants. Groups can be archived like tasks. Idempotent: archiving an
-     * archived node (or unarchiving an active one) is a no-op.
-     * Scope: findOne + writeNode({ workspaceId, nodeId }).
+     * descendants. Groups can be archived like tasks. A PROJECT is the
+     * exception to HAS_ACTIVE_CHILDREN: it archives whatever is below it
+     * (UTT-REQ-2, UTT-REQ-12) — its subtree is hidden with it at read time and
+     * returns when the project is restored. Idempotent: archiving an
+     * archived node (or unarchiving an active one) is a no-op. A task in
+     * `working` is not archived, nor a project with a working task below it
+     * (TASK_WORKING, UTT-REQ-26); every other state archives unchanged.
+     * Scope: findOne + writeNode({ workspaceId, nodeId }); archiving a project
+     * adds the capped whole-workspace scan { workspaceId }.
+     * @spec UTT-REQ-26
      */
     async 'set-archived'(ctx, db, body) {
       const { wsId } = await requireTenant(db, ctx);
@@ -2998,7 +3680,9 @@ export const todoCapability: McaActionCapability = {
       if (!node) return nodeNotFound(input.nodeId);
       if (archivedOf(node) === input.archived) return { node: nodeSummary(node) };
 
-      if (input.archived) {
+      // A project archives as a whole (UTT-REQ-2, UTT-REQ-12): what is below it
+      // is hidden with it at read time and comes back when it is restored.
+      if (input.archived && kindOf(node) !== 'project') {
         const activeChild = await nodes(db).findOne(
           { workspaceId: wsId, parentId: input.nodeId, archived: { $ne: true } },
           { projection: { _id: 0, nodeId: 1, text: 1 } },
@@ -3012,9 +3696,28 @@ export const todoCapability: McaActionCapability = {
         }
       }
 
+      // A task someone is on is not archived, nor a project with one below it
+      // (UTT-REQ-26): an archived node is hidden and outside the autoplay.
+      if (input.archived) {
+        const working = await workingTaskIn(db, wsId, node);
+        if (working) {
+          return fail(
+            'TASK_WORKING',
+            working.nodeId === node.nodeId
+              ? `Cannot archive "${node.text}": it is being worked on (state "working").`
+              : `Cannot archive "${node.text}": the task "${working.text}" below it is being worked on (state "working").`,
+            'Wait for the task to leave "working", or move it to "pending" first.',
+          );
+        }
+      }
+
       const actor = await resolveActor(db, wsId, ctx, body);
       const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: input.archived ? { archived: true, archivedAt: Date.now() } : { archived: false, archivedAt: null },
+        // UTT-REQ-23: a restore is stamped, so the auto-archive rule leaves the
+        // task alone until it is completed again.
+        $set: input.archived
+          ? { archived: true, archivedAt: Date.now() }
+          : { archived: false, archivedAt: null, unarchivedAt: Date.now() },
         log: { text: input.archived ? 'archived' : 'unarchived', actor },
       });
       if (!updated) return nodeNotFound(input.nodeId);
@@ -3023,6 +3726,185 @@ export const todoCapability: McaActionCapability = {
         emitTaskUpdated(svc, ws, updated, actorFromLogActor(actor), ['archived']),
       );
       return { node: nodeSummary(updated) };
+    },
+
+    /**
+     * The projects of the workspace, in tree order: every node of kind
+     * project with its name, description and context, its parent, the project
+     * it sits in (a nested project) and how many tasks it holds per state
+     * (every task below it at any depth, archived ones left out). Archived
+     * projects (and those under an archived ancestor) are hidden unless
+     * includeArchived.
+     * Scope: the capped whole-workspace scan { workspaceId }.
+     * @spec UTT-REQ-12
+     */
+    async 'list-projects'(ctx, db, body) {
+      const { wsId } = await requireTenant(db, ctx);
+      await ensureTodoIndexes(db);
+      const input = validateInput(ListProjectsSchema, body);
+      const all = await loadWorkspaceNodes(db, wsId, {
+        sort: { position: 1 },
+        projection: {
+          _id: 0, nodeId: 1, parentId: 1, text: 1, description: 1, context: 1, kind: 1, state: 1, completed: 1,
+          position: 1, archived: 1, archivedAt: 1, createdAt: 1, updatedAt: 1,
+        },
+      });
+      const hidden = archiveHiddenIds(all);
+      const outer = projectMapOf(all);
+      const childrenMap = childrenMapOf(all);
+      // Tree order (depth first by position), like get-day.
+      const ordered: TodoNode[] = [];
+      const visit = (parentId: string | null, guard: Set<string>) => {
+        for (const kid of childrenMap.get(parentId) ?? []) {
+          if (guard.has(kid.nodeId)) continue;
+          guard.add(kid.nodeId);
+          ordered.push(kid);
+          visit(kid.nodeId, guard);
+        }
+      };
+      visit(null, new Set());
+      return {
+        projects: ordered
+          .filter((n) => kindOf(n) === 'project' && (input.includeArchived === true || !hidden.has(n.nodeId)))
+          .map((n) => {
+            const status = projectStatusOf(n, childrenMap, hidden);
+            return {
+              nodeId: n.nodeId,
+              parentId: n.parentId,
+              name: n.text,
+              description: n.description ?? '',
+              context: n.context as string,
+              project: outer.get(n.nodeId) ?? null,
+              archived: archivedOf(n),
+              archivedAt: n.archivedAt ?? null,
+              counts: status.counts,
+              total: status.total,
+              createdAt: n.createdAt,
+              updatedAt: n.updatedAt,
+            };
+          }),
+      };
+    },
+
+    /**
+     * The status of one project: how many tasks it holds per state, which are
+     * running (an agent turn in progress) and which are blocked (with the
+     * reason). Counts every task below the project at any depth, the tasks of
+     * the projects nested in it included; archived tasks (and those under an
+     * archived node) are left out. NOT_A_PROJECT when the node is not one.
+     * Scope: the capped whole-workspace scan { workspaceId }.
+     * @spec UTT-REQ-12
+     */
+    async 'get-project-status'(ctx, db, body) {
+      const { wsId } = await requireTenant(db, ctx);
+      await ensureTodoIndexes(db);
+      const input = validateInput(ProjectIdSchema, body);
+      const all = await loadWorkspaceNodes(db, wsId, {
+        sort: { position: 1 },
+        projection: {
+          _id: 0, nodeId: 1, parentId: 1, text: 1, kind: 1, state: 1, completed: 1, blockedReason: 1,
+          assignee: 1, channelId: 1, running: 1, archived: 1, updatedAt: 1,
+        },
+      });
+      const project = all.find((n) => n.nodeId === input.projectId);
+      if (!project) return nodeNotFound(input.projectId);
+      if (kindOf(project) !== 'project') {
+        return fail(
+          'NOT_A_PROJECT',
+          `Node "${input.projectId}" is not a project.`,
+          'Get the projects of the workspace with list-projects.',
+        );
+      }
+      // The project's own archive flag does not hide its tasks from its own
+      // status: hide only what is archived BELOW it.
+      const hidden = archiveHiddenIds(all.filter((n) => n.nodeId !== project.nodeId));
+      const status = projectStatusOf(project, childrenMapOf(all), hidden);
+      return {
+        project: { nodeId: project.nodeId, name: project.text, archived: archivedOf(project) },
+        counts: status.counts,
+        total: status.total,
+        running: status.tasks
+          .filter((t) => t.running === true)
+          .map((t) => ({ nodeId: t.nodeId, text: t.text, state: stateOf(t), assignee: assigneeOf(t), channelId: t.channelId ?? null })),
+        blocked: status.tasks
+          .filter((t) => stateOf(t) === 'blocked')
+          .map((t) => ({ nodeId: t.nodeId, text: t.text, blockedReason: t.blockedReason ?? null, assignee: assigneeOf(t) })),
+      };
+    },
+
+    /**
+     * The recent activity and the daily statistics of one project, for its
+     * Mission view: the newest PROJECT_ACTIVITY_EVENTS events recorded for the
+     * tasks of the project and of the projects nested in it (newest first),
+     * and, for each of the last PROJECT_ACTIVITY_DAYS UTC days, the counters
+     * of the statistics recorded for them that day, added up (a day with no
+     * statistics counts zero). Events and statistics are those the
+     * TodoEventRecorder writes in `board_events` / `board_daily_stats`, keyed
+     * by workspace and project node id; a board project's history continues
+     * under its id. NOT_A_PROJECT when the node is not one; a node of another
+     * workspace is not found.
+     * Scope: the capped whole-workspace scan { workspaceId } for the nested
+     * projects, then { workspaceId, projectId: { $in } } on both collections.
+     * @spec UTTV-REQ-10
+     */
+    async 'get-project-activity'(ctx, db, body) {
+      const { wsId } = await requireTenant(db, ctx);
+      await ensureTodoIndexes(db);
+      const input = validateInput(ProjectIdSchema, body);
+      const all = await loadWorkspaceNodes(db, wsId, {
+        sort: { position: 1 },
+        projection: { _id: 0, nodeId: 1, parentId: 1, text: 1, kind: 1 },
+      });
+      const project = all.find((n) => n.nodeId === input.projectId);
+      if (!project) return nodeNotFound(input.projectId);
+      if (kindOf(project) !== 'project') {
+        return fail(
+          'NOT_A_PROJECT',
+          `Node "${input.projectId}" is not a project.`,
+          'Get the projects of the workspace with list-projects.',
+        );
+      }
+      // The project and every project below it, at any depth.
+      const childrenMap = childrenMapOf(all);
+      const projectIds: string[] = [];
+      const seen = new Set<string>();
+      const visit = (n: TodoNode) => {
+        if (seen.has(n.nodeId)) return;
+        seen.add(n.nodeId);
+        if (kindOf(n) === 'project') projectIds.push(n.nodeId);
+        for (const kid of childrenMap.get(n.nodeId) ?? []) visit(kid);
+      };
+      visit(project);
+
+      const events = await collection(db, COLLECTIONS.boardEvents)
+        .find(
+          { workspaceId: wsId, projectId: { $in: projectIds } },
+          { projection: { _id: 0, eventId: 1, projectId: 1, taskId: 1, taskTitle: 1, eventType: 1, actor: 1, timestamp: 1, details: 1 } },
+        )
+        // Insertion order breaks a tie of the same millisecond.
+        .sort({ timestamp: -1, _id: -1 })
+        .limit(PROJECT_ACTIVITY_EVENTS)
+        .toArray();
+
+      const today = new Date();
+      const dates: string[] = [];
+      for (let i = PROJECT_ACTIVITY_DAYS - 1; i >= 0; i--) {
+        dates.push(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i)).toISOString().slice(0, 10));
+      }
+      const stats = await collection(db, COLLECTIONS.boardDailyStats)
+        .find({ workspaceId: wsId, projectId: { $in: projectIds }, date: { $in: dates } }, { projection: { _id: 0 } })
+        .toArray();
+      const daily = dates.map((date) => {
+        const day: Record<string, number | string> = { date };
+        for (const counter of PROJECT_DAY_COUNTERS) {
+          day[counter] = stats
+            .filter((s) => s.date === date)
+            .reduce((sum, s) => sum + (s[counter] as number), 0);
+        }
+        return day;
+      });
+
+      return { project: { nodeId: project.nodeId, name: project.text }, events, daily };
     },
 
     /**
@@ -3071,7 +3953,7 @@ export const todoCapability: McaActionCapability = {
       let skipped = 0;
       const actor = await resolveActor(db, wsId, ctx, body);
       for (const node of all) {
-        if (archivedOf(node) || kindOf(node) === 'group' || hasActiveChild.has(node.nodeId)) continue;
+        if (archivedOf(node) || isContainer(node) || hasActiveChild.has(node.nodeId)) continue;
         const state = stateOf(node);
         if (state !== 'done' && !(includeCancelled && state === 'cancelled')) continue;
         const finishedAt = completedAtOf(node);
@@ -3125,7 +4007,10 @@ export const todoCapability: McaActionCapability = {
     },
 
     /**
-     * Move a task to another state along STATE_TRANSITIONS. `blocked` needs a
+     * Move a task to another state along allowedTransitionsOf (STATE_TRANSITIONS;
+     * a blocked task unblocks only to the state it was blocked from — working
+     * or review, APO-REQ-8 — and an unblock to review logs the reply without
+     * waking the worker and queues a review round). `blocked` needs a
      * reason (stored as blockedReason, cleared on leaving); entering `review`
      * or `done` sets progress 100 and leaving them for an open state clears a
      * stored 100 (other values are kept). Setting the
@@ -3144,9 +4029,14 @@ export const todoCapability: McaActionCapability = {
      * assignee agent's scheduling cycle.
      * Scope: findOne + findOneAndUpdate({ workspaceId, nodeId, state guard })
      * + the pending-ancestor walk when entering `working`.
-     * @spec TODOAP-REQ-10
+     * A person moving an agent's pending task to working leaves it pending,
+     * first in that agent's autoplay queue (`queueHeadAt`), with a log entry;
+     * the answer's transition is pending → pending.
+     * @spec TODOAP-REQ-36
      * @spec TODOAP-REQ-21
      * @spec TODOAP-REQ-24
+     * @spec APO-REQ-2
+     * @spec APO-REQ-8
      */
     async 'set-state'(ctx, db, body) {
       const { wsId } = await requireTenant(db, ctx);
@@ -3154,7 +4044,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(SetStateSchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'state');
+      if (isContainer(node)) return notATask(input.nodeId, 'state', kindOf(node));
       const from = stateOf(node) as NodeState;
       const to = input.state;
       const reason = input.reason?.trim() || null;
@@ -3168,11 +4058,16 @@ export const todoCapability: McaActionCapability = {
       }
       const reply = input.reply?.trim() || null;
       const sentBack = from === 'review';
-      if (input.reply !== undefined && ((from !== 'blocked' && !sentBack) || to !== 'working' || !reply)) {
+      // APO-REQ-8: a blocked task is unblocked to the state it was blocked
+      // from — working, or review for a task blocked while in review (the
+      // transition check below refuses the other one).
+      const replies =
+        from === 'blocked' ? (BLOCKED_FROM_STATES as readonly NodeState[]).includes(to) : sentBack && to === 'working';
+      if (input.reply !== undefined && (!replies || !reply)) {
         return fail(
           'INVALID_INPUT',
-          '"reply" answers a blocked task or sends a review task back: use it only with state "working" on a blocked or review task.',
-          'Omit "reply", or move a blocked or review task to "working" with it.',
+          '"reply" answers a blocked task or sends a review task back: use it only to unblock a blocked task (to the state it was blocked from) or with state "working" on a review task.',
+          'Omit "reply", or unblock a blocked task / move a review task to "working" with it.',
         );
       }
 
@@ -3188,23 +4083,48 @@ export const todoCapability: McaActionCapability = {
         return { node: nodeSummary(updated), transition: { from, to } };
       }
 
-      if (!STATE_TRANSITIONS[from].includes(to)) {
+      const allowed = allowedTransitionsOf(node);
+      if (!allowed.includes(to)) {
         return fail(
           'INVALID_TRANSITION',
           `Cannot move a task from "${from}" to "${to}".`,
-          `Allowed from "${from}": ${STATE_TRANSITIONS[from].join(', ')}.`,
+          from === 'blocked'
+            ? `Allowed from "${from}": ${allowed.join(', ')} (it was blocked from "${node.blockedFrom}" and returns there when unblocked).`
+            : `Allowed from "${from}": ${allowed.join(', ')}.`,
         );
       }
 
-      // A reply answers a blocked task (TODOAP-REQ-10): logged as "Reply: <text>"
+      const actor = await resolveActor(db, wsId, ctx, body);
+
+      // Autoplay only (APO-REQ-2): a person never starts an agent's task. Moved
+      // from pending to working by hand (a state change in the app, a drop on
+      // the Working column — every path comes here), the task stays pending and
+      // waits first in its agent's autoplay queue, which starts it at the next
+      // free slot.
+      const assigned = assigneeOf(node);
+      if (from === 'pending' && to === 'working' && assigned?.kind === 'agent' && actor.kind === 'user') {
+        const queued = await writeNode(db, wsId, input.nodeId, {
+          $set: { queueHeadAt: Date.now() },
+          guard: { state: 'pending' },
+          log: { text: 'Waits for autoplay: first in its agent\'s queue', actor },
+        });
+        if (!queued) {
+          return fail('CONFLICT', 'The task changed while updating its state.', 'Read it again and retry.', 409);
+        }
+        scheduleFor(wsId, queued);
+        return { node: nodeSummary(queued), transition: { from, to: 'pending' as NodeState } };
+      }
+
+      // A reply answers a blocked task (TODOAP-REQ-36): logged as "Reply: <text>"
       // and, when the task has a conversation, posted there by the caller and
       // the agent woken with it. From review it is the send-back note
       // (TODOAP-REQ-21): logged as "Sent back: <text>" and posted as
       // "Sent back from review: <text>" so the agent knows why.
-      const actor = await resolveActor(db, wsId, ctx, body);
       let delivery: { svc: TodoAutoplayService; userId: string } | null = null;
       if (reply) {
-        if (node.channelId) {
+        // Unblocking back to review (APO-REQ-8) wakes no worker: the reply is
+        // logged and the reviewer gets a new review round (notifyReviewer).
+        if (node.channelId && to === 'working') {
           const svc = requireAutoplay();
           const caller = await requireCaller(db, wsId, input.callerUserId);
           delivery = { svc, userId: caller.userId };
@@ -3244,12 +4164,12 @@ export const todoCapability: McaActionCapability = {
           emitFor(wsId, updated, (svc, ws) => emitTaskStateChanged(svc, ws, updated, from, to, evActor, { reason: reason ?? undefined }));
         }
       }
-      // Reviewer notification (TODORV): a task WITH a reviewer entering review
-      // tells its reviewer structurally — the notification Alice simulated
-      // with hand-made subscriptions becomes part of the model. Fire-and-forget.
+      // Reviewer (TODORV, APO-REQ-6): a task WITH an agent reviewer entering
+      // review queues a review round for the reviewer's autoplay. Fire-and-forget.
       if (to === 'review') {
-        void notifyReviewer(db, wsId, updated, from, actor);
+        void notifyReviewer(db, wsId, updated);
       }
+      if ((to === 'done' || to === 'cancelled') && updated.runner) void closeRunnerSessions(db, wsId, updated);
       // Scheduling trigger (TODOAP-REQ-18): a task back in pending is eligible
       // again; one in review/done frees its runner's slot.
       if (to === 'pending' || to === 'review' || to === 'done') scheduleFor(wsId, updated);
@@ -3259,14 +4179,25 @@ export const todoCapability: McaActionCapability = {
       if (to === 'done' || to === 'cancelled') await scheduleDependentsOf(db, wsId, [updated.nodeId]);
       // An unassigned task back in pending may be picked up (TODOAP-REQ-22).
       if (to === 'pending') scheduleUnassigned(wsId, updated);
+      // Workflow hook (UTTX-REQ-2): a task a workflow created that enters
+      // review or done advances its execution with the task's output. When
+      // the output gate rejects it the task was sent back to working: answer
+      // with the node as it is now.
+      if ((to === 'review' || to === 'done') && (await advanceWorkflowOfTask(db, wsId, updated))) {
+        const sentBackNode = await nodes(db).findOne({ workspaceId: wsId, nodeId: updated.nodeId });
+        if (sentBackNode) return { node: nodeSummary(sentBackNode), transition: { from, to } };
+      }
       return { node: nodeSummary(updated), transition: { from, to } };
     },
 
     /**
-     * Convert a node between task and group, keeping its children.
-     *   - to group: its parent must not be a task, and it must have no output
-     *     (state, reason and progress are dropped);
-     *   - to task: it must not contain groups; it starts `pending`.
+     * Convert a node between task, group and project, keeping its children.
+     *   - to group or project: its parent must not be a task (GROUP_IN_TASK /
+     *     PROJECT_IN_TASK, UTT-REQ-3), and a task must have no output (state,
+     *     reason, progress and tags are dropped); a project starts with an
+     *     empty context, and leaving project drops the context;
+     *   - to task: it must not contain groups or projects; it starts
+     *     `pending` with no tags.
      * Scope: findOne, children check { workspaceId, parentId, kind }, findOneAndUpdate.
      */
     async 'set-kind'(ctx, db, body) {
@@ -3277,42 +4208,55 @@ export const todoCapability: McaActionCapability = {
       if (!node) return nodeNotFound(input.nodeId);
       if (kindOf(node) === input.kind) return { node: nodeSummary(node) };
 
+      const from = kindOf(node);
+      const to = input.kind;
       let updated: TodoNode | null;
-      if (input.kind === 'group') {
+      if (to !== 'task') {
+        // To a group or a project: neither sits inside a task (UTT-REQ-3).
         if (node.parentId !== null) {
           const parent = await nodes(db).findOne(
             { workspaceId: wsId, nodeId: node.parentId },
             { projection: { _id: 1, kind: 1 } },
           );
-          if (parent && kindOf(parent) === 'task') return groupInTask();
+          if (parent && kindOf(parent) === 'task') return to === 'project' ? projectInTask() : groupInTask();
         }
-        if (node.output) {
+        if (from === 'task' && node.output) {
           return fail(
             'HAS_OUTPUT',
-            'This task has an output; a group cannot hold one.',
+            `This task has an output; a ${to} cannot hold one.`,
             'Clear it first with set-output and output null.',
           );
         }
+        // A project carries a context; a group does not (UTT-REQ-2).
         updated = await writeNode(db, wsId, input.nodeId, {
-          $set: { kind: 'group', completed: false },
-          $unset: ['state', 'blockedReason', 'progress', 'output', 'plannedFor', 'dayOrder', 'plannedTime', 'assignee', 'assignedAt', 'reviewer', 'reviewedAt', 'dependencies'],
-          log: { text: 'Converted to group', actor: await resolveActor(db, wsId, ctx, body) },
+          // APO-REQ-8: blockedFrom stays on every node; a container is never blocked.
+          $set: { kind: to, completed: false, blockedFrom: null, ...(to === 'project' ? { context: '' } : {}) },
+          $unset: [
+            ...(from === 'task'
+              ? ['state', 'blockedReason', 'progress', 'output', 'plannedFor', 'dayOrder', 'plannedTime', 'assignee', 'assignedAt', 'reviewer', 'reviewedAt', 'dependencies', 'tags']
+              : []),
+            ...(to === 'group' ? ['context'] : []),
+          ],
+          log: { text: `Converted to ${to}`, actor: await resolveActor(db, wsId, ctx, body) },
         });
       } else {
-        const childGroup = await nodes(db).findOne(
-          { workspaceId: wsId, parentId: input.nodeId, kind: 'group' },
-          { projection: { _id: 1 } },
+        const childContainer = await nodes(db).findOne(
+          { workspaceId: wsId, parentId: input.nodeId, kind: { $in: ['group', 'project'] } },
+          { projection: { _id: 1, kind: 1 } },
         );
-        if (childGroup) return groupInTask();
+        if (childContainer) return kindOf(childContainer) === 'project' ? projectInTask() : groupInTask();
         updated = await writeNode(db, wsId, input.nodeId, {
           $set: {
             kind: 'task',
             state: 'pending',
             completed: false,
             blockedReason: null,
+            blockedFrom: null,
             progress: null,
             output: null,
+            tags: [],
           },
+          $unset: ['context'],
           log: { text: 'Converted to task', actor: await resolveActor(db, wsId, ctx, body) },
         });
       }
@@ -3332,7 +4276,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(SetProgressSchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'progress');
+      if (isContainer(node)) return notATask(input.nodeId, 'progress', kindOf(node));
       const progressActor = await resolveActor(db, wsId, ctx, body);
       const updated = await writeNode(db, wsId, input.nodeId, {
         // Reported progress resets the re-wake count (TODOAP-REQ-7).
@@ -3407,7 +4351,7 @@ export const todoCapability: McaActionCapability = {
         { projection: { _id: 1, kind: 1, state: 1, output: 1, outputUpdatedAt: 1, expectedOutput: 1 } },
       );
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'output');
+      if (isContainer(node)) return notATask(input.nodeId, 'output', kindOf(node));
       const normalized = input.output ? normalizeFileIO(input.output) : null;
       if (normalized && node.expectedOutput) {
         const mismatch = outputMismatch(node.expectedOutput, normalized);
@@ -3500,7 +4444,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(PlanNodeSchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'planned day');
+      if (isContainer(node)) return notATask(input.nodeId, 'planned day', kindOf(node));
       const from = node.plannedFor ?? null;
       const to = input.day;
 
@@ -3600,6 +4544,7 @@ export const todoCapability: McaActionCapability = {
           kind: 1,
           state: 1,
           blockedReason: 1,
+          blockedFrom: 1,
           progress: 1,
           'output.format': 1,
           plannedFor: 1,
@@ -3608,8 +4553,10 @@ export const todoCapability: McaActionCapability = {
           assignee: 1,
           reviewer: 1,
           channelId: 1,
+          reviewChannelId: 1,
           runner: 1,
           running: 1,
+          reviewRunning: 1,
           autoWakeCount: 1,
           startFailCount: 1,
           expectedOutput: 1,
@@ -3618,9 +4565,12 @@ export const todoCapability: McaActionCapability = {
           archived: 1,
           archivedAt: 1,
           completedAt: 1,
+          tags: 1,
           updatedAt: 1,
         },
       });
+      // UTT-REQ-4: the project of every node.
+      const projects = projectMapOf(all);
       // Archive: a node is hidden when it or any ancestor is archived — the
       // tree walk below skips hidden nodes, so an archived task leaves every
       // day list (tasks/overdue/unplanned) together with its subtree.
@@ -3656,6 +4606,7 @@ export const todoCapability: McaActionCapability = {
           text: n.text,
           state: stateOf(n) as NodeState,
           blockedReason: n.blockedReason ?? null,
+          blockedFrom: n.blockedFrom,
           progress: progress.get(n.nodeId) ?? null,
           reportedProgress: reportedProgressOf(n),
           ...planOf(n),
@@ -3664,6 +4615,8 @@ export const todoCapability: McaActionCapability = {
           reviewer: reviewerOf(n),
           ...autoplayOf(n),
           ...dependencyFieldsOf(n, byId, depStatus, dependents),
+          project: projects.get(n.nodeId) ?? null,
+          tags: tagsOf(n),
           path: pathOf(n),
         };
       }
@@ -3724,7 +4677,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(AssignNodeSchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'assignee');
+      if (isContainer(node)) return notATask(input.nodeId, 'assignee', kindOf(node));
       const current = assigneeOf(node);
       const next = input.assignee;
       if (!next) {
@@ -3777,7 +4730,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(SetReviewerSchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'reviewer');
+      if (isContainer(node)) return notATask(input.nodeId, 'reviewer', kindOf(node));
       const current = reviewerOf(node);
       const next = input.reviewer;
       if (!next) {
@@ -3821,7 +4774,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(AddDependencySchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'dependencies');
+      if (isContainer(node)) return notATask(input.nodeId, 'dependencies', kindOf(node));
       const blocker = await nodes(db).findOne(
         { workspaceId: wsId, nodeId: input.blockerNodeId },
         { projection: { _id: 0, nodeId: 1, text: 1, kind: 1, state: 1, completed: 1 } },
@@ -3832,10 +4785,10 @@ export const todoCapability: McaActionCapability = {
           'The blocker must be a task of the same workspace. Get valid IDs with get-tree or search-nodes.',
         );
       }
-      if (kindOf(blocker) === 'group') {
+      if (isContainer(blocker)) {
         return fail(
           'NOT_A_TASK',
-          `Node "${input.blockerNodeId}" is a group; a group cannot block a task.`,
+          `Node "${input.blockerNodeId}" is a ${kindOf(blocker)}; a ${kindOf(blocker)} cannot block a task.`,
           'Use a task node as the blocker.',
         );
       }
@@ -3878,7 +4831,7 @@ export const todoCapability: McaActionCapability = {
       const input = validateInput(RemoveDependencySchema, body);
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'dependencies');
+      if (isContainer(node)) return notATask(input.nodeId, 'dependencies', kindOf(node));
       const deps = dependenciesOf(node);
       if (!deps.includes(input.blockerNodeId)) {
         return { node: nodeSummary(node), dependency: null, removed: false as const };
@@ -4053,11 +5006,14 @@ export const todoCapability: McaActionCapability = {
      * Set an agent's scope (creates the runner): `scopeNodeId` is a group of
      * the workspace (else INVALID_INPUT) or null for the whole tree;
      * `pickUnassigned` makes the runner also pick up unassigned eligible
-     * tasks under it. owner/admin/write only; the agent must belong to the
+     * tasks under it; `pickUnplanned` (optional, kept when left out) makes it
+     * also pick up tasks with no planned day (TODOAP-REQ-33).
+     * owner/admin/write only; the agent must belong to the
      * workspace. Broadcasts todo_autoplay_changed to every member and runs
      * the cycle when the runner is playing.
      * Scope: todo_autoplay_runners / todo_nodes { workspaceId }.
      * @spec TODOAP-REQ-22
+     * @spec TODOAP-REQ-33
      */
     async 'set-agent-scope'(ctx, db, body) {
       const { wsId } = await requireTenant(db, ctx);
@@ -4065,7 +5021,7 @@ export const todoCapability: McaActionCapability = {
       const svc = requireAutoplay();
       await requireRunnerWriter(db, wsId, input.callerUserId);
       await resolveAssignee(db, wsId, { kind: 'agent', id: input.agentId });
-      return { runner: await svc.setAgentScope(wsId, input.agentId, input.scopeNodeId, input.pickUnassigned) };
+      return { runner: await svc.setAgentScope(wsId, input.agentId, input.scopeNodeId, input.pickUnassigned, input.pickUnplanned) };
     },
 
     /**
@@ -4080,48 +5036,6 @@ export const todoCapability: McaActionCapability = {
       await requireRunnerWriter(db, wsId, input.callerUserId);
       await svc.removeRelationship(wsId, input.agentId);
       return { removed: true as const, agentId: input.agentId };
-    },
-
-    /**
-     * Manual start: a task assigned to an agent, in `pending` or in `working`
-     * without a conversation, starts now as the scheduler would start it,
-     * whatever its planned day and the runner's play/slots. The caller is the
-     * billing user. Human/unassigned task: NOT_AGENT_TASK; other states:
-     * INVALID_STATE (409); a start that could not create or link the
-     * conversation is rolled back and fails with START_FAILED (500).
-     * @spec TODOAP-REQ-9
-     */
-    async 'start-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(StartNodeSchema, body);
-      const svc = requireAutoplay();
-      const caller = await requireCaller(db, wsId, input.callerUserId);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'assignee');
-      const a = assigneeOf(node);
-      if (!a || a.kind !== 'agent') {
-        return fail(
-          'NOT_AGENT_TASK',
-          `Task "${input.nodeId}" is not assigned to an agent.`,
-          'Assign it to an agent with assign-node first.',
-        );
-      }
-      const state = stateOf(node);
-      if (!(state === 'pending' || (state === 'working' && !node.channelId))) {
-        return fail(
-          'INVALID_STATE',
-          `Task "${input.nodeId}" cannot be started from "${state}"${node.channelId ? ' with a conversation' : ''}.`,
-          'Only a pending task, or a working one without a conversation, can be started.',
-          409,
-        );
-      }
-      const started = await svc.startTask(wsId, node, caller.userId);
-      if (!started) {
-        return fail('START_FAILED', 'The task could not be started.', 'Check the log of the task and retry.', 500);
-      }
-      return { node: nodeSummary(started), channelId: started.channelId ?? null };
     },
 
     /**
@@ -4148,7 +5062,7 @@ export const todoCapability: McaActionCapability = {
       }
       const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
       if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === 'group') return notATask(input.nodeId, 'runner');
+      if (isContainer(node)) return notATask(input.nodeId, 'runner', kindOf(node));
       if (!node.runner) {
         return fail(
           'NOT_RUNNER_TASK',

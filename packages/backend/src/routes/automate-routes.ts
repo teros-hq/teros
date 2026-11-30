@@ -21,7 +21,7 @@ import type { IncomingMessage, ServerResponse } from 'http'
 import type { Db } from 'mongodb'
 import type { AutomateModel } from '../models/automate'
 import type { AutomateRunner } from '../services/automate-runner'
-import { AUTOMATE_QUOTA_REASON } from '../services/automate-quota'
+import { automateQuotaHttpRefusal } from '../services/automate-quota'
 import { ingestWebhookPayload } from '../services/automate-webhook-ingest'
 
 // ============================================================================
@@ -117,14 +117,9 @@ export function createAutomateRoutes(cfg: AutomateRoutesConfig) {
     const result = await ingestWebhookPayload(model, runner, starter, payload, { ip: extractIp(req) })
 
     if (!result.ok) {
-      // The creator's daily Automate budget is spent: nothing ran, and the
-      // caller should back off until the quota resets (00:00 UTC), not retry.
-      if (result.refused && result.error?.startsWith(AUTOMATE_QUOTA_REASON)) {
-        sendJson(res, 429, {
-          error: 'QUOTA_EXCEEDED',
-          message: result.error,
-          starterId: starter.starterId,
-        })
+      const refusal = automateQuotaHttpRefusal(result, starter.starterId)
+      if (refusal) {
+        sendJson(res, refusal.status, refusal.body)
         return true
       }
       sendJson(res, 500, {

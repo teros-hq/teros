@@ -1,13 +1,6 @@
 /**
  * UserDetailView — the per-user drill-in for the admin Users panel (TER-684 · PR3).
  *
- * A fragmented, tabbed detail in the OS prototype vocabulary: `Page` → a
- * `PageHead` with the user's `Avatar` + name (role / status badges in the lead)
- * and a ghost "← Usuarios" back action → `PTabs` Resumen / Facturación / Acceso.
- * The expensive per-user enrichment (agents/workspaces/cost/tokens + full billing)
- * is loaded lazily on mount with an EXPLICIT { loading | error | loaded } state —
- * so an error shows a recoverable banner in Resumen instead of blanking the view.
- *
  * The caller's role/id (for gating the Acceso actions) come from the auth store;
  * impersonation is orchestrated here (it swaps the session token + reconnects).
  */
@@ -25,7 +18,7 @@ import { useTilingStore } from "../../../store/tilingStore"
 import { useWorkspaceStore } from "../../../store/workspaceStore"
 import { roleTone, userStatusMeta, userStatusTone } from "../usersModel"
 import { AccesoTab } from "./AccesoTab"
-import { FacturacionTab } from "./FacturacionTab"
+import { CLOUD_USER_TABS, type CloudUserTabKey, mergeCloudUserFields, renderCloudUserTab } from "../../../cloud/UserDetailExtras"
 import { ResumenTab } from "./ResumenTab"
 import { wsUrl } from "../../../config/runtime"
 
@@ -36,7 +29,7 @@ type DetailState =
   | { status: "error"; message: string }
   | { status: "loaded"; detail: UserDetailEnrichment }
 
-type TabKey = "resumen" | "facturacion" | "acceso"
+type TabKey = "resumen" | "acceso" | CloudUserTabKey
 
 type Actor = { userId?: string; name?: string; email?: string } | null | undefined
 
@@ -133,7 +126,7 @@ export function UserDetailView({ user, onBack, onUpdate }: UserDetailViewProps) 
   const enrichedUser: UserSummary = detail
     ? {
         ...user,
-        billing: detail.billing ?? user.billing,
+        ...mergeCloudUserFields(user, detail),
         stats: { ...user.stats, ...detail.stats },
       }
     : user
@@ -143,11 +136,7 @@ export function UserDetailView({ user, onBack, onUpdate }: UserDetailViewProps) 
 
   const tabs = [
     { key: "resumen" as const, label: t("windows.usersPanel.detail.tabs.resumen"), icon: "user" },
-    {
-      key: "facturacion" as const,
-      label: t("windows.usersPanel.detail.tabs.billing"),
-      icon: "credit-card",
-    },
+    ...CLOUD_USER_TABS.map((tab) => ({ key: tab.key, label: t(tab.labelKey), icon: tab.icon })),
     {
       key: "acceso" as const,
       label: t("windows.usersPanel.detail.tabs.access"),
@@ -205,11 +194,8 @@ function DetailBody({
   isImpersonating: boolean
   onImpersonate: () => Promise<void>
 }) {
-  if (tab === "facturacion") {
-    return (
-      <FacturacionTab user={enrichedUser} detail={detail} onUpdate={onUpdate} onChanged={onRetry} />
-    )
-  }
+  const cloudTab = renderCloudUserTab(tab, { user: enrichedUser, detail, onUpdate, onChanged: onRetry })
+  if (cloudTab) return cloudTab
   if (tab === "acceso") {
     return (
       <AccesoTab

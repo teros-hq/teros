@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next"
 import { Platform, Pressable, ScrollView, TextInput, View, type ViewStyle } from "react-native"
 import { Ph } from "../../../components/ui/ds"
 import { addDays, relativeDay, todayIso, weekdayLong } from "../model/days"
-import { STATE_TRANSITIONS } from "../model/states"
+import { allowedTransitionsOf } from "../model/states"
 import type { NodeDetail, NodeState } from "../model/types"
 import { Btn, Dot, Field, MenuBox, MenuHead, MenuItem, MenuSep, Tx, useDismiss } from "../ui/kit"
 import { tdx, web } from "../ui/todoFx"
@@ -224,17 +224,24 @@ interface Props {
   assignSlot?: React.ReactNode
   /** The reviewer chip (TODORV), placed after the assignee chip. */
   reviewerSlot?: React.ReactNode
-  /** Opens the task's conversation (TODOAP-REQ-13); the chip shows when the task has a `channelId`. */
+  /** Opens the task's conversation (TODOAP-REQ-35); the chip shows when the task has a `channelId`. */
   onOpenConversation?: () => void
-  /** Bumped by the action bar's Block: opens the block-reason menu (TODODH-REQ-3). */
+  /**
+   * Opens the task's review conversation (or a Claude Code reviewer's review
+   * session); the chip shows next to the conversation chip when given.
+   * @spec APO-REQ-6
+   */
+  onOpenReview?: () => void
+  /** Bumped by the action bar's Block: opens the block-reason menu (TODODH-REQ-5). */
   blockSignal?: number
 }
 
 /**
  * @spec TODODH-REQ-2 The detail header's chips in one strip: state, assignee,
- * progress, day and, with a `channelId`, the conversation ghost chip.
+ * progress, day and, with a `channelId`, the conversation ghost chip; with a
+ * review conversation, its chip next to it (APO-REQ-6).
  */
-export function StateChips({ node, hasChildTasks, onSetState, onProgress, onPlan, assignSlot, reviewerSlot, onOpenConversation, blockSignal = 0 }: Props) {
+export function StateChips({ node, hasChildTasks, onSetState, onProgress, onPlan, assignSlot, reviewerSlot, onOpenConversation, onOpenReview, blockSignal = 0 }: Props) {
   const td = useTd()
   const { t, i18n } = useTranslation()
   const locale = i18n.language || "en-US"
@@ -281,7 +288,7 @@ export function StateChips({ node, hasChildTasks, onSetState, onProgress, onPlan
           expanded={menu === "state" || menu === "block"}
           onPress={() => setMenu(menu === "state" || menu === "block" ? null : "state")}
         >
-          <Dot state={state} running={node.running} />
+          <Dot state={state} running={node.running} reviewing={node.reviewRunning} />
           <Tx s={12.5} lh={16} c={td.text}>
             {t(`todo.state.${state}`)}
           </Tx>
@@ -301,7 +308,8 @@ export function StateChips({ node, hasChildTasks, onSetState, onProgress, onPlan
                   </Tx>
                 </View>
               </MenuHead>
-              {STATE_TRANSITIONS[state].map((to) => (
+              {/* APO-REQ-8: a blocked task offers only the state it was blocked from. */}
+              {allowedTransitionsOf({ state, blockedFrom: node.blockedFrom }).map((to) => (
                 <MenuItem
                   key={to}
                   state={to}
@@ -447,12 +455,22 @@ export function StateChips({ node, hasChildTasks, onSetState, onProgress, onPlan
         ) : null}
       </View>
 
-      {/* Conversation (TODOAP-REQ-13) */}
+      {/* Conversation (TODOAP-REQ-35) */}
       {node.channelId && onOpenConversation ? (
         <StripChip ghost testID="todo-detail-conversation" label={t("todo.conversation.chip")} onPress={onOpenConversation}>
           <Ph name="chat-circle" size={14} color={td.text2} />
           <Tx s={12.5} lh={16} c={td.text}>
             {t("todo.conversation.chip")}
+          </Tx>
+        </StripChip>
+      ) : null}
+
+      {/* Review conversation (APO-REQ-6), next to the work conversation */}
+      {onOpenReview ? (
+        <StripChip ghost testID="todo-detail-review-conversation" label={t("todo.conversation.review")} onPress={onOpenReview}>
+          <Ph name="chat-circle" size={14} color={td.text2} />
+          <Tx s={12.5} lh={16} c={td.text}>
+            {t("todo.conversation.review")}
           </Tx>
         </StripChip>
       ) : null}

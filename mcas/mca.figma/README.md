@@ -25,17 +25,14 @@ In the Teros app:
 2. Click **Connect** — you will be redirected to Figma to authorize the requested scopes.
 3. On success, the access token, refresh token, and expiry are stored encrypted in your user secrets.
 
-The MCA refreshes the token automatically when it expires (handled inline by `lib/figma-client.ts:figmaRequest`).
+The MCA refreshes the token automatically when it expires (handled inline by `src/lib/figma-client.ts`).
 
 ### 2. System secrets (admin only)
 
 The OAuth client credentials are global, set once by an admin:
 
-```text
-.secrets/system/mca.figma/
-  CLIENT_ID
-  CLIENT_SECRET
-```
+`.secrets/mcas/mca.figma/credentials.json` with
+`{"CLIENT_ID": "...", "CLIENT_SECRET": "..."}`.
 
 These come from the [Figma Developer Console](https://www.figma.com/developers/apps).
 
@@ -62,46 +59,46 @@ Most list / get tools also accept `fields: string[]` to pick a custom subset.
 
 | Tool | Description |
 |---|---|
-| `figma_-health-check` | OAuth + `/v1/me` reachability |
-| `figma_get-file` | File structure (`{ name, lastModified, version, thumbnailUrl, document, componentCount, styleCount }`). Params: `fileKey`, `depth (1-10, def 2)`, `geometry?`, `branchData?` |
-| `figma_get-node` | Single node sub-tree. Params: `fileKey`, `nodeId` (accepts `1-2` or `1:2`), `depth (1-10, def 3)` |
-| `figma_get-file-styles` | `{ styles: [{id,key,name,type,description}], count }` |
-| `figma_get-file-variables` | `{ collections: [{id,name,modes,variables,defaultModeId}], collectionCount, variableCount }` |
-| `figma_get-components` | `{ components: [{id,key,name,description,componentSetId?}], count }` |
-| `figma_get-component-sets` | `{ componentSets: [{id,key,name,description}], count }` |
-| `figma_export-images` | `{ images: [{nodeId,url,format,scale}], count, expiresInMinutes: 30 }`. Params: `fileKey`, `nodeIds`, `format? (png\|jpg\|svg\|pdf)`, `scale? (0.01-4)` |
-| `figma_get-comments` | `{ comments: [{id,message,createdAt,user,resolved,parentId?,clientMeta?}], count }` |
-| `figma_create-comment` | New comment or reply. Params: `fileKey`, `message`, `parentCommentId?`, `clientMeta? ({x,y} or {node_id})` |
-| `figma_delete-comment` | Hard delete. Params: `fileKey`, `commentId`. **Not reversible.** |
-| `figma_list-file-versions` | Paginated history. Params: `fileKey`, `pageSize (1-50, def 30)`, `before?` |
-| `figma_extract-colors` | `{ count, output: string, format }`. Params: `fileKey`, `nodeId?`, `format? (css\|tailwind\|json)` |
-| `figma_extract-typography` | `{ count, output: string, format }`. Params: `fileKey`, `format?` |
+| `-health-check` | OAuth + `/v1/me` reachability |
+| `get-file` | File structure (`{ name, lastModified, version, thumbnailUrl, document, componentCount, styleCount }`). Params: `fileKey`, `depth (1-10, def 2)`, `geometry?`, `branchData?` |
+| `get-node` | Single node sub-tree. Params: `fileKey`, `nodeId` (accepts `1-2` or `1:2`), `depth (1-10, def 3)` |
+| `get-file-styles` | `{ styles: [{id,key,name,type,description}], count }` |
+| `get-file-variables` | `{ collections: [{id,name,modes,variables,defaultModeId}], collectionCount, variableCount }` |
+| `get-components` | `{ components: [{id,key,name,description,componentSetId?}], count }` |
+| `get-component-sets` | `{ componentSets: [{id,key,name,description}], count }` |
+| `export-images` | `{ images: [{nodeId,url,format,scale}], count, expiresInMinutes: 30 }`. Params: `fileKey`, `nodeIds`, `format? (png\|jpg\|svg\|pdf)`, `scale? (0.01-4)` |
+| `get-comments` | `{ comments: [{id,message,createdAt,user,resolved,parentId?,clientMeta?}], count }` |
+| `create-comment` | New comment or reply. Params: `fileKey`, `message`, `parentCommentId?`, `clientMeta? ({x,y} or {node_id})` |
+| `delete-comment` | Hard delete. Params: `fileKey`, `commentId`. **Not reversible.** |
+| `list-file-versions` | Paginated history. Params: `fileKey`, `pageSize (1-50, def 30)`, `before?` |
+| `extract-colors` | `{ count, output: string, format }`. Params: `fileKey`, `nodeId?`, `format? (css\|tailwind\|json)` |
+| `extract-typography` | `{ count, output: string, format }`. Params: `fileKey`, `format?` |
 
 ## Usage examples
 
 ### Inspect a file
 ```
-Use figma_get-file with fileKey "ABC123xyz" and depth 3
+Use get-file with fileKey "ABC123xyz" and depth 3
 ```
 
 ### Extract colors for Tailwind
 ```
-Use figma_extract-colors with fileKey "ABC123xyz" and format "tailwind"
+Use extract-colors with fileKey "ABC123xyz" and format "tailwind"
 ```
 
 ### Export a frame as SVG
 ```
-Use figma_export-images with fileKey "ABC123xyz", nodeIds ["1:234"], format "svg"
+Use export-images with fileKey "ABC123xyz", nodeIds ["1:234"], format "svg"
 ```
 
 ### Reply to an existing comment
 ```
-Use figma_create-comment with fileKey "ABC123xyz", message "Looks good!", parentCommentId "comment-uuid"
+Use create-comment with fileKey "ABC123xyz", message "Looks good!", parentCommentId "comment-uuid"
 ```
 
 ### Audit version history
 ```
-Use figma_list-file-versions with fileKey "ABC123xyz", pageSize 20
+Use list-file-versions with fileKey "ABC123xyz", pageSize 20
 ```
 
 ## Finding file keys and node IDs
@@ -139,7 +136,7 @@ Use figma_list-file-versions with fileKey "ABC123xyz", pageSize 20
 
 ## Limitations
 
-- **Project / team browsing not supported.** The endpoints `GET /v1/teams/:team_id/projects` and `GET /v1/projects/:project_id/files` require Figma "private OAuth apps" — Teros uses a public OAuth app, so the MCA works file-by-file via `fileKey`. Removed in commit `30946e72`.
+- **Project / team browsing not supported.** The endpoints `GET /v1/teams/:team_id/projects` and `GET /v1/projects/:project_id/files` require Figma "private OAuth apps" — Teros uses a public OAuth app, so the MCA works file-by-file via `fileKey`.
 - **Export URLs expire in ~30 minutes.** Pre-signed S3 links from `/v1/images`. Save assets locally if you need them long-term.
 - **`get-file` document tree is curated.** The `simplifyNode` helper drops gradients, shadows, blendMode, layoutAlign, etc. to keep payloads ≤5% of raw size. Use `includeRaw: true` to opt out.
 

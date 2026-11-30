@@ -6,6 +6,7 @@
 
 import { generateAppId } from '@teros/core';
 import type { WebSocket } from 'ws';
+import { installSetupGap } from '../../services/setup/setup-service';
 import type { AppCommandsDeps } from './types';
 
 export function createAppCommands(deps: AppCommandsDeps) {
@@ -80,6 +81,12 @@ export function createAppCommands(deps: AppCommandsDeps) {
 
         if (mca.availability?.enabled === false) {
           sendError(ws, 'MCA_DISABLED', `MCA ${mcaId} is not available`);
+          return;
+        }
+
+        const setupGap = installSetupGap(mca);
+        if (setupGap) {
+          sendError(ws, setupGap.error, setupGap.message);
           return;
         }
 

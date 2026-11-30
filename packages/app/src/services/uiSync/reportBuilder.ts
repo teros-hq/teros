@@ -159,7 +159,7 @@ function safeTitle(def: { getTitle: (props: Record<string, unknown>) => string }
  * truth. `{type, displayName, isLauncher, audience}` per registered type.
  */
 export function buildWindowTypes(): UiWindowType[] {
-  return windowRegistry.getAll().map((def) => ({
+  return windowRegistry.getAll().filter((def) => windowRegistry.isInEdition(def)).map((def) => ({
     type: def.type,
     displayName: clampStr(def.displayName, MAX_LABEL_LEN) ?? def.type,
     ...(def.isLauncher ? { isLauncher: true } : {}),

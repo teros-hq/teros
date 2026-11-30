@@ -30,17 +30,12 @@
     },
     "list-executions": {
       "name": "list-executions",
-      "description": "자동화의 실행 이력(최신순): 무엇이 실행했는지(일정 / 1회 / 웹훅 / 이벤트), 성공 여부, 생성된 작업 또는 플로우 실행, 오류. skipped:true 행은 실행되지 않은 것입니다(가드가 거부). 오류가 \"quota-automate_daily_limit\"로 시작하면 해당 UTC 날짜에 플랜의 일일 Automate 실행 한도를 모두 사용한 것입니다(get-quota 참고: 한도, 00:00 UTC 초기화, 해결책 — 일정 간격 늘리기, 과도한 자동화 비활성화, 플랜 업그레이드). \"billing-\"로 시작하면 에이전트 시간 또는 결제 문제로 차단된 것입니다.",
+      "description": "자동화의 실행 이력(최신순): 무엇이 실행했는지(일정 / 1회 / 웹훅 / 이벤트), 성공 여부, 생성된 작업 또는 플로우 실행, 오류. skipped:true 행은 실행되지 않은 것입니다(가드가 거부).",
       "params": {
         "automationId": "자동화 id (starter_…).",
         "limit": "페이지 크기(1-200, 기본 50).",
         "cursor": "이전 페이지의 nextCursor."
       }
-    },
-    "get-quota": {
-      "name": "get-quota",
-      "description": "사용자의 일일 Automate 예산: 플랜이 허용하는 하루(UTC) 실행 횟수(모든 자동화와 트리거 종류 합산: 일정, 리마인더, 웹훅, 이벤트), 오늘 실행된 횟수, 남은 횟수, 초기화 시각(00:00 UTC), 가장 많이 실행된 자동화. 빈번한 일정을 만들기 전과 자동화가 \"실행되지 않았을\" 때 사용하세요. used >= limit이면 초기화 전까지 실행이 건너뛰어집니다. 해결책: 일정 간격 늘리기, 과도한 자동화 비활성화, 플랜 업그레이드(프로필 → 플랜). limit 0은 무제한입니다.",
-      "params": {}
     },
     "list-webhook-calls": {
       "name": "list-webhook-calls",

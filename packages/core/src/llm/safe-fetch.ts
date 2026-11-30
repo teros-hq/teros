@@ -17,6 +17,26 @@
 /** Cap de redirects a seguir en una descarga (cada hop se revalida). */
 export const MAX_DOWNLOAD_REDIRECTS = 5;
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+export function ownServerFetchUrl(url: string): string {
+  const port = process.env.PORT
+  if (!port) return url
+  try {
+    const target = new URL(url)
+    for (const base of [process.env.STATIC_BASE_URL, process.env.SERVER_BASE_URL]) {
+      if (!base) continue
+      const own = new URL(base)
+      if (own.origin !== target.origin || !LOOPBACK_HOSTS.has(own.hostname)) continue
+      if (own.port === port) return url
+      return `http://127.0.0.1:${port}${target.pathname}${target.search}`
+    }
+  } catch {
+    return url
+  }
+  return url
+}
+
 /** Lanzada cuando un hop apunta a un destino no permitido o el redirect es inválido. */
 export class SsrfRedirectError extends Error {
   constructor(
@@ -47,7 +67,7 @@ export async function fetchFollowingRedirectsSafely(
   let hop = 0
 
   while (true) {
-    const response = await fetch(currentUrl, {
+    const response = await fetch(ownServerFetchUrl(currentUrl), {
       redirect: "manual",
       signal: opts.signal,
     })

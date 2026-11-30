@@ -56,7 +56,7 @@ export const TreeNodeSchema: z.ZodType<TreeNode> = z.lazy(() =>
     /** Nested children. Absent = leaf node. */
     children: z.array(TreeNodeSchema).optional(),
     /** Arbitrary metadata the host can use for context menus or actions */
-    meta: z.record(z.unknown()).optional(),
+    meta: z.record(z.string(), z.unknown()).optional(),
   }),
 );
 export type TreeNode = {
@@ -242,7 +242,7 @@ export type UiResourceData = z.infer<typeof UiResourceDataSchema>;
  */
 export const ResourceParametersSchema = z.object({
   type: z.literal('object'),
-  properties: z.record(z.unknown()),
+  properties: z.record(z.string(), z.unknown()),
   required: z.array(z.string()).optional(),
 });
 
@@ -311,7 +311,7 @@ export const GetUiResourceRequestSchema = z.object({
   /** Resource name (from the definition) */
   name: z.string(),
   /** Parameters for the handler */
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const GetUiResourceResponseSchema = z.object({
@@ -333,7 +333,7 @@ export const SubmitUiResourceRequestSchema = z.object({
   /** Resource name (the form that was submitted) */
   name: z.string(),
   /** The user's submitted values */
-  values: z.record(z.unknown()),
+  values: z.record(z.string(), z.unknown()),
 });
 
 export const SubmitUiResourceResponseSchema = z.object({

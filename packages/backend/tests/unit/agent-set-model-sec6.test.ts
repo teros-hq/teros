@@ -17,6 +17,7 @@
  */
 
 import { describe, expect, it, mock } from "bun:test"
+import { perPersonProviders } from "./_per-person-providers"
 import type { WsHandlerContext } from "@teros/shared"
 import { createSetModelHandler } from "../../src/handlers/domains/agent/set-model"
 
@@ -63,7 +64,9 @@ function makeDb() {
           ? agents
           : name === "user_providers"
             ? userProviders
-            : { findOne: mock(async () => null) },
+            : name === "models"
+              ? { findOne: mock(async (f: any) => (f.modelId === "claude-x" ? { modelId: "claude-x", status: "active" } : null)) }
+              : { findOne: mock(async () => null) },
       ),
     } as any,
     agents,
@@ -71,6 +74,7 @@ function makeDb() {
 }
 
 describe("agent.set-model ownership gate (SEC-6/M7)", () => {
+  perPersonProviders()
   it("lets the owner pin their own provider and model", async () => {
     const { db, agents } = makeDb()
     const handler = createSetModelHandler(db)

@@ -44,6 +44,8 @@ export interface AgentUpdatedInput {
   /** System-capability toggles (v1.4.4) — echoed so the UI stays in sync. */
   disabledSystemApps?: string[]
   enabledSystemApps?: string[]
+  /** CCR-REQ-1 — 'claude-code' when tasks are worked by a Claude Code session. */
+  runner?: 'claude-code'
 }
 
 /**
@@ -71,6 +73,9 @@ export function buildAgentUpdatedPayload(agent: AgentUpdatedInput, coreAvatarUrl
     appearance: agent.appearance,
     disabledSystemApps: agent.disabledSystemApps,
     enabledSystemApps: agent.enabledSystemApps,
+    // Nullable on purpose: `undefined` lets the UI tell "not echoed" apart
+    // from "explicitly cleared" when a runner is removed.
+    runner: agent.runner ?? null,
   }
 }
 

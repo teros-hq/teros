@@ -8,6 +8,114 @@ All notable changes to Teros are documented in this file.
 
 ---
 
+## v1.5.0 - Edición community, un único árbol de tareas con proyectos y Node 26
+
+> Ventana 2026-11-26 → 2026-11-30. Tag `v1.5.0`. Publicada en el repositorio público antes de desplegarse en producción.
+
+### Edición community
+
+- [x] **Edición community tras un switch de edición (#625, EDN)**: `TEROS_EDITION` decide entre cloud y community (el valor en el código es hoy `self-hosted`); en el árbol privado un valor sin definir significa cloud, y el árbol público exportado arranca como community. En cloud cada camino de código hace lo que hace hoy, salvo la lista corta de cambios documentada en el PR.
+- [x] **Instalación propia**: proyecto de Compose `teros`, bloque de puertos 10001/10002/10010–10013, `docker/start.sh` y `docker/smoke-test.sh`. Los dos puertos de host son ajustes (`TEROS_BACKEND_PORT`, `TEROS_APP_PORT`) y un puerto ocupado ya no para el arranque. El instalador vive en `teros-hq/installer`.
+- [x] **Ventana de Setup para el admin**: modelo, memoria (Ollama o cualquier endpoint de embeddings compatible con OpenAI), notas de voz (con Whisper en la propia máquina), runtime de apps y email (con envío de prueba real). Los valores se guardan cifrados.
+- [x] **Las apps se configuran en Agent Apps**: cada app dice qué necesita y se arregla en su fila, con los pasos y el enlace a la consola del proveedor; el sign-in con Google / GitHub / Microsoft está en su pestaña Login. Una app sin configurar se muestra deshabilitada, no se instala por ningún camino y los miembros no la ven en el catálogo; la entrada lleva un punto mientras haya apps pendientes sin ver.
+- [x] **Los proveedores son de la instancia**: los gestionan los admins y todo el mundo conversa sobre ellos, también si se degrada o borra al admin que los conectó. Proveedores Custom (compatibles con OpenAI) y Ollama local con descubrimiento de modelos y ajustes por modelo (temperatura, ventana de contexto, límite de salida).
+- [x] **Usuarios creados por un admin**; el único admin no puede borrarse a sí mismo. Sin pantallas de Feature Flags ni Agent Cores: cada flag resuelve a su valor por defecto del registro.
+- [x] **Textos en inglés** para todo lo que ve una persona en la edición community, y para quien usa cloud con el navegador en inglés.
+- [x] **Telemetría de la edición community (TELEM)**: una instalación community envía un informe diario sin contenido a `telemetry.teros.ai`, activado por defecto, con opt-out (`TEROS_TELEMETRY`, `DO_NOT_TRACK` o el switch de Setup). El servicio que lo recibe queda fuera del árbol público.
+
+### Tareas
+
+- [x] **Boards y tasks se unifican en un único árbol (UTT)**: una migración lleva cada proyecto y cada tarea de board al árbol de tareas; se retiran el almacenamiento de Boards, sus dos apps y su autoplay. Las ventanas Board, Project y Projects se mantienen como vistas del árbol.
+- [x] **"Proyecto" como tipo de nodo en la lista de tareas (UTT)**, con nombre, descripción y contexto que llega al agente.
+- [x] **Vista kanban por estados y etiquetas en el árbol (UTT)**; la prioridad no se conserva.
+- [x] **Las tareas terminadas se archivan solas a los 15 días (UTT)**, en todos los workspaces.
+- [x] **Automate trabaja sobre nodos del árbol (UTTX)**: crear tarea, esperar y leer tareas en los flujos, dependencias entre tareas y los eventos del árbol en el editor de flujos.
+- [x] **Ventana de Tareas nueva (TASKW)**: vistas Para ti, Hoy, Proyectos, Árbol, Tablero y Resumen; una tarea se abre en un panel a la derecha con su proyecto arriba. Vista Mission de un proyecto con su actividad y progreso diario (UTTV).
+- [x] **Autoplay y revisiones (APO)**: no hay arranque manual (una tarea movida a mano a working espera en la cola de autoplay del agente); el revisor trabaja en su propia conversación de revisión, ligada a la tarea; una revisión se puede bloquear y desbloquear. **Se eliminan `delegate-task` y las conversaciones hijas**: `create-conversation` crea una conversación normal en el workspace.
+- [x] **Los runners pueden coger tareas sin día planificado (TODOAP-REQ-33)**, ajustable en el panel de Autoplay.
+- [x] **Las tareas archivadas quedan fuera del autoplay**, una tarea en working sin actividad vuelve atrás a los 5 minutos y no se puede archivar una tarea en working. El punto de una tarea en revisión se anima mientras el revisor trabaja en ella.
+
+### Interfaz
+
+- [x] **Navbar v2 (NAV)**: los widgets de Agentes, Proyectos y Conversaciones replican las secciones vivas de la navbar v1, integrados bajo su cabecera.
+- [x] **Botón "Talk to sales"** en la pantalla de lista de espera.
+
+### Estabilidad
+
+- [x] **Aislamiento de errores de render (RISO)**: cada tarjeta de herramienta y cada mensaje se dibujan dentro de su propio límite. Hoy un throw en un renderer sustituye la conversación entera por el error de la ventana.
+- [x] **Una app instalada usa siempre las credenciales del miembro que la instaló.**
+- [x] **Anthropic: `temperature` solo a los modelos que la aceptan (ASAMP)**: Opus 4.7 en adelante, Sonnet 5 en adelante, Haiku 5.5, Fable y Mythos devolvían 400 en cada turno con una clave propia de Anthropic porque los adaptadores mandaban siempre `temperature` (issue pública #5).
+
+### Infraestructura
+
+- [x] **Node 26 (NODERT)**: `.nvmrc` declara la versión; backend, app, runtime de MCAs e imágenes de apps salen de Node 20 (#495, #496, #497, #499, #481); CI lee la versión de `.nvmrc`; `scripts/check-node-version.mjs` detecta cualquier sitio que se quede atrás y el deploy se niega en un servidor con otra versión mayor. Las imágenes instalan Yarn, que la imagen oficial de Node 26 ya no trae. `engines` exige Node 26: `yarn install` en la raíz falla con otra versión. Pendiente: instalar Node 26 en pre, producción y el servidor de ejecución antes del primer deploy (RAW ya lo tiene).
+- [x] **Dependabot, lo aplicable**: Sentry React Native 8, marked 18, safe-area-context 5.10.1, jszip 3.10.2, Bun 1.4.5 en la imagen de tests, Playwright 1.65.1, waha, digests de nginx y qdrant y las GitHub Actions (checkout, setup-node, upload-artifact v7, osv-scanner).
+
+---
+
+## v1.4.9 - Apps de Atlassian, la generación nueva de modelos, un terminal por workspace y visión sin adivinar
+
+> Ventana 2026-11-13 → 2026-11-26. Tag `v1.4.9`.
+
+### Apps
+
+- [x] **Jira, Confluence y Bitbucket (familia `mca.atlassian.*`)**: tres apps nuevas con su propia sección en el catálogo. Jira trae 86 herramientas (issues, JQL, proyectos, tableros y sprints de Jira Software, comentarios, adjuntos, permisos), Confluence 48 (espacios, páginas y blogposts con subida de versión automática, comentarios, etiquetas, adjuntos, búsqueda CQL) y Bitbucket 30 que reflejan la app de GitHub (repos, PRs, ramas, commits, Pipelines, ficheros, búsqueda de código). Jira y Confluence comparten la capa de Atlassian (OAuth2 3LO, selección de sitio por `cloudId`, errores estructurados); Bitbucket lleva su propio consumidor OAuth. Nuevos proveedores OAuth `atlassian` y `bitbucket`; se pide `read:me` para guardar el email de la cuenta.
+- [x] **Splitwise**: app nueva sobre la API v3.0, 27 herramientas, autenticación por API key (`SPLITWISE_API_KEY`).
+- [x] **Penpot**: cliente del servidor MCP oficial de Penpot.
+- [x] **Iconos de apps con contrato**: se rellenan los ficheros de icono que faltaban, el color de marca sale del `icon.svg` tematizado, los `icon.png` de Jira, Sancho, Terminal y UI pasan a 512×512 y la granja de symlinks de estáticos queda sincronizada. El contrato está escrito en `static-assets.md`.
+- [x] **Fuera `mca.minio`**, que no se usaba.
+
+### Modelos
+
+- [x] **Generación nueva en el catálogo**: Fable 5.x, Opus 5.x, Sonnet 5.5 y Haiku 5.5 de Anthropic, y la generación GPT-6 de OpenAI, con `openai.ts` reconciliado contra la lista real de modelos.
+- [x] **Los modelos saben quién los sustituye**: la definición de modelo gana `replacedBy`, `deprecatedAt` y `retiresAt`. Se deprecan `claude-sonnet-4-5`, y `o3` y `gpt-5-mini` antes de su retirada del 2026-12-11.
+- [x] **Migración `20261114_001_remap_deprecated_models`**: los agentes que apuntan a un modelo de Anthropic deprecado pasan al que indica `replacedBy`. Corre al arrancar.
+- [x] **Parámetros correctos por capacidad del modelo**: 12 de los 14 modelos activos de OpenAI fallaban en cada mensaje (400 por `max_tokens` o por `temperature`) porque el adaptador decidía por el prefijo del nombre. Ahora hay una tabla explícita de capacidades por modelo, medida contra la API real: `max_completion_tokens` siempre, `temperature` solo donde se acepta y una política de reasoning con herramientas de tres estados.
+- [x] **Un `modelId` que no está en el catálogo se rechaza al escribir** en agentes y cores, en vez de guardarse y reventar más tarde dentro de una conversación.
+- [x] **Extended thinking de Anthropic de verdad**: presupuesto opt-in, apagado por defecto.
+- [x] **`sync-provider-models`**: compara las APIs reales de los proveedores con nuestro catálogo.
+- [x] **Teros Provider 1.1.0 y 1.2.0 (TPROV)**: los modelos de Helmcode con la clave propia del usuario declaran la visión del catálogo upstream, así que `glm5.3` y `deepseek-v4-flash` ven imágenes (TPROV-REQ-13), y `glm5.3-flash` queda disponible con clave propia (TPROV-REQ-14).
+
+### Visión
+
+- [x] **La capacidad de visión sale del catálogo, sin capas de reserva**: la detección por patrones no reconocía ningún modelo actual de Claude, así que los agentes diseñaban a ciegas. El catálogo de visión se carga de forma atómica y falla pronto si no puede.
+- [x] **Una imagen que el modelo no puede ver se descarta avisando**: un único punto de decisión (`prepareImages`) para los siete adaptadores; el usuario recibe un aviso fuera de banda en el hilo, en lenguaje llano, y queda un log por ocurrencia. No se inyecta nada en el prompt.
+
+### Terminal y runner
+
+- [x] **Una máquina de terminal por workspace (TOM)**: todas las sesiones de un workspace, de personas y de agentes, corren en su única máquina con un único home. Desaparece la distinción Personal / Compartido. Los agentes saben que tienen un shell root en una Debian del workspace. Los proveedores llegan a las sesiones de agente como variables de entorno estándar y las claves se redactan de cualquier resultado.
+- [x] **La herramienta Bash corre en su propio contenedor (TOM-REQ-30)** y comparte `/workspace` y `/app-data` con el terminal; un paquete de sistema instalado en uno se instala en el otro al primer uso. Cambia la imagen `mca-runtime-bash`.
+- [x] **El runner de Claude Code se activa desde la UI y desde una herramienta (CCR)**: el flag es un campo de `agent.update`, con control en el editor de agentes y parámetro en `update-agent`. Antes hacía falta un script en el servidor.
+- [x] **Estabilidad del runner (CCR-REQ-2, 6, 8, 9)**: solo se reutilizan sesiones vivas, una tarea se arranca una vez, las sesiones se cierran al terminar y el botón To Do no se bloquea nunca; se reescribe un arranque que no se tomó y desaparece el bucle caliente de `terminal.wait` (#616, #619).
+- [x] **Needs-you pregunta a la persona solo lo que la persona tiene que contestar (TOM-REQ-31)** (#617).
+
+### Tareas e interfaz
+
+- [x] **Candado de dependencias en vez del semáforo de tres colores**, visible solo cuando la tarea está bloqueada.
+- [x] **Nuevo juego de retratos por defecto**: diecinueve avatares a 1024 px. Los agentes que ya tenían uno conservan su valor; los nombres antiguos sirven el arte nuevo.
+- [x] **La tira de pestañas se desplaza libremente, sin anclaje**; el `+` fijo y la pestaña activa siguen a la vista (TW-REQ-25) (#620).
+
+### Correcciones
+
+- [x] **Fin del bucle de reintentos de `channel.get` que saturaba el backend**: un cliente en un workspace compartido pedía canales personales de otros miembros, recibía el rechazo correcto y volvía a pedirlos sin espera. Un solo cliente sostenía unas 80 peticiones por segundo y mantuvo el backend de producción al 100 % de CPU durante días. Ahora hace una única petición, y el log de errores lleva el identificador pedido.
+- [x] **Las imágenes de runtime vuelven a construirse con zod 4**: `packages/shared` pasó a zod 4 mientras `openai` 4 declara zod 3 como peer opcional, y el `npm install` y el `npm prune` de las imágenes fallaban con ERESOLVE (el primer deploy de v1.4.9 dejó el execution host con las imágenes anteriores). Los cuatro Dockerfiles de `docker/mca-runtime*` instalan y podan `shared` con `--legacy-peer-deps`.
+- [x] **El filtro de etiquetas del board se normaliza** antes de `$in` / `$all` en `listTasks` y `getTasksByAgent`.
+
+### Infraestructura
+
+- [x] **Kubernetes: el namespace es obligatorio y pasa a ser `teros` (#624)**: con `CONTAINER_PROVIDER=kubernetes`, `KUBERNETES_NAMESPACE` ya no cae en `dev` por defecto; sin un nombre válido el backend no arranca. `IMAGE_PULL_SECRET` deja de valer `artifact-registry` por defecto: sin él, los nodos tiran de la imagen con su propia identidad. Con `TEROS_ENVIRONMENT`, el nombre de la cuenta de servicio de GCS FUSE incluye el entorno, para que clusters del mismo proyecto no compartan identidad. Reparto de pods entre nodos opcional (`TEROS_MCA_SOFT_SPREAD`, `TEROS_MEMORY_SOFT_SPREAD`, `TEROS_MEMORY_STRICT_SPREAD`) y CPU sin tope para la app de memoria (`TEROS_MEMORY_CPU_UNCAPPED`). No afecta a los despliegues con el proveedor `remote`.
+
+### Interno
+
+- [x] **Banco de escenarios (BENCH)**: paquete `packages/bench` con batería de ejemplo y batería Teros de ocho casos, exportación de solo lectura desde producción, anonimizador (términos privados, nombres, emails, IPs públicas, teléfonos, referencias opacas), evaluación en dos capas a través de OpenRouter con retención cero, informe HTML autocontenido y visor local de conversaciones.
+- [x] **Mart de analítica (MART)**: exportación de MongoDB a PostgreSQL para BI y sus ficheros de despliegue (compose de Postgres, runner y temporizador de 15 minutos).
+- [x] **Lint de la capa de datos**: prohibido `.collection(` en crudo fuera de la capa de datos; el contador baja por primera vez.
+- [x] **Dependabot**: zod 4, pdfjs-dist 6.2.108 y resoluciones transitivas.
+- [x] **Specs aprobadas**: CCR, BRW, DBAB, MCS, BRN, TW, FLOAT, SPACE, DBAC y DOPS 1.0.0.
+- [x] **Publicación**: `sync.sh` lleva los modos de fichero al clon público; las notas públicas se escriben en inglés en `docs/releases/public`.
+
+---
+
 ## v1.4.8 - Objetos de plataforma, sign-in que solo muestra lo configurado y recuperación de contraseña para cuentas OAuth
 
 > Ventana 2026-11-12 → 2026-11-13. Tag `v1.4.8`.
@@ -390,13 +498,19 @@ All notable changes to Teros are documented in this file.
 **Follow-ups** (triaged, none blocking)
  - [ ] HIGH: `packages/e2e` defaults to the production MongoDB instance (`localhost:27017`) — `docs/standards/TESTING-STRATEGY.md:101` says it must never be touched. Pre-existing; only the separate `teros_test` DB name protects real data
  - [ ] Re-add acceptance coverage for tool approval once the UI Cucumber lane can run against a disposable database
- - [ ] No `ErrorBoundary` exists anywhere in the chat or MCA render trees, so any throw in any of 42 renderers blanks the app. Worth its own ticket — this feature surfaced it twice
  - [ ] No integration test binds the client's `app.get-tool-details` action string to the registered handler; deleting the registration would still pass every suite but one
  - [ ] Record in the spec that nested parameters cannot be flagged undeclared (`ToolInputSchema` covers only top-level properties)
  - [ ] Promote the `app.get-tool-details` response shape into `@teros/shared` and validate the handler's return against it — per ARCHITECTURE.md the WS contract lives there, and `types/tool-details.ts` is an app-side stand-in
  - [ ] `useChatPermissions.onGrantAlways` swallows an `updateToolPermission` failure into `console.error`, so a rejected "always" rule looks identical to a saved one (pre-existing; violates engineering principle 2)
 
 ## Future
+
+**Fuera de v1.5.0**
+ - [ ] La API de agentes externos (EXTAPI) trabaja sobre nodos del árbol de tareas: no tiene código todavía.
+ - [ ] Antes de desplegar en cloud: comprobar qué vale `TEROS_EDITION` en producción.
+ - [ ] Email por SMTP en la edición community, junto a Resend (hoy solo Resend).
+ - [ ] Trazabilidad de v1.5.0: 285 violaciones nuevas de `spec-check` (código nuevo sin spec que lo cubra y superficie pública sin `@spec`) que se publican como deuda por decisión de Pablo (2026-11-29). Asignar a sus specs y anotar, y después `--update-baseline`.
+ - [ ] Dependabot, lo que no entra tal cual: i18next 27 (34 errores de tipos), Tamagui 3 (hay que subir `tamagui` entero, no solo la config), expo-keep-awake y expo-status-bar 58 y react-native-screens 4.30 (piden un Expo / React Native más nuevo que el del repo), Biome 2.6 (pide migrar la configuración) y Mongo 9 (necesita un procedimiento de actualización del volumen).
 
 **UI**
  - [ ] @mention system — full mention resolution and agent-to-agent addressing in conversations

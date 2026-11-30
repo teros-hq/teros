@@ -210,7 +210,7 @@ function RowEndButton({
           {end.armedLabel}
         </T>
       ) : (
-        <Ph name="x" size={13} color={c.text3} />
+        <Ph name="trash" size={13} color={c.text3} />
       )}
     </Pressable>
   )

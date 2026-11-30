@@ -14,6 +14,7 @@
 import { MongoClient } from "mongodb"
 import { dirname, join } from "path"
 import { fileURLToPath } from "url"
+import { isCloudEdition } from "@teros/shared"
 import { MODEL_DEFINITIONS } from "../models/definitions"
 import { secrets } from "../secrets/secrets-manager"
 
@@ -21,6 +22,99 @@ const __filename_local = fileURLToPath(import.meta.url)
 const __dirname_local = dirname(__filename_local)
 
 import type { Model } from "../types/database"
+
+// ============================================================================
+// DIFF LOGIC
+// ============================================================================
+
+/**
+ * Catalog fields that describe a model's LIFE AFTER retirement.
+ *
+ * They are split out from the rest of the diff for one reason: they are the
+ * fields whose absence is indistinguishable from their default. `undefined`
+ * means "this model still has a future", and that is an assertion we have to
+ * write down, not one we can infer from silence.
+ */
+const DEPRECATION_FIELDS = ["replacedBy", "deprecatedAt", "retiresAt"] as const
+
+/**
+ * Does the stored document need rewriting to match the catalog?
+ *
+ * Every field that reaches Mongo has to be listed here. Anything missing is a
+ * field whose catalog edit never lands — and, worse, one that lands *by
+ * accident* whenever some OTHER field of the same row happens to differ, because
+ * the update writes the whole document. That is exactly how `replacedBy` behaved
+ * before this check existed: measured on RAW 2026-11-15, the catalog declared 11
+ * `replacedBy` edges and Mongo held 4, the survivors being the rows that some
+ * unrelated edit had already forced to rewrite.
+ *
+ * Exported so the behaviour can be pinned by a test. The bug above was silent
+ * for as long as it was, precisely because nothing could assert on it without a
+ * live database.
+ */
+export function needsModelUpdate(existing: Model, model: Model): boolean {
+  return (
+    existing.name !== model.name ||
+    existing.description !== model.description ||
+    existing.provider !== model.provider ||
+    existing.modelString !== model.modelString ||
+    JSON.stringify(existing.capabilities) !== JSON.stringify(model.capabilities) ||
+    JSON.stringify(existing.context) !== JSON.stringify(model.context) ||
+    JSON.stringify(existing.defaults) !== JSON.stringify(model.defaults) ||
+    JSON.stringify(existing.reservations) !== JSON.stringify(model.reservations) ||
+    JSON.stringify(existing.compaction) !== JSON.stringify(model.compaction) ||
+    JSON.stringify(existing.providerConfig) !== JSON.stringify(model.providerConfig) ||
+    JSON.stringify(existing.cost) !== JSON.stringify(model.cost) ||
+    existing.billingType !== model.billingType ||
+    existing.status !== model.status ||
+    // Kept as its own clause rather than folded into the chain above so a
+    // failure here is recognisable in review as "the deprecation lifecycle".
+    DEPRECATION_FIELDS.some((field) => existing[field] !== model[field])
+  )
+}
+
+/**
+ * Fields still stored in Mongo but since deleted from the catalog.
+ *
+ * `$set` cannot express their removal: writing the whole document leaves the
+ * old value in place, so an edge that is withdrawn in the catalog would keep
+ * pointing at a model forever. They need an explicit `$unset`.
+ *
+ * The real case: if `claude-opus-4-6` ever stops declaring `replacedBy`, the
+ * migration would keep remapping its pins on the strength of a value nobody
+ * maintains any more.
+ *
+ * SCOPE — this is deliberately NOT a general `fieldsToUnset`. It solves one
+ * problem: the deprecation lifecycle fields. The asymmetry is real and worth
+ * knowing before someone assumes otherwise: `billingType` and `cost` are also
+ * richer in Mongo than in the catalog, so if either is ever withdrawn from the
+ * catalog it will likewise linger here forever. They are not included because
+ * (a) they are not lifecycle data and (b) adding them would change the shape of
+ * a fix that is already verified. When a fourth field needs withdrawal, the
+ * move is to add it to `DEPRECATION_FIELDS` — or promote this into a general
+ * helper — and bring its own test. Discovering that requirement by accident in
+ * six months is the failure mode this note exists to prevent.
+ */
+export function deprecationFieldsToUnset(existing: Model, model: Model): string[] {
+  return DEPRECATION_FIELDS.filter(
+    (field) => existing[field] !== undefined && model[field] === undefined,
+  )
+}
+
+export function catalogFeedsProvider(providerType: string, cloud: boolean = isCloudEdition()): boolean {
+  return cloud || providerType !== "ollama"
+}
+
+export function catalogOrphanModelIds(
+  providerType: string,
+  models: { modelId: string }[],
+  catalog: { modelId: string; provider: string }[],
+  cloud: boolean = isCloudEdition(),
+): string[] {
+  if (!catalogFeedsProvider(providerType, cloud) || (!cloud && !catalog.some((m) => m.provider === providerType))) return []
+  const known = new Set(catalog.map((m) => m.modelId))
+  return models.filter((m) => !known.has(m.modelId)).map((m) => m.modelId)
+}
 
 // ============================================================================
 // SYNC LOGIC
@@ -88,20 +182,7 @@ async function syncModels(dryRun: boolean = false) {
         toInsert.push(model)
       } else {
         // Check if update needed
-        const needsUpdate =
-          existingModel.name !== model.name ||
-          existingModel.description !== model.description ||
-          existingModel.provider !== model.provider ||
-          existingModel.modelString !== model.modelString ||
-          JSON.stringify(existingModel.capabilities) !== JSON.stringify(model.capabilities) ||
-          JSON.stringify(existingModel.context) !== JSON.stringify(model.context) ||
-          JSON.stringify(existingModel.defaults) !== JSON.stringify(model.defaults) ||
-          JSON.stringify(existingModel.reservations) !== JSON.stringify(model.reservations) ||
-          JSON.stringify(existingModel.compaction) !== JSON.stringify(model.compaction) ||
-          JSON.stringify(existingModel.providerConfig) !== JSON.stringify(model.providerConfig) ||
-          JSON.stringify(existingModel.cost) !== JSON.stringify(model.cost) ||
-          existingModel.billingType !== model.billingType ||
-          existingModel.status !== model.status
+        const needsUpdate = needsModelUpdate(existingModel, model)
 
         if (needsUpdate) {
           model.createdAt = existingModel.createdAt
@@ -155,7 +236,27 @@ async function syncModels(dryRun: boolean = false) {
 
       // Update existing models
       for (const model of toUpdate) {
-        await modelsCollection.updateOne({ modelId: model.modelId }, { $set: model })
+        // A `$set` writes the whole document, which cannot remove a field: a
+        // `replacedBy` deleted from the catalog would keep its old value in
+        // Mongo forever, and the migration would go on remapping pins against a
+        // value nobody maintains. `$unset` is the only way to express removal.
+        const stored = existingMap.get(model.modelId)
+        const toUnset = stored ? deprecationFieldsToUnset(stored, model) : []
+
+        if (toUnset.length > 0) {
+          // `""` is the driver's own idiom for "unset this path" (the UnsetSetting
+          // union is `"" | true | 1`); a plain string does not typecheck.
+          const unset: Record<string, ""> = Object.fromEntries(
+            toUnset.map((field) => [field, "" as const]),
+          )
+          await modelsCollection.updateOne(
+            { modelId: model.modelId },
+            { $set: model, $unset: unset },
+          )
+          console.log(`    - ${model.modelId}: unset withdrawn field(s) ${toUnset.join(", ")}`)
+        } else {
+          await modelsCollection.updateOne({ modelId: model.modelId }, { $set: model })
+        }
       }
       if (toUpdate.length > 0) {
         console.log(`  Updated ${toUpdate.length} models`)
@@ -189,7 +290,7 @@ async function syncModels(dryRun: boolean = false) {
       let providersUpdated = 0
       for (const up of userProviders) {
         const activeModels = activeModelsByProvider.get(up.providerType)
-        if (!activeModels) continue
+        if (!activeModels || !catalogFeedsProvider(up.providerType)) continue
 
         const currentModelIds = new Set((up.models || []).map((m: any) => m.modelId))
         const modelsToAdd = activeModels.filter((m) => !currentModelIds.has(m.modelId))
@@ -237,14 +338,11 @@ async function syncModels(dryRun: boolean = false) {
       }
 
       // Clean up orphaned modelIds from user_providers (modelIds no longer in definitions)
-      const allDefinedModelIds = new Set(MODEL_DEFINITIONS.map((m) => m.modelId))
       const allUserProviders = await userProvidersCollection.find({}).toArray()
       let providersCleaned = 0
       for (const up of allUserProviders) {
-        const currentModels = up.models || []
-        const modelsToRemove = currentModels.filter((m: any) => !allDefinedModelIds.has(m.modelId))
-        if (modelsToRemove.length > 0) {
-          const removeIds = modelsToRemove.map((m: any) => m.modelId)
+        const removeIds = catalogOrphanModelIds(up.providerType, up.models || [], MODEL_DEFINITIONS)
+        if (removeIds.length > 0) {
           await userProvidersCollection.updateOne(
             { providerId: up.providerId },
             { $pull: { models: { modelId: { $in: removeIds } } } } as any

@@ -25,6 +25,7 @@ import { FONT_MONO, FONT_SANS } from "../mca/primitives/fonts"
 import type { AdaptiveColors } from "../mca/primitives/useColors"
 import { Ph } from "../ui/ds"
 import { useMentionColors } from "./useMentionColors"
+import i18n from "i18next"
 
 // ── Phosphor glyph per resource type ──────────────────────────────────────────
 
@@ -292,7 +293,7 @@ export function MentionDropdown({
       <div ref={containerRef} style={containerStyle}>
         <div style={quietStyle}>
           <Ph name="circle-notch" size={14} color={c.text3} />
-          <span>Cargando recursos…</span>
+          <span>{i18n.t("mention.loading")}</span>
         </div>
       </div>
     )
@@ -304,7 +305,7 @@ export function MentionDropdown({
       <div ref={containerRef} style={containerStyle}>
         <div style={quietStyle}>
           <Ph name="magnifying-glass" size={14} color={c.text3} />
-          <span>No se encontraron recursos</span>
+          <span>{i18n.t("mention.noResults")}</span>
         </div>
       </div>
     )

@@ -8,6 +8,7 @@
 import bcrypt from 'bcrypt'
 import { MongoClient, ObjectId } from 'mongodb'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { resetCloudSeed, seedCloudUsers } from './seed-cloud.mjs'
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017'
 const DB_NAME = process.env.MONGODB_DATABASE || 'teros'
@@ -45,7 +46,6 @@ const tasks = db.collection('tasks')
 const apps = db.collection('apps')
 const mcaCatalog = db.collection('mca_catalog')
 const workspaceMembers = db.collection('workspace_members')
-const billingSubscriptions = db.collection('billing_subscriptions')
 
 if (RESET) {
   console.log('🧹 RESET=1 → wiping playwright test artifacts')
@@ -55,7 +55,7 @@ if (RESET) {
   if (userIds.length) {
     const wsIds = (await workspaces.find({ ownerId: { $in: userIds } }).toArray()).map((w) => w.workspaceId)
     await workspaceMembers.deleteMany({ $or: [{ workspaceId: { $in: wsIds } }, { userId: { $in: userIds } }] })
-    await billingSubscriptions.deleteMany({ userId: { $in: userIds } })
+    await resetCloudSeed(db, userIds)
     await workspaces.deleteMany({ ownerId: { $in: userIds } })
     await agents.deleteMany({ ownerId: { $in: userIds } })
     await channels.deleteMany({ userId: { $in: userIds } })
@@ -205,37 +205,7 @@ for (const u of USERS) {
   results.push({ email, userId, password: u.password, privateWorkspaceId: workspaceId, agentId })
 }
 
-// Every real signup gets an active default subscription (user-service →
-// createDefaultSubscription); without one the billing gate (TER-621) refuses every Teros
-// model turn with NoActiveSubscriptionError. This seed writes users straight to Mongo and
-// the boot backfill migration ran before it, so mirror signup here (idempotent).
-for (const r of results) {
-  if (!r.userId) continue
-  if (await billingSubscriptions.findOne({ userId: r.userId, status: 'active' })) continue
-  const now = new Date()
-  const periodEnd = new Date(now)
-  periodEnd.setMonth(periodEnd.getMonth() + 1)
-  await billingSubscriptions.insertOne({
-    _id: randomUUID(),
-    userId: r.userId,
-    planId: 'plan_seed', // DEFAULT_PLAN_ID
-    customAgentHoursLimit: null,
-    customPrice: 0,
-    customPriceNote: null,
-    agentHoursUsed: 0,
-    overageHours: 0,
-    currentPeriodStart: now,
-    currentPeriodEnd: periodEnd,
-    status: 'active',
-    startDate: now,
-    endDate: null,
-    paymentMethod: 'manual',
-    billingNotes: 'playwright seed',
-    createdAt: now,
-    updatedAt: now,
-  })
-  console.log(`✓ active plan_seed subscription for ${r.email}`)
-}
+await seedCloudUsers(db, results)
 
 // Create a shared workspace owned by playwright1, with playwright2 as member.
 // Used by the cross-user test.

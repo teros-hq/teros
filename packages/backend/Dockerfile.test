@@ -5,7 +5,7 @@
 # Copies the full monorepo so yarn can resolve all workspace package.json files,
 # then runs TypeScript directly with bun (no build step — faster CI iteration).
 
-FROM oven/bun:1.3.4-alpine@sha256:1d653098bf847813e26adb2435f932b7cfa3c132a7e25dd5216dbb1f67dbd118
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 
 # bash: the terminal-crew unit tests (terminal-agent-auth, terminal-sleep)
 # spawnSync("bash") for real-shell behaviour (materializeClaudeDirScript,

@@ -112,7 +112,6 @@ const session = (terminalId: string, extra: Partial<TerminalSession> = {}): Term
   watchers: [],
   driver: { kind: "none", since: 0 },
   agentControl: true,
-  space: "personal",
   ...extra,
 })
 let clock = 0
@@ -300,18 +299,15 @@ describe("a terminal calls the person", () => {
     expect(status(a)).toBeUndefined()
   })
 
-  it("[FLOAT-AC-20] a colleague's personal session I only watch never toasts me", () => {
+  it("[TOM-AC-5] a session a colleague opened calls me like my own", () => {
     openTerminal("a")
     s().openWindow(OTHER, {}, { inNewTab: true })
     render(<TerminalAttention />)
-    const theirs = { createdBy: "u_other", watchable: true }
+    const theirs = { createdBy: "u_other" }
     feed([session("a", { ...theirs, agentState: state("working") })])
     feed([session("a", { ...theirs, agentState: state("blocked") })])
-    expect(toasts()).toEqual([])
-    feed([session("a", { ...theirs, agentState: state("working") })])
-    feed([session("a", { ...theirs, agentState: state("done") })])
-    expect(toasts()).toEqual([])
-    expect(status(windowOf("a"))).toBeUndefined()
+    expect(toasts()).toHaveLength(1)
+    expect(status(windowOf("a"))).toBe("needs-you")
   })
 
   it("[FLOAT-AC-1] where nothing can float (native), the toast only offers Open", () => {
@@ -331,17 +327,86 @@ describe("a terminal calls the person", () => {
     }
   })
 
-  it("[FLOAT-AC-17] an agent that wants to show a session toasts with Float first; nothing opens by itself", () => {
+  it("[TOM-AC-31] an agent that opens or shows a session toasts nothing (the chat shows it); nothing opens by itself", () => {
     s().openWindow(OTHER, {}, { inNewTab: true })
     render(<TerminalAttention />)
     const shown = session("z", { driver: { kind: "agent", id: "agent:ada", name: "Ada", since: 0 } })
     act(() => world.reveal?.("w1", shown))
-    expect(toasts()).toHaveLength(1)
-    expect(toasts()[0].title).toBe("Ada is working in Shell z")
-    expect(toasts()[0].action?.label).toBe("Float")
-    expect(toasts()[0].secondary?.label).toBe("Open")
+    expect(toasts()).toEqual([])
     expect(Object.values(s().windows).some((w) => w.props.terminalId === "z")).toBe(false)
-    act(() => toasts()[0].action?.onPress())
-    expect(s().floats[windowOf("z")]).toBeDefined()
+  })
+
+  it("[TOM-AC-31] a session an agent opened or typed in never toasts finished, also between the agent's waits", () => {
+    openTerminal("a")
+    openTerminal("b")
+    s().openWindow(OTHER, {}, { inNewTab: true })
+    render(<TerminalAttention />)
+    const opened = { openedBy: "agent" as const, driver: { kind: "none" as const, since: 0 } }
+    const typed = { lastInput: { kind: "agent" as const, id: "agent:ada", at: 1 } }
+    feed([session("a", { ...opened, agentState: state("working") }), session("b", { ...typed, agentState: state("working") })])
+    feed([session("a", { ...opened, agentState: state("done") }), session("b", { ...typed, agentState: state("done") })])
+    expect(toasts()).toEqual([])
+  })
+
+  const ADA = { kind: "agent" as const, id: "agent:ada", name: "Ada", since: 0 }
+
+  it("[TOM-AC-31] turns an agent drives call nobody when they end: the agent takes them", () => {
+    openTerminal("a")
+    s().openWindow(OTHER, {}, { inNewTab: true })
+    render(<TerminalAttention />)
+    for (let turn = 0; turn < 4; turn++) {
+      feed([session("a", { driver: ADA, agentState: state("working") })])
+      feed([session("a", { driver: ADA, agentState: state("done") })])
+    }
+    feed([session("a", { watchers: [{ id: ADA.id, kind: "agent", name: "Ada" }], agentState: state("working") })])
+    feed([session("a", { watchers: [{ id: ADA.id, kind: "agent", name: "Ada" }], agentState: state("done") })])
+    expect(toasts()).toEqual([])
+  })
+
+  it("[TOM-AC-31] a turn in the person's own session toasts once, however often it is delivered", () => {
+    openTerminal("a")
+    s().openWindow(OTHER, {}, { inNewTab: true })
+    render(<TerminalAttention />)
+    const done = state("done")
+    feed([session("a", { agentState: state("working") })])
+    feed([session("a", { agentState: done })])
+    feed([session("a", { agentState: done, viewers: 1 })])
+    feed([session("a", { agentState: state("working") })])
+    feed([session("a", { agentState: done })])
+    expect(toasts().map((t) => t.title)).toEqual(["Shell a finished"])
+  })
+
+  it("[TOM-AC-31] a block the driving agent is waiting on does not call the person; it does once the agent has left it", () => {
+    openTerminal("a")
+    s().openWindow(OTHER, {}, { inNewTab: true })
+    render(<TerminalAttention />)
+    const blocked = { state: "blocked" as const, at: new Date().toISOString() }
+    feed([session("a", { driver: ADA, agentState: { state: "working", at: new Date(Date.now() - 1000).toISOString() } })])
+    feed([session("a", { driver: ADA, agentState: blocked, watchers: [{ id: ADA.id, kind: "agent", name: "Ada" }] })])
+    expect(toasts()).toEqual([])
+    expect(status(windowOf("a"))).not.toBe("needs-you")
+    feed([session("a", { driver: ADA, agentState: blocked, agentSeenAt: Date.now() - 120_000 })])
+    expect(toasts().map((t) => t.title)).toEqual(["Shell a needs you"])
+    expect(status(windowOf("a"))).toBe("needs-you")
+  })
+
+  it("[TOM-AC-31] the call comes when the agent's minute runs out, with nothing new from the session", () => {
+    vi.useFakeTimers()
+    try {
+      openTerminal("a")
+      s().openWindow(OTHER, {}, { inNewTab: true })
+      render(<TerminalAttention />)
+      const blocked = { state: "blocked" as const, at: new Date().toISOString() }
+      feed([session("a", { driver: ADA, agentState: { state: "working", at: new Date(Date.now() - 1000).toISOString() } })])
+      feed([session("a", { driver: ADA, agentState: blocked, agentSeenAt: Date.now() })])
+      expect(toasts()).toEqual([])
+      act(() => {
+        vi.advanceTimersByTime(90_000)
+      })
+      expect(toasts().map((t) => t.title)).toEqual(["Shell a needs you"])
+      expect(status(windowOf("a"))).toBe("needs-you")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

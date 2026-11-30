@@ -83,6 +83,23 @@ describe("self-hosted auto-login", () => {
     expect(allowed({ host: "localhost:10001" }, "198.51.100.4")).toBe(false)
   })
 
+  it("[ALOGIN-AC-3] an app container on a network the backend shares is refused, the published port's gateway is not", () => {
+    const subnets = () => [
+      { address: "172.18.0.4", netmask: "255.255.0.0" },
+      { address: "172.21.0.3", netmask: "255.255.0.0" },
+    ]
+    const allowed = (peer: string) =>
+      isDevAutologinRequestAllowed(request({ host: "localhost:10001" }, peer), ENABLED, subnets)
+
+    expect(allowed("172.18.0.1")).toBe(true)
+    expect(allowed("::ffff:172.18.0.1")).toBe(true)
+    expect(allowed("192.168.65.1")).toBe(true)
+    expect(allowed("127.0.0.1")).toBe(true)
+    expect(allowed("172.21.0.2")).toBe(false)
+    expect(allowed("::ffff:172.21.0.2")).toBe(false)
+    expect(allowed("172.18.0.7")).toBe(false)
+  })
+
   it("[ALOGIN-AC-4] survives production mode, the dev switch does not, and no user is seeded", async () => {
     process.env.NODE_ENV = "production"
     expect(initDevAutologin(INSTALL)).toEqual(ENABLED)

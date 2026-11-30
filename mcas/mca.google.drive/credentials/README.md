@@ -1,5 +1,6 @@
 # Google Drive MCA Credentials
 
-Uses OAuth2 credentials shared with Gmail in `.secrets/google/credentials.json`.
+Put the Google OAuth client in `.secrets/mcas/mca.google.drive/credentials.json` as
+`{"CLIENT_ID": "...", "CLIENT_SECRET": "..."}`.
 
-Each instance stores its token in the instance directory.
+User tokens are stored by Teros per user after the OAuth connect.

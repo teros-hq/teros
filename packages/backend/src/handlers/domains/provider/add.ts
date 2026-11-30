@@ -2,11 +2,27 @@
  * provider.add — Add a new provider with credentials
  */
 
+import type { Db } from "mongodb"
 import type { WsHandlerContext } from "@teros/shared"
 import { isProviderTypeAllowedInEdition } from "@teros/shared"
-import type { ProviderService } from "../../../services/provider-service"
+import { terosProviderAvailable } from "../../../models/providers/teros"
+import { claimInstanceDefaultIfNone, instanceEdition } from "../../../services/instance-providers"
+import type { ProviderService, TestResult } from "../../../services/provider-service"
 import { PROVIDER_TYPES_WITHOUT_SECRETS } from "../../../services/provider-service"
 import { HandlerError } from "../../../ws-framework/WsRouter"
+
+export const addDeadline = { ms: 25_000 }
+
+function withinAddDeadline(tested: Promise<TestResult>, baseUrl: unknown): Promise<TestResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${typeof baseUrl === 'string' && baseUrl ? baseUrl : 'The provider'} did not answer within ${Math.ceil(addDeadline.ms / 1000)} seconds`)),
+      addDeadline.ms,
+    )
+  })
+  return Promise.race([tested, late]).finally(() => clearTimeout(timer))
+}
 
 interface AddProviderData {
   providerType: string
@@ -38,9 +54,9 @@ export const VALID_PROVIDER_TYPES = [
   'fireworks',
   'together',
   'helmcode',
-]
+].filter((type) => type !== 'teros' || terosProviderAvailable())
 
-export function createAddProviderHandler(providerService: ProviderService) {
+export function createAddProviderHandler(providerService: ProviderService, db?: Db) {
   return async function addProvider(ctx: WsHandlerContext, rawData: unknown) {
     const data = rawData as AddProviderData
     const { providerType, displayName, config, auth } = data
@@ -72,30 +88,31 @@ export function createAddProviderHandler(providerService: ProviderService) {
       config,
     })
 
-    // Credential-free providers — test immediately to discover models
-    if (PROVIDER_TYPES_WITHOUT_SECRETS.includes(providerType as any)) {
-      const testResult = await providerService.testProvider(provider.providerId)
-      console.log(`[provider.add] Added credential-free provider ${provider.providerId} (${providerType})`)
-      return {
-        provider: {
-          providerId: provider.providerId,
-          providerType: provider.providerType,
-          displayName: provider.displayName,
-          status: provider.status,
-          priority: provider.priority,
-          test: testResult,
-        },
+    const optionalKeyGiven = providerType === 'openai-compatible' && !!auth?.apiKey && !instanceEdition.isCloud()
+    const credentialFree = PROVIDER_TYPES_WITHOUT_SECRETS.includes(providerType as any) && !optionalKeyGiven
+    if (credentialFree || auth?.apiKey) {
+      const selfHosted = !instanceEdition.isCloud()
+      let testResult: TestResult
+      try {
+        const tested = (async () => {
+          if (!credentialFree) {
+            await providerService.setProviderSecrets(ctx.userId, provider.providerId, { apiKey: auth!.apiKey })
+          }
+          return providerService.testProvider(provider.providerId)
+        })()
+        testResult = selfHosted ? await withinAddDeadline(tested, config?.baseUrl) : await tested
+        if (selfHosted && !testResult.ok) throw new Error(testResult.error || 'The provider did not answer')
+      } catch (err) {
+        if (!selfHosted) throw err
+        await providerService.deleteProvider(provider.providerId)
+        throw new HandlerError('PROVIDER_TEST_FAILED', err instanceof Error ? err.message : String(err))
       }
-    }
-
-    // If an API key was provided, encrypt and store it, then auto-test
-    if (auth?.apiKey) {
-      await providerService.setProviderSecrets(ctx.userId, provider.providerId, {
-        apiKey: auth.apiKey,
-      })
-
-      const testResult = await providerService.testProvider(provider.providerId)
-      console.log(`[provider.add] Added provider ${provider.providerId} for user ${ctx.userId}`)
+      if (selfHosted && db) await claimInstanceDefaultIfNone(db, ctx.userId, provider.providerId)
+      console.log(
+        credentialFree
+          ? `[provider.add] Added credential-free provider ${provider.providerId} (${providerType})`
+          : `[provider.add] Added provider ${provider.providerId} for user ${ctx.userId}`,
+      )
       return {
         provider: {
           providerId: provider.providerId,

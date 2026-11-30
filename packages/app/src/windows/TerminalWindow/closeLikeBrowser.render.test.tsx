@@ -25,9 +25,9 @@ const tiling = vi.hoisted(() => ({
 vi.mock("../../store/tilingStore", () => ({ useTilingStore: { getState: () => tiling } }))
 
 import type { TFunction } from "i18next"
-import { cancelClose, closeOutcome, isBusy, isClosing, UNDO_MS } from "./closeTerminal"
+import { cancelClose, isBusy, isClosing, UNDO_MS } from "./closeTerminal"
 import { SessionsList } from "./SessionsList"
-import { terminalCloseGuard, terminalClosed } from "./terminalChrome"
+import { terminalClosed } from "./terminalChrome"
 import type { TerminalSession } from "./terminalSessions"
 import { sessionGroups } from "./terminalWindowModel"
 import { useEndSession } from "./useEndSession"
@@ -37,12 +37,6 @@ const t = ((key: string, o?: Record<string, string>) =>
     /\{\{(\w+)\}\}/g,
     (_m, k: string) => o?.[k] ?? "",
   )) as unknown as TFunction
-const context = (shownElsewhere = false) => ({
-  me: "u_me",
-  shownElsewhere,
-  end: vi.fn(),
-  note: vi.fn(),
-})
 
 const ME = "u_me"
 const session = (extra: Partial<TerminalSession> = {}): TerminalSession => ({
@@ -62,8 +56,6 @@ const session = (extra: Partial<TerminalSession> = {}): TerminalSession => ({
   watchers: [],
   driver: { kind: "none", since: 0 },
   agentControl: false,
-  space: "personal",
-  watchable: false,
   openedBy: "person",
   ...extra,
 })
@@ -89,16 +81,24 @@ afterEach(() => {
 })
 
 describe("closing a Terminal window", () => {
-  it("[TW-AC-5] an idle shell only I use is not asked about, and closing its window ends it", () => {
-    const c = context()
-    expect(closeOutcome(session(), ME)).toBe("end")
-    expect(terminalCloseGuard(session(), t, c)).toBeNull()
-    terminalClosed(session(), t, c)
-    expect(c.end).toHaveBeenCalledTimes(1)
-    expect(c.note).not.toHaveBeenCalled()
+  it("[TOM-AC-8] closing never ends the session, idle or busy, mine, a colleague's or an agent's: the toast says it keeps running, with no action", () => {
+    for (const s of [
+      session(),
+      session({ command: "npm" }),
+      session({ command: "claude", kind: "claude", agentState: { state: "working", at: "" } }),
+      session({ createdBy: "u_other" }),
+      session({ createdBy: "agent:app_1", openedBy: "agent" }),
+    ]) {
+      const note = vi.fn()
+      terminalClosed(s, t, note)
+      expect(note).toHaveBeenCalledTimes(1)
+      expect(note).toHaveBeenCalledWith("Shell 1 keeps running")
+    }
+    expect(client.send).not.toHaveBeenCalled()
+    expect(tiling.closeWindow).not.toHaveBeenCalled()
   })
 
-  it("[TW-AC-5] anything in the foreground, a working agent, an agent typing or an unknown foreground counts as running", () => {
+  it("[TOM-AC-5] anything in the foreground, a working agent, an agent typing or an unknown foreground counts as running", () => {
     expect(isBusy(session())).toBe(false)
     expect(isBusy(session({ command: "zsh" }))).toBe(false)
     expect(isBusy(session({ command: "claude", kind: "claude" }))).toBe(true)
@@ -106,60 +106,6 @@ describe("closing a Terminal window", () => {
     expect(isBusy(session({ command: null }))).toBe(true)
     expect(isBusy(session({ agentState: { state: "working", at: "" } }))).toBe(true)
     expect(isBusy(session({ driver: { kind: "agent", id: "agent:a", since: 0 } }))).toBe(true)
-  })
-
-  it("[TW-AC-5] with something running the window's guard asks in generic words, names no process, and End is what ends it", () => {
-    const c = context()
-    const question = terminalCloseGuard(session({ command: "npm" }), t, c)
-    expect(question).toMatchObject({
-      message: "Shell 1 has something running. Ending it stops it.",
-      confirmLabel: "End",
-      keepLabel: "Keep running",
-    })
-    expect(question?.message).not.toContain("npm")
-    expect(question?.onKeep).toBeUndefined()
-    expect(c.end).not.toHaveBeenCalled()
-    question?.onConfirm()
-    expect(c.end).toHaveBeenCalledTimes(1)
-  })
-
-  it("[TW-AC-5] a session others see or use is never asked about and never ends on close: the toast says it keeps running", () => {
-    for (const other of [
-      session({ space: "shared" }),
-      session({ space: "shared", command: "claude" }),
-      session({ watchable: true }),
-      session({ watchable: true, command: "npm" }),
-      session({ createdBy: "agent:app_1", openedBy: "agent", space: "shared" }),
-      session({ createdBy: "u_other", space: "shared" }),
-    ]) {
-      const c = context()
-      expect(terminalCloseGuard(other, t, c)).toBeNull()
-      terminalClosed(other, t, c)
-      expect(c.end).not.toHaveBeenCalled()
-      expect(c.note).toHaveBeenCalledWith("Shell 1 keeps running for the workspace")
-    }
-  })
-
-  it("[SPACE-AC-27] my own personal session ends on close only while nobody else may watch it; a view of someone else's closes and says nothing", () => {
-    expect(closeOutcome(session(), ME)).toBe("end")
-    expect(closeOutcome(session({ watchable: true }), ME)).toBe("keep")
-    expect(closeOutcome(session({ space: "shared" }), ME)).toBe("keep")
-    const theirs = session({ createdBy: "u_other", watchable: true, command: "npm" })
-    expect(closeOutcome(theirs, ME)).toBe("view")
-    const c = context()
-    expect(terminalCloseGuard(theirs, t, c)).toBeNull()
-    terminalClosed(theirs, t, c)
-    expect(c.end).not.toHaveBeenCalled()
-    expect(c.note).not.toHaveBeenCalled()
-  })
-
-  it("[TW-AC-5] a session another window also shows just loses this window: nothing asked, ended or said", () => {
-    const c = context(true)
-    expect(terminalCloseGuard(session({ command: "npm" }), t, c)).toBeNull()
-    terminalClosed(session(), t, c)
-    terminalClosed(session({ space: "shared" }), t, c)
-    expect(c.end).not.toHaveBeenCalled()
-    expect(c.note).not.toHaveBeenCalled()
   })
 })
 
@@ -169,7 +115,7 @@ describe("ending a session", () => {
     act(() => result.current(target))
   }
 
-  it("[TW-AC-5] ends on the server with the undo window, closes the window that shows it and says so with Undo", () => {
+  it("[TOM-AC-8] End session ends on the server with the undo window, closes the window that shows it and says so with Undo", () => {
     tiling.windows = { w1: { id: "w1", type: "terminal", props: { terminalId: "t1" } } }
     end(session())
     expect(client.send).toHaveBeenCalledWith("terminal", "destroy", {
@@ -187,7 +133,7 @@ describe("ending a session", () => {
     expect(isClosing("t1")).toBe(true)
   })
 
-  it("[TW-AC-5] Undo cancels the end on the server and brings the session back in a window", async () => {
+  it("[TOM-AC-8] Undo cancels the end on the server and brings the session back in a window", async () => {
     end(session())
     client.send.mockResolvedValueOnce({ ok: true, cancelled: true })
     const undo = toast.show.mock.calls[0][1].action.onPress as () => void
@@ -205,7 +151,7 @@ describe("ending a session", () => {
     expect(isClosing("t1")).toBe(false)
   })
 
-  it("[TW-AC-5] an end the server refuses says it could not end the session, and the session is listed again", async () => {
+  it("[TOM-AC-8] an end the server refuses says it could not end the session, and the session is listed again", async () => {
     client.send.mockRejectedValueOnce(new Error("ACCESS_DENIED"))
     const { result } = renderHook(() => useEndSession("work_a"))
     await act(async () => {
@@ -227,19 +173,17 @@ describe("ending from the sessions list", () => {
       title: "Agent",
       createdBy: "agent:app_1",
       openedBy: "agent",
-      space: "shared",
     }),
   ]
 
-  it("[SPACE-AC-27] with nothing said, the list offers the end control on the sessions I may manage and on no other", () => {
+  it("[TOM-AC-5] with nothing said, the list offers the end control on every session: mine, a colleague's and an agent's", () => {
     const all = [
       ...rows,
-      session({ terminalId: "t_team", title: "Team", space: "shared", createdBy: "u_other" }),
-      session({ terminalId: "t_theirs", title: "Theirs", createdBy: "u_other", watchable: true }),
+      session({ terminalId: "t_theirs", title: "Theirs", createdBy: "u_other" }),
     ]
     const { queryByTestId } = ui(
       <SessionsList
-        groups={sessionGroups(all, ME, new Set())}
+        groups={sessionGroups(all, new Set())}
         currentId={null}
         me={ME}
         role="write"
@@ -249,15 +193,31 @@ describe("ending from the sessions list", () => {
         onClose={() => {}}
       />,
     )
-    for (const id of ["t_idle", "t_busy", "t_agent", "t_team"])
+    for (const id of ["t_idle", "t_busy", "t_agent", "t_theirs"])
       expect(queryByTestId(`terminal-sessions-row-${id}-end`)).toBeTruthy()
-    expect(queryByTestId("terminal-sessions-row-t_theirs")).toBeTruthy()
-    expect(queryByTestId("terminal-sessions-row-t_theirs-end")).toBeNull()
+  })
+  it("[TOM-AC-20] the end control is a trash icon labelled with the session to end, not an X", () => {
+    const { getByTestId } = ui(
+      <SessionsList
+        groups={sessionGroups([session({ terminalId: "t_idle", title: "Shell 1" })], new Set())}
+        currentId={null}
+        me={ME}
+        role="write"
+        onPick={() => {}}
+        onNew={() => {}}
+        onEnd={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    const end = getByTestId("terminal-sessions-row-t_idle-end")
+    expect(end.querySelector(".ph-trash")).not.toBeNull()
+    expect(end.querySelector(".ph-x")).toBeNull()
+    expect(end.getAttribute("aria-label")).toBe("End Shell 1")
   })
   const list = (extra: Record<string, unknown> = {}) =>
     ui(
       <SessionsList
-        groups={sessionGroups(rows, ME, new Set())}
+        groups={sessionGroups(rows, new Set())}
         currentId={null}
         me={ME}
         onPick={() => {}}
@@ -267,7 +227,7 @@ describe("ending from the sessions list", () => {
       />,
     )
 
-  it("[TW-AC-4] each row I may end has an end control that ends it without picking the row; rows I may not end have none", () => {
+  it("[TOM-AC-5] each row I may end has an end control that ends it without picking the row; rows I may not end have none", () => {
     const onEnd = vi.fn()
     const onPick = vi.fn()
     const { getByTestId, queryByTestId } = list({
@@ -292,7 +252,7 @@ describe("ending from the sessions list", () => {
     })
     const { getByTestId } = ui(
       <SessionsList
-        groups={sessionGroups([working], ME, new Set())}
+        groups={sessionGroups([working], new Set())}
         currentId={null}
         me={ME}
         onPick={() => {}}
@@ -307,12 +267,12 @@ describe("ending from the sessions list", () => {
     expect(getByTestId("terminal-sessions-row-t_work-end")).toBeTruthy()
   })
 
-  it("[TW-AC-4] without a way to end, no row offers it", () => {
+  it("[TOM-AC-5] without a way to end, no row offers it", () => {
     const { queryByTestId } = list()
     expect(queryByTestId("terminal-sessions-row-t_idle-end")).toBeNull()
   })
 
-  it("[TW-AC-4] a session with something running takes a second click: the control first turns into End", () => {
+  it("[TOM-AC-5] a session with something running takes a second click: the control first turns into End", () => {
     const onEnd = vi.fn()
     const { getByTestId } = list({ onEnd })
     fireEvent.click(getByTestId("terminal-sessions-row-t_busy-end"))
@@ -324,7 +284,7 @@ describe("ending from the sessions list", () => {
     expect(onEnd).toHaveBeenCalledWith(rows[1])
   })
 
-  it("[TW-AC-4] a session that is ending leaves the list at once and comes back if the end is undone", () => {
+  it("[TOM-AC-8] a session that is ending leaves the list at once and comes back if the end is undone", () => {
     const { result } = renderHook(() => useEndSession("work_a"))
     const { queryByTestId } = list({ onEnd: () => {} })
     act(() => result.current(rows[0]))

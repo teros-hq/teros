@@ -46,6 +46,7 @@ import {
   type Theme,
 } from '../mca/primitives/colors';
 import { useColors } from '../mca/primitives/useColors';
+import i18n from "i18next"
 
 // ============================================================================
 // Types
@@ -424,7 +425,7 @@ function AuthSectionContent({
   const getMessage = () => {
     if (needsConnect) {
       return {
-        text: 'Conecta tu cuenta para que el agente pueda acceder a este servicio.',
+        text: i18n.t("apps.auth.connectHint"),
         variant: 'info' as const,
       };
     }
@@ -436,7 +437,7 @@ function AuthSectionContent({
     }
     if (isError) {
       return {
-        text: authInfo.error || 'Error al validar credenciales.',
+        text: authInfo.error || i18n.t("apps.auth.validateError"),
         variant: 'error' as const,
       };
     }
@@ -549,7 +550,7 @@ function AuthSectionContent({
               {isExpired
                 ? `Expired ${authInfo.oauth.expiresAt ? new Date(authInfo.oauth.expiresAt).toLocaleDateString() : ''}`
                 : authInfo.oauth.expiresAt
-                  ? `Expira ${new Date(authInfo.oauth.expiresAt).toLocaleDateString()}`
+                  ? i18n.t("apps.auth.expiresOn", { date: new Date(authInfo.oauth.expiresAt).toLocaleDateString() })
                   : 'OAuth 2.0'}
             </Text>
           </View>
@@ -581,7 +582,7 @@ function AuthSectionContent({
             <>
               <Unlink size={14} color={badges[theme].err.text} />
               <Text fontSize={13} fontWeight="500" color={badges[theme].err.text} fontFamily="$body">
-                Desconectar
+                {i18n.t("apps.auth.disconnect")}
               </Text>
             </>
           )}
@@ -621,10 +622,10 @@ function AuthSectionContent({
                 fontFamily="$body"
               >
                 {isExpired
-                  ? 'Reconectar'
+                  ? i18n.t("apps.auth.reconnect")
                   : authInfo.oauth?.provider
-                    ? `Conectar con ${authInfo.oauth.provider}`
-                    : 'Conectar'}
+                    ? i18n.t("apps.auth.connectWith", { provider: authInfo.oauth.provider })
+                    : i18n.t("apps.auth.connect")}
               </Text>
             </>
           )}
@@ -742,13 +743,13 @@ function PermsSectionContent({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <User size={10} color={c.text3} />
           <Text fontSize={11} color={c.text3} fontFamily="$body">
-            Confirmar
+            {i18n.t("apps.perm.ask")}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <X size={10} color={c.text3} />
           <Text fontSize={11} color={c.text3} fontFamily="$body">
-            Bloquear
+            {i18n.t("apps.perm.block")}
           </Text>
         </View>
       </View>

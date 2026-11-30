@@ -322,3 +322,7 @@ export function initMicrosoftAuth(db: Db, config: MicrosoftOAuthConfig): Microso
 export function getMicrosoftAuth(): MicrosoftAuth | null {
   return microsoftAuthInstance;
 }
+
+export function clearMicrosoftAuth(): void {
+  microsoftAuthInstance = null;
+}

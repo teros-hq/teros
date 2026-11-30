@@ -6,6 +6,7 @@
  */
 
 import type { ComponentType } from "react"
+import { type EditionAvailability, isAvailableInEdition } from "@teros/shared"
 
 // ============================================
 // TYPES
@@ -30,6 +31,7 @@ export interface WindowViewer {
   role?: string | null
   /** Resolved `devtools.enabled` flag. */
   devtools?: boolean
+  edition?: string | null
 }
 
 export function isAdminRole(role?: string | null): boolean {
@@ -38,9 +40,13 @@ export function isAdminRole(role?: string | null): boolean {
 
 /** Whether this viewer may see / open a window type. */
 export function canSeeWindow(
-  def: Pick<WindowTypeDefinition<any>, "audience">,
+  def: Pick<WindowTypeDefinition<any>, "audience" | "edition">,
   viewer: WindowViewer,
 ): boolean {
+  return canSeeAudience(def, viewer) && isAvailableInEdition(def.edition, viewer.edition)
+}
+
+function canSeeAudience(def: Pick<WindowTypeDefinition<any>, "audience">, viewer: WindowViewer): boolean {
   switch (def.audience) {
     case "user":
       return true
@@ -88,6 +94,7 @@ export interface WindowTypeDefinition<TProps = Record<string, any>> {
   noPreview?: boolean
   /** Who this window is for — see `WindowAudience`. */
   audience: WindowAudience
+  edition?: EditionAvailability
   featureFlag?: string // Feature flag key that must be truthy for this window to be shown/opened
   /**
    * The rail widget of a pinned window: a compact live summary rendered inside
@@ -189,8 +196,15 @@ class WindowRegistry {
     this.viewer = fn
   }
   /** Whether the current viewer may open this window type. */
-  canOpen(def: Pick<WindowTypeDefinition<any>, "audience">): boolean {
+  canOpen(def: Pick<WindowTypeDefinition<any>, "audience" | "edition">): boolean {
     return canSeeWindow(def, this.viewer())
+  }
+  isInEdition(def: Pick<WindowTypeDefinition<any>, "edition">): boolean {
+    return isAvailableInEdition(def.edition, this.viewer().edition)
+  }
+  canOpenType(type: string): boolean {
+    const def = this.types.get(type)
+    return !!def && this.canOpen(def)
   }
 
   getLauncherTypes(): WindowTypeDefinition<any>[] {

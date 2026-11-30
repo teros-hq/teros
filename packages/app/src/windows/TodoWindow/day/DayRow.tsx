@@ -16,7 +16,7 @@ import { ConversationIcon } from "../autoplay/Conversation"
 import { TerminalIcon } from "../autoplay/Terminal"
 import { PersonAvatar } from "../node/AssignChip"
 import type { DayTask } from "../model/types"
-import { DepMark, hasDependencies, isWaitingOnDeps } from "../ui/DepMark"
+import { DepLock } from "../ui/DepLock"
 import { Dot, Tx } from "../ui/kit"
 import { tdx, useRowHover, web } from "../ui/todoFx"
 import { progressFill } from "../ui/rowFill"
@@ -39,7 +39,7 @@ interface Props {
   frozen?: boolean
   onPress: (id: string) => void
   onAction: () => void
-  /** Opens the task's linked conversation (TODOAP-REQ-13). */
+  /** Opens the task's linked conversation (TODOAP-REQ-35). */
   onOpenConversation: (channelId: string) => void
   /** Opens the task's runner terminal (CCR-REQ-8) — the terminal wins over the conversation. */
   onOpenTerminal: (nodeId: string) => void
@@ -137,17 +137,16 @@ export const DayRow = memo(function DayRow({
               <Ph name="dots-six-vertical" size={13} color={selected ? "#FFFFFF" : td.text3} />
             </View>
           )}
-          <Dot state={task.state} running={task.running} />
-          {/* TODODEP: the semaforo + lock, ONLY with dependencies (zero noise
-              otherwise); hover/tap shows "Espera a: X (estado)". */}
-          {hasDependencies(task) ? (
-            <DepMark
-              status={task.blockStatus ?? "red"}
-              waiting={isWaitingOnDeps(task)}
-              blockers={task.blockers}
-              reasonPrefix={t("todo.dep.waitsOn")}
-            />
-          ) : null}
+          <Dot state={task.state} running={task.running} reviewing={task.reviewRunning} />
+          {/* Dependencies: a single red lock, ONLY while a blocker is still
+              unresolved (Pablo, 17-nov — no more colour dots). Hover/tap
+              names the blocker ("Espera a: X"). */}
+          <DepLock
+            dependencies={task.dependencies}
+            blockers={task.blockers}
+            blockStatus={task.blockStatus}
+            reasonPrefix={t("todo.dep.waitsOn")}
+          />
           <View style={{ flex: 1, minWidth: 40 }}>
             <Tx
               s={13}

@@ -37,13 +37,11 @@ import {
   T,
 } from '../../components/ui/ds'
 import type { AgentData } from '../../services/AgentApi'
-import type { BoardColumn } from '../../services/BoardApi'
 import type { ChannelData } from '../../services/ChannelApi'
-import type { ProjectData } from '../../services/ProjectApi'
 import { getTerosClient } from '../../services/terosClientSingleton'
+import { useProjects } from '../TodoWindow/data/useProjects'
 import { Select, type SelectOption } from '../UsersWindow/Select'
 import { formatRelativeTime } from './relative-time'
-import { AUTOMATE_QUOTA_ERROR_PREFIX } from './types/automate'
 import { ACTION_META, ACTION_ORDER, TRIGGER_META, TRIGGER_ORDER } from './starter-meta'
 import type {
   ActionType,
@@ -57,6 +55,11 @@ import type {
   StarterType,
   WebhookCall,
 } from './types/automate'
+import i18n from "i18next"
+
+function defaultSkippedLabel(error?: string): string {
+  return error ?? ''
+}
 
 export interface AutomationDetailScreenProps {
   starter?: AutomateStarter | null
@@ -65,9 +68,8 @@ export interface AutomationDetailScreenProps {
   onSaved: () => void | Promise<void>
   onDelete?: () => void
   onRevealUrl?: (url: string) => void
-  /** The creator's Automate runs per UTC day (0 = unlimited) — warns when a cron alone would exceed it. */
-  dailyLimit?: number
-  /** Bumped by the window on every live run (automate.quota-updated) so the history reloads. */
+  renderScheduleNotice?: (runsPerDay: number | null) => React.ReactNode
+  skippedLabel?: (error?: string) => string
   executionsVersion?: number
 }
 
@@ -119,6 +121,7 @@ interface FormState {
   // action: create-task
   ctProjectId: string
   ctAgentId: string
+  /** The state the created task lands in (stored as the action's `targetColumnId`, UTTX-REQ-4). */
   ctColumnId: string
   ctTitleTemplate: string
   ctInstructionsTemplate: string
@@ -138,7 +141,9 @@ const defaultForm: FormState = {
   actionType: 'channel-event',
   name: '',
   enabled: true,
-  scheduleText: 'weekdays a las 9',
+  get scheduleText() {
+    return i18n.t("automate.form.defaultSchedule")
+  },
   lastScheduleEdit: null,
   cronExpression: '0 9 * * 1-5',
   timezone: '',
@@ -147,7 +152,7 @@ const defaultForm: FormState = {
   filtersJson: '',
   ctProjectId: '',
   ctAgentId: '',
-  ctColumnId: '',
+  ctColumnId: 'pending',
   ctTitleTemplate: '',
   ctInstructionsTemplate: '',
   ctDescriptionTemplate: '',
@@ -158,6 +163,9 @@ const defaultForm: FormState = {
   sfProjectId: '',
   sfInputMapping: '',
 }
+
+/** The states an automation offers for a created task (UTTX-REQ-4). */
+const CREATE_TASK_STATE_OPTIONS = ['planning', 'pending'] as const
 
 function formFromStarter(starter: AutomateStarter): FormState {
   const base: FormState = { ...defaultForm, name: starter.name, enabled: starter.enabled, triggerType: starter.type }
@@ -279,24 +287,24 @@ export function AutomationDetailScreen({
   onBack,
   onSaved,
   onDelete,
-  onRevealUrl, dailyLimit = 0, executionsVersion = 0 }: AutomationDetailScreenProps) {
+  onRevealUrl, renderScheduleNotice, skippedLabel = defaultSkippedLabel, executionsVersion = 0 }: AutomationDetailScreenProps) {
   const { t, i18n } = useTranslation()
   const c = useColors()
   const client = getTerosClient()
   const isCreate = !starter
 
-  const [form, setForm] = useState<FormState>(starter ? formFromStarter(starter) : defaultForm)
+  const [form, setForm] = useState<FormState>(starter ? formFromStarter(starter) : { ...defaultForm })
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
-  const [projects, setProjects] = useState<ProjectData[]>([])
+  // The projects of the workspace's Tasks tree (UTTX-REQ-4).
+  const { projects, loading: loadingProjects } = useProjects(workspaceId)
   const [agents, setAgents] = useState<AgentData[]>([])
   const [channels, setChannels] = useState<ChannelData[]>([])
   const [flows, setFlows] = useState<FlowListItem[]>([])
   const [topics, setTopics] = useState<EventTopic[]>([])
   const [executions, setExecutions] = useState<AutomateExecution[]>([])
-  const [columns, setColumns] = useState<BoardColumn[]>([])
   const [loadingResources, setLoadingResources] = useState(true)
   const [resourceError, setResourceError] = useState<string | null>(null)
 
@@ -322,8 +330,7 @@ export function AutomationDetailScreen({
       setLoadingResources(true)
       setResourceError(null)
       try {
-        const [p, a, ch, f, ev] = await Promise.all([
-          client.project.list(workspaceId),
+        const [a, ch, f, ev] = await Promise.all([
           client.agent.listAgents(workspaceId),
           // The picker needs every conversation of the workspace, not the first page of 30.
           client.channel.list(workspaceId, undefined, 100),
@@ -331,7 +338,6 @@ export function AutomationDetailScreen({
           client.automate.listEventTopics(workspaceId).catch(() => ({ topics: [] as EventTopic[] })),
         ])
         if (cancelled) return
-        setProjects(p.projects)
         setAgents(a.agents)
         setChannels(ch.channels)
         setFlows(f.flows)
@@ -351,31 +357,6 @@ export function AutomationDetailScreen({
       cancelled = true
     }
   }, [workspaceId, client, t])
-
-  // Columns follow the create-task project.
-  useEffect(() => {
-    if (!form.ctProjectId) {
-      setColumns([])
-      return
-    }
-    let cancelled = false
-    client.board
-      .getBoard(form.ctProjectId)
-      .then(({ board }) => {
-        if (cancelled) return
-        setColumns(board.config.columns)
-        setForm((prev) => {
-          const stillValid = board.config.columns.some((col) => col.columnId === prev.ctColumnId)
-          return stillValid ? prev : { ...prev, ctColumnId: board.config.columns[0]?.columnId ?? '' }
-        })
-      })
-      .catch((err) => {
-        if (!cancelled) console.error('[AutomationDetailScreen] Failed to load columns:', err)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [form.ctProjectId, client.board])
 
   // Webhook calls (edit only).
   const loadCalls = useCallback(async () => {
@@ -497,9 +478,17 @@ export function AutomationDetailScreen({
     [form.triggerType, schedulePreview],
   )
 
-  const projectOptions = useMemo<SelectOption[]>(() => projects.map((p) => ({ key: p.projectId, label: p.name })), [projects])
+  // Archived projects cannot receive tasks: the backend refuses them.
+  const projectOptions = useMemo<SelectOption[]>(
+    () => projects.filter((p) => !p.archived).map((p) => ({ key: p.nodeId, label: p.name })),
+    [projects],
+  )
   const agentOptions = useMemo<SelectOption[]>(() => agents.map((a) => ({ key: a.agentId, label: a.fullName ?? a.name })), [agents])
-  const columnOptions = useMemo<SelectOption[]>(() => columns.map((col) => ({ key: col.columnId, label: col.name })), [columns])
+  /** @spec UTTX-REQ-4 Where a created task lands: `planning` or `pending`. */
+  const stateOptions = useMemo<SelectOption[]>(
+    () => CREATE_TASK_STATE_OPTIONS.map((state) => ({ key: state, label: t(`todo.state.${state}`) })),
+    [t],
+  )
   // Conversations as "Agent · Title" (title = metadata.name): a channel-event
   // is delivered to the channel and wakes ITS agent, so the agent leads.
   const channelOptions = useMemo<SelectOption[]>(() => {
@@ -862,32 +851,7 @@ export function AutomationDetailScreen({
                 ) : null}
               </View>
             ) : null}
-            {cronRunsPerDay !== null && dailyLimit > 0 && cronRunsPerDay > dailyLimit ? (
-              <View
-                testID="automation-cron-quota-warning"
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  marginTop: 8,
-                  padding: 10,
-                  borderRadius: 8,
-                  backgroundColor: c.tint.a.bg,
-                  borderWidth: 1,
-                  borderColor: c.tint.a.bd,
-                }}
-              >
-                <Ph name="warning" size={14} color={c.tint.a.tx} />
-                <T step="12" tone="text2" style={{ flex: 1 }}>
-                  {t('automate.form.cronQuotaWarning', {
-                    defaultValue:
-                      'This schedule fires about {{runs}} times a day, but your plan allows {{limit}} Automate runs a day across all automations. Runs beyond the limit are skipped. Space it out, or upgrade your plan.',
-                    runs: cronRunsPerDay,
-                    limit: dailyLimit,
-                  })}
-                </T>
-              </View>
-            ) : null}
+            {renderScheduleNotice?.(cronRunsPerDay)}
           </FieldGroup>
           <FieldGroup>
             <FieldLabel>{t('automate.form.timezone', { defaultValue: 'Timezone' })}</FieldLabel>
@@ -960,7 +924,7 @@ export function AutomationDetailScreen({
               mono
               value={form.eventPattern}
               onChangeText={(text) => update('eventPattern', text)}
-              placeholder="board.task_moved · telegram.* · board.*"
+              placeholder="todo.task_completed · telegram.* · todo.*"
               autoCapitalize="none"
               editable={!submitting}
               error={!!errors.eventPattern}
@@ -1034,7 +998,7 @@ export function AutomationDetailScreen({
             options={projectOptions}
             placeholder={t('automate.form.selectProject', { defaultValue: 'Select a project' })}
             error={errors.projectId}
-            disabled={loadingResources}
+            disabled={loadingResources || loadingProjects}
             onChange={(value) => update('ctProjectId', value)}
             testID="automation-project-select"
           />
@@ -1049,11 +1013,11 @@ export function AutomationDetailScreen({
             testID="automation-agent-select"
           />
           <PickerField
-            label={t('automate.form.column', { defaultValue: 'Column' })}
+            label={t('automate.form.state')}
             value={form.ctColumnId}
-            options={columnOptions}
-            placeholder={t('automate.form.selectColumn', { defaultValue: 'Default column' })}
-            disabled={!form.ctProjectId || loadingResources}
+            options={stateOptions}
+            placeholder={t('automate.form.state')}
+            disabled={loadingResources}
             onChange={(value) => update('ctColumnId', value)}
             testID="automation-column-select"
           />
@@ -1222,9 +1186,7 @@ export function AutomationDetailScreen({
                     </T>
                     <T step="12" tone={ex.ok ? 'text3' : ex.refused ? 'text2' : 'danger'} ellipsis>
                       {ex.refused
-                        ? ex.error?.startsWith(AUTOMATE_QUOTA_ERROR_PREFIX)
-                          ? t('automate.runs.skippedQuota', { defaultValue: 'Skipped: the daily Automate budget of your plan was spent' })
-                          : t('automate.runs.skippedBilling', { defaultValue: 'Skipped: agent hours or payment blocked it' })
+                        ? skippedLabel(ex.error)
                         : (ex.error ?? ex.taskId ?? ex.executionRefId ?? new Date(ex.createdAt).toLocaleString())}
                     </T>
                   </View>

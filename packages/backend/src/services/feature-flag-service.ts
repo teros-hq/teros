@@ -25,6 +25,7 @@ import {
   FEATURE_FLAG_REGISTRY,
   getFeatureFlagDefinition,
   getRegistryDefault,
+  isCloudEdition,
   TARGET_RESOLUTION_ORDER,
   type FeatureFlagDefinition,
   type FeatureFlagTargetType,
@@ -83,7 +84,10 @@ export class FeatureFlagService {
   private sessionManager?: SessionManager;
   private workspaceService?: WorkspaceService;
 
-  constructor(private db: Db) {
+  constructor(
+    private db: Db,
+    private isCloud: () => boolean = isCloudEdition,
+  ) {
     this.flagsCol = db.collection<FeatureFlag>('feature_flags');
     this.overridesCol = db.collection<FeatureFlagOverride>('feature_flag_overrides');
     this.auditCol = db.collection<FeatureFlagAuditLog>('feature_flag_audit_log');
@@ -213,6 +217,7 @@ export class FeatureFlagService {
     if (!def) {
       throw new TypeError(`Unknown feature flag: ${key}`);
     }
+    if (!this.isCloud()) return def.defaultValue;
 
     // Try overrides in specificity order
     for (const targetType of TARGET_RESOLUTION_ORDER) {
@@ -250,6 +255,10 @@ export class FeatureFlagService {
    */
   async resolveAll(context: FeatureFlagContext = {}): Promise<Record<string, FeatureFlagValue>> {
     const result: Record<string, FeatureFlagValue> = {};
+    if (!this.isCloud()) {
+      for (const key of FEATURE_FLAG_KEYS) result[key] = getRegistryDefault(key);
+      return result;
+    }
 
     // Get all flags from DB (or registry if not synced yet)
     const flags = await this.flagsCol.find().toArray();
@@ -308,6 +317,7 @@ export class FeatureFlagService {
     if (!def) {
       return null;
     }
+    if (!this.isCloud()) return { value: def.defaultValue, source: 'default', type: def.type };
 
     // Try overrides in specificity order
     for (const targetType of TARGET_RESOLUTION_ORDER) {
@@ -353,6 +363,13 @@ export class FeatureFlagService {
     context: FeatureFlagContext = {},
   ): Promise<Record<string, ResolvedFlag>> {
     const result: Record<string, ResolvedFlag> = {};
+    if (!this.isCloud()) {
+      for (const key of FEATURE_FLAG_KEYS) {
+        const def = FEATURE_FLAG_REGISTRY[key];
+        if (def) result[key] = { value: def.defaultValue, source: 'default', type: def.type };
+      }
+      return result;
+    }
 
     const flags = await this.flagsCol.find().toArray();
     const flagMap = new Map<string, FeatureFlag>();
@@ -865,7 +882,9 @@ export class FeatureFlagService {
    * List all flags with their current DB defaults.
    */
   async listFlags(): Promise<FeatureFlag[]> {
-    return this.flagsCol.find().sort({ key: 1 }).toArray();
+    const flags = await this.flagsCol.find().sort({ key: 1 }).toArray();
+    if (isCloudEdition()) return flags;
+    return flags.filter((flag) => FEATURE_FLAG_REGISTRY[flag.key] !== undefined);
   }
 
   /**

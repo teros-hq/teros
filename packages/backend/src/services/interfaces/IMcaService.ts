@@ -123,7 +123,7 @@ export interface IMcaService {
   /**
    * Revoke agent access to an app
    */
-  revokeAccess(agentId: string, appId: string): Promise<boolean>;
+  revokeAccess(agentId: string, appId: string, opts?: { reconcile?: boolean }): Promise<boolean>;
 
   /**
    * Check if agent has access to app

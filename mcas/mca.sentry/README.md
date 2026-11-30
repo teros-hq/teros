@@ -27,53 +27,48 @@ Monitor errors, issues, and performance in your applications using the Sentry AP
 
 ### 2. Configure credentials
 
-Create the credentials file at `.secrets/mcas/mca.teros.sentry/credentials.json`:
+Create the credentials file at `.secrets/mcas/mca.sentry/credentials.json`:
 
 ```json
 {
-  "apiKey": "sntryu_xxxxx..."
+  "APIKEY": "sntryu_xxxxx...",
+  "ORGANIZATION": "my-org"
 }
 ```
 
-### 3. Self-hosted Sentry (optional)
-
-If using a self-hosted Sentry instance, set the `SENTRY_BASE_URL` environment variable:
-
-```bash
-export SENTRY_BASE_URL="https://your-sentry-instance.com"
-```
+`ORGANIZATION` is optional; it sets the default organization.
 
 ## Tools
 
 | Tool | Description |
 |------|-------------|
-| `sentry_list-organizations` | List all organizations you have access to |
-| `sentry_list-projects` | List all projects in an organization |
-| `sentry_list-issues` | List issues with optional filters (status, query) |
-| `sentry_get-issue` | Get detailed information about a specific issue |
-| `sentry_list-events` | List events for an issue |
-| `sentry_get-event` | Get full event details including stack trace |
-| `sentry_resolve-issue` | Mark an issue as resolved |
-| `sentry_ignore-issue` | Ignore an issue (stop notifications) |
+| `sentry-list-organizations` | List all organizations you have access to |
+| `sentry-list-projects` | List all projects in an organization |
+| `sentry-list-issues` | List issues with optional filters (status, query) |
+| `sentry-get-issue` | Get detailed information about a specific issue |
+| `sentry-list-events` | List events for an issue |
+| `sentry-get-event` | Get full event details including stack trace |
+| `sentry-resolve-issue` | Mark an issue as resolved |
+| `sentry-ignore-issue` | Ignore an issue (stop notifications) |
 
 ## Usage Examples
 
 ### List unresolved issues
 ```
-sentry_list-issues(organization: "my-org", query: "is:unresolved")
+sentry-list-issues(organization: "my-org", query: "is:unresolved")
 ```
 
 ### Get issue details
 ```
-sentry_get-issue(issueId: "12345")
+sentry-get-issue(issueId: "12345")
 ```
 
 ### Get event with stack trace
 ```
-sentry_get-event(organization: "my-org", project: "my-project", eventId: "abc123")
+sentry-get-event(organization: "my-org", project: "my-project", eventId: "abc123")
 ```
 
 ### Resolve an issue
 ```
-sentry_resolve-issue(issueId: "12345")
+sentry-resolve-issue(issueId: "12345")
 ```

@@ -41,8 +41,6 @@ export interface PaneLabels {
   /** Read-only pane: who drives, and the way out. */
   readOnly: string
   takeWheel: string
-  watchOnly: string
-  asleep: string
 }
 
 export const DEFAULT_LABELS: PaneLabels = {
@@ -55,10 +53,8 @@ export const DEFAULT_LABELS: PaneLabels = {
   denied: "You don't have access to this session",
   failed: "This session couldn't wake up. Try again in a moment.",
   jump: "Jump to the bottom",
-  readOnly: "{{name}} has the wheel — view only",
+  readOnly: "{{name}} is typing",
   takeWheel: "Take the wheel",
-  watchOnly: "This is someone's personal terminal — view only",
-  asleep: "Asleep: only its person can wake it",
 }
 
 const ACCESS_REFUSALS = new Set([
@@ -159,12 +155,4 @@ export function parseMessage<T>(raw: unknown): T | null {
   } catch {
     return null
   }
-}
-
-export function isViewOnly(code: string): boolean {
-  return code === "TERMINAL_VIEW_ONLY"
-}
-
-export function isAsleep(code: string): boolean {
-  return code === "TERMINAL_ASLEEP"
 }

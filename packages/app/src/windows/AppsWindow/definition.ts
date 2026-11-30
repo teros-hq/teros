@@ -22,7 +22,7 @@ export interface AppsWindowProps {
 export const appsWindowDefinition: WindowTypeDefinition<AppsWindowProps> = {
   type: "apps",
   audience: "user",
-  displayName: "Mis Apps",
+  displayName: "My Apps",
   icon: Package,
   phIcon: "cube",
   color: "#7A54A6",

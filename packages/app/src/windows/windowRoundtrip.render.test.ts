@@ -18,6 +18,7 @@
 import { describe, expect, it } from "vitest"
 import { windowRegistry } from "../services/windowRegistry"
 import { registerAllWindowTypes } from "./index"
+import { CLOUD_STATELESS_WINDOW_TYPES, CLOUD_WINDOW_TYPES } from "../cloud/WindowExtras"
 
 registerAllWindowTypes()
 
@@ -28,13 +29,10 @@ registerAllWindowTypes()
  * must be added here deliberately — otherwise the structural test below bites,
  * forcing a conscious choice instead of a silent raw-fallback.
  */
-// billing-requests (FASE 6) and billing-teams (T1) carry no persistable props
-// (they open on a list and drill in via internal state), same as
-// pending-approvals — a deliberate no-serialize choice, not an oversight.
-const NO_SERIALIZE_ALLOWLIST = new Set(["pending-approvals", "billing-requests", "billing-teams"])
+const NO_SERIALIZE_ALLOWLIST = new Set(["pending-approvals", ...CLOUD_STATELESS_WINDOW_TYPES])
 
 /** Types registered by registerAllWindowTypes() — bites if the registry shrinks. */
-const EXPECTED_TYPE_COUNT = 50 // +browser (fa4ebd4f9), +feedback-admin (4b49fc7ed), +automate (6106b0400), +todo-node, +teros-provider (ddff910d7), +agents-list +projects-list (NAV-REQ-20/21)
+const EXPECTED_TYPE_COUNT = 45 + CLOUD_WINDOW_TYPES.length // +browser (fa4ebd4f9), +feedback-admin (4b49fc7ed), +automate (6106b0400), +todo-node, +teros-provider (ddff910d7), +agents-list +projects-list (NAV-REQ-20/21); −board −project −projects (TASKW-REQ-12)
 
 const sentinel = (key: string) => `__rt:${key}__`
 

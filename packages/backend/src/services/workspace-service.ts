@@ -20,8 +20,9 @@ import type { Collection, Db } from 'mongodb';
 import type { Workspace, WorkspaceMember, InvitationState } from '../types/database';
 import type { VolumeService } from './volume-service';
 import type { PubSubService } from './pubsub-service';
-import { BillingGateService } from './billing-gate';
+import { assertWorkspaceAllowed } from './billing-gate';
 import { isMongoDuplicateKey } from '../lib/mongo-errors.js';
+import { McaService } from './mca-service';
 
 // ============================================================================
 // TYPES — MUW-14: Invitations & pending membership
@@ -229,8 +230,7 @@ export class WorkspaceService {
 
     // Billing gate: enforce workspace creation limits (unavoidable by callers)
     if (!options?.skipBillingGate) {
-      const billingGate = new BillingGateService(this.db);
-      await billingGate.assertWorkspaceAllowed(ownerId, this.db);
+      await assertWorkspaceAllowed(this.db, ownerId);
     }
 
     // Generate workspace ID
@@ -266,6 +266,9 @@ export class WorkspaceService {
     console.log(
       `[WorkspaceService] Created workspace: ${workspaceId} (type: ${type}) with volume: ${volume.volumeId}`,
     );
+
+    // UTT-REQ-25: every workspace has the Tasks app from its creation.
+    await new McaService(this.db).ensureTasksApp(workspaceId);
 
     // Realtime: notify every open session of the owner so the frontend
     // live-refreshes (Navbar dropdown, workspace list) without a reload.

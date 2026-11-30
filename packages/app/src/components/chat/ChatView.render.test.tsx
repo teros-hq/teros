@@ -86,7 +86,7 @@ vi.mock('../../store/featureFlagsStore', () => {
   }
 })
 vi.mock('../../services/terosClientSingleton', () => ({
-  getTerosClient: () => ({ channel: { stopMessage: vi.fn(), transcribeAudio: vi.fn() } }),
+  getTerosClient: () => ({ on: vi.fn(), off: vi.fn(), channel: { stopMessage: vi.fn(), transcribeAudio: vi.fn() } }),
 }))
 
 // --- i18n determinista -----------------------------------------------------

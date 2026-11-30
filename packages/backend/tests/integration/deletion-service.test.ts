@@ -75,24 +75,9 @@ async function seed() {
     { agentId: "a2", appId: "app1" },
   ])
   await ins("agent_skill_access", [{ agentId: "a1", skillId: "sk1" }])
-  await ins("projects", [
-    { projectId: "p1", boardId: "b1" },
-    { projectId: "p2", boardId: "b2" },
-  ])
-  await ins("boards", [
-    { boardId: "b1", projectId: "p1" },
-    { boardId: "b2", projectId: "p2" },
-  ])
-  await ins("tasks", [
-    { taskId: "t-1", boardId: "b1", channelId: "c1", assignedAgentId: "a1" },
-    { taskId: "t-2", boardId: "b2", assignedAgentId: "a1" },
-  ])
-  await ins("board_events", [{ boardId: "b1" }, { boardId: "b2" }])
-  await ins("board_daily_stats", [{ boardId: "b1", date: "2026-10-17" }])
-  await ins("agent_project_relationships", [
-    { agentId: "a1", projectId: "p1" },
-    { agentId: "a2", projectId: "p2" },
-  ])
+  // The old board collections: nothing reads or writes them any more (UTT-REQ-1).
+  await ins("tasks", [{ taskId: "t-1", boardId: "b1", channelId: "c1", assignedAgentId: "a1" }])
+  await ins("agent_project_relationships", [{ agentId: "a1", projectId: "p1" }])
   // Usage evidence: must survive every cascade
   await ins("llm_usage", [{ channelId: "c1", agentId: "a1" }])
   await ins("agent_usage_sessions", [{ channelId: "c1", agentId: "a1" }])
@@ -116,15 +101,16 @@ describe("DeletionService", () => {
     expect(await count("channel_subscriptions")).toBe(0)
     expect(await count("automate_starters", { starterId: "s1" })).toBe(0)
     // unlinked, not deleted
-    expect((await db.collection("tasks").findOne({ taskId: "t-1" }))?.channelId).toBeUndefined()
     expect((await db.collection("api_tokens").findOne({ token: "t1" }))?.channelId).toBeUndefined()
+    // the old board task is left as it is (UTT-REQ-1)
+    expect((await db.collection("tasks").findOne({ taskId: "t-1" }))?.channelId).toBe("c1")
     // evidence and other channels untouched
     expect(await count("llm_usage")).toBe(1)
     expect(await count("channel_messages", { channelId: "c3" })).toBe(1)
     expect(report.channel_messages).toBe(2)
   })
 
-  it("deleteAgent removes its channels, grants, relationships and starters", async () => {
+  it("deleteAgent removes its channels, grants and starters", async () => {
     if (!available) return
     await service.deleteAgent("a1", "u1")
 
@@ -133,32 +119,15 @@ describe("DeletionService", () => {
     expect(await count("channel_messages", { channelId: "c1" })).toBe(0)
     expect(await count("agent_app_access", { agentId: "a1" })).toBe(0)
     expect(await count("agent_skill_access")).toBe(0)
-    expect(await count("agent_project_relationships", { agentId: "a1" })).toBe(0)
     expect(await count("automate_starters", { "action.agentId": "a1" })).toBe(0)
-    expect(await db.collection("tasks").countDocuments({ assignedAgentId: "a1" })).toBe(0)
-    expect(await count("tasks")).toBe(2) // tasks kept, only unassigned
+    // the old board collections are left as they are (UTT-REQ-1)
+    expect(await count("agent_project_relationships", { agentId: "a1" })).toBe(1)
+    expect(await db.collection("tasks").countDocuments({ assignedAgentId: "a1" })).toBe(1)
     // the other agent keeps everything
     expect(await count("agents", { agentId: "a2" })).toBe(1)
     expect(await count("agent_app_access", { agentId: "a2" })).toBe(1)
     expect(await count("channels", { channelId: "c3" })).toBe(1)
     expect(await count("agent_usage_sessions")).toBe(1)
-  })
-
-  it("deleteProject removes the board and everything on it", async () => {
-    if (!available) return
-    await service.deleteProject("p1", "u1")
-
-    expect(await count("projects", { projectId: "p1" })).toBe(0)
-    expect(await count("boards", { boardId: "b1" })).toBe(0)
-    expect(await count("tasks", { boardId: "b1" })).toBe(0)
-    expect(await count("board_events", { boardId: "b1" })).toBe(0)
-    expect(await count("board_daily_stats")).toBe(0)
-    expect(await count("agent_project_relationships", { projectId: "p1" })).toBe(0)
-    expect(await count("automate_starters", { starterId: "s2" })).toBe(0)
-    // the other project is intact
-    expect(await count("tasks", { boardId: "b2" })).toBe(1)
-    expect(await count("board_events", { boardId: "b2" })).toBe(1)
-    expect(await count("automate_starters", { starterId: "s3" })).toBe(1)
   })
 
   it("a re-run after a completed (or interrupted) delete is harmless", async () => {

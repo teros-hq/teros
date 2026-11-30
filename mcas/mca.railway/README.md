@@ -11,6 +11,7 @@ Deploy projects to Railway directly from Teros workspaces.
 - **Deployment Tracking**: Monitor deployment status
 - **Domain Management**: Create and list domains
 - **Volume Support**: Create persistent volumes for databases
+- **Logs**: Read build and deploy logs
 
 ## Setup
 
@@ -19,6 +20,11 @@ Deploy projects to Railway directly from Teros workspaces.
 3. Configure `RAILWAY_TOKEN` in your app settings
 
 ## Tools
+
+### Account
+- `-health-check` - Verify the token and connectivity
+- `railway-get-user` - Get the current user
+- `railway-list-workspaces` - List workspaces
 
 ### Projects
 - `railway-list-projects` - List all projects
@@ -51,27 +57,37 @@ Deploy projects to Railway directly from Teros workspaces.
 ### Volumes
 - `railway-create-volume` - Create a persistent volume
 
+### Source
+- `railway-connect-repo` - Connect a GitHub repository to a service
+- `railway-deploy-public-repo` - Deploy a public repository
+
+### Logs
+- `railway-get-build-logs` - Read the build logs of a deployment
+- `railway-get-deploy-logs` - Read the deploy logs of a deployment
+
 ## Example Usage
 
 ```
 User: "Create a Railway project called 'my-landing'"
 
-Alice: [railway-create-project name="my-landing"]
+Agent: [railway-list-workspaces]
+       → Workspace: ws_abc123
+       [railway-create-project name="my-landing" workspaceId="ws_abc123"]
        → Project created with ID: prj_abc123
 
 User: "Add a staging environment"
 
-Alice: [railway-create-environment projectId="prj_abc123" name="staging"]
+Agent: [railway-create-environment projectId="prj_abc123" name="staging"]
        → Environment created with ID: env_xyz789
 
 User: "Create a web service"
 
-Alice: [railway-create-service projectId="prj_abc123" name="web"]
+Agent: [railway-create-service projectId="prj_abc123" name="web"]
        → Service created with ID: svc_123456
 
 User: "Set NODE_ENV to staging"
 
-Alice: [railway-set-variables 
+Agent: [railway-set-variables 
          projectId="prj_abc123" 
          serviceId="svc_123456"
          environmentId="env_xyz789"
@@ -80,7 +96,7 @@ Alice: [railway-set-variables
 
 User: "Create a public domain"
 
-Alice: [railway-create-domain serviceId="svc_123456" environmentId="env_xyz789"]
+Agent: [railway-create-domain serviceId="svc_123456" environmentId="env_xyz789"]
        → Domain created: my-landing-staging.up.railway.app
 ```
 
@@ -92,4 +108,4 @@ This MCA uses Railway's GraphQL API. For more information:
 
 ## License
 
-MIT
+See the repository LICENSE.md.

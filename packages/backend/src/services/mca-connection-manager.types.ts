@@ -13,14 +13,12 @@ import type {
 import type { WsRouter } from '../ws-framework/WsRouter';
 import type { AuthManager } from '../auth/auth-manager';
 import type { SecretsManager } from '../secrets/secrets-manager';
-import type { BoardService } from './board-service';
 import type { ChannelManager } from './channel-manager';
 import type { WorkspaceService } from './workspace-service';
 import type { VolumeService } from './volume-service';
 import type { SessionManager } from './session-manager';
 import type { PubSubService } from './pubsub-service';
 import type { MCAEventSubscriptionService } from './mca-event-subscription-service';
-import type { BoardSubscriptionService } from './board-subscription-service';
 import type { ActionBridgeManager } from './workflow-action-bridge';
 import type { WebSocket } from 'ws';
 
@@ -85,10 +83,7 @@ export interface McaConnectionManagerConfig {
   authManager?: AuthManager;
   /** Channel manager for conversations queries */
   channelManager?: ChannelManager;
-  /** Board service for board/task queries from MCAs */
-  boardService?: BoardService;
-  reviewClaimService?: import('./review-claim-service').ReviewClaimService;
-  /** Session manager for broadcasting board events */
+  /** Session manager */
   sessionManager?: SessionManager;
   /** WsRouter for admin_request dispatch (admin-api domain) */
   wsRouter?: WsRouter;
@@ -96,12 +91,6 @@ export interface McaConnectionManagerConfig {
   pubSubService?: PubSubService;
   /** MCA event subscription service for high-level topic routing */
   mcaEventSubscriptionService?: MCAEventSubscriptionService;
-  /**
-   * Board subscription service — emits board events to subscribed channels.
-   * Required by MCA inline board mutations so they emit the same subscription
-   * events as the WS domain handlers (fb_d211b16343bd3034).
-   */
-  boardSubscriptionService?: BoardSubscriptionService;
   /** Workspace service for validating workspace access */
   workspaceService?: WorkspaceService;
   /** Volume service for resolving workspace volume host paths (attachment import) */
@@ -117,16 +106,8 @@ export interface McaConnectionManagerConfig {
 export interface QueryHandlerContext {
   db: import('mongodb').Db;
   channelManager?: ChannelManager;
-  boardService?: BoardService;
-  reviewClaimService?: import('./review-claim-service').ReviewClaimService;
   pubSubService?: PubSubService;
   mcaEventSubscriptionService?: MCAEventSubscriptionService;
-  /**
-   * Board subscription service — emits board events to subscribed channels.
-   * MCA inline board mutations use it to emit the same subscription events
-   * as the WS domain handlers (fb_d211b16343bd3034).
-   */
-  boardSubscriptionService?: BoardSubscriptionService;
   workspaceService?: WorkspaceService;
   volumeService?: VolumeService;
   actionBridgeManager?: ActionBridgeManager;

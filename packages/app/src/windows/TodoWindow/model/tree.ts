@@ -23,11 +23,14 @@ export function buildIndex(nodes: TreeNode[]): TreeIndex {
   return { byId, children }
 }
 
-export const isTask = (n: TreeNode | undefined | null): n is TreeNode => !!n && n.kind !== "group"
-export const isGroup = (n: TreeNode | undefined | null): boolean => !!n && n.kind === "group"
+export const isTask = (n: TreeNode | undefined | null): n is TreeNode => !!n && n.kind === "task"
+/** A container: a group or a project — neither has a state, both hold nodes (UTT-REQ-2). */
+export const isGroup = (n: TreeNode | undefined | null): boolean => !!n && n.kind !== "task"
+/** @spec UTT-REQ-2 */
+export const isProject = (n: TreeNode | undefined | null): boolean => !!n && n.kind === "project"
 
 /** A finished task: done or called off (cancelled). Groups are never finished. */
-export const isFinished = (n: TreeNode | undefined | null): boolean => !!n && n.kind !== "group" && (n.state === "done" || n.state === "cancelled")
+export const isFinished = (n: TreeNode | undefined | null): boolean => isTask(n) && (n.state === "done" || n.state === "cancelled")
 
 export function kidsOf(index: TreeIndex, id: string | null): TreeNode[] {
   return index.children.get(id) ?? []
@@ -57,6 +60,16 @@ export function descendants(index: TreeIndex, id: string): TreeNode[] {
   }
   walk(id)
   return out
+}
+
+/**
+ * The tasks below a node that completing it asks about ("complete all / only
+ * this one"): every task under it at any depth that is not done. The tree's
+ * detail and the kanban's drop on Done ask the same question from this.
+ * @spec UTTV-REQ-6
+ */
+export function openTasksBelow(index: TreeIndex, id: string): TreeNode[] {
+  return descendants(index, id).filter((d) => isTask(d) && d.state !== "done")
 }
 
 export function contains(index: TreeIndex, ancestorId: string, id: string): boolean {
@@ -99,6 +112,8 @@ export function visibleRows(
     query?: string
     filter?: TreeFilter
     focusId?: string | null
+    /** The Tasks window's scope (TASKW-REQ-7): without a focus, its children are the top rows. */
+    rootId?: string | null
     collapsed: (n: TreeNode) => boolean
     /** userId for the "mine" filter. */
     me?: string | null
@@ -154,7 +169,7 @@ export function visibleRows(
     const f = index.byId.get(opts.focusId)
     if (f) walk([f], 0)
   } else {
-    walk(kidsOf(index, null), 0)
+    walk(kidsOf(index, opts.rootId ?? null), 0)
   }
   return rows
 }
@@ -167,10 +182,10 @@ export function visibleRows(
  */
 export function finishedRows(
   index: TreeIndex,
-  opts: { query?: string; focusId?: string | null; collapsed: (n: TreeNode) => boolean },
+  opts: { query?: string; focusId?: string | null; rootId?: string | null; collapsed: (n: TreeNode) => boolean },
 ): VisibleRow[] {
   const q = (opts.query ?? "").trim().toLowerCase()
-  const roots = opts.focusId ? [index.byId.get(opts.focusId)].filter((n): n is TreeNode => !!n) : kidsOf(index, null)
+  const roots = opts.focusId ? [index.byId.get(opts.focusId)].filter((n): n is TreeNode => !!n) : kidsOf(index, opts.rootId ?? null)
   const rows: VisibleRow[] = []
   const walk = (list: TreeNode[], depth: number) => {
     for (const n of list) {
@@ -261,7 +276,7 @@ export function groupTarget(index: TreeIndex, target: string | null): string | n
     seen.add(cur)
     const n = index.byId.get(cur)
     if (!n) return null
-    if (n.kind === "group") return cur
+    if (n.kind !== "task") return cur
     cur = n.parentId && index.byId.has(n.parentId) ? n.parentId : null
   }
   return null

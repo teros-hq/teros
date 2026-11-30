@@ -2,13 +2,11 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, View, type ViewStyle } from "react-native"
 import { useColors } from "../../components/mca/primitives/useColors"
-import { SpaceChip, tooltip } from "../../components/sharing/SpaceChip"
 import { ConsentToggle } from "../BrowserWindow/BrowserToolbar"
 import type { ToolbarState } from "./terminalWindowModel"
 
-export const PILL_INSET = { top: 12, right: 18 }
-export const PILL_REST = { surface: 0.62, control: 0.55, badge: 0.82 }
-export const PILL_HEIGHT = 38
+const PILL_INSET = { top: 12, right: 18 }
+const PILL_REST = { surface: 0.62, control: 0.55 }
 const WEB = Platform.OS === "web"
 
 const fade = (opacity: number): ViewStyle =>
@@ -16,6 +14,17 @@ const fade = (opacity: number): ViewStyle =>
     opacity,
     ...(WEB ? { transitionProperty: "opacity", transitionDuration: "120ms" } : null),
   }) as ViewStyle
+
+function tooltip(text: string | undefined) {
+  return (el: unknown) => {
+    const node = el as {
+      setAttribute?: (name: string, value: string) => void
+      removeAttribute?: (name: string) => void
+    } | null
+    if (text) node?.setAttribute?.("title", text)
+    else node?.removeAttribute?.("title")
+  }
+}
 
 function useAwake() {
   const [hovered, setHovered] = useState(false)
@@ -37,51 +46,17 @@ function useAwake() {
 
 interface Props {
   state: ToolbarState
-  narrow?: boolean
-  active?: boolean
   reason?: string
   offShortcut?: string
   onToggleAgent: (enabled: boolean) => void
   onReason?: (reason: string) => void
-  onSpace: () => void
 }
 
-function spaceWords(state: ToolbarState, t: (key: string, o: { defaultValue: string }) => string) {
-  const detail = state.watching
-    ? t("terminal.window.viewOnlyShort", { defaultValue: "view only" })
-    : state.watchable
-      ? t("terminal.window.othersWatch", { defaultValue: "others can watch" })
-      : state.agentOpened
-        ? t("terminal.window.agentSession", { defaultValue: "agent session" })
-        : undefined
-  const hint = state.watching
-    ? t("terminal.window.watchingHint", {
-        defaultValue: "Someone's personal terminal: you can watch it, not type in it",
-      })
-    : state.watchable
-      ? t("terminal.window.watchedMark", { defaultValue: "Yours, and the workspace can watch it" })
-      : undefined
-  return { detail, hint }
-}
-
-export function TerminalCornerPill({
-  state,
-  narrow = false,
-  active = false,
-  reason,
-  offShortcut,
-  onToggleAgent,
-  onReason,
-  onSpace,
-}: Props) {
+export function TerminalCornerPill({ state, reason, offShortcut, onToggleAgent, onReason }: Props) {
   const { t } = useTranslation()
   const c = useColors()
   const { awake, handlers } = useAwake()
-  const quiet = !awake && !active
-  const marked = state.watching || state.watchable
-  const plainPersonal = state.space === "personal" && !marked
-  const { detail, hint } = spaceWords(state, t as never)
-  const dimSurface = quiet && !state.consent
+  const dimSurface = !awake && !state.consent
   const blocked = state.canToggle ? undefined : reason
   const agentHint = state.canToggle
     ? state.consent
@@ -101,7 +76,7 @@ export function TerminalCornerPill({
     <View
       testID="terminal-pill"
       {...handlers}
-      {...({ dataSet: { quiet: quiet ? "true" : "false" } } as object)}
+      {...({ dataSet: { quiet: awake ? "false" : "true" } } as object)}
       style={{
         position: "absolute",
         top: PILL_INSET.top,
@@ -135,21 +110,10 @@ export function TerminalCornerPill({
             : null,
         ]}
       />
-      <View style={fade(quiet && plainPersonal ? PILL_REST.badge : 1)}>
-        <SpaceChip
-          testID="terminal-space"
-          space={state.space}
-          detail={detail}
-          icon={marked ? "eye" : state.agentOpened ? "robot" : undefined}
-          short={narrow}
-          hint={hint}
-          onPress={onSpace}
-        />
-      </View>
       <View
         testID="terminal-agent"
         ref={tooltip(agentHint)}
-        style={fade(quiet && !state.consent ? PILL_REST.control : 1)}
+        style={fade(!awake && !state.consent ? PILL_REST.control : 1)}
         {...(blocked ? ({ onClick: () => onReason?.(blocked) } as object) : null)}
       >
         <ConsentToggle

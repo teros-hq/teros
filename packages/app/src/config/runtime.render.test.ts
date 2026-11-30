@@ -4,7 +4,7 @@
  * by stubbing `window` away.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { backendUrl, wsUrl } from "./runtime"
+import { backendUrl, runtimeEdition, wsUrl } from "./runtime"
 
 const BUILD_BACKEND = "http://build.example:10001"
 const BUILD_WS = "ws://build.example:10001/ws"
@@ -76,5 +76,33 @@ describe("WEBCFG runtime config", () => {
     }
     expect(backendUrl()).toBe("http://localhost:10001")
     expect(wsUrl()).toBe("ws://localhost:10001/ws")
+  })
+})
+
+describe("pre-login edition", () => {
+  it("the injected config wins over the build-time variable", () => {
+    vi.stubEnv("EXPO_PUBLIC_TEROS_EDITION", "self-hosted")
+    withWindow({ protocol: "https:", host: "app.example" }, { edition: "cloud" })
+    expect(runtimeEdition()).toBe("cloud")
+  })
+
+  it("an empty or unknown injected edition falls through to the build-time variable", () => {
+    vi.stubEnv("EXPO_PUBLIC_TEROS_EDITION", "cloud")
+    withWindow({ protocol: "https:", host: "app.example" }, { edition: "" })
+    expect(runtimeEdition()).toBe("cloud")
+    withWindow({ protocol: "https:", host: "app.example" }, { edition: "bogus" })
+    expect(runtimeEdition()).toBe("cloud")
+  })
+
+  it("the static cloud build with no config.js reads the build-time variable", () => {
+    vi.stubEnv("EXPO_PUBLIC_TEROS_EDITION", " CLOUD ")
+    withWindow({ protocol: "https:", host: "os.example" })
+    expect(runtimeEdition()).toBe("cloud")
+  })
+
+  it("nothing set means unknown", () => {
+    vi.stubEnv("EXPO_PUBLIC_TEROS_EDITION", "")
+    withWindow({ protocol: "https:", host: "app.example" }, { backendUrl: "", wsUrl: "" })
+    expect(runtimeEdition()).toBeUndefined()
   })
 })

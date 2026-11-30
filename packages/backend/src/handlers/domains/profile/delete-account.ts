@@ -13,8 +13,9 @@
  * workspace ids) — the owner must transfer or delete those first.
  */
 
-import type { WsHandlerContext } from "@teros/shared"
+import { isCloudEdition, type WsHandlerContext } from "@teros/shared"
 import type { Db } from "mongodb"
+import { getSystemRole } from "../../../auth/auth-helpers"
 import { IdentityService } from "../../../auth/identity-service"
 import { MFAService } from "../../../auth/mfa-service"
 import type { UserService } from "../../../auth/user-service"
@@ -28,6 +29,18 @@ interface DeleteAccountData {
   mfaCode?: unknown
 }
 
+export async function isLastActiveAdmin(
+  db: Db,
+  userService: Pick<UserService, "countUsers">,
+  userId: string,
+): Promise<boolean> {
+  if (!(await getSystemRole(db, userId))) return false
+  const others = (role: "admin" | "super") =>
+    userService.countUsers({ status: "active", role, excludeUserIds: [userId] })
+  const [admins, supers] = await Promise.all([others("admin"), others("super")])
+  return admins + supers === 0
+}
+
 export function createDeleteAccountHandler(db: Db, userService: UserService) {
   const identityService = new IdentityService(db)
   const mfaService = new MFAService(db)
@@ -36,6 +49,13 @@ export function createDeleteAccountHandler(db: Db, userService: UserService) {
     const data = (rawData ?? {}) as DeleteAccountData
     const user = await userService.getByUserId(ctx.userId)
     if (!user) throw new HandlerError("USER_NOT_FOUND", "User not found")
+
+    if (!isCloudEdition() && (await isLastActiveAdmin(db, userService, user.userId))) {
+      throw new HandlerError(
+        "LAST_ADMIN",
+        "You are the only admin of this Teros. Make another person an admin in Users first, then delete your account.",
+      )
+    }
 
     if (
       typeof data.confirmEmail !== "string" ||

@@ -51,10 +51,21 @@ import { getRecentConversations, saveConversation, searchConversations } from '@
 import { initializeOpenAI } from '@teros/shared/memory/embeddings';
 import { calculateImportance } from '@teros/shared/memory/importance';
 import { getKnowledgeByCategory, saveKnowledge, searchKnowledge } from '@teros/shared/memory/knowledge';
-import { getAgentMemoryStats, initializeQdrant } from '@teros/shared/memory/qdrant-client';
+import {
+  EmbeddingsChangedError,
+  getAgentMemoryStats,
+  initializeQdrant,
+} from '@teros/shared/memory/qdrant-client';
 import { getMcaActionDeps, McaActionError, type McaActionCapability, type McaActionCtx } from './index';
+import {
+  MEMORY_MCA_ID,
+  readMemorySettings,
+  type MemoryCredentials,
+  type MemorySecretsSource,
+} from './memory-settings';
+import { isCloudEdition } from '@teros/shared';
 
-const MCA_ID = 'mca.teros.memory';
+const MCA_ID = MEMORY_MCA_ID;
 
 // =============================================================================
 // Errors
@@ -74,12 +85,6 @@ function forbidden(): never {
 // Lazy datastore initialization
 // =============================================================================
 
-interface MemoryCredentials {
-  qdrantUrl?: unknown;
-  qdrantApiKey?: unknown;
-  openaiApiKey?: unknown;
-}
-
 let memoryInitialized = false;
 
 /**
@@ -87,28 +92,55 @@ let memoryInitialized = false;
  * MCA's credentials file. Missing SecretsManager or credentials → 503
  * UNAVAILABLE (the action is retried on the next call, nothing is cached).
  */
-function ensureMemoryInit(): void {
+export function initializeMemoryDatastore(secretsManager?: MemorySecretsSource): void {
   if (memoryInitialized) return;
-  const secretsManager = getMcaActionDeps().secretsManager;
   if (!secretsManager) {
     return fail('UNAVAILABLE', 'Memory backend is not configured (no secrets manager)', undefined, 503);
   }
-  const creds = secretsManager.mca<MemoryCredentials>(MCA_ID);
-  const qdrantUrl = typeof creds?.qdrantUrl === 'string' ? creds.qdrantUrl : '';
-  const qdrantApiKey = typeof creds?.qdrantApiKey === 'string' ? creds.qdrantApiKey : '';
-  const openaiApiKey = typeof creds?.openaiApiKey === 'string' ? creds.openaiApiKey : '';
-  if (!qdrantUrl || !qdrantApiKey || !openaiApiKey) {
+  if (isCloudEdition()) {
+    const creds = secretsManager.mca<MemoryCredentials>(MCA_ID);
+    const qdrantUrl = typeof creds?.qdrantUrl === 'string' ? creds.qdrantUrl : '';
+    const qdrantApiKey = typeof creds?.qdrantApiKey === 'string' ? creds.qdrantApiKey : '';
+    const openaiApiKey = typeof creds?.openaiApiKey === 'string' ? creds.openaiApiKey : '';
+    if (!qdrantUrl || !qdrantApiKey || !openaiApiKey) {
+      return fail(
+        'UNAVAILABLE',
+        'Memory backend is not configured (qdrantUrl, qdrantApiKey and openaiApiKey are required)',
+        undefined,
+        503,
+      );
+    }
+    initializeQdrant({ url: qdrantUrl, apiKey: qdrantApiKey });
+    initializeOpenAI(openaiApiKey);
+    memoryInitialized = true;
+    console.log('[mca-actions/memory] Qdrant and OpenAI initialized');
+    return;
+  }
+  const settings = readMemorySettings(secretsManager);
+  if (!settings) {
     return fail(
       'UNAVAILABLE',
-      'Memory backend is not configured (qdrantUrl, qdrantApiKey and openaiApiKey are required)',
+      'Memory backend is not configured (openaiApiKey or embeddingsBaseUrl is required)',
       undefined,
       503,
     );
   }
-  initializeQdrant({ url: qdrantUrl, apiKey: qdrantApiKey });
-  initializeOpenAI(openaiApiKey);
+  initializeQdrant(
+    settings.qdrantApiKey
+      ? { url: settings.qdrantUrl, apiKey: settings.qdrantApiKey, vectorSize: settings.vectorSize }
+      : { url: settings.qdrantUrl, vectorSize: settings.vectorSize },
+  );
+  initializeOpenAI(settings.openaiApiKey, {
+    baseUrl: settings.embeddingsBaseUrl,
+    model: settings.embeddingsModel,
+    dimensions: settings.vectorSize,
+  });
   memoryInitialized = true;
-  console.log('[mca-actions/memory] Qdrant and OpenAI initialized');
+  console.log('[mca-actions/memory] Qdrant and embeddings initialized');
+}
+
+function ensureMemoryInit(): void {
+  initializeMemoryDatastore(getMcaActionDeps().secretsManager);
 }
 
 // =============================================================================
@@ -118,7 +150,7 @@ function ensureMemoryInit(): void {
 function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
   const parsed = schema.safeParse(input ?? {});
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
     return fail(
       'INVALID_INPUT',
@@ -234,9 +266,14 @@ async function requireAgent(db: Db, ctx: McaActionCtx, body: Record<string, unkn
 // Capability
 // =============================================================================
 
-export const memoryCapability: McaActionCapability = {
-  mcaId: MCA_ID,
-  actions: {
+function translateMemoryError(error: unknown): never {
+  if (error instanceof EmbeddingsChangedError) {
+    throw new McaActionError('EMBEDDINGS_CHANGED', error.message, 409, error.message);
+  }
+  throw error;
+}
+
+const memoryActions: McaActionCapability['actions'] = {
     /**
      * Liveness of the action channel. Touches no tenant data and does not
      * open the datastore, so a container's health check never flips to
@@ -373,5 +410,20 @@ export const memoryCapability: McaActionCapability = {
         },
       };
     },
-  },
+  };
+
+export const memoryCapability: McaActionCapability = {
+  mcaId: MCA_ID,
+  actions: Object.fromEntries(
+    Object.entries(memoryActions).map(([name, handler]) => [
+      name,
+      async (ctx: McaActionCtx, db: Db, body: Record<string, unknown>) => {
+        try {
+          return await handler(ctx, db, body);
+        } catch (error) {
+          return translateMemoryError(error);
+        }
+      },
+    ]),
+  ),
 };

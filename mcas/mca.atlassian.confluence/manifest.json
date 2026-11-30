@@ -1,0 +1,101 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.atlassian.confluence",
+  "name": "Confluence",
+  "version": "1.0.0",
+  "description": "Confluence Cloud integration \u2014 spaces, pages (create, update with automatic version bump, children, ancestors), blogposts, footer and inline comments, labels, attachments (upload), CQL search and users, via the Atlassian OAuth 2.0 (3LO) API gateway. REST v2 first; REST v1 only where v2 has no equivalent. Supports several Atlassian sites per account.",
+  "type": "integration",
+  "icon": "icon.png",
+  "category": "atlassian",
+  "entrypoint": "./src/index.ts",
+  "author": {
+    "name": "Teros Team",
+    "email": "team@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": true,
+    "system": false,
+    "hidden": false,
+    "role": "user"
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app",
+    "port": 3000,
+    "healthCheck": "/health"
+  },
+  "keywords": [
+    "confluence",
+    "atlassian",
+    "wiki",
+    "pages",
+    "spaces",
+    "blogposts",
+    "cql",
+    "comments",
+    "attachments",
+    "knowledge-base",
+    "documentation"
+  ],
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": false,
+    "permissions": false,
+    "auth": {
+      "type": "oauth2",
+      "provider": "atlassian",
+      "systemSecrets": [
+        "CLIENT_ID",
+        "CLIENT_SECRET"
+      ],
+      "userSecrets": [
+        "ACCESS_TOKEN",
+        "REFRESH_TOKEN"
+      ],
+      "authorizeUrl": "https://auth.atlassian.com/authorize",
+      "tokenUrl": "https://auth.atlassian.com/oauth/token",
+      "scopes": [
+        "offline_access",
+        "read:me",
+        "read:space:confluence",
+        "read:page:confluence",
+        "write:page:confluence",
+        "delete:page:confluence",
+        "read:comment:confluence",
+        "write:comment:confluence",
+        "delete:comment:confluence",
+        "read:attachment:confluence",
+        "delete:attachment:confluence",
+        "read:hierarchical-content:confluence",
+        "read:content.metadata:confluence",
+        "read:user:confluence",
+        "search:confluence",
+        "read:content-details:confluence",
+        "read:confluence-user",
+        "write:confluence-content",
+        "write:confluence-file"
+      ],
+      "pkce": false,
+      "extraFields": [
+        {
+          "name": "CONFLUENCE_SITE",
+          "label": "Confluence site (optional)",
+          "type": "text",
+          "required": false,
+          "placeholder": "your-team.atlassian.net",
+          "hint": "Only needed when your Atlassian account can access several Confluence sites. Pins this connection to one site (site URL, host name or cloudId). Leave empty to use the only site, or pass `site` on each tool call."
+        }
+      ]
+    },
+    "agent": false
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-19",
+      "notes": "Initial release \u2014 Confluence Cloud REST v2 (spaces, pages, blogposts, comments, labels read, attachments) plus REST v1 where v2 lacks the capability (CQL search, label add/remove, attachment upload, current user, user lookup/search). Atlassian OAuth 2.0 (3LO) with automatic cloudId resolution and optional per-call site selection."
+    }
+  ]
+}

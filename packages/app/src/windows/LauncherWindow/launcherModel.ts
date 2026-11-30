@@ -8,6 +8,7 @@ import {
   type WindowTypeDefinition,
   type WindowViewer,
 } from "../../services/windowRegistry"
+import { CLOUD_LAUNCHER_SECTIONS } from "../../cloud/LauncherExtras"
 
 export type SectionKey = "start" | "work" | "apps" | "account" | "admin" | "tools"
 
@@ -28,10 +29,8 @@ export const SECTION_OF: Record<string, SectionKey> = {
   conversations: "work",
   "archived-conversations": "work",
   "pending-approvals": "work",
-  board: "work",
-  // Agents and Projects lists (NAV-REQ-12): launchable without context.
+  // The Agents list (NAV-REQ-12): launchable without context. Projects are a view of Tasks (TASKW-REQ-12).
   agents: "work",
-  projects: "work",
   flowList: "work",
   automate: "work",
   apps: "apps",
@@ -50,9 +49,7 @@ export const SECTION_OF: Record<string, SectionKey> = {
   monitoring: "admin",
   "model-health": "admin",
   "agent-usage": "admin",
-  "billing-requests": "admin",
-  "billing-teams": "admin",
-  "billing-audit": "admin",
+  ...CLOUD_LAUNCHER_SECTIONS,
   "feature-flags": "admin",
   "teros-provider": "admin",
   "feedback-admin": "admin",
@@ -66,7 +63,7 @@ export const SECTION_OF: Record<string, SectionKey> = {
  */
 export const SECTION_ITEM_ORDER: Partial<Record<SectionKey, string[]>> = {
   start: ["browser", "home", "todo"],
-  work: ["conversations", "todo", "projects", "board", "agents", "create-agent"],
+  work: ["conversations", "todo", "agents", "create-agent"],
 }
 
 /** Sort a section's definitions by SECTION_ITEM_ORDER, keeping unknown types after, in their given order. */

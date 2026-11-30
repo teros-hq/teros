@@ -6,7 +6,9 @@
  * finally.
  *
  * The task is looked up by its conversation (`channelId`) inside the
- * conversation's workspace. Each actual change is broadcast as
+ * conversation's workspace. A channel that is a task's review conversation
+ * (`reviewChannelId`) sets that task's `reviewRunning` instead
+ * (TODOAP-REQ-39). Each actual change is broadcast as
  * `todo_node_changed` to every member of the workspace. A change to false
  * does NOT run the scheduling cycle (TODOAP-REQ-18): a task the agent left
  * `working` is re-woken by the next periodic cycle, so a one-slot runner stays
@@ -39,6 +41,36 @@ export async function updateTodoNodeRunning(
   const updated = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOneAndUpdate(
     { workspaceId, channelId, running: running ? { $ne: true } : true },
     { $set: { running, updatedAt: Date.now() } },
+    { returnDocument: 'after' },
+  );
+  if (updated) {
+    await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-running');
+    return updated;
+  }
+
+  // The channel may be a task's review conversation instead (TODOAP-REQ-39).
+  return updateTodoNodeReviewRunning(db, autoplay, workspaceId, channelId, running);
+}
+
+/**
+ * Set the `reviewRunning` flag of the task whose review conversation is
+ * `channelId`: true while a turn of the reviewer runs in it, and only while
+ * the task is in review. Returns the updated task, or null when no task has
+ * that review conversation or the flag already had that value.
+ * @spec TODOAP-REQ-39
+ */
+async function updateTodoNodeReviewRunning(
+  db: Db,
+  autoplay: TodoAutoplayService,
+  workspaceId: string,
+  channelId: string,
+  running: boolean,
+): Promise<TodoNode | null> {
+  const updated = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOneAndUpdate(
+    running
+      ? { workspaceId, reviewChannelId: channelId, state: 'review', reviewRunning: { $ne: true } }
+      : { workspaceId, reviewChannelId: channelId, reviewRunning: true },
+    { $set: { reviewRunning: running, updatedAt: Date.now() } },
     { returnDocument: 'after' },
   );
   if (!updated) return null;

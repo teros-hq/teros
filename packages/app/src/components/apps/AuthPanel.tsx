@@ -21,13 +21,14 @@ import {
   type BadgeTone,
   Btn,
   Card,
-  Field,
-  FieldHelp,
-  FieldLabel,
-  IconBtn,
+  Note,
   Ph,
   T,
 } from "../ui/ds"
+import i18n from "i18next"
+import { CredentialInput, type CredentialField } from "./CredentialInput"
+
+export type { CredentialField }
 
 // ============================================================================
 // Types
@@ -85,17 +86,6 @@ export interface GitHubInstallation {
 
 const TAP_SLOP = { top: 8, bottom: 8, left: 4, right: 4 }
 
-export interface CredentialField {
-  name: string
-  label?: string
-  type: "text" | "password"
-  required: boolean
-  placeholder?: string
-  hint?: string
-  value?: string
-  isSet?: boolean
-}
-
 export interface AuthPanelProps {
   /** OAuth info (null if not OAuth-based) */
   oauth?: OAuthInfo | null
@@ -120,6 +110,8 @@ export interface AuthPanelProps {
   defaultExpanded?: boolean
   /** Message shown when system-level secrets are missing (admin must configure) */
   systemSetupMessage?: string
+  systemSetupAction?: React.ReactNode
+  systemSetupBlocksConnect?: boolean
 }
 
 type PanelStatus = "ready" | "pending" | "warning" | "error"
@@ -160,172 +152,6 @@ function StatusDot({ status }: { status: PanelStatus }) {
   )
 }
 
-// ============================================================================
-// Note (`.ap-note`) — a wash box with an icon and a line of copy
-// ============================================================================
-
-function Note({
-  tone,
-  icon,
-  children,
-}: {
-  tone: "neutral" | "amber" | "red" | "info"
-  icon: string
-  children: React.ReactNode
-}) {
-  const c = useColors()
-  const bg =
-    tone === "amber"
-      ? c.tint.a.bg
-      : tone === "red"
-        ? c.tint.r.bg
-        : tone === "info"
-          ? c.tint.i.bg
-          : c.wash
-  const fg =
-    tone === "amber"
-      ? c.tint.a.tx
-      : tone === "red"
-        ? c.tint.r.tx
-        : tone === "info"
-          ? c.tint.i.tx
-          : c.text2
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 10,
-        padding: 12,
-        paddingHorizontal: 14,
-        borderRadius: 10,
-        backgroundColor: bg,
-      }}
-    >
-      <Ph
-        name={icon}
-        size={16}
-        color={tone === "neutral" ? c.text3 : fg}
-        style={{ marginTop: 1 }}
-      />
-      <T step="12" color={fg} style={{ flex: 1, lineHeight: 17 }}>
-        {children}
-      </T>
-    </View>
-  )
-}
-
-// ============================================================================
-// Credential Input Component
-// ============================================================================
-
-interface CredentialInputProps {
-  field: CredentialField
-  onChange: (value: string) => void
-}
-
-function CredentialInput({ field, onChange }: CredentialInputProps) {
-  const c = useColors()
-  const alreadySet = !!(field.isSet && !field.value)
-  const [editing, setEditing] = useState(!alreadySet)
-  const [showValue, setShowValue] = useState(false)
-  const [localValue, setLocalValue] = useState(field.value || "")
-
-  const isPassword = field.type === "password"
-  const displayLabel = field.label || field.name
-  const isConfigured = alreadySet || !!localValue
-
-  const handleChange = (text: string) => {
-    setLocalValue(text)
-    onChange(text)
-  }
-
-  return (
-    <View style={{ marginBottom: 16 }}>
-      <FieldLabel
-        required={field.required && !isConfigured}
-        right={
-          !field.required ? (
-            <T step="codenote" tone="text3">
-              opcional
-            </T>
-          ) : !isConfigured ? (
-            <T step="codenote" tone="danger">
-              requerido
-            </T>
-          ) : null
-        }
-      >
-        {displayLabel}
-      </FieldLabel>
-
-      {/* Configured state — collapsed */}
-      {isConfigured && !editing ? (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            height: 36,
-            paddingLeft: 14,
-            paddingRight: 6,
-            backgroundColor: c.field,
-            borderWidth: 1,
-            borderColor: c.tint.g.bd,
-            borderRadius: 10,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Ph name="check" size={13} color={c.tint.g.tx} />
-            <T step="code" color={c.tint.g.tx}>
-              {"•".repeat(16)}
-            </T>
-          </View>
-          <Btn variant="ghost" size="sm" icon="pencil-simple" onPress={() => setEditing(true)}>
-            Cambiar
-          </Btn>
-        </View>
-      ) : (
-        /* Edit state — full input */
-        <Field
-          mono
-          value={localValue}
-          onChangeText={handleChange}
-          placeholder={field.placeholder}
-          secureTextEntry={isPassword && !showValue}
-          autoFocus={alreadySet}
-          containerStyle={{ paddingRight: 6 }}
-          right={
-            <View style={{ flexDirection: "row", gap: 2 }}>
-              {isPassword ? (
-                <IconBtn
-                  icon={showValue ? "eye-slash" : "eye"}
-                  plain
-                  sm
-                  onPress={() => setShowValue(!showValue)}
-                />
-              ) : null}
-              {alreadySet ? (
-                <IconBtn
-                  icon="x"
-                  plain
-                  sm
-                  onPress={() => {
-                    setEditing(false)
-                    setLocalValue("")
-                    onChange("")
-                  }}
-                />
-              ) : null}
-            </View>
-          }
-        />
-      )}
-
-      {field.hint ? <FieldHelp>{field.hint}</FieldHelp> : null}
-    </View>
-  )
-}
 
 // ============================================================================
 // OAuth Section Component
@@ -333,6 +159,7 @@ function CredentialInput({ field, onChange }: CredentialInputProps) {
 
 interface OAuthSectionProps {
   oauth: OAuthInfo
+  blockedLine?: string
   onConnect?: () => void
   onDisconnect?: () => void
   onRefresh?: () => void
@@ -342,6 +169,7 @@ interface OAuthSectionProps {
 
 function OAuthSection({
   oauth,
+  blockedLine,
   onConnect,
   onRefresh,
   connecting,
@@ -356,12 +184,15 @@ function OAuthSection({
   const isLegacyOAuth = oauth.legacyOAuth === true
   const provider = oauth.provider
 
-  const badge: { text: string; variant: BadgeVariant } = {
-    connected: { text: t("authPanel.status.connected"), variant: "green" as BadgeVariant },
-    disconnected: { text: t("authPanel.status.disconnected"), variant: "blue" as BadgeVariant },
-    expired: { text: t("authPanel.status.expired"), variant: "yellow" as BadgeVariant },
-    error: { text: t("authPanel.status.error"), variant: "red" as BadgeVariant },
-  }[oauth.status]
+  const blocked = !!blockedLine && !isConnected
+  const badge: { text: string; variant: BadgeVariant } = blocked
+    ? { text: t("authPanel.badge.adminRequired"), variant: "yellow" }
+    : {
+        connected: { text: t("authPanel.status.connected"), variant: "green" as BadgeVariant },
+        disconnected: { text: t("authPanel.status.disconnected"), variant: "blue" as BadgeVariant },
+        expired: { text: t("authPanel.status.expired"), variant: "yellow" as BadgeVariant },
+        error: { text: t("authPanel.status.error"), variant: "red" as BadgeVariant },
+      }[oauth.status]
 
   const sectionTitle = isGitHubApp ? "GitHub" : t("authPanel.oauthTitle")
 
@@ -390,7 +221,7 @@ function OAuthSection({
         </Note>
       ) : null}
 
-      {needsConnect || isExpired || isError ? (
+      {!blocked && (needsConnect || isExpired || isError) ? (
         <Note
           tone={isError ? "red" : isExpired ? "amber" : "info"}
           icon={isError ? "warning-circle" : "info"}
@@ -587,6 +418,8 @@ function OAuthSection({
           loading={connecting}
           hitSlop={TAP_SLOP}
           onPress={onConnect}
+          disabledReason={blocked ? blockedLine : undefined}
+          testID="auth-connect"
           style={{ alignSelf: "flex-start" }}
         >
           {isExpired
@@ -688,10 +521,10 @@ function SaveBar({ onSave, saving }: SaveBarProps) {
       }}
     >
       <T step="12" color={c.tint.i.tx}>
-        Tienes cambios sin guardar
+        {i18n.t("apps.auth.unsaved")}
       </T>
       <Btn variant="primary" size="sm" icon="check" loading={saving} onPress={onSave}>
-        Guardar
+        {i18n.t("apps.auth.save")}
       </Btn>
     </View>
   )
@@ -716,6 +549,8 @@ export function AuthPanel({
   onSaveCredentials,
   defaultExpanded = true,
   systemSetupMessage,
+  systemSetupAction,
+  systemSetupBlocksConnect = false,
 }: AuthPanelProps) {
   const c = useColors()
   const { t } = useTranslation()
@@ -798,7 +633,7 @@ export function AuthPanel({
           {/* System setup warning */}
           {systemSetupMessage ? (
             <View style={{ padding: 12 }}>
-              <Note tone="amber" icon="warning-circle">
+              <Note tone="amber" icon="warning-circle" action={systemSetupAction}>
                 {systemSetupMessage}
               </Note>
             </View>
@@ -808,6 +643,7 @@ export function AuthPanel({
           {oauth ? (
             <OAuthSection
               oauth={oauth}
+              blockedLine={systemSetupBlocksConnect ? systemSetupMessage : undefined}
               onConnect={onConnect}
               onDisconnect={onDisconnect}
               onRefresh={onRefresh}

@@ -80,6 +80,8 @@ export function Tx({
  * the WorkingDot (the TerosThinking point in amber, orbiting in the same 8 px
  * slot, no layout shift) only while `running` — an agent turn is in progress
  * in its linked conversation; otherwise it is the static solid amber dot.
+ * A `review` task does the same in its own colour while `reviewing` — a turn
+ * of the reviewer is in progress in the review conversation (TODOAP-REQ-39).
  * `still` keeps a plain dot (category-only places: chips, legends, menus, log).
  * `planning` and `pending` are shape-coded at ≥ 8 px — a dotted gray ring and
  * a hollow blue ring (Pablo, 2026-10-24); smaller dots stay solid.
@@ -88,6 +90,7 @@ export function Dot({
   state,
   size = 8,
   running,
+  reviewing,
   still,
   style,
 }: {
@@ -95,12 +98,14 @@ export function Dot({
   size?: number
   /** @spec TODOAP-REQ-20 — an agent turn runs for this task: animate a `working` dot. */
   running?: boolean
+  /** @spec TODOAP-REQ-39 — the reviewer's turn runs for this task: animate a `review` dot. */
+  reviewing?: boolean
   still?: boolean
   style?: StyleProp<ViewStyle>
 }) {
   const td = useTd()
   const color = state ? td.st[state] : td.text3
-  if (state === "working" && running && !still) {
+  if (((state === "working" && running) || (state === "review" && reviewing)) && !still) {
     return (
       <View {...tdx("dot")} testID="todo-dot-running" style={[{ width: size, height: size, flexShrink: 0 }, style]}>
         <WorkingDot size={size} color={color} />
@@ -334,53 +339,6 @@ export function FilterChip({
         </Tx>
       ) : null}
     </Pressable>
-  )
-}
-
-export function Seg<K extends string>({
-  items,
-  value,
-  onChange,
-  label,
-}: {
-  items: Array<{ key: K; label: string }>
-  value: K
-  onChange: (k: K) => void
-  label: string
-}) {
-  const td = useTd()
-  return (
-    <View
-      accessibilityRole="tablist"
-      accessibilityLabel={label}
-      style={{ flexDirection: "row", backgroundColor: td.wash2, borderRadius: 10, padding: 3, gap: 3, flexShrink: 0 }}
-    >
-      {items.map((it) => {
-        const on = it.key === value
-        return (
-          <Pressable
-            key={it.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            onPress={() => onChange(it.key)}
-            style={[
-              {
-                height: 28,
-                paddingHorizontal: 14,
-                borderRadius: 7,
-                justifyContent: "center",
-                backgroundColor: on ? td.card : "transparent",
-              },
-              web({ cursor: "pointer", boxShadow: on ? td.cardShadow : undefined }) as ViewStyle,
-            ]}
-          >
-            <Tx s={12} lh={14} c={on ? td.text : td.text2}>
-              {it.label}
-            </Tx>
-          </Pressable>
-        )
-      })}
-    </View>
   )
 }
 
@@ -631,14 +589,17 @@ export function MenuSep() {
 export function AddMenu({
   onTask,
   onGroup,
+  onProject,
   onClose,
   labels,
   right = true,
 }: {
   onTask: () => void
   onGroup: () => void
+  /** @spec TASKW-REQ-7 The tree's add menu offers a project too. */
+  onProject: () => void
   onClose: () => void
-  labels: { task: string; group: string; menu: string }
+  labels: { task: string; group: string; project: string; menu: string }
   right?: boolean
 }) {
   const ref = useRef<View>(null)
@@ -665,6 +626,7 @@ export function AddMenu({
     <MenuBox ref={ref} right={right} minWidth={190} label={labels.menu}>
       <MenuItem icon="check-square" label={labels.task} onPress={onTask} />
       <MenuItem icon="folder-simple" label={labels.group} onPress={onGroup} />
+      <MenuItem icon="kanban" label={labels.project} onPress={onProject} />
     </MenuBox>
   )
 }

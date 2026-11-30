@@ -53,9 +53,9 @@ describe('days', () => {
 
 function n(nodeId: string, parentId: string | null, position: number, extra: Partial<TreeNode> = {}): TreeNode {
   return {
-    nodeId, parentId, position, text: nodeId, description: '', kind: 'task', state: 'pending', blockedReason: null,
+    nodeId, parentId, position, text: nodeId, description: '', kind: 'task', state: 'pending', blockedReason: null, blockedFrom: null,
     completed: false, collapsed: false, progress: null, reportedProgress: null, hasInput: false, hasOutput: false,
-    plannedFor: null, dayOrder: null, plannedTime: null, assignee: null, reviewer: null, childCount: 0, completedChildren: 0, ...extra,
+    plannedFor: null, dayOrder: null, plannedTime: null, assignee: null, reviewer: null, project: null, tags: [], childCount: 0, completedChildren: 0, ...extra,
   }
 }
 

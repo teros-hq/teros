@@ -15,7 +15,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Modal, Platform, Pressable, ScrollView, View, type ViewStyle } from "react-native"
 import { Ph } from "../../../components/ui/ds"
-import { useTilingStore } from "../../../store/tilingStore"
 import { mutate, useAppSlice, watchDay } from "../data/todoStore"
 import { addDays, longDay, relativeDay, todayIso } from "../model/days"
 import { ancestors } from "../model/tree"
@@ -37,6 +36,10 @@ interface Props {
   phone: boolean
   narrow: boolean
   onError: (message: string) => void
+  /** What choosing a task does: `pin` on a double-click (the host opens it, TASKW-REQ-10). */
+  onOpenTask: (id: string, pin: boolean) => void
+  /** Shown after the view's last section, inside its scroll (Today's Team now, TASKW-REQ-5). */
+  footer?: React.ReactNode
 }
 
 /**
@@ -61,7 +64,7 @@ function writeFlag(key: string, on: boolean): void {
   } catch {}
 }
 
-export function DayView({ appId, workspaceId, windowId, phone, narrow, onError }: Props) {
+export function DayView({ appId, workspaceId, windowId, phone, narrow, onError, onOpenTask, footer }: Props) {
   const td = useTd()
   const { t, i18n } = useTranslation()
   const locale = i18n.language || "en-US"
@@ -138,15 +141,9 @@ export function DayView({ appId, workspaceId, windowId, phone, narrow, onError }
       const now = Date.now()
       const dbl = lastClick.current?.id === id && now - lastClick.current.t < 420
       lastClick.current = { id, t: now }
-      useTilingStore
-        .getState()
-        .openWindow(
-          "todo-node",
-          { workspaceId: workspaceId ?? undefined, appId, nodeId: id },
-          { preview: true, pin: dbl, sourceWindowId: windowId },
-        )
+      onOpenTask(id, dbl)
     },
-    [appId, workspaceId, windowId],
+    [onOpenTask],
   )
 
   const openChat = useCallback((channelId: string) => openConversation(channelId, windowId), [windowId])
@@ -205,17 +202,7 @@ export function DayView({ appId, workspaceId, windowId, phone, narrow, onError }
   }, [appId, fail, overdue, today])
 
   // ─── Web drag: reorder the plan, drop from the tray / earlier days ──────
-  const pin = useCallback(
-    (id: string) =>
-      useTilingStore
-        .getState()
-        .openWindow(
-          "todo-node",
-          { workspaceId: workspaceId ?? undefined, appId, nodeId: id },
-          { preview: true, pin: true, sourceWindowId: windowId },
-        ),
-    [appId, workspaceId, windowId],
-  )
+  const pin = useCallback((id: string) => onOpenTask(id, true), [onOpenTask])
   const latest = useRef({ tasks, plan, day, label, t, pin, doneSink })
   latest.current = { tasks, plan, day, label, t, pin, doneSink }
 
@@ -352,7 +339,7 @@ export function DayView({ appId, workspaceId, windowId, phone, narrow, onError }
       (trayOpen && unplanned.some((x) => x.nodeId === lastOpened)))
   const crumb = (x: DayTask) => {
     if (index.byId.has(x.nodeId)) {
-      const groups = ancestors(index, x.nodeId).filter((a) => a.kind === "group")
+      const groups = ancestors(index, x.nodeId).filter((a) => a.kind !== "task")
       return groups.slice(-2).map((g) => g.text).join(" › ")
     }
     return x.path.slice(-2).join(" › ")
@@ -583,6 +570,8 @@ export function DayView({ appId, workspaceId, windowId, phone, narrow, onError }
             ))}
           </Fold>
         ) : null}
+
+        {footer}
 
         {/* Plan view settings (⋮ in the plan header). Anchored Modal, same
             pattern as the board's more-actions menu. The row toggles the

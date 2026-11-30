@@ -3,7 +3,6 @@ export {
   listAutomations,
   getAutomation,
   listExecutions,
-  getQuota,
   listWebhookCalls,
   listUpcoming,
   listEventTopics,

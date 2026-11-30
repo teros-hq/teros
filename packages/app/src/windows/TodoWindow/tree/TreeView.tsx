@@ -1,8 +1,9 @@
 /**
- * Árbol: search, filter chips, focus header, rows and the hint footer.
+ * Árbol, the Tasks window's Tree view rooted at its scope (TASKW-REQ-7):
+ * search, filter chips, focus header, rows and the hint footer.
  *
- * - Click opens the node in the detail window as a preview tab; double-click
- *   pins it (docs/specs/ui/preview-tabs.md).
+ * - Click opens the node in the Tasks window's panel (TASKW-REQ-10); double-click
+ *   pins it as its own tab. Project and section rows offer "Open" (the scope).
  * - Drag only from the handle: top/bottom third reorders, centre nests;
  *   invalid targets are refused with the tooltip. Alt+↑/↓/←/→ do the same.
  * - Keyboard (F1): ↑/↓ move, ←/→ fold, Enter opens, F focus, Delete deletes
@@ -13,12 +14,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, Pressable, ScrollView, TextInput, View, type ViewStyle } from "react-native"
 import { Ph } from "../../../components/ui/ds"
-import { useTilingStore } from "../../../store/tilingStore"
-import { mutate, patchNode, pingNode, requestTitleEdit, setAutoArchiveDays, useAppSlice } from "../data/todoStore"
+
+import { mutate, patchNode, pingNode, requestTitleEdit, useAppSlice } from "../data/todoStore"
 import {
   addTarget,
   ancestors,
   canDrop,
+  contains,
   countStates,
   descendants,
   finishedRows,
@@ -40,6 +42,7 @@ import { ConfirmDelete } from "../ui/ConfirmDelete"
 import { tdx, web } from "../ui/todoFx"
 import { F, useTd } from "../ui/tokens"
 import { TreeRow, type RowCounts } from "./TreeRow"
+import { createWrite } from "../scope/taskGestures"
 import { openConversation } from "../autoplay/Conversation"
 import { openRunnerTerminal } from "../autoplay/Terminal"
 
@@ -50,12 +53,10 @@ export interface TreeSettings {
   hideFinished: boolean
   /** Show archived nodes dimmed with the archive badge. */
   showArchived: boolean
-  /** Auto-archive finished tasks older than N days (0 = off). */
-  autoArchiveDays: number
 }
 
 const SETTINGS_KEY = "teros-todo-tree-settings"
-const DEFAULT_SETTINGS: TreeSettings = { hideFinished: false, showArchived: false, autoArchiveDays: 0 }
+const DEFAULT_SETTINGS: TreeSettings = { hideFinished: false, showArchived: false }
 
 function readSettings(appId: string): TreeSettings {
   try {
@@ -65,7 +66,6 @@ function readSettings(appId: string): TreeSettings {
     return {
       hideFinished: p.hideFinished === true,
       showArchived: p.showArchived === true,
-      autoArchiveDays: typeof p.autoArchiveDays === "number" && p.autoArchiveDays > 0 ? p.autoArchiveDays : 0,
     }
   } catch {
     return { ...DEFAULT_SETTINGS }
@@ -92,14 +92,21 @@ interface Props {
   appId: string
   workspaceId: string | null
   windowId?: string
-  /** Focus captured by a pin of this window (NAV-REQ-20); the per-window memory wins once it exists. */
-  initialFocusId?: string | null
+  /** The Tasks window's scope: the tree is rooted at it (null = the workspace). @spec TASKW-REQ-7 */
+  rootId: string | null
   phone: boolean
   narrow: boolean
   onError: (message: string) => void
+  /** What choosing a node does: `pin` on a double-click or Cmd/Ctrl+Enter (the host opens it, TASKW-REQ-10). */
+  onOpenNode: (id: string, pin: boolean) => void
+  /** "Open" on a project or section row: the window's scope becomes that node. @spec TASKW-REQ-7 */
+  onOpenScope: (id: string) => void
+  /** Completing a task from its row: the Tasks window's one move (TASKW-REQ-16). */
+  onComplete: (id: string) => void
 }
 
-export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, narrow, onError }: Props) {
+/** @spec TASKW-REQ-7 */
+export function TreeView({ appId, workspaceId, windowId, rootId, phone, narrow, onError, onOpenNode, onOpenScope, onComplete }: Props) {
   const td = useTd()
   const { t } = useTranslation()
   const nodes = useAppSlice(appId, (s) => s.nodes)
@@ -107,15 +114,11 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
   const lastOpened = useAppSlice(appId, (s) => s.lastOpened)
   const focusRequest = useAppSlice(appId, (s) => s.focusRequest)
 
-  const memKey = `${windowId ?? ""}:${appId}`
+  const memKey = `${windowId ?? ""}:${appId}:${rootId ?? ""}`
   const mem = uiMemory.get(memKey)
   const [query, setQuery] = useState(mem?.query ?? "")
   const [filter, setFilter] = useState<TreeFilter>(mem?.filter ?? "all")
-  const [focusId, setFocusId] = useState<string | null>(mem?.focusId ?? initialFocusId ?? null)
-  // The window's props carry the focus so a pin of this tab captures it (NAV-REQ-20).
-  useEffect(() => {
-    if (windowId) useTilingStore.getState().updateWindowProps(windowId, { focusId: focusId ?? undefined })
-  }, [windowId, focusId])
+  const [focusId, setFocusId] = useState<string | null>(mem?.focusId ?? null)
   const [selectedId, setSelectedId] = useState<string | null>(lastOpened)
   /** Click feedback for the row last clicked (the handle beats; strong when it was already open). */
   const [beat, setBeat] = useState<{ id: string; n: number; strong: boolean } | null>(null)
@@ -134,17 +137,11 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
       setSettings((cur) => {
         const next = { ...cur, ...partial }
         writeSettings(appId, next)
-        if (partial.autoArchiveDays !== undefined) setAutoArchiveDays(appId, next.autoArchiveDays)
         return next
       })
     },
     [appId],
   )
-  // Arm the auto-archive horizon of this app as soon as the tree mounts.
-  useEffect(() => {
-    if (settings.autoArchiveDays > 0) setAutoArchiveDays(appId, settings.autoArchiveDays)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appId])
 
   const [adding, setAdding] = useState<string | null>(null) // parent id, "" = root
   const [draft, setDraft] = useState("")
@@ -215,26 +212,29 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
         query,
         filter,
         focusId,
+        rootId,
         me,
         hideFinished: settings.hideFinished,
         showArchived: settings.showArchived,
         collapsed: (n) => n.collapsed && adding !== n.nodeId,
       }),
-    [index, query, filter, focusId, adding, me, settings.hideFinished, settings.showArchived],
+    [index, query, filter, focusId, rootId, adding, me, settings.hideFinished, settings.showArchived],
   )
   // Finished section (Byday pattern): when "Hide finished" is on, the
   // done/cancelled tasks that left the body gather here, pinned at the bottom.
   const finished = useMemo(
-    () => (settings.hideFinished ? finishedRows(index, { query, focusId, collapsed: (n) => n.collapsed }) : []),
-    [settings.hideFinished, index, query, focusId],
+    () => (settings.hideFinished ? finishedRows(index, { query, focusId, rootId, collapsed: (n) => n.collapsed }) : []),
+    [settings.hideFinished, index, query, focusId, rootId],
   )
   const [finishedOpen, setFinishedOpen] = useState(false)
+  // The filter counts are the scope's (TASKW-REQ-7: the tree rooted at the scope).
+  const scopeNodes = useMemo(() => (rootId ? descendants(index, rootId) : nodes), [index, nodes, rootId])
   const mineCount = useMemo(
-    () => (me ? nodes.filter((n) => isTask(n) && n.state !== "done" && n.assignee?.kind === "user" && n.assignee.id === me).length : 0),
-    [nodes, me],
+    () => (me ? scopeNodes.filter((n) => isTask(n) && n.state !== "done" && n.assignee?.kind === "user" && n.assignee.id === me).length : 0),
+    [scopeNodes, me],
   )
 
-  const tasks = useMemo(() => nodes.filter(isTask), [nodes])
+  const tasks = useMemo(() => scopeNodes.filter(isTask), [scopeNodes])
   const stateCounts = useMemo(() => countStates(tasks), [tasks])
 
   const counts = useMemo(() => {
@@ -264,15 +264,9 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
   const openNode = useCallback(
     (id: string, pin: boolean) => {
       setSelectedId(id)
-      useTilingStore
-        .getState()
-        .openWindow(
-          "todo-node",
-          { workspaceId: workspaceId ?? undefined, appId, nodeId: id },
-          { preview: true, pin, sourceWindowId: windowId },
-        )
+      onOpenNode(id, pin)
     },
-    [appId, workspaceId, windowId],
+    [onOpenNode],
   )
 
   const openChat = useCallback((channelId: string) => openConversation(channelId, windowId), [windowId])
@@ -331,7 +325,7 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
 
   const startAdd = useCallback(
     (parentId: string | null) => {
-      setAdding(parentId ?? "")
+      setAdding(parentId ?? rootId ?? "")
       setDraft("")
       if (parentId) {
         const n = index.byId.get(parentId)
@@ -344,20 +338,17 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
     [appId, index],
   )
 
+  /** @spec TASKW-REQ-16 A new task starts in planning, the same write as everywhere. */
   const commitAdd = useCallback(
-    async (kind: "task" | "group" = "task") => {
+    async () => {
       const text = draft.trim()
       const parentId = adding || null
       setAdding(null)
       setDraft("")
       if (!text) return
       try {
-        const res = await mutate<{ node: { nodeId: string } }>(appId, "add-node", {
-          parentId,
-          text,
-          kind,
-          ...(kind === "task" ? { state: "planning" } : {}),
-        })
+        const w = createWrite(parentId, text)
+        const res = await mutate<{ node: { nodeId: string } }>(appId, w.tool, w.input)
         setFlash(res.node.nodeId)
         openNode(res.node.nodeId, false)
       } catch (err) {
@@ -367,9 +358,13 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
     [adding, appId, draft, fail, openNode],
   )
 
-  /** New group under `target` (climbing out of tasks), opened with its title in edit mode. */
-  const addGroup = useCallback(
-    async (target: string | null) => {
+  /**
+   * New group or project under `target` (climbing out of tasks: neither sits
+   * inside a task), opened with its title in edit mode.
+   * @spec TASKW-REQ-7
+   */
+  const addContainer = useCallback(
+    async (kind: "group" | "project", target: string | null) => {
       setAddMenuFor(null)
       try {
         const parentId = groupTarget(index, target)
@@ -382,8 +377,8 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
         }
         const res = await mutate<{ node: { nodeId: string } }>(appId, "add-node", {
           parentId,
-          text: t("todo.add.newGroup"),
-          kind: "group",
+          text: kind === "group" ? t("todo.add.newGroup") : t("todo.add.newProject"),
+          kind,
         })
         setFlash(res.node.nodeId)
         requestTitleEdit(appId, res.node.nodeId)
@@ -394,19 +389,19 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
     },
     [appId, fail, index, openNode, t],
   )
-  const addGroupAtRoot = useCallback(() => addGroup(null), [addGroup])
+  const addGroupAtRoot = useCallback(() => addContainer("group", rootId), [addContainer, rootId])
 
   /** Row "+": a group offers New task / New group; a task adds a child task directly. */
   const onRowAdd = useCallback(
     (id: string) => {
       const n = index.byId.get(id)
-      if (n && n.kind === "group") setAddMenuFor((cur) => (cur === id ? null : id))
+      if (n && n.kind !== "task") setAddMenuFor((cur) => (cur === id ? null : id))
       else startAdd(id)
     },
     [index, startAdd],
   )
 
-  const addMenuLabels = { task: t("todo.add.menuTask"), group: t("todo.add.menuGroup"), menu: t("todo.newTask") }
+  const addMenuLabels = { task: t("todo.add.menuTask"), group: t("todo.add.menuGroup"), project: t("todo.add.menuProject"), menu: t("todo.newTask") }
   const menuFor = (target: string | null) => (
     <AddMenu
       labels={addMenuLabels}
@@ -415,7 +410,8 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
         setAddMenuFor(null)
         startAdd(target)
       }}
-      onGroup={() => addGroup(target)}
+      onGroup={() => addContainer("group", target)}
+      onProject={() => addContainer("project", target)}
     />
   )
 
@@ -690,6 +686,9 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
   // ─── Render ─────────────────────────────────────────────────────────────
 
   const focusNode = focusId ? index.byId.get(focusId) : undefined
+  // Where the search row's "+" adds: the focus, else the selection's container, kept inside the scope.
+  const pickedTarget = addTarget(index, focusId, selectedId)
+  const scopedTarget = pickedTarget && (!rootId || contains(index, rootId, pickedTarget)) ? pickedTarget : rootId
   const addInput = (depth: number, parent: TreeNode | null) => (
     <View key="__add" style={{ paddingTop: 2, paddingBottom: 4, paddingRight: 6, paddingLeft: 26 + Math.min(depth, 7) * 16 }}>
       <TextInput
@@ -707,7 +706,7 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
           if (!draft.trim()) setAdding(null)
         }}
         placeholder={
-          parent ? (parent.kind !== "group" ? t("todo.add.child") : t("todo.add.inGroup", { title: parent.text })) : t("todo.add.placeholder")
+          parent ? (parent.kind === "task" ? t("todo.add.child") : t("todo.add.inGroup", { title: parent.text })) : t("todo.add.placeholder")
         }
         placeholderTextColor={td.text3}
         accessibilityLabel={t("todo.newTask")}
@@ -722,7 +721,7 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
   // Spotlight: while the selected row is on screen, the other titles dim.
   const selVisible = !!selectedId && rows.some((r) => r.node.nodeId === selectedId)
   const list: React.ReactNode[] = []
-  if (adding === "" && !focusId) list.push(addInput(0, null))
+  if (adding === (rootId ?? "") && !focusId) list.push(addInput(0, null))
   for (const r of rows) {
     list.push(
       <TreeRow
@@ -745,6 +744,8 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
         onOpenTerminal={openTerminal}
         beat={beat?.id === r.node.nodeId ? beat : undefined}
         onArchive={onArchive}
+        onOpenScope={onOpenScope}
+        onComplete={onComplete}
       />,
     )
     if (adding === r.node.nodeId) list.push(addInput(r.depth + 1, r.node))
@@ -792,7 +793,7 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
         </View>
         <View style={{ position: "relative", zIndex: addMenuFor === "" ? 50 : undefined }}>
           <AddCircle label={t("todo.newTask")} onPress={() => setAddMenuFor((cur) => (cur === "" ? null : ""))} />
-          {addMenuFor === "" ? menuFor(nodes.length === 0 ? null : addTarget(index, focusId, selectedId)) : null}
+          {addMenuFor === "" ? menuFor(scopedTarget) : null}
         </View>
         <View ref={settingsBtnRef} style={{ position: "relative", zIndex: settingsOpen ? 50 : undefined }}>
           <AddCircle label={t("todo.settings.label")} icon="gear-six" onPress={() => setSettingsOpen((cur) => !cur)} />
@@ -839,7 +840,7 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
 
       {/* Rows */}
       <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: 2, paddingTop: 2, paddingBottom: 12 }} {...tdx("scroll")}>
-        {nodes.length === 0 && adding === null ? (
+        {kidsOf(index, rootId).length === 0 && adding === null ? (
           <EmptyBlock title={t("todo.empty.treeTitle")} body={t("todo.empty.treeBody")}>
             <Btn sm tone="pri" icon="plus" onPress={() => startAdd(null)}>
               {t("todo.empty.task")}
@@ -901,6 +902,8 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
                         onOpenTerminal={openTerminal}
                         beat={beat?.id === r.node.nodeId ? beat : undefined}
                         onArchive={onArchive}
+                        onOpenScope={onOpenScope}
+                        onComplete={onComplete}
                       />
                     ))
                   : null}
@@ -979,7 +982,7 @@ export function TreeView({ appId, workspaceId, windowId, initialFocusId, phone, 
   )
 }
 
-/** The tree settings popover: toggles, archive action and the auto-archive horizon. */
+/** The tree settings popover: toggles and the archive action. The automatic archive is the server's alone (TASKW-REQ-13, UTT-REQ-23). */
 function SettingsMenu({
   settings,
   onChange,
@@ -993,17 +996,7 @@ function SettingsMenu({
   archiveCandidates: number
   menuRef: React.RefObject<any>
 }) {
-  const td = useTd()
   const { t } = useTranslation()
-  const days: Array<{ key: string; value: number }> = [
-    { key: "off", value: 0 },
-    { key: "d1", value: 1 },
-    { key: "d3", value: 3 },
-    { key: "d5", value: 5 },
-    { key: "d7", value: 7 },
-    { key: "d14", value: 14 },
-    { key: "d30", value: 30 },
-  ]
   return (
     <MenuBox ref={menuRef} right minWidth={252} label={t("todo.settings.label")}>
       <MenuHead icon="sliders">{t("todo.settings.title")}</MenuHead>
@@ -1027,37 +1020,6 @@ function SettingsMenu({
         disabled={archiveCandidates === 0}
         onPress={onArchiveFinished}
       />
-      <MenuHead icon="clock-clockwise">{t("todo.settings.autoArchive")}</MenuHead>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingHorizontal: 9, paddingBottom: 8 }}>
-        {days.map((d) => {
-          const on = settings.autoArchiveDays === d.value
-          return (
-            <Pressable
-              key={d.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={d.value === 0 ? t("todo.settings.autoOff") : t("todo.settings.autoDays", { count: d.value })}
-              onPress={() => onChange({ autoArchiveDays: d.value })}
-              style={[
-                {
-                  height: 22,
-                  minWidth: 30,
-                  paddingHorizontal: 7,
-                  borderRadius: 100,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: on ? td.card : "transparent",
-                },
-                web({ cursor: "pointer", boxShadow: on ? td.cardShadow : undefined }) as ViewStyle,
-              ]}
-            >
-              <Tx f="mono" s={10} lh={12} c={on ? td.text : td.text2}>
-                {d.value === 0 ? t("todo.settings.autoOff") : String(d.value)}
-              </Tx>
-            </Pressable>
-          )
-        })}
-      </View>
     </MenuBox>
   )
 }

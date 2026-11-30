@@ -25,7 +25,6 @@ interface CreateWithMessageData {
   content: any
   metadata?: Record<string, any>
   workspaceId?: string
-  parentChannelId?: string
   /** When false, save the first message without waking the agent (used to batch
    *  multiple first-message attachments before a single turn). Defaults to true. */
   wakeUpAgent?: boolean
@@ -61,28 +60,10 @@ export function createCreateWithMessageHandler(deps: CreateWithMessageDeps) {
       throw new Error('[channel.create-with-message] agentId is required')
     }
 
-    // Resolve workspaceId: explicit > inherited from parent channel
-    let workspaceId = data.workspaceId
-
-    if (!workspaceId && data.parentChannelId) {
-      const parentChannel = await channelManager.getChannel(data.parentChannelId)
-      if (!parentChannel) {
-        throw new Error(
-          `[channel.create-with-message] parentChannelId "${data.parentChannelId}" not found. Cannot inherit workspaceId.`,
-        )
-      }
-      if (!parentChannel.workspaceId) {
-        throw new Error(
-          `[channel.create-with-message] parentChannel "${data.parentChannelId}" has no workspaceId. Cannot inherit workspaceId.`,
-        )
-      }
-      workspaceId = parentChannel.workspaceId
-    }
-
+    // No conversation is created as the child of another (APO-REQ-3).
+    const workspaceId = data.workspaceId
     if (!workspaceId) {
-      throw new Error(
-        `[channel.create-with-message] workspaceId is required. Provide it explicitly or via parentChannelId. agentId: ${data.agentId}`,
-      )
+      throw new Error(`[channel.create-with-message] workspaceId is required. agentId: ${data.agentId}`)
     }
 
     // SEC-2 (TER-721 / A2): same authz gate as channel.create — this is the
@@ -95,10 +76,7 @@ export function createCreateWithMessageHandler(deps: CreateWithMessageDeps) {
       ctx.userId,
       data.agentId,
       data.metadata,
-      {
-        workspaceId,
-        ...(data.parentChannelId && { originChannelId: data.parentChannelId }),
-      },
+      { workspaceId },
     )
 
     const baseChannelData = {

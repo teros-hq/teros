@@ -212,4 +212,58 @@ describe("GCS FUSE access provisioner", () => {
     expect(coreApi.createNamespacedServiceAccount).not.toHaveBeenCalled()
     expect(fetcher).not.toHaveBeenCalled()
   })
+
+  it("derives distinct KSA identities per environment for the same workspace and app", async () => {
+    const devName = gcsFuseServiceAccountName("work_a", "app_a", "dev")
+    const patitoName = gcsFuseServiceAccountName("work_a", "app_a", "patito")
+
+    expect(devName).toMatch(/^teros-fuse-[a-f0-9]{24}$/)
+    expect(patitoName).not.toBe(devName)
+    expect(devName).not.toBe(gcsFuseServiceAccountName("work_a", "app_a"))
+    expect(() => gcsFuseServiceAccountName("work_a", "app_a", "Bad_Env")).toThrow(
+      "Invalid GCS FUSE environment",
+    )
+
+    const coreApi = {
+      createNamespacedServiceAccount: mock(async () => ({})),
+      readNamespacedServiceAccount: mock(async () => ({})),
+    }
+    const members: string[] = []
+    const fetcher: typeof fetch = async (input, init) => {
+      if (String(input).includes("/iam?") && init?.method === "PUT") {
+        const policy = JSON.parse(String(init.body)) as { bindings: Array<{ members: string[] }> }
+        members.push(...policy.bindings.flatMap((binding) => binding.members))
+      }
+      return response(String(input).includes("/iam?") ? '{"bindings":[]}' : "{}")
+    }
+    const provisioner = new GcsFuseAccessProvisioner(
+      { ...config, environment: "patito" },
+      {
+        coreApi: coreApi as unknown as GcsFuseAccessDependencies["coreApi"],
+        accessToken: async () => "test-token",
+        fetcher,
+      },
+    )
+
+    expect(await provisioner.ensureAccess({ ...request, appDataMount: false })).toBe(patitoName)
+    expect(members).toContain(
+      `principal://iam.googleapis.com/projects/${config.projectNumber}` +
+        `/locations/global/workloadIdentityPools/${config.projectId}.svc.id.goog` +
+        `/subject/ns/${config.namespace}/sa/${patitoName}`,
+    )
+    expect(members.some((member) => member.endsWith(`/sa/${devName}`))).toBe(false)
+  })
+
+  it("rejects an invalid environment in the provisioner configuration", () => {
+    expect(
+      () =>
+        new GcsFuseAccessProvisioner(
+          { ...config, environment: "UPPER" },
+          {
+            coreApi: {} as GcsFuseAccessDependencies["coreApi"],
+            accessToken: async () => "test-token",
+          },
+        ),
+    ).toThrow("Invalid GCS FUSE provisioner configuration")
+  })
 })

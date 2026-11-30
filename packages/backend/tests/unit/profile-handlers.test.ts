@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it, mock } from 'bun:test';
+import { perPersonProviders } from "./_per-person-providers"
 import { TEROS_EDITION, type WsHandlerContext } from '@teros/shared';
 import { createGetProfileHandler } from '../../src/handlers/domains/profile/get';
 import { createUpdateProfileHandler } from '../../src/handlers/domains/profile/update';
@@ -161,6 +162,7 @@ describe('profile.complete-onboarding — user-sovereign', () => {
 });
 
 describe('profile.onboarding-status — todos los counts scopeados a ctx.userId', () => {
+  perPersonProviders()
   it('cada colección se filtra por el userId del ctx (nunca por otro) + shape de booleans', async () => {
     const filters: Record<string, any> = {};
     const countByCollection: Record<string, number> = {

@@ -81,36 +81,38 @@ describe("who is asking: a member with a role, or an agent with its workspaces",
     ).toEqual({ kind: "agent", workspaces: [] })
   })
 
-  it("[SPACE-AC-7] a terminal session described as a thing: its space, its person, who may watch, whether agents are in", () => {
+  it("[TOM-AC-4] a terminal session described as a thing: the workspace's, no person, no watch, agents by opener or switch", () => {
     expect(sessionThing({ createdBy: "u_ada" }, "work_a")).toEqual({
       kind: "terminal.session",
       workspaceId: "work_a",
-      space: "personal",
-      ownerId: "u_ada",
+      space: "shared",
+      ownerId: null,
       watchable: false,
       agents: false,
     })
-    expect(
-      sessionThing({ createdBy: "u_ada", watchable: true, agentControl: true }, "work_a"),
-    ).toMatchObject({ space: "personal", ownerId: "u_ada", watchable: true, agents: true })
-    expect(
-      sessionThing({ createdBy: "u_ada", space: "shared", watchable: true }, "work_a"),
-    ).toMatchObject({ space: "shared", ownerId: null, watchable: false, agents: false })
-    expect(sessionThing({ createdBy: "agent:app_term_a" }, "work_a")).toMatchObject({
+    expect(sessionThing({ createdBy: "u_ada", agentControl: true }, "work_a")).toMatchObject({
       space: "shared",
       ownerId: null,
       agents: true,
     })
+    expect(sessionThing({ createdBy: "agent:app_term_a" }, "work_a").agents).toBe(true)
     expect(sessionThing({ createdBy: "agent:app_term_a", agentControl: false }, "work_a").agents).toBe(
       true,
     )
     expect(sessionThing({}, "work_a")).toMatchObject({ space: "shared", ownerId: null, agents: false })
-    const mine = sessionThing({ createdBy: "u_ada" }, "work_a")
-    const agent = agentPrincipal("work_a")
-    expect(evaluateAccess(agent, mine, "see", TERMINAL_SESSION_POLICY)).toEqual({
+    const adas = sessionThing({ createdBy: "u_ada" }, "work_a")
+    expect(evaluateAccess(agentPrincipal("work_a"), adas, "see", TERMINAL_SESSION_POLICY)).toEqual({
       allowed: false,
       reason: "agents_off",
     })
+    expect(
+      evaluateAccess(
+        { kind: "member", userId: "u_quinn", workspaceId: "work_a", role: "write" },
+        adas,
+        "manage",
+        TERMINAL_SESSION_POLICY,
+      ),
+    ).toEqual({ allowed: true })
   })
 })
 

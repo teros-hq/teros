@@ -39,8 +39,8 @@ vi.mock("../data/todoApi", () => ({
 
 function review(id: string): NodeDetail {
   return {
-    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", state: "review",
-    blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
+    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "review",
+    blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
     output: { format: "markdown", markdown: "# Done" }, hasInput: false, hasOutput: true, plannedFor: null, dayOrder: null,
     plannedTime: null, assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0,
     log: [], createdAt: 0, updatedAt: 0,
@@ -65,7 +65,7 @@ beforeEach(() => {
 describe("send back from review", () => {
   it("[TODOAP-AC-29] Send back opens the note box (primary disabled, no call); submit sends set-state working + reply; Cancel closes with no call; the state chip's In progress opens the same box", async () => {
     const r = await openOutputTab("n1")
-    // The action bar at the bottom of the window (TODODH-REQ-3) holds the only Send back.
+    // The action bar at the bottom of the window (TODODH-REQ-5) holds the only Send back.
     fireEvent.click(await waitFor(() => r.getByText("Send back")))
     expect(r.getByText("Why are you sending it back?")).toBeTruthy()
     expect(r.getByPlaceholderText(PLACEHOLDER)).toBeTruthy()

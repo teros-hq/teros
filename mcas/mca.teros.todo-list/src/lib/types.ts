@@ -8,8 +8,11 @@
 /** Task states (groups have none). `cancelled` (Pablo, 2026-10-30): reachable from every open state, reopens to pending. */
 export type NodeState = 'planning' | 'pending' | 'working' | 'blocked' | 'review' | 'done' | 'cancelled';
 
-/** A group is a non-completable container; absent kind = task. */
-export type NodeKind = 'group' | 'task';
+/**
+ * A group is a non-completable container; a project is a group that also
+ * carries a context (UTT-REQ-2); absent kind = task.
+ */
+export type NodeKind = 'group' | 'task' | 'project';
 
 /** A form field (same shape as @teros/shared FormField). */
 export interface FormField {
@@ -66,6 +69,10 @@ export interface TodoNode {
   createdAt: number;
   updatedAt: number;
   kind?: NodeKind;
+  /** Projects only: the text injected into the prompt of the project's conversations (UTT-REQ-2). */
+  context?: string;
+  /** Tasks only: trimmed, lower-cased, each once (UTT-REQ-6). */
+  tags?: string[];
   state?: NodeState;
   blockedReason?: string | null;
   progress?: number | null;
@@ -77,6 +84,18 @@ export interface TodoNode {
   dayOrder?: number | null;
   /** Planned time 'HH:MM'. */
   plannedTime?: string | null;
+  /**
+   * The agent reviewer's review conversation, separate from the work
+   * conversation; null until the reviewer's autoplay starts one.
+   * @spec APO-REQ-6
+   */
+  reviewChannelId: string | null;
+}
+
+/** The project of a node as the reads return it (UTT-REQ-4). */
+export interface ProjectRef {
+  nodeId: string;
+  name: string;
 }
 
 /** Lightweight node for tree API responses (no instructions/log — use getNode for detail). */
@@ -86,9 +105,15 @@ export interface FormattedNode {
   text: string;
   description: string;
   kind: NodeKind;
-  /** null for groups. */
+  /** The node's nearest ancestor of kind project, null without one (UTT-REQ-4). */
+  project: ProjectRef | null;
+  /** A task's tags; [] for groups and projects (UTT-REQ-6). */
+  tags: string[];
+  /** null for groups and projects. */
   state: NodeState | null;
   blockedReason: string | null;
+  /** Where a blocked task returns when unblocked: working or review; null while not blocked (APO-REQ-8). */
+  blockedFrom: 'working' | 'review' | null;
   completed: boolean;
   collapsed: boolean;
   position: number;
@@ -110,8 +135,16 @@ export interface NodeDetail {
   description: string;
   instructions: string;
   kind: NodeKind;
+  /** The node's nearest ancestor of kind project, null without one (UTT-REQ-4). */
+  project: ProjectRef | null;
+  /** A project's context; null for tasks and groups (UTT-REQ-2). */
+  context: string | null;
+  /** A task's tags; [] for groups and projects (UTT-REQ-6). */
+  tags: string[];
   state: NodeState | null;
   blockedReason: string | null;
+  /** Where a blocked task returns when unblocked: working or review; null while not blocked (APO-REQ-8). */
+  blockedFrom: 'working' | 'review' | null;
   /** States set-state accepts from the current one (empty for groups). */
   allowedTransitions: NodeState[];
   progress: number | null;
@@ -126,4 +159,6 @@ export interface NodeDetail {
   log: LogEntry[];
   createdAt: number;
   updatedAt: number;
+  /** The agent reviewer's review conversation; null until one is started (APO-REQ-6). */
+  reviewChannelId: string | null;
 }

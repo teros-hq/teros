@@ -21,7 +21,6 @@ const session = (extra: Partial<TerminalSession> = {}): TerminalSession => ({
   watchers: [],
   driver: { kind: "none", since: 0 },
   agentControl: true,
-  space: "personal",
   ...extra,
 })
 const state = (name: "working" | "blocked" | "done" | "idle", at = "2026-11-10T10:05:00.000Z") => ({
@@ -60,16 +59,9 @@ describe("the status a terminal session publishes", () => {
     expect(sessionStatus(session({ agentState: state("working") }), ME)).toBe("working")
   })
 
-  it("[FLOAT-AC-20] a colleague's personal session I only watch never says it needs me", () => {
-    const theirs = session({ createdBy: "u_other", watchable: true })
-    expect(sessionStatus({ ...theirs, agentState: state("blocked") }, ME)).toBeNull()
-    expect(sessionStatus({ ...theirs, wheelRequest: request }, ME)).toBeNull()
-    expect(sessionStatus({ ...theirs, agentState: state("working") }, ME)).toBe("working")
-  })
-
-  it("[FLOAT-AC-16] a shared terminal needs any write member, and no read member", () => {
-    const shared = session({ createdBy: "u_other", space: "shared", agentState: state("blocked") })
-    expect(sessionStatus(shared, ME, "write")).toBe("needs-you")
-    expect(sessionStatus(shared, ME, "read")).toBeNull()
+  it("[TOM-AC-5] a session a colleague opened needs any write member, and no read member", () => {
+    const theirs = session({ createdBy: "u_other", agentState: state("blocked") })
+    expect(sessionStatus(theirs, ME, "write")).toBe("needs-you")
+    expect(sessionStatus(theirs, ME, "read")).toBeNull()
   })
 })

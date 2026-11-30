@@ -26,13 +26,8 @@ import type { SessionTraceExporter } from '../services/session-trace-export-serv
 import type { AgentUsageEventApplicationsRepository } from '../services/agent-usage-event-applications-repository';
 import type { AgentUsageEventRepository } from '../services/agent-usage-event-repository';
 import type { AgentUsageReconciler } from '../services/agent-usage-reconciler';
-import type { AgentHoursTracker } from '../services/agent-hours-tracker';
 import type { AgentUsageRollupJob } from '../services/agent-usage-rollup-job';
 import type { AgentUsageSessionRepository } from '../services/agent-usage-session-repository';
-import type { BillingResetCron } from '../services/billing-reset-cron';
-import type { BillingReconciliationCron } from '../services/billing-reconciliation-cron';
-import type { StripePaymentService } from '../services/stripe-payment-service';
-import type { BillingChargeCron } from '../services/billing-charge-cron';
 import type { AgentUsageSessionService } from '../services/agent-usage-session-service';
 import type { LeaderElectionService } from '../services/leader-election';
 import type { ToolExecutionRepository } from '../services/tool-execution-repository';
@@ -48,13 +43,8 @@ import type { EventHandler } from '../handlers/event-handler';
 import type { MessageHandler } from '../handlers/message-handler';
 import type { WebSocketHandler } from '../handlers/websocket-handler';
 import type { SecretsManager } from '../secrets/secrets-manager';
-import type { AutoplayService } from '../services/autoplay-service';
 import type { TodoAutoplayService } from '../services/todo-autoplay-service';
 import type { TodoSubscriptionService } from '../services/todo-subscription-service';
-import type { BoardEventService } from '../services/board-event-service';
-import type { BoardSubscriptionService } from '../services/board-subscription-service';
-import type { ReviewClaimService } from '../services/review-claim-service';
-import type { BoardService } from '../services/board-service';
 import type { ChannelManager } from '../services/channel-manager';
 import type { FeatureFlagService } from '../services/feature-flag-service';
 import type { DesktopStateService } from '../services/desktop-state-service';
@@ -62,7 +52,6 @@ import type { McaManager } from '../services/mca-manager';
 import type { McaService } from '../services/mca-service';
 import type { MCAEventSubscriptionService } from '../services/mca-event-subscription-service';
 import type { ModelService } from '../services/model-service';
-import type { ProjectService } from '../services/project-service';
 import type { ProviderService } from '../services/provider-service';
 import type { PubSubService } from '../services/pubsub-service';
 import type { PtyManager } from '../services/pty-manager';
@@ -158,9 +147,6 @@ export const Tokens = {
   /** Workspace service for project/collaboration contexts */
   WorkspaceService: createToken<WorkspaceService>('WorkspaceService'),
 
-  /** Board service for projects, boards, and tasks */
-  BoardService: createToken<BoardService>('BoardService'),
-
   /** Token usage tracking service */
   UsageService: createToken<UsageService>('UsageService'),
 
@@ -176,9 +162,6 @@ export const Tokens = {
   /** Skill service (workspace skills / agent system prompt blocks) */
   SkillService: createToken<SkillService>('SkillService'),
 
-  /** Project service (workspace projects) */
-  ProjectService: createToken<ProjectService>('ProjectService'),
-
   /** Share service (public file share links) */
   ShareService: createToken<ShareService>('ShareService'),
 
@@ -188,20 +171,9 @@ export const Tokens = {
   /** Desktop state service (per-user UI layout persistence) */
   DesktopStateService: createToken<DesktopStateService>('DesktopStateService'),
 
-  /** Board event service (persists board activity events to board_events collection) */
-  BoardEventService: createToken<BoardEventService>('BoardEventService'),
-
-  /** Board subscription service (real-time board event routing) */
-  BoardSubscriptionService: createToken<BoardSubscriptionService>('BoardSubscriptionService'),
-
-  /** Review claim service (single-flight anti-duplicate review actions) */
-  ReviewClaimService: createToken<ReviewClaimService>('ReviewClaimService'),
-
   /** Feature flag service (hierarchical flag resolution and overrides) */
   FeatureFlagService: createToken<FeatureFlagService>('FeatureFlagService'),
 
-  /** Autoplay service (board task auto-scheduling) */
-  AutoplayService: createToken<AutoplayService>('AutoplayService'),
   /** To Do autoplay service (todo task auto-scheduling, TODOAP) */
   TodoAutoplayService: createToken<TodoAutoplayService>('TodoAutoplayService'),
   /** To Do subscription service (todo event subscriptions, todo/events spec) */
@@ -287,20 +259,6 @@ export const Tokens = {
   /** Hourly rollup job (per-agent + per-user). */
   AgentUsageRollupJob: createToken<AgentUsageRollupJob>('AgentUsageRollupJob'),
 
-  /** Agent hours tracker — reads rollups and accumulates into billing_subscriptions. */
-  AgentHoursTracker: createToken<AgentHoursTracker>('AgentHoursTracker'),
-
-  /** Billing reset cron — resets agentHoursUsed when currentPeriodEnd passes. */
-  BillingResetCron: createToken<BillingResetCron>('BillingResetCron'),
-
-  /** Billing reconciliation cron — daily drift/lag/duplicate audit of billing. */
-  BillingReconciliationCron: createToken<BillingReconciliationCron>('BillingReconciliationCron'),
-
-  /** Stripe payment service — customer mapping, vaulting, invoice charging (FASE 4). */
-  StripePaymentService: createToken<StripePaymentService>('StripePaymentService'),
-
-  /** Billing charge cron — charges pending invoices via Stripe + dunning (FASE 4). */
-  BillingChargeCron: createToken<BillingChargeCron>('BillingChargeCron'),
 
   /**
    * Distributed leader election (multi-instance safety).

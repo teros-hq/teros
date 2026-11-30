@@ -129,6 +129,7 @@ import {
   assertSafeContainerName,
   assertSafePort,
   DockerContainerBackend,
+  NETWORK_IPS_FORMAT,
   type DockerContainerBackendConfig,
 } from '../../src/services/docker-container-backend'
 
@@ -392,7 +393,7 @@ describe('start', () => {
     // Mock: docker run returns container ID, docker inspect returns IPs
     spawnScript.mockImplementation((args) => {
       if (args[0] === 'run') return { status: 0, stdout: 'cid123\n', stderr: '' }
-      if (args[0] === 'inspect') return { status: 0, stdout: '172.18.0.3 \n', stderr: '' }
+      if (args[0] === 'inspect') return { status: 0, stdout: 'teros_ws_test123=172.18.0.3 \n', stderr: '' }
       if (args[0] === 'rm') return { status: 0, stdout: '', stderr: '' }
       return { status: 0, stdout: '', stderr: '' }
     })
@@ -408,28 +409,28 @@ describe('start', () => {
     // Verify docker inspect was called with the right format
     const inspectCalls = dockerCalls().filter((a) => a[0] === 'inspect')
     expect(inspectCalls.length).toBeGreaterThan(0)
-    expect(inspectCalls[0]).toContain('--format={{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}')
+    expect(inspectCalls[0]).toContain(NETWORK_IPS_FORMAT)
     expect(inspectCalls[0]).toContain('mca-teros-bash')
   })
 
-  it('con network: docker inspect devuelve múltiples IPs (varias redes) → usa la primera', async () => {
+  it('con varias redes: usa la IP de la red primaria aunque docker liste las redes por orden alfabético', async () => {
     fixRandom(0)
     healthyFetch()
     const backend = new DockerContainerBackend(makeConfig())
 
     spawnScript.mockImplementation((args) => {
       if (args[0] === 'run') return { status: 0, stdout: 'cid\n', stderr: '' }
-      if (args[0] === 'inspect') return { status: 0, stdout: '172.18.0.3 172.19.0.2 \n', stderr: '' }
+      if (args[0] === 'inspect') {
+        return { status: 0, stdout: 'teros_egress=172.20.0.2 teros_ws_test123=172.18.0.3 \n', stderr: '' }
+      }
       if (args[0] === 'rm') return { status: 0, stdout: '', stderr: '' }
-      // network connect
       return { status: 0, stdout: '', stderr: '' }
     })
 
     const info = await backend.start('mca.teros.bash', 'mca-teros-bash', 'tok', {
-      dockerNetworks: ['teros_ws_test123', 'teros_teros-network'],
+      dockerNetworks: ['teros_ws_test123', 'teros_egress'],
     })
 
-    // First IP is from the primary network (teros_ws_test123)
     expect(info.baseUrl).toBe('http://172.18.0.3:3000')
   })
 
@@ -833,5 +834,126 @@ describe('start — two-host mode (advertiseHost)', () => {
     expect(info.baseUrl).toMatch(/^http:\/\/(mca-teros-bash|172\.|cid):3000$/)
     const inspectCalls = dockerCalls().filter((a) => a[0] === 'inspect')
     expect(inspectCalls.length).toBe(1)
+  })
+})
+
+describe('compose peers on workspace networks', () => {
+  const PEERS = { backendContainerName: 'teros-backend', agentContainerName: 'teros-container-agent' }
+
+  it('connects the backend and the agent to the workspace network before docker run', async () => {
+    fixRandom(0)
+    healthyFetch()
+    const backend = new DockerContainerBackend(makeConfig(PEERS))
+
+    await backend.start('mca.teros.bash', 'mca-teros-bash', 'tok', {
+      dockerNetworks: ['teros_ws_abc', 'teros_egress'],
+    })
+
+    const calls = dockerCalls()
+    const connects = calls.filter((a) => a[0] === 'network' && a[1] === 'connect')
+    expect(connects).toContainEqual(['network', 'connect', 'teros_ws_abc', 'teros-backend'])
+    expect(connects).toContainEqual(['network', 'connect', 'teros_ws_abc', 'teros-container-agent'])
+    expect(connects.some((a) => a[3] === 'teros-backend' && a[2] === 'teros_egress')).toBe(false)
+    const firstPeer = calls.findIndex((a) => a[1] === 'connect' && a[3] === 'teros-backend')
+    expect(firstPeer).toBeLessThan(calls.findIndex((a) => a[0] === 'run'))
+  })
+
+  it('a peer that is already on the network is fine', async () => {
+    fixRandom(0)
+    healthyFetch()
+    spawnScript.mockImplementation((args) =>
+      args[0] === 'network' && args[1] === 'connect'
+        ? { status: 1, stdout: '', stderr: 'Error response from daemon: endpoint with name teros-backend already exists in network teros_ws_abc' }
+        : { status: 0, stdout: 'cid\n', stderr: '' },
+    )
+    const backend = new DockerContainerBackend(makeConfig(PEERS))
+
+    const info = await backend.start('mca.teros.datetime', 'mca-teros-datetime', 'tok', {
+      dockerNetworks: ['teros_ws_abc'],
+    })
+    expect(info.status).toBe('running')
+  })
+
+  it('a peer that cannot join fails the start with the reason, before docker run', async () => {
+    fixRandom(0)
+    healthyFetch()
+    spawnScript.mockImplementation((args) =>
+      args[0] === 'network' && args[1] === 'connect'
+        ? { status: 1, stdout: '', stderr: 'Error response from daemon: No such container: teros-backend' }
+        : { status: 0, stdout: 'cid\n', stderr: '' },
+    )
+    const backend = new DockerContainerBackend(makeConfig(PEERS))
+
+    await expect(
+      backend.start('mca.teros.datetime', 'mca-teros-datetime', 'tok', { dockerNetworks: ['teros_ws_abc'] }),
+    ).rejects.toThrow('could not connect teros-backend to teros_ws_abc: Error response from daemon: No such container: teros-backend')
+    expect(runArgs()).toBeUndefined()
+  })
+
+  it('without peer names (backend on the host, pm2) nothing is connected', async () => {
+    fixRandom(0)
+    healthyFetch()
+    const backend = new DockerContainerBackend(makeConfig())
+
+    await backend.start('mca.teros.datetime', 'mca-teros-datetime', 'tok', { dockerNetworks: ['teros_ws_abc'] })
+
+    expect(dockerCalls().some((a) => a[0] === 'network' && a[1] === 'connect')).toBe(false)
+  })
+})
+
+describe('one Teros among others on the same Docker (TEROS_INSTALL)', () => {
+  const saved = process.env.TEROS_INSTALL
+  afterEach(() => {
+    if (saved === undefined) delete process.env.TEROS_INSTALL
+    else process.env.TEROS_INSTALL = saved
+  })
+
+  it('without TEROS_INSTALL (pm2 cloud) nothing is labelled, the runtime image keeps its name and orphans are matched by name only', async () => {
+    delete process.env.TEROS_INSTALL
+    fixRandom(0)
+    healthyFetch()
+    const backend = new DockerContainerBackend(makeConfig({ dockerImage: 'teros/mca-runtime' }))
+    await backend.start('mca.teros.bash', 'mca-teros-bash', 'tok')
+    const run = runArgs()!
+    expect(run).not.toContain('--label')
+    expect(run[run.length - 1]).toBe('teros/mca-runtime')
+    spawnMock.mockClear()
+    spawnScript.mockImplementation(() => ({ status: 0, stdout: '' }))
+    await backend.cleanupOrphans()
+    expect(dockerCalls()[0]).toEqual(['ps', '-a', '--filter', 'name=^mca-', '--format', '{{.Names}}'])
+  })
+
+  it('labels the app container with its install and runs the install\'s own runtime image', async () => {
+    process.env.TEROS_INSTALL = 'teros-2'
+    fixRandom(0)
+    healthyFetch()
+    spawnScript.mockImplementation((args) =>
+      args[0] === 'container' ? { status: 1, stderr: 'No such container' } : { status: 0, stdout: 'cid\n' },
+    )
+    const backend = new DockerContainerBackend(makeConfig({ dockerImage: 'teros/mca-runtime' }))
+    await backend.start('mca.teros.bash', 'teros-2-mca-teros-bash', 'tok', { image: 'teros/mca-runtime-bash:latest' })
+    const run = runArgs()!
+    expect(run.slice(0, 6)).toEqual(['run', '-d', '--name', 'teros-2-mca-teros-bash', '--label', 'ai.teros.install=teros-2'])
+    expect(run[run.length - 1]).toBe('teros-2/mca-runtime-bash:latest')
+  })
+
+  it('never removes a same-named container that another install or program owns', async () => {
+    process.env.TEROS_INSTALL = 'teros-2'
+    spawnScript.mockImplementation((args) =>
+      args[0] === 'container' ? { status: 0, stdout: '\n' } : { status: 0, stdout: 'cid\n' },
+    )
+    const backend = new DockerContainerBackend(makeConfig())
+    await expect(backend.start('mca.teros.bash', 'mca-teros-bash', 'tok')).rejects.toThrow('is not part of this Teros')
+    await backend.stop('mca-teros-bash')
+    expect(dockerCalls().filter((a) => a[0] === 'rm' || a[0] === 'run')).toEqual([])
+  })
+
+  it('cleanupOrphans only lists this install\'s app containers', async () => {
+    process.env.TEROS_INSTALL = 'teros-2'
+    spawnScript.mockImplementation(() => ({ status: 0, stdout: '' }))
+    await new DockerContainerBackend(makeConfig()).cleanupOrphans()
+    expect(dockerCalls()[0]).toEqual([
+      'ps', '-a', '--filter', 'name=^teros-2-mca-', '--filter', 'label=ai.teros.install=teros-2', '--format', '{{.Names}}',
+    ])
   })
 })

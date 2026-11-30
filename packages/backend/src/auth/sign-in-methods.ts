@@ -32,6 +32,10 @@ export function enableSocialSignIn(provider: SocialSignInProvider): void {
   enabled[provider] = true
 }
 
+export function disableSocialSignIn(provider: SocialSignInProvider): void {
+  enabled[provider] = false
+}
+
 /**
  * The methods offered right now: exactly these four flags, nothing else.
  * @spec SIGNM-REQ-1 SIGNM-REQ-2 SIGNM-REQ-3

@@ -4,6 +4,17 @@ import { basename, extname } from 'path';
 // Backend URL for media uploads (from environment or default)
 const BACKEND_URL = process.env.MCA_BACKEND_URL || 'https://be.teros.ai';
 
+export function uploadBackendUrl(): string {
+  const callback = process.env.MCA_CALLBACK_URL;
+  try {
+    const host = new URL(BACKEND_URL).hostname;
+    if (callback && ['localhost', '127.0.0.1', '[::1]'].includes(host)) return new URL(callback).origin;
+  } catch {
+    return BACKEND_URL;
+  }
+  return BACKEND_URL;
+}
+
 // Extension to MIME type mapping — shared by uploadLocalFile and send-file
 export const EXT_TO_MIME: Record<string, string> = {
   // Images
@@ -64,7 +75,7 @@ export async function uploadLocalFile(
   // Upload to backend as base64 data
   // Include MCA_CALLBACK_TOKEN for authentication (MCAs don't have user session tokens)
   const callbackToken = process.env.MCA_CALLBACK_TOKEN;
-  const response = await fetch(`${BACKEND_URL}/api/media/upload`, {
+  const response = await fetch(`${uploadBackendUrl()}/api/media/upload`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

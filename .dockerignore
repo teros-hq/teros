@@ -73,3 +73,4 @@ packages/backend/media/
 packages/app/node_modules/
 packages/app/dist/
 packages/app/logs/
+data/

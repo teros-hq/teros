@@ -18,7 +18,10 @@ import type {
 } from '../types/database';
 import { SkillService, interpolateSkill } from './skill-service';
 import { escapePromptBlockAttr, neutralizePromptTags } from './prompt-safety';
-import { ProjectService } from './project-service';
+// The capability registry before todo.ts (see todo-autoplay-service.ts): loading
+// todo.ts first would hand the registry an uninitialised capability.
+import '../mca-actions';
+import { projectContextForChannel } from '../mca-actions/todo';
 import { McaService } from './mca-service';
 import type { EnvironmentContextResult } from './environment-context-service';
 
@@ -79,6 +82,7 @@ export interface EffectiveLLMConfig {
    * default does not apply when the same core runs over Qwen/Ollama).
    */
   maxTokensUserOverride?: number;
+  temperatureUserOverride?: number;
   capabilities: Model['capabilities'];
   context: Model['context'];
   /** Auto-compaction settings */
@@ -94,6 +98,7 @@ export interface EffectiveLLMConfig {
   cacheBlockSize?: number;
   /** Provider-specific configuration (e.g., OpenRouter routingStrategy) */
   providerConfig?: Record<string, any>;
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
 }
 
 /**
@@ -201,7 +206,6 @@ export class ModelService {
   private coresCollection;
   private workspacesCollection;
   private skillService: SkillService;
-  private projectService: ProjectService;
   private mcaService: McaService;
 
   constructor(private db: Db) {
@@ -209,7 +213,6 @@ export class ModelService {
     this.coresCollection = db.collection<AgentCore>('agent_cores');
     this.workspacesCollection = db.collection<Workspace>('workspaces');
     this.skillService = new SkillService(db);
-    this.projectService = new ProjectService(db);
     this.mcaService = new McaService(db);
   }
 
@@ -289,6 +292,7 @@ export class ModelService {
       temperature: resolved.effectiveConfig.temperature,
       maxTokens: resolved.effectiveConfig.maxTokens,
       maxTokensUserOverride: resolved.modelOverrides?.maxTokens,
+      temperatureUserOverride: resolved.modelOverrides?.temperature,
       capabilities: resolved.model.capabilities,
       context: resolved.model.context,
       compaction: resolved.model.compaction,
@@ -362,6 +366,7 @@ export class ModelService {
       temperature: resolvedCore.effectiveConfig.temperature,
       maxTokens: resolvedCore.effectiveConfig.maxTokens,
       maxTokensUserOverride: resolvedCore.modelOverrides?.maxTokens,
+      temperatureUserOverride: resolvedCore.modelOverrides?.temperature,
       capabilities: resolvedCore.model.capabilities,
       context: resolvedCore.model.context,
       compaction: resolvedCore.model.compaction,
@@ -384,17 +389,20 @@ export class ModelService {
       workspaceName = workspace?.name || undefined;
     }
 
-    // Get project context if the channel is linked to a project
+    // Project context (UTT-REQ-5): the project node the channel is linked to,
+    // else the project of the task the channel was started for. Read inside
+    // the channel's workspace.
     let projectContext: string | undefined;
     let projectName: string | undefined;
     if (channelId) {
       const channel = await this.db.collection('channels').findOne(
         { channelId },
-        { projection: { projectId: 1 } },
+        { projection: { projectId: 1, workspaceId: 1 } },
       );
-      if (channel?.projectId) {
-        const project = await this.projectService.get(channel.projectId);
-        if (project?.context) {
+      if (typeof channel?.workspaceId === 'string' && channel.workspaceId !== '') {
+        const linkedProjectId = typeof channel.projectId === 'string' && channel.projectId !== '' ? channel.projectId : null;
+        const project = await projectContextForChannel(this.db, channel.workspaceId, channelId, linkedProjectId);
+        if (project && project.context !== '') {
           projectContext = project.context;
           projectName = project.name;
         }

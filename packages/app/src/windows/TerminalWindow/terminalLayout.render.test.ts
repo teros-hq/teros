@@ -61,16 +61,12 @@ describe("defaultTitle — a new session never repeats a title (009)", () => {
   const titled = (...titles: string[]) => titles.map((title, i) => s(`t${i}`, { title }))
 
   it("takes the number after the highest, not the count (Shell 3 was closed)", () => {
-    expect(defaultTitle("shell", titled("Shell 1", "Shell 2", "Shell 4"))).toBe("Shell 5")
-    expect(defaultTitle("shell", [])).toBe("Shell 1")
+    expect(defaultTitle(titled("Shell 1", "Shell 2", "Shell 4"))).toBe("Shell 5")
+    expect(defaultTitle([])).toBe("Shell 1")
   })
 
-  it("numbers Claude Code sessions after the first", () => {
-    expect(defaultTitle("claude", [])).toBe("Claude Code")
-    expect(defaultTitle("claude", titled("Claude Code"))).toBe("Claude Code 2")
-    expect(defaultTitle("claude", titled("Claude Code", "Claude Code 2", "Shell 1"))).toBe(
-      "Claude Code 3",
-    )
+  it("[TOM-AC-26] every new session is a shell, whatever ran in the others", () => {
+    expect(defaultTitle(titled("Claude Code", "Shell 1"))).toBe("Shell 2")
   })
 })
 

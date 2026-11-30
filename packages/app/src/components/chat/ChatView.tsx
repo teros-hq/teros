@@ -27,6 +27,7 @@ import { ChatPaneContext, type ChatPaneLayout, THREAD_MAX_WIDTH, threadPadH } fr
 import { useVoiceSession } from "../../contexts/VoiceSessionContext"
 import { useFeatureFlagsStore, getResolvedFlag } from "../../store/featureFlagsStore"
 import { useChatChannel } from "../../hooks/chat/useChatChannel"
+import { useStreamNotices } from "../../hooks/chat/useStreamNotices"
 import { useChatInput } from "../../hooks/chat/useChatInput"
 import { useChatPermissions } from "../../hooks/chat/useChatPermissions"
 import { usePermissionGroups } from "../../hooks/chat/usePermissionGroups"
@@ -53,7 +54,7 @@ import { LetterEmptyState } from "./LetterEmptyState"
 import { MoveToWorkspaceModal } from "../MoveToWorkspaceModal"
 import { PrePublishWarningDialog } from "./PrePublishWarningDialog"
 import { useScopeToggle } from "../../hooks/chat/useScopeToggle"
-import { useChannelAgentHours } from "../../hooks/useChannelAgentHours"
+import { useChatHeaderExtra } from "../../cloud/ChannelExtras"
 
 // ============================================
 // CONSTANTS
@@ -341,6 +342,7 @@ export function ChatView({
     setProviderName,
     loadMoreMessages,
   } = useChatChannel(channelId, initialAgentId, workspaceId, onTitleChange, messageIds)
+  useStreamNotices(channelId)
 
   // Helper used by useChatScroll to check cached messages
   const getHasCachedMessages = useCallback(() => {
@@ -496,10 +498,7 @@ export function ChatView({
     cancelPublishWarning: cancelScopeWarning,
   } = useScopeToggle()
 
-  // WS2: agent-hours of THIS conversation in the current billing period —
-  // feeds the header chip. Shared cache: if the conversations list or a task
-  // already loaded this channel, no extra call happens.
-  const agentHoursInfo = useChannelAgentHours(channelId)
+  const headerExtra = useChatHeaderExtra(channelId)
 
   // ----------------------------------------
   // Thread ids, CHRONOLOGICAL (top→bottom visual):
@@ -542,7 +541,7 @@ export function ChatView({
             aria-live="polite"
           >
             <Avatar
-              name={agentName || "Agente"}
+              name={agentName || t("chatView.agentFallback")}
               imageUrl={agentAvatarUrl ?? undefined}
               size={36}
               isAgent={true}
@@ -550,7 +549,7 @@ export function ChatView({
             />
             <YStack flex={1} minWidth={0} gap={6}>
               <T step="xl" numberOfLines={1}>
-                {agentName || t("chatView.typing.label", { name: "Agente" })}
+                {agentName || t("chatView.typing.label", { name: t("chatView.agentFallback") })}
               </T>
               <XStack alignItems="center" gap={8}>
                 <TerosLoading size={18} color={c.accent} />
@@ -915,7 +914,7 @@ export function ChatView({
                     : undefined
                 }
                 isScanningScope={isScanningScope}
-                agentHours={agentHoursInfo.formatted || null}
+                headerExtra={headerExtra}
               />
             )}
 

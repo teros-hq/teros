@@ -8,6 +8,7 @@ import { User } from "@tamagui/lucide-icons"
 import i18n from "../../i18n"
 import type { WindowTypeDefinition } from "../../services/windowRegistry"
 import { lazyWithRetry } from "../../lib/lazyWithRetry"
+import type { CloudProfileMode } from "../../cloud/ProfileExtras"
 const ProfileWindowContent = lazyWithRetry(() =>
   import("./ProfileWindowContent").then((m) => ({ default: m.ProfileWindowContent })),
 )
@@ -15,9 +16,7 @@ const ProfileWindowContent = lazyWithRetry(() =>
 export interface ProfileWindowProps {
   /** Callback to log out */
   onLogout?: () => void
-  /** Initial section to open on. Defaults to 'view'. 'plan' opens Plan & billing
-   *  directly — used by the hours-exhausted CTA in the chat. */
-  initialMode?: "view" | "edit" | "plan"
+  initialMode?: "view" | "edit" | CloudProfileMode
 }
 
 export const profileWindowDefinition: WindowTypeDefinition<ProfileWindowProps> = {

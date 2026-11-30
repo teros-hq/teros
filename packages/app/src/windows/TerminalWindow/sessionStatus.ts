@@ -28,12 +28,34 @@ export function mayUse(
   return sessionActions(session, me, role).includes("use")
 }
 
+export const AGENT_ANSWERS_MS = 5 * 60_000
+export const AGENT_AWAY_MS = 60_000
+
+export function personsOwn(session: TerminalSession): boolean {
+  return (
+    session.openedBy !== "agent" &&
+    session.driver?.kind !== "agent" &&
+    session.lastInput?.kind !== "agent" &&
+    !session.watchers.some((w) => typeof w !== "string" && w.kind === "agent")
+  )
+}
+
+function agentAnswers(session: TerminalSession, now: number): boolean {
+  if (session.driver?.kind !== "agent") return false
+  const since = Date.parse(session.agentState?.since ?? session.agentState?.at ?? "")
+  if (!(now - since < AGENT_ANSWERS_MS)) return false
+  const waiting = session.watchers.some((w) => typeof w !== "string" && w.kind === "agent")
+  return waiting || now - (session.agentSeenAt ?? Number.NEGATIVE_INFINITY) < AGENT_AWAY_MS
+}
+
 export function isBlockedOn(
   session: TerminalSession,
   me: string | undefined,
   role: MemberRole = "write",
+  now = Date.now(),
 ): boolean {
-  return session.agentState?.state === "blocked" && mayUse(session, me, role)
+  if (session.agentState?.state !== "blocked" || !mayUse(session, me, role)) return false
+  return !agentAnswers(session, now)
 }
 
 export function isAskedToUse(

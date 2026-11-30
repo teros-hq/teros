@@ -324,6 +324,8 @@ export class McaBackendClient {
       responseStyle?: string;
       avatarUrl?: string;
       context?: string;
+      /** CCR-REQ-1: 'claude-code' marks the agent a runner, null clears it. */
+      runner?: 'claude-code' | null;
     },
   ): Promise<any> {
     return this.post<any>(`/resources/agents/${agentId}`, { action: 'update', ...data });

@@ -3,11 +3,6 @@
  *
  * Flow (spec ONB v2): welcome → model (self-hosted, when no working default
  * provider) → about → done. Apps and Access steps were removed (ONB-REQ-5).
- * Provider selection and plan/payment are NO LONGER part of onboarding:
- *   - Every user runs on the Teros model by default (Starter/"Basic" plan,
- *     created server-side at signup in user-service.createUser).
- *   - BYOK providers and plan upgrades live in their own windows (Providers /
- *     Billing), reachable after onboarding.
  *
  * Architecture:
  *   Card
@@ -38,8 +33,10 @@ import { StepFooter, type StepFooterConfig } from "./StepFooter"
 import { AgentStep } from "./steps/AgentStep"
 import { DoneStep } from "./steps/DoneStep"
 import { ModelStep } from "./steps/ModelStep"
-import { buildOnboardingSteps, needsModelStep, type OnboardingStepId, STEP_COPY } from "./onboardingSteps"
+import { buildOnboardingSteps, instanceModelMissing, needsModelStep, type OnboardingStepId, STEP_COPY } from "./onboardingSteps"
 import { useEdition } from "../../config/edition"
+import { useAuthStore } from "../../store/authStore"
+import { isAdminRole } from "../../services/windowRegistry"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { WelcomeSplash } from "./WelcomeSplash"
 
@@ -57,6 +54,7 @@ interface InitData {
   defaultAgent: DefaultAgent | null
   /** Steps of this run (ONB-REQ-5/6), decided once at load. */
   steps: OnboardingStepId[]
+  noInstanceModel: boolean
 }
 
 // ── Props ──────────────────────────────────────────────────────────────────────
@@ -72,6 +70,7 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
   const { t } = useTranslation()
   const c = useColors()
   const edition = useEdition()
+  const isAdmin = useAuthStore((s) => isAdminRole(s.user?.role))
   const { width, height: windowHeight } = useWindowDimensions()
   const isDesktop = width >= 768
 
@@ -124,23 +123,27 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
       // and it fails for the Teros provider when no upstream is configured).
       let defaultTestOk: boolean | undefined
       const def = providers.find((p: any) => p.isDefault)
-      if (edition === "self-hosted" && def && def.status === "active") {
+      if (edition === "self-hosted" && isAdmin && def && def.status === "active") {
         try {
           defaultTestOk = (await client.provider.test(def.providerId)).ok
         } catch {
           defaultTestOk = false
         }
       }
-      const needsModel = needsModelStep({ edition, providers, defaultTestOk })
+      const needsModel = needsModelStep({ edition, providers, defaultTestOk, isAdmin })
 
-      setInitData({ defaultAgent, steps: buildOnboardingSteps({ edition, needsModel }) })
+      setInitData({
+        defaultAgent,
+        steps: buildOnboardingSteps({ edition, needsModel }),
+        noInstanceModel: instanceModelMissing({ edition, providers, isAdmin }),
+      })
     } catch (err: any) {
       console.error("[OnboardingWizard] Init load failed:", err)
       setInitError(err?.message || t("onboarding.somethingWentWrong"))
     } finally {
       setInitLoading(false)
     }
-  }, [edition])
+  }, [edition, isAdmin])
 
   useEffect(() => {
     if (client.isConnected()) {
@@ -316,6 +319,11 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
             onComplete={goNext}
           />
         )}
+        {stepId === "welcome" && initData?.noInstanceModel ? (
+          <T step="12" tone="text2" testID="onboarding-no-instance-model">
+            {t("onboarding.noInstanceModel")}
+          </T>
+        ) : null}
         {stepId === "model" && (
           <ModelStep
             agentName={agentName}

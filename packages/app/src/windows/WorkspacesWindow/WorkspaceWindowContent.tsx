@@ -32,6 +32,7 @@ import { useAuthStore } from "../../store/authStore"
 import type { WorkspaceWindowProps } from "./definition"
 import { AppSpinner, FullscreenLoader } from "../../components/ui"
 import { ContextEditor } from "../../components/ContextEditor"
+import { useSetupGuidance } from "../../store/setupStore"
 import { useColors } from "../../components/mca/primitives/useColors"
 import {
   Badge,
@@ -50,6 +51,7 @@ import {
   PTabs,
   T,
 } from "../../components/ui/ds"
+import i18n from "i18next"
 
 interface WorkspaceDetails {
   workspaceId: string
@@ -231,6 +233,7 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
 
   // Add member modal state (MUW-14)
   const [inviteEmail, setInviteEmail] = useState("")
+  const setupGuidance = useSetupGuidance()
   const [inviteRole, setInviteRole] = useState<"admin" | "write" | "read">("write")
   const [isInviting, setIsInviting] = useState(false)
   /** Per-email busy flag for row actions (resend / revoke). */
@@ -530,7 +533,9 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
           ? t("workspaceDetail.members.addedActive", { email: result.email })
           : result.invitationEmailSent
             ? t("workspaceDetail.members.invitedPending", { email: result.email })
-            : t("workspaceDetail.members.invitedNoEmail", { email: result.email }),
+            : setupGuidance.missing("email")
+              ? t("setup.gate.inviteNoEmail", { email: result.email })
+              : t("workspaceDetail.members.invitedNoEmail", { email: result.email }),
       )
       setInviteEmail("")
       setActiveModal("none")
@@ -1333,7 +1338,7 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
                                 ? t("workspaceDetail.members.pendingHint", {
                                     invitedBy: member.invitedBy,
                                     defaultValue: member.invitedBy
-                                      ? `Invitado por ${member.invitedBy}`
+                                      ? i18n.t("workspaceDetail.invitedBy", { name: member.invitedBy })
                                       : undefined,
                                   })
                                 : (member.email ?? "")}

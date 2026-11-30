@@ -843,7 +843,7 @@ export const ExecuteToolMessageSchema = z.object({
   requestId: z.string().optional(),
   appId: z.string(),
   tool: z.string(),
-  input: z.record(z.any()).optional(),
+  input: z.record(z.string(), z.any()).optional(),
 });
 export type ExecuteToolMessage = z.infer<typeof ExecuteToolMessageSchema>;
 
@@ -1130,7 +1130,7 @@ export const AddProviderMessageSchema = z.object({
   type: z.literal('add_provider'),
   providerType: z.string(),
   displayName: z.string(),
-  config: z.record(z.any()).optional(),
+  config: z.record(z.string(), z.any()).optional(),
   auth: z.object({
     apiKey: z.string().optional(),
   }).optional(),
@@ -1758,7 +1758,7 @@ export const SystemEventMessageSchema = z.object({
     eventType: z.enum(['reminder', 'recurring_task', 'system_resume', 'task_update', 'channel_started', 'channel_finished', 'channel_permission', 'channel_resolved']),
     message: z.string(),
     description: z.string().optional(),
-    metadata: z.record(z.any()).optional(),
+    metadata: z.record(z.string(), z.any()).optional(),
     timestamp: z.string(),
   }),
 });

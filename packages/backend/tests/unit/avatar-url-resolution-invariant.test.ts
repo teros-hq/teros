@@ -6,14 +6,9 @@
  * (TER-605) era ASIMÉTRICO: unos paths resolvían y otros devolvían el nombre
  * crudo → el frontend lo metía en <img src> relativo a la app → 404.
  *
- * Hay DOS fuentes de avatarUrl de salida, y el invariante cubre ambas:
- *   1. `BoardService.resolveAgents()` — resolver de PRESENTACIÓN del dominio board;
- *      lo consumen ~8 boundaries (get-board, get-task, list-tasks, board-commands,
- *      queries-board-read). Resolver AHÍ cubre todos de raíz → esos boundaries
- *      NO re-resuelven (heredan) y por eso NO están en SCAN_FILES.
- *   2. Boundaries que leen la colección `agents` DIRECTO de Mongo (admin-api,
- *      mca-resources REST, queries-board-runner, message-handler, agent/*): cada
- *      uno resuelve en su sitio.
+ * Boundaries que leen la colección `agents` DIRECTO de Mongo (admin-api,
+ * mca-resources REST, agent/*): cada uno resuelve en su sitio. (El dominio
+ * board y su resolver se retiraron con el árbol unificado, UTT-REQ-1.)
  *
  * Build-green NO basta (el campo es `string` opcional, sin tipo que ate la
  * resolución). Este guard escanea el SOURCE: revertir un fix, reintroducir la
@@ -33,16 +28,11 @@ const read = (rel: string): string => readFileSync(resolve(SRC, rel), 'utf8')
  * revertir un fix a crudo lo pone en rojo.
  */
 const RESOLVED_OUTPUT_SITES: Array<[string, RegExp]> = [
-  // Punto canónico del dominio board: cubre get-board/get-task/list-tasks/
-  // board-commands/queries-board-read de raíz (TER-605 review).
-  ['services/board-service.ts', /avatarUrl:\s*buildAvatarUrl\(a\.avatarUrl\)/],
   // Boundaries Mongo-directo arreglados en TER-607.
   ['handlers/domains/admin-api/agents.ts', /avatarUrl:\s*buildAvatarUrl\(a\.avatarUrl/],
   ['handlers/domains/admin-api/agents.ts', /avatarUrl:\s*buildAvatarUrl\(\(agent as any\)/],
   ['routes/mca-resources-handlers.ts', /avatarUrl:\s*buildAvatarUrl\(a\.avatarUrl\)/],
   ['routes/mca-resources-handlers.ts', /avatarUrl:\s*buildAvatarUrl\(agent\.avatarUrl\)/],
-  ['services/mca-connection-manager.queries-board-runner.ts', /avatarUrl:\s*buildAvatarUrl\(avatarFilename\)/],
-  ['handlers/message-handler.ts', /agentAvatar\s*=\s*buildAvatarUrl\(agent\.avatarUrl\)/],
   // Ya estaban bien — protección contra regresión por refactor upstream.
   // El payload de `agent.created` resuelve el avatar en el helper compartido
   // buildAgentCreatedPayload (lo consumen agent/create.ts y mca-resources-handlers.ts);
@@ -57,7 +47,6 @@ const RESOLVED_OUTPUT_SITES: Array<[string, RegExp]> = [
   ['handlers/domains/agent/list-cores.ts', /avatarUrl:\s*buildAvatarUrl\(/],
   ['handlers/domains/agent/update-core.ts', /avatarUrl:\s*buildAvatarUrl\(/],
   ['handlers/domains/agent/create-core.ts', /avatarUrl:\s*buildAvatarUrl\(/],
-  ['handlers/domains/board/list-board-agents.ts', /avatarUrl:\s*buildAvatarUrl\(/],
   ['services/channel-manager.ts', /avatarUrl:\s*buildAvatarUrl\(agent\.avatarUrl\)/],
 ]
 
@@ -75,14 +64,11 @@ describe('avatarUrl · resolución antes del frontend (invariante estructural)',
   /**
    * Cobertura: en los archivos que leen `agents` DIRECTO de Mongo, NINGUNA
    * propiedad `*avatarUrl:` puede quedar cruda. Exime tipos (`?:`/`: string`),
-   * projections (`: 1`), escrituras (`$set`) y valores ya resueltos. Los
-   * boundaries de board (get-board, queries-board-read, get-task, list-tasks,
-   * board-commands) NO se escanean: heredan de resolveAgents (cubierto arriba).
+   * projections (`: 1`), escrituras (`$set`) y valores ya resueltos.
    */
   const SCAN_FILES = [
     'handlers/domains/admin-api/agents.ts',
     'routes/mca-resources-handlers.ts',
-    'services/mca-connection-manager.queries-board-runner.ts',
   ]
 
   for (const file of SCAN_FILES) {

@@ -57,7 +57,10 @@ describe('thin client — tool registry', () => {
         'archive-finished',
         'delete-node',
         'get-node',
+        'get-project-activity',
+        'get-project-status',
         'get-tree',
+        'list-projects',
         'move-node',
         'list-todo-subscriptions',
         'open-runner-terminal',
@@ -77,7 +80,6 @@ describe('thin client — tool registry', () => {
         'subscribe-to-todo',
         'unsubscribe-from-todo',
         'remove-agent',
-        'start-node',
         'share-io',
         'get-io-share',
         'unshare-io',
@@ -114,7 +116,7 @@ describe('thin client — tool registry', () => {
       expect(TOOLS[tool].annotations).toMatchObject({ readOnlyHint: false, safeWriteHint: true });
     }
     const props = (TOOLS['add-node'].parameters as { properties: Record<string, { enum?: string[] }> }).properties;
-    expect(props.kind.enum).toEqual(['task', 'group']);
+    expect(props.kind.enum).toEqual(['task', 'group', 'project']);
     expect(props.state.enum).not.toContain('blocked');
     const stateProps = (TOOLS['set-state'].parameters as { properties: Record<string, { enum?: string[] }> }).properties;
     expect(stateProps.state.enum).toEqual(['planning', 'pending', 'working', 'blocked', 'review', 'done', 'cancelled']);
@@ -143,7 +145,7 @@ describe('thin client — state, group, progress and IO tools', () => {
       const ctx = makeMockContext({ respond: { [`todo/${tool}`]: () => answer } });
       const result = await run(tool, args, ctx);
       // Every tool that can log carries the caller (TODOLG-REQ-1); set-state also
-      // posts a reply as them (TODOAP-REQ-10). get-day writes nothing.
+      // posts a reply as them (TODOAP-REQ-36). get-day writes nothing.
       const body = tool === 'get-day' ? args : { ...args, callerUserId: 'test-user' };
       expect(ctx._calls).toEqual([{ actionPath: `todo/${tool}`, body }]);
       expect(getResult(result) as unknown).toEqual(answer);
@@ -452,7 +454,6 @@ describe('thin client — autoplay tools (TODOAP)', () => {
     ['set-agent-slots', { agentId: 'agent_1', slots: 2 }, { runner: RUNNER }],
     ['set-agent-play', { agentId: 'agent_1', enabled: true }, { runner: RUNNER }],
     ['remove-agent', { agentId: 'agent_1' }, { removed: true, agentId: 'agent_1' }],
-    ['start-node', { nodeId: 'tn_abc' }, { node: { ...NODE, state: 'working', channelId: 'ch_1' }, channelId: 'ch_1' }],
   ];
 
   for (const [tool, args, answer] of cases) {
@@ -465,8 +466,8 @@ describe('thin client — autoplay tools (TODOAP)', () => {
     });
   }
 
-  it('marks the runner and start tools as safe writes and get-autoplay as read-only', () => {
-    for (const tool of ['set-agent-slots', 'set-agent-play', 'remove-agent', 'start-node']) {
+  it('marks the runner tools as safe writes and get-autoplay as read-only', () => {
+    for (const tool of ['set-agent-slots', 'set-agent-play', 'remove-agent']) {
       expect(TOOLS[tool].annotations).toMatchObject({ readOnlyHint: false, safeWriteHint: true });
     }
     expect(TOOLS['get-autoplay'].annotations).toMatchObject({ readOnlyHint: true });
@@ -536,7 +537,6 @@ describe('thin client — the caller on every logging tool (TODOLG)', () => {
     ['delete-node', { nodeId: 'tn_abc' }],
     ['move-node', { nodeId: 'tn_abc', newPosition: 0 }],
     ['set-state', { nodeId: 'tn_abc', state: 'working' }],
-    ['start-node', { nodeId: 'tn_abc' }],
   ];
   const ANSWER = {
     node: NODE,
@@ -572,4 +572,61 @@ describe('thin client — the caller on every logging tool (TODOLG)', () => {
       expect(call.body).toEqual({ ...args, callerUserId: 'test-user' });
     });
   }
+});
+
+describe('thin client — projects and tags (UTT-REQ-12)', () => {
+  it('[UTT-AC-13] list-projects and get-project-status forward to the backend actions of the same name', async () => {
+    const projects = { projects: [{ nodeId: 'proj_1', name: 'Atlas', context: 'Ship in March.' }] };
+    const status = { project: { nodeId: 'proj_1', name: 'Atlas', archived: false }, counts: {}, total: 0, running: [], blocked: [] };
+    const ctx = makeMockContext({
+      respond: { 'todo/list-projects': () => projects, 'todo/get-project-status': () => status },
+    });
+    expect(getResult(await run('list-projects', { includeArchived: true }, ctx))).toEqual(projects);
+    expect(getResult(await run('get-project-status', { projectId: 'proj_1' }, ctx))).toEqual(status);
+    expect(ctx._calls).toEqual([
+      { actionPath: 'todo/list-projects', body: { includeArchived: true } },
+      { actionPath: 'todo/get-project-status', body: { projectId: 'proj_1' } },
+    ]);
+    expect(TOOLS['list-projects'].annotations).toMatchObject({ readOnlyHint: true });
+    expect(TOOLS['get-project-status'].annotations).toMatchObject({ readOnlyHint: true });
+  });
+
+  it('[UTTV-AC-15] get-project-activity forwards to the backend action of the same name and is read-only', async () => {
+    const activity = { project: { nodeId: 'proj_1', name: 'Atlas' }, events: [], daily: [] };
+    const ctx = makeMockContext({ respond: { 'todo/get-project-activity': () => activity } });
+    expect(getResult(await run('get-project-activity', { projectId: 'proj_1' }, ctx))).toEqual(activity);
+    expect(ctx._calls).toEqual([{ actionPath: 'todo/get-project-activity', body: { projectId: 'proj_1' } }]);
+    expect(TOOLS['get-project-activity'].annotations).toMatchObject({ readOnlyHint: true });
+  });
+
+  it('[UTT-AC-13] add-node creates a project with its context, update-node sets tags, get-tree and search-nodes take a tag filter', async () => {
+    type Props = { properties: Record<string, { enum?: string[]; type?: string }> };
+    const add = (TOOLS['add-node'].parameters as Props).properties;
+    expect(add.kind.enum).toContain('project');
+    expect(add.context.type).toBe('string');
+    expect(add.tags.type).toBe('array');
+    const update = (TOOLS['update-node'].parameters as Props).properties;
+    expect(update.context.type).toBe('string');
+    expect(update.tags.type).toBe('array');
+    expect((TOOLS['set-kind'].parameters as Props).properties.kind.enum).toEqual(['task', 'group', 'project']);
+    for (const tool of ['get-tree', 'search-nodes']) {
+      const props = (TOOLS[tool].parameters as Props).properties;
+      expect(props.tagsAny.type).toBe('array');
+      expect(props.tagsAll.type).toBe('array');
+    }
+
+    const ctx = makeMockContext({
+      respond: {
+        'todo/add-node': () => ({ node: { ...NODE, kind: 'project', context: 'Ship in March.' }, parentText: null }),
+        'todo/update-node': () => ({ node: { ...NODE, tags: ['design'] } }),
+        'todo/get-tree': () => ({ tree: [] }),
+      },
+    });
+    await run('add-node', { text: 'Atlas', kind: 'project', context: 'Ship in March.' }, ctx);
+    await run('update-node', { nodeId: 'tn_abc', tags: ['Design'] }, ctx);
+    await run('get-tree', { tagsAny: ['design'] }, ctx);
+    expect(ctx._calls[0].body).toMatchObject({ text: 'Atlas', kind: 'project', context: 'Ship in March.' });
+    expect(ctx._calls[1].body).toMatchObject({ nodeId: 'tn_abc', tags: ['Design'] });
+    expect(ctx._calls[2].body).toEqual({ tagsAny: ['design'] });
+  });
 });

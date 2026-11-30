@@ -120,7 +120,7 @@ async function saveProviderTokens(
   const existing = existingProviders.find((p) => p.providerType === providerType)
 
   if (existing) {
-    await providerService.updateProvider(userId, existing.providerId, { auth })
+    await providerService.updateProvider(existing.userId, existing.providerId, { auth })
 
     console.log(
       `[provider.complete-oauth] Updated ${providerType} provider ${existing.providerId} for user ${userId}`,

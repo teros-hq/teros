@@ -1,7 +1,7 @@
 /**
- * To Do autoplay runners per app (TODOAP-REQ-12): what `get-autoplay` returns,
+ * To Do autoplay runners per app (TODOAP-REQ-34): what `get-autoplay` returns,
  * the runner writes (`set-agent-slots`, `set-agent-play`, `remove-agent`,
- * `set-agent-scope` — TODOAP-REQ-22)
+ * `set-agent-scope` — TODOAP-REQ-22, TODOAP-REQ-33)
  * applied optimistically and reverted on error, and the live
  * `todo_autoplay_changed` events (same `todo:<user>` subscription as
  * `todo_node_changed`, wired by data/todoStore).
@@ -19,6 +19,8 @@ export interface RunnerScope {
   pickUnassigned: boolean
   /** The scope group no longer exists: the unassigned pickup is suspended. */
   scopeMissing: boolean
+  /** @spec TODOAP-REQ-33 The runner also picks up tasks with no planned day. */
+  pickUnplanned: boolean
 }
 
 /** One runner as get-autoplay returns it. */
@@ -144,6 +146,7 @@ export function applyAutoplayChanged(ev: AutoplayChangedEvent): void {
               scopePath: ev.scopePath ?? null,
               pickUnassigned: ev.pickUnassigned === true,
               scopeMissing: ev.scopeMissing === true,
+              pickUnplanned: ev.pickUnplanned === true,
             }
           : r,
       ),
@@ -164,7 +167,7 @@ function wireAutoplay(): void {
 // ─── Writes (optimistic, reverted on error) ─────────────────────────────────
 
 /** A new runner's scope (TODOAP-REQ-22 defaults). */
-const WHOLE_TREE: RunnerScope = { scopeNodeId: null, scopePath: null, pickUnassigned: false, scopeMissing: false }
+const WHOLE_TREE: RunnerScope = { scopeNodeId: null, scopePath: null, pickUnassigned: false, scopeMissing: false, pickUnplanned: false }
 
 async function write(appId: string, optimistic: (rs: Runner[]) => Runner[], tool: string, input: Record<string, unknown>) {
   const { patch } = useAutoplayStore.getState()
@@ -270,6 +273,33 @@ export function setRunnerScope(appId: string, agentId: string, scopeNodeId: stri
       ),
     "set-agent-scope",
     { agentId, scopeNodeId, pickUnassigned },
+  )
+}
+
+/**
+ * @spec TODOAP-REQ-33 Whether the runner also picks up tasks with no planned
+ * day. It travels on `set-agent-scope` with the runner's scope as it is; a
+ * missing scope is sent as Nothing does (`null`, pickup off): the deleted
+ * group is never sent back and the unassigned pickup, suspended already, is
+ * not widened to the whole tree.
+ */
+export function setRunnerUnplanned(appId: string, agentId: string, pickUnplanned: boolean): Promise<void> {
+  const runner = getAutoplay(appId).runners.find((r) => r.agentId === agentId)
+  if (!runner) return Promise.resolve()
+  const scopeNodeId = runner.scopeMissing ? null : runner.scopeNodeId
+  const pickUnassigned = runner.scopeMissing ? false : runner.pickUnassigned
+  return write(
+    appId,
+    (rs) =>
+      rs.map((r) =>
+        r.agentId !== agentId
+          ? r
+          : r.scopeMissing
+            ? { ...r, scopeNodeId, scopePath: null, scopeMissing: false, pickUnassigned, pickUnplanned }
+            : { ...r, pickUnplanned },
+      ),
+    "set-agent-scope",
+    { agentId, scopeNodeId, pickUnassigned, pickUnplanned },
   )
 }
 

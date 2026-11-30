@@ -34,7 +34,7 @@ import { usePendingPermissionCallbacks } from "../../hooks/usePendingPermissionC
 import { Avatar } from "../Avatar"
 import { PermissionContext } from "../mca/types"
 import { PendingPermissionCards } from "../permissions/PendingPermissionCards"
-import { TerminalNeedCard } from "../needsYou/TerminalNeedCard"
+import { TerminalNeedRow } from "../needsYou/TerminalNeedRow"
 import { terminalNeedKey } from "../needsYou/terminalNeeds"
 import { useTerminalNeeds } from "../needsYou/useTerminalNeeds"
 import { useColors } from "../mca/primitives/useColors"
@@ -127,7 +127,7 @@ export function PermissionIndicator({ collapsed = false }: PermissionIndicatorPr
                     <Text style={[styles.groupMeta, { color: c.text3 }]}>{terminalNeeds.length}</Text>
                   </View>
                   {terminalNeeds.map((need) => (
-                    <TerminalNeedCard
+                    <TerminalNeedRow
                       key={terminalNeedKey(need)}
                       need={need}
                       onOpen={() => setOpen(false)}

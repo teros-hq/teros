@@ -30,7 +30,7 @@ import type { ChannelManager } from '../services/channel-manager';
 import type { AuthService } from '../auth/auth-service';
 import type { ProviderService } from '../services/provider-service';
 import { canAccessAgent } from '../auth/workspace-access';
-import { UpgradeRequiredError, HoursExhaustedError, PaymentDueError } from '../services/billing-gate';
+import { limitErrorHttpReply } from '../services/billing-gate';
 import { type ApiTokenDoc, createApiToken, hashApiToken, resolveApiToken } from '../auth/api-tokens';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -248,14 +248,9 @@ export function createG2Routes(config: G2RoutesConfig) {
         // not the agent owner's (TER-650/G6).
         await providerService.resolveProviderForAgent(tokenDoc.agentId, undefined, tokenDoc.userId);
       } catch (gateErr) {
-        if (
-          gateErr instanceof UpgradeRequiredError ||
-          gateErr instanceof HoursExhaustedError ||
-          gateErr instanceof PaymentDueError
-        ) {
-          return json(res, 402, {
-            error: { message: gateErr.message, type: 'billing_error', code: gateErr.code },
-          });
+        const refusal = limitErrorHttpReply(gateErr);
+        if (refusal) {
+          return json(res, refusal.status, refusal.body);
         }
         throw gateErr;
       }

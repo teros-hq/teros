@@ -6,7 +6,20 @@
 import type { FormField } from "@teros/shared"
 
 export type NodeState = "planning" | "pending" | "working" | "blocked" | "review" | "done" | "cancelled"
-export type NodeKind = "group" | "task"
+/** `project` is a container like a group, with a name, a description and a context (UTT-REQ-2). */
+export type NodeKind = "group" | "task" | "project"
+
+/**
+ * The open states a task can be blocked from, and returns to when unblocked.
+ * @spec APO-REQ-8
+ */
+export type BlockedFrom = "working" | "review"
+
+/** The project of a node: its nearest ancestor of kind `project` (UTT-REQ-4). */
+export interface ProjectRef {
+  nodeId: string
+  name: string
+}
 
 /** Who does a task. */
 export interface Assignee {
@@ -15,10 +28,14 @@ export interface Assignee {
 }
 
 /**
- * The dependency semaforo (TODODEP - Option A, board parity): green = no
- * dependencies or all released; orange = every blocker started but some
- * unreleased; red = some blocker not started; circular = defensive (the
- * backend rejects cycles at write time).
+ * The dependency status the reads still carry (green = no dependencies or all
+ * released; orange = every blocker started but some unreleased; red = some
+ * blocker not started; circular = defensive, the backend rejects cycles at
+ * write time).
+ *
+ * Data only since 17-nov: the UI does not paint the semaforo any more — it
+ * draws the single red lock (ui/DepLock) from `blockers`, and this value is
+ * used merely as a fallback for payloads written before `blockers` existed.
  */
 export type BlockStatus = "green" | "orange" | "red" | "circular"
 
@@ -95,8 +112,16 @@ export interface RunnerFields {
  */
 export interface AutoplayFields {
   channelId?: string
+  /**
+   * The agent reviewer's review conversation, separate from `channelId`
+   * (null until the reviewer's autoplay starts one).
+   * @spec APO-REQ-6
+   */
+  reviewChannelId?: string | null
   runner?: RunnerFields | null
   running?: boolean
+  /** @spec TODOAP-REQ-39 — a turn of the reviewer runs in the review conversation. */
+  reviewRunning?: boolean
   autoWakeCount?: number
   /** Consecutive failed autoplay starts (TODOAP-REQ-32). */
   startFailCount?: number
@@ -112,9 +137,11 @@ export interface TreeNode extends AutoplayFields {
   text: string
   description: string
   kind: NodeKind
-  /** null for groups. */
+  /** null for groups and projects. */
   state: NodeState | null
   blockedReason: string | null
+  /** Where a blocked task returns when unblocked; null while not blocked (APO-REQ-8). */
+  blockedFrom: BlockedFrom | null
   completed: boolean
   collapsed: boolean
   position: number
@@ -131,7 +158,7 @@ export interface TreeNode extends AutoplayFields {
   reviewer?: Assignee | null
   /** TODODEP - nodeIds this task waits on ([] when none). */
   dependencies?: string[]
-  /** TODODEP - the semaforo (board parity). */
+  /** TODODEP - legacy dependency status; the UI reads `blockers` (see BlockStatus). */
   blockStatus?: BlockStatus
   /** TODODEP - direct blockers with their current state. */
   blockers?: DependencyRef[]
@@ -143,6 +170,10 @@ export interface TreeNode extends AutoplayFields {
   archivedAt?: number | null
   /** Archive: when the task reached done/cancelled (epoch ms; null while open). */
   completedAt?: number | null
+  /** The node's project, null outside any project (UTT-REQ-4). */
+  project: ProjectRef | null
+  /** A task's tags, trimmed and lower-cased ([] for groups and projects) (UTT-REQ-6). */
+  tags: string[]
   childCount: number
   completedChildren: number
 }
@@ -168,8 +199,16 @@ export interface NodeDetail extends AutoplayFields {
   description: string
   instructions: string
   kind: NodeKind
+  /** The node's project, null outside any project (UTT-REQ-4). */
+  project: ProjectRef | null
+  /** A project's context; null for groups and tasks (UTT-REQ-2). */
+  context: string | null
+  /** A task's tags ([] for groups and projects) (UTT-REQ-6). */
+  tags: string[]
   state: NodeState | null
   blockedReason: string | null
+  /** Where a blocked task returns when unblocked; null while not blocked (APO-REQ-8). */
+  blockedFrom: BlockedFrom | null
   allowedTransitions: NodeState[]
   progress: number | null
   reportedProgress: number | null
@@ -187,7 +226,7 @@ export interface NodeDetail extends AutoplayFields {
   reviewedAt?: number | null
   /** TODODEP - nodeIds this task waits on ([] when none). */
   dependencies?: string[]
-  /** TODODEP - the semaforo (board parity). */
+  /** TODODEP - legacy dependency status; the UI reads `blockers` (see BlockStatus). */
   blockStatus?: BlockStatus
   /** TODODEP - direct blockers with their current state. */
   blockers?: DependencyRef[]
@@ -212,6 +251,8 @@ export interface DayTask extends AutoplayFields {
   text: string
   state: NodeState
   blockedReason: string | null
+  /** Where a blocked task returns when unblocked; null while not blocked (APO-REQ-8). */
+  blockedFrom: BlockedFrom | null
   progress: number | null
   reportedProgress: number | null
   plannedFor: string | null
@@ -223,7 +264,7 @@ export interface DayTask extends AutoplayFields {
   reviewer?: Assignee | null
   /** TODODEP - nodeIds this task waits on ([] when none). */
   dependencies?: string[]
-  /** TODODEP - the semaforo (board parity). */
+  /** TODODEP - legacy dependency status; the UI reads `blockers` (see BlockStatus). */
   blockStatus?: BlockStatus
   /** TODODEP - direct blockers with their current state. */
   blockers?: DependencyRef[]

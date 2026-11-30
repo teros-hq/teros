@@ -10,6 +10,8 @@
 // Types
 // ---------------------------------------------------------------------------
 
+import { isCloudEdition } from './edition'
+
 export type ErrorType = 'llm' | 'tool' | 'session' | 'validation' | 'network' | 'unknown'
 
 export interface ErrorPattern {
@@ -171,6 +173,24 @@ export const ERROR_CATALOG: ErrorPattern[] = [
     recoverable: true,
   },
 
+  {
+    id: 'NO_INSTANCE_MODEL',
+    match: (e) => /No model is connected to this Teros yet/.test(e.message),
+    errorType: 'validation',
+    i18nKey: 'onboarding.noInstanceModel',
+    defaultMessage: 'No model is connected to this Teros yet. Ask the person who runs it to connect one.',
+    recoverable: false,
+  },
+
+  {
+    id: 'NO_MODEL_FOR_ADMIN',
+    match: (e) => /^No model is connected to this Teros\. Open Providers/.test(e.message),
+    errorType: 'validation',
+    i18nKey: 'onboarding.noModelForAdmin',
+    defaultMessage: 'No model is connected to this Teros. Open Providers to connect one, or to set one as the default.',
+    recoverable: false,
+  },
+
   // --- Fallback (always matches) ---
   {
     id: 'FALLBACK',
@@ -216,6 +236,26 @@ export function isUserFacingError(error: unknown): error is UserFacingError {
 // normalizeError
 // ---------------------------------------------------------------------------
 
+export const SELF_HOSTED_MESSAGES: Record<string, string> = {
+  MONGO_CONN_REFUSED: "We're running a little slow right now. Give it a moment and try again.",
+  CONN_REFUSED: "Couldn't connect just now. Try again in a few seconds.",
+  CONN_RESET: 'The connection dropped midway. Give it another go.',
+  DNS_RESOLUTION: "Looks like something's off with your connection. Check it and try again.",
+  TIMEOUT: 'That took longer than expected. Give it another go.',
+  AUTH_EXPIRED: "Your session timed out. Sign back in and we'll pick up where you left off.",
+  PERMISSION_DENIED: "This action needs a permission that isn't active right now.",
+  FILE_NOT_FOUND: "Can't find that file — was it moved or renamed?",
+  JSON_PARSE: 'The response came through incomplete. Give it another go.',
+  CONTEXT_WINDOW: "This chat got long — I'll tidy it up a bit so we keep going.",
+  RATE_LIMIT: "One moment — lots of activity. I'll retry shortly; nothing on your end.",
+  LLM_SERVER_ERROR: 'The model took a moment too long. Retry, or try another one.',
+  TOOL_UNAVAILABLE: 'That tool needs a moment. Try again.',
+  NO_INSTANCE_MODEL: 'No model is connected to this Teros yet. Ask the person who runs it to connect one.',
+  NO_MODEL_FOR_ADMIN: 'No model is connected to this Teros. Open Providers to connect one, or to set one as the default.',
+  FALLBACK: "That didn't go through. Give it another go.",
+}
+
+
 export function normalizeError(error: unknown): NormalizedError {
   const { message, code, name, statusCode } = extractErrorInfo(error)
 
@@ -226,7 +266,11 @@ export function normalizeError(error: unknown): NormalizedError {
     // Si el error ya expone un mensaje user-facing (AgentError, HandlerError),
     // se respeta — la aplicación ya lo redactó para el usuario. El catálogo
     // solo sustituye el mensaje de los errores crudos de infraestructura.
-    userMessage: isUserFacingError(error) ? error.userMessage : pattern.defaultMessage,
+    userMessage: isUserFacingError(error)
+      ? error.userMessage
+      : isCloudEdition()
+        ? pattern.defaultMessage
+        : (SELF_HOSTED_MESSAGES[pattern.id] ?? pattern.defaultMessage),
     i18nKey: pattern.i18nKey,
     technicalMessage: message,
     recoverable: pattern.recoverable,

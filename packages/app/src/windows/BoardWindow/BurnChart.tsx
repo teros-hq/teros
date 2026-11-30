@@ -17,9 +17,10 @@
  *    width is NOT extended)
  *  - If <3 points or velocity ≤ 0, shows "Not enough data for projection"
  *
- * Data is derived from `computeBurnup()` in board-utils — no additional API
- * calls or stored snapshots are needed. The function reconstructs the timeline
- * from task.activity[] events already loaded in the board store.
+ * Data: `burnupPoints()` (missionModel) — the daily statistics recorded for
+ * the project (get-project-activity) laid over today's counts (UTTV-REQ-10).
+ * Restored from the board's Mission view (removed in eda6d948b) with the same
+ * look; the days are UTC days, as the statistics are.
  *
  * The chart uses inline SVG (compatible with React Native Web) and follows
  * the OS prototype language: hairline grid, mono axis labels, accent violet,
@@ -29,7 +30,7 @@
 import React, { useState } from "react"
 import { View } from "react-native"
 import { useTranslation } from "react-i18next"
-import type { BurnupPoint } from "./board-utils"
+import type { BurnupPoint } from "./missionModel"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { colors as semantic } from "../../components/mca/primitives/colors"
 import { FONT_MONO } from "../../components/mca/primitives/fonts"
@@ -63,7 +64,12 @@ interface Projection {
  *  - velocity ≤ 0 (no progress)
  *  - no remaining work (already done)
  */
-function computeProjection(points: BurnupPoint[], mode: ChartMode): Projection | null {
+/** A short date ("Nov 26") in the app's language, of a UTC day. */
+function dayLabel(ts: number, locale: string): string {
+  return new Date(ts).toLocaleDateString(locale, { month: "short", day: "numeric", timeZone: "UTC" })
+}
+
+function computeProjection(points: BurnupPoint[], mode: ChartMode, locale: string): Projection | null {
   // Projection only makes sense in Burn Down mode
   if (mode !== "down") return null
   if (points.length < 3) return null
@@ -99,11 +105,7 @@ function computeProjection(points: BurnupPoint[], mode: ChartMode): Projection |
     if (val <= 0) break
   }
 
-  const completionDate = new Date(completionTs)
-  const completionLabel = completionDate.toLocaleDateString("en", {
-    month: "short",
-    day: "numeric",
-  })
+  const completionLabel = dayLabel(completionTs, locale)
 
   return {
     daysToCompletion,
@@ -143,8 +145,10 @@ function LegendItem({ label, children }: { label: string; children: React.ReactN
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+/** @spec UTTV-REQ-10 */
 export function BurnChart({ points }: { points: BurnupPoint[] }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.language
   const c = useColors()
   const [mode, setMode] = useState<ChartMode>("up")
 
@@ -158,6 +162,7 @@ export function BurnChart({ points }: { points: BurnupPoint[] }) {
   if (points.length < 2) {
     return (
       <View
+        testID="mission-burn-empty"
         style={{
           backgroundColor: c.nest,
           borderRadius: 12,
@@ -175,7 +180,7 @@ export function BurnChart({ points }: { points: BurnupPoint[] }) {
   }
 
   // ── Compute projection ────────────────────────────────────────────────────
-  const projection = computeProjection(points, mode)
+  const projection = computeProjection(points, mode, locale)
 
   // ── SVG dimensions ────────────────────────────────────────────────────────
   // Fixed width — projection line is clipped at the right edge, chart does NOT extend
@@ -320,7 +325,7 @@ export function BurnChart({ points }: { points: BurnupPoint[] }) {
       </View>
 
       {/* SVG chart */}
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: 200 }}>
+      <svg data-testid="mission-burn-chart" viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: 200 }}>
         {/* Grid lines */}
         {yTicks.map((tick, i) => {
           const y = yScale(tick)
@@ -360,7 +365,7 @@ export function BurnChart({ points }: { points: BurnupPoint[] }) {
             fontFamily={FONT_MONO}
             textAnchor="middle"
           >
-            {i === 0 || i === points.length - 1 ? p.label : p.label.split(" ")[1]}
+            {i === 0 || i === points.length - 1 ? dayLabel(p.timestamp, locale) : p.day}
           </text>
         ))}
 

@@ -26,7 +26,6 @@ const EXPECTED_STORES = [
   'connectionStore.ts',
   'featureFlagsStore.ts',
   'uiPreferencesStore.ts',
-  'boardStore.ts',
   'audioStore.ts',
 ];
 

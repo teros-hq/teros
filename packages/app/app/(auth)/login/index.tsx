@@ -18,6 +18,8 @@ import { SocialSignIn } from "../../../src/components/auth/SocialSignIn"
 import { useSignInMethods } from "../../../src/components/auth/useSignInMethods"
 import { useDevAutologin } from "../../../src/components/auth/useDevAutologin"
 import { wsUrl } from "../../../src/config/runtime"
+import { usePublicEdition } from "../../../src/config/edition"
+import { CloudLoginHelp } from "../../../src/cloud/AuthExtras"
 
 export default function Login() {
   const [checkingAuth, setCheckingAuth] = useState(true)
@@ -27,6 +29,7 @@ export default function Login() {
   const { isAuthenticated } = useAuthStore()
   const { t } = useTranslation()
   const c = useColors()
+  const cloudEdition = usePublicEdition() === "cloud"
 
   // If already authenticated, go straight to workspace
   useEffect(() => {
@@ -87,13 +90,13 @@ export default function Login() {
       </Btn>
 
       <AuthHelp>
-        <T step="12" tone="text2">
-          {t("auth.helpLine", { defaultValue: "Can't get in? Write to " })}
-          <T step="12" tone="text2" style={{ textDecorationLine: "underline" }}>
-            soporte@teros.ai
+        {(cloudEdition && CloudLoginHelp({ t })) || (
+          <T step="12" tone="text2" testID="login-help-line">
+            {t("auth.helpLineSelfHosted", {
+              defaultValue: "Can't get in? Ask the person who runs this Teros to restore your access.",
+            })}
           </T>
-          {t("auth.helpLineTail", { defaultValue: " and the support team restores your access." })}
-        </T>
+        )}
       </AuthHelp>
 
       <AuthSwitch

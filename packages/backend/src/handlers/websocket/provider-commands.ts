@@ -18,10 +18,11 @@
 import type { WebSocket } from 'ws';
 import type { Db } from 'mongodb';
 import type { AuthManager } from '../../auth/auth-manager';
-import { isProviderTypeAllowedInEdition } from '@teros/shared';
+import { isCloudEdition, isProviderTypeAllowedInEdition } from '@teros/shared';
 import type { ProviderService, UserProviderRecord } from '../../services/provider-service';
 import { PROVIDER_TYPES_WITHOUT_SECRETS } from '../../services/provider-service';
 import { VALID_PROVIDER_TYPES } from '../domains/provider/add';
+import { canManageProviders, PROVIDERS_ADMIN_ONLY } from '../../services/instance-providers';
 import type { CommandDeps } from './types';
 
 export interface ProviderCommandsDeps extends CommandDeps {
@@ -33,6 +34,11 @@ export interface ProviderCommandsDeps extends CommandDeps {
 export function createProviderCommands(deps: ProviderCommandsDeps) {
   const { db, providerService, authManager, sendMessage, sendError } = deps;
   void authManager; // reserved for future oauth flows, not used yet
+  const refusedNonAdmin = async (ws: WebSocket, userId: string): Promise<boolean> => {
+    if (await canManageProviders(db, userId)) return false;
+    sendError(ws, 'FORBIDDEN', PROVIDERS_ADMIN_ONLY);
+    return true;
+  };
 
   return {
     /**
@@ -41,13 +47,14 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
     async handleListProviders(ws: WebSocket, userId: string): Promise<void> {
       try {
         const providers = await providerService.listUserProviders(userId);
+        const manages = await canManageProviders(db, userId);
 
         // Strip encrypted data before sending to client
         const sanitized = providers.map((p) => ({
           providerId: p.providerId,
           providerType: p.providerType,
           displayName: p.displayName,
-          config: p.config,
+          config: manages ? p.config : {},
           models: p.models,
           priority: p.priority,
           status: p.status,
@@ -81,6 +88,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
       },
     ): Promise<void> {
       try {
+        if (await refusedNonAdmin(ws, userId)) return;
         const { providerType, displayName, config, auth } = message;
 
         if (!providerType || !displayName) {
@@ -114,7 +122,8 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
         });
 
         // Credential-free providers — test immediately to discover models
-        if (PROVIDER_TYPES_WITHOUT_SECRETS.includes(providerType as any)) {
+        const optionalKeyGiven = providerType === 'openai-compatible' && !!auth?.apiKey && !isCloudEdition();
+        if (PROVIDER_TYPES_WITHOUT_SECRETS.includes(providerType as any) && !optionalKeyGiven) {
           try {
             const testResult = await providerService.testProvider(provider.providerId);
             sendMessage(ws, {
@@ -203,6 +212,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
       message: { providerId: string },
     ): Promise<void> {
       try {
+        if (await refusedNonAdmin(ws, userId)) return;
         const { providerId } = message;
 
         if (!providerId) {
@@ -247,6 +257,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
       },
     ): Promise<void> {
       try {
+        if (await refusedNonAdmin(ws, userId)) return;
         const { providerId, displayName, priority, status } = message;
 
         if (!providerId) {
@@ -292,6 +303,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
       message: { providerId: string },
     ): Promise<void> {
       try {
+        if (await refusedNonAdmin(ws, userId)) return;
         const { providerId } = message;
 
         if (!providerId) {
@@ -335,6 +347,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
       message: { providerType: string },
     ): Promise<void> {
       try {
+        if (await refusedNonAdmin(ws, userId)) return;
         const { providerType } = message;
 
         if (providerType !== 'anthropic-oauth') {
@@ -379,6 +392,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
       message: { callbackUrl: string; verifier: string },
     ): Promise<void> {
       try {
+        if (await refusedNonAdmin(ws, userId)) return;
         const { callbackUrl, verifier } = message;
 
         if (!callbackUrl || !verifier) {
@@ -416,7 +430,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
 
         if (existing) {
           // Update existing provider with new tokens
-          await providerService.updateProvider(userId, existing.providerId, {
+          await providerService.updateProvider(existing.userId, existing.providerId, {
             auth: {
               accessToken: tokens.accessToken,
               refreshToken: tokens.refreshToken,

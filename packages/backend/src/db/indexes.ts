@@ -90,10 +90,6 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
   [COLLECTIONS.agentCores]: [
     { key: { coreId: 1 }, name: 'coreId_unique', unique: true }, // 20260923_002
   ],
-  [COLLECTIONS.agentProjectRelationships]: [
-    { key: { projectId: 1, agentId: 1 }, name: 'projectId_1_agentId_1', unique: true }, // AutoplayService
-    { key: { projectId: 1, playEnabled: 1 }, name: 'projectId_1_playEnabled_1' }, // AutoplayService
-  ],
   [COLLECTIONS.agentSkillAccess]: [
     { key: { agentId: 1, skillId: 1 }, name: 'agentId_skillId_unique', unique: true }, // 20261017_002
     { key: { agentId: 1, order: 1 }, name: 'agentId_order' }, // 20261017_002
@@ -243,7 +239,10 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { status: 1 }, name: 'billing_teams_status' }, // ensureBillingIndexes
   ],
   [COLLECTIONS.boardDailyStats]: [
-    { key: { boardId: 1, date: 1 }, name: 'boardId_date_unique', unique: true }, // BoardEventService
+    // One document per workspace, project (null = tasks in no project) and day
+    // (UTT-REQ-14). Replaces boardId_date_unique, dropped by 20261126_001: a
+    // board project keeps its id as a node id, so its documents stay unique.
+    { key: { workspaceId: 1, projectId: 1, date: 1 }, name: 'workspaceId_projectId_date_unique', unique: true }, // TodoEventRecorder
     { key: { projectId: 1, date: -1 }, name: 'projectId_date_desc' }, // BoardEventService
     { key: { workspaceId: 1, date: -1 }, name: 'workspaceId_date_desc' }, // BoardEventService
     { key: { date: -1 }, name: 'date_desc' }, // BoardEventService
@@ -260,10 +259,6 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { boardId: 1 }, name: 'boardId_lookup' }, // BoardSubscriptionService
     { key: { channelId: 1 }, name: 'channelId_lookup' }, // BoardSubscriptionService
     { key: { boardId: 1, channelId: 1 }, name: 'boardId_channelId_unique', unique: true }, // BoardSubscriptionService
-  ],
-  [COLLECTIONS.boards]: [
-    { key: { boardId: 1 }, name: 'boardId_1', unique: true }, // BoardService
-    { key: { projectId: 1 }, name: 'projectId_1', unique: true }, // BoardService
   ],
   [COLLECTIONS.channelMessages]: [
     { key: { channelId: 1, 'content.type': 1, timestamp: -1 }, name: 'channelId_contentType_timestamp' }, // 20260917_002
@@ -409,14 +404,6 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { state: 1 }, name: 'state_1', unique: true }, // GoogleAuth, MicrosoftAuth, GitHubAuth
     { key: { expiresAt: 1 }, name: 'expiresAt_1', expireAfterSeconds: 0 }, // GoogleAuth, MicrosoftAuth, GitHubAuth
   ],
-  [COLLECTIONS.projects]: [
-    // Same name as boot always used (and migration 20261017_002 now uses), so
-    // production and fresh DBs agree.
-    { key: { projectId: 1 }, name: 'projectId_1', unique: true }, // BoardService
-    { key: { workspaceId: 1 }, name: 'workspaceId_1' }, // BoardService, ProjectService ctor
-    { key: { status: 1 }, name: 'status_1' }, // BoardService
-    { key: { boardId: 1 }, name: 'boardId_1', unique: true }, // ProjectService ctor
-  ],
   [COLLECTIONS.rateLimitCounters]: [
     { key: { expiresAt: 1 }, name: 'rate_limit_counters_ttl', expireAfterSeconds: 0 }, // 20260617_002
   ],
@@ -463,14 +450,6 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
   [COLLECTIONS.subscriptionsCorrelation]: [
     { key: { subscriptionId: 1, correlationValue: 1 }, name: 'unique_correlation', unique: true }, // MCAEventSubscriptionService.init
     { key: { channelId: 1 }, name: 'channel_lookup' }, // MCAEventSubscriptionService.init
-  ],
-  [COLLECTIONS.tasks]: [
-    { key: { taskId: 1 }, name: 'taskId_1', unique: true }, // BoardService
-    { key: { boardId: 1, columnId: 1, position: 1 }, name: 'boardId_1_columnId_1_position_1' }, // BoardService
-    { key: { boardId: 1, assignedAgentId: 1 }, name: 'boardId_1_assignedAgentId_1' }, // BoardService
-    { key: { channelId: 1 }, name: 'channelId_1', sparse: true }, // BoardService
-    { key: { parentTaskId: 1 }, name: 'parentTaskId_1', sparse: true }, // BoardService
-    { key: { workflowExecutionId: 1 }, name: 'workflow_execution_lookup', sparse: true }, // BoardService
   ],
   [COLLECTIONS.terosProviderConfigs]: [
     { key: { isDefault: 1 }, name: 'teros_cfg_isDefault', unique: true, sparse: true }, // ensureBillingIndexes

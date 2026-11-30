@@ -1,20 +1,7 @@
-/**
- * UsersWindowContent — admin users panel, rebuilt as a DataTable + filter bar +
- * clickable KPI strip + list↔detail drill-in (TER-683 · PR2). Assertions that BITE:
- *   - on mount it requests page 0 at the default page size (50) and renders the
- *     server `summary` KPIs (incl. the new nearLimit/exhausted counts),
- *   - typing debounces and re-queries with `search` + page 0,
- *   - the Plan and Cuota dropdowns re-query with `plan` / `usage`,
- *   - clicking the "Agotadas" (exhausted) KPI re-queries with `usage:'exhausted'`,
- *   - pressing a row drills into the detail view (breadcrumb + identity),
- *   - numbered pagination shows only when total > pageSize and pages re-query.
- *
- *   cd packages/app && npx vitest run src/windows/UsersWindow/UsersWindowContent.render.test.tsx
- */
-import { fireEvent, render, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { TamaguiProvider } from "tamagui"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import config from "../../../tamagui.config"
 // Initialize i18n (expo-localization is mocked → en-US) so t(...) resolves to
 // English strings and any text-based assertion is deterministic.
@@ -33,7 +20,6 @@ const clientMock = vi.hoisted(() => ({
       Promise.resolve({
         userId: "u1",
         stats: { agents: 0, workspaces: 0, totalCost: 0, totalTokens: 0 },
-        billing: null,
       }),
   },
 }))
@@ -57,17 +43,7 @@ function mkRow(id: string, name: string): UserSummary {
     providers: [],
     stats: { apps: 0, channels: 0 },
     activity: [],
-    billing: {
-      planId: "plan_pro",
-      planName: "Pro",
-      status: "active",
-      teamId: null,
-      teamName: null,
-      agentHoursUsed: 48,
-      effectiveLimit: 70,
-      pct: 48 / 70,
-    },
-  } as UserSummary
+  } as unknown as UserSummary
 }
 
 function page(users: UserSummary[], total: number, p = 0) {
@@ -76,7 +52,7 @@ function page(users: UserSummary[], total: number, p = 0) {
     total,
     page: p,
     pageSize: 50,
-    summary: { total, active: 88, admins: 6, nearLimit: 17, exhausted: 9 },
+    summary: { total, active: 88, admins: 6 },
   })
 }
 
@@ -92,6 +68,10 @@ beforeEach(() => {
   listUsers.mockReset()
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe("UsersWindowContent", () => {
   it("requests page 0 at the default page size and renders the summary KPIs", async () => {
     listUsers.mockImplementation(() => page([mkRow("u1", "Ana")], 120))
@@ -99,10 +79,9 @@ describe("UsersWindowContent", () => {
 
     await findByText("Ana")
     expect(listUsers).toHaveBeenCalledWith(expect.objectContaining({ page: 0, pageSize: 50 }))
-    // KPI strip: labels + the new nearLimit / exhausted counts (server-computed).
     expect(getByText("Total")).toBeTruthy()
-    expect(getByText("17")).toBeTruthy() // nearLimit
-    expect(getByText("9")).toBeTruthy() // exhausted
+    expect(getByText("88")).toBeTruthy()
+    expect(getByText("6")).toBeTruthy()
   })
 
   it("debounces the search box and re-queries with the term on page 0", async () => {
@@ -115,50 +94,6 @@ describe("UsersWindowContent", () => {
     await waitFor(() =>
       expect(listUsers).toHaveBeenLastCalledWith(
         expect.objectContaining({ search: "ana", page: 0 }),
-      ),
-    )
-  })
-
-  it("re-queries with `plan` when a plan is picked from the Plan dropdown", async () => {
-    listUsers.mockImplementation((p: any) => page([mkRow("u1", "Ana")], 1, p?.page ?? 0))
-    const { findByText, findByTestId, getByTestId } = renderPanel()
-
-    await findByText("Ana") // load done → planOptions has plan_pro → Pro
-    fireEvent.click(getByTestId("filter-plan")) // open dropdown
-    fireEvent.click(await findByTestId("filter-plan-opt-plan_pro"))
-
-    await waitFor(() =>
-      expect(listUsers).toHaveBeenLastCalledWith(
-        expect.objectContaining({ plan: "plan_pro", page: 0 }),
-      ),
-    )
-  })
-
-  it("re-queries with `usage` when a quota bucket is picked from the Cuota dropdown", async () => {
-    listUsers.mockImplementation(() => page([mkRow("u1", "Ana")], 1))
-    const { findByText, findByTestId, getByTestId } = renderPanel()
-
-    await findByText("Ana")
-    fireEvent.click(getByTestId("filter-usage"))
-    fireEvent.click(await findByTestId("filter-usage-opt-has_boost"))
-
-    await waitFor(() =>
-      expect(listUsers).toHaveBeenLastCalledWith(
-        expect.objectContaining({ usage: "has_boost", page: 0 }),
-      ),
-    )
-  })
-
-  it("jumps to the exhausted quota filter when the Agotadas KPI is clicked", async () => {
-    listUsers.mockImplementation(() => page([mkRow("u1", "Ana")], 1))
-    const { findByText, getByTestId } = renderPanel()
-
-    await findByText("Ana")
-    fireEvent.click(getByTestId("kpi-exhausted"))
-
-    await waitFor(() =>
-      expect(listUsers).toHaveBeenLastCalledWith(
-        expect.objectContaining({ usage: "exhausted", page: 0 }),
       ),
     )
   })
@@ -176,15 +111,32 @@ describe("UsersWindowContent", () => {
   })
 
   it("shows numbered pagination only when total exceeds the page size, and pages re-query", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     listUsers.mockImplementation((p: any) => page([mkRow("u1", "Ana")], 120, p?.page ?? 0))
-    const { findByText } = renderPanel()
+    const { getByText } = renderPanel()
+    await act(async () => {})
 
-    await findByText("Ana")
-    const pageThree = await findByText("3") // 120/50 → 3 pages
-    await userEvent.click(pageThree)
+    getByText("Ana")
+    const pageThree = getByText("3") // 120/50 → 3 pages
+    fireEvent.click(pageThree)
+    await act(async () => {})
 
-    await waitFor(() =>
-      expect(listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
-    )
+    expect(listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+  })
+
+  it("keeps a page picked before the first search debounce runs", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    listUsers.mockImplementation((p: any) => page([mkRow("u1", "Ana")], 120, p?.page ?? 0))
+    const { getByText } = renderPanel()
+    await act(async () => {})
+
+    fireEvent.click(getByText("3"))
+    await act(async () => {})
+    expect(listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+
+    await act(async () => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
   })
 })

@@ -15,7 +15,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { Btn, IconBtn, Ph, T, Tile } from "../../components/ui/ds"
-import type { ProjectData } from "../../services/ProjectApi"
+import type { ProjectSummary } from "../TodoWindow/data/todoStore"
 import { useFlowEditorTheme, useFlowEditorStyles } from "./useFlowEditorTheme"
 
 // ============================================================================
@@ -39,7 +39,7 @@ export interface FlowSettingsPanelProps {
   flowStatus: string
   flowId: string | null
   /** Workspace projects for the project selector */
-  projects: ProjectData[]
+  projects: ProjectSummary[]
   /** Node/edge counts for the metadata section */
   nodeCount: number
   edgeCount: number
@@ -268,7 +268,7 @@ export function FlowSettingsPanel({
             >
               <option value="">No project (select at execution time)</option>
               {projects.map((p) => (
-                <option key={p.projectId} value={p.projectId}>
+                <option key={p.nodeId} value={p.nodeId}>
                   {p.name}
                 </option>
               ))}

@@ -289,49 +289,6 @@ describe('NavBar realtime events (TER-304)', () => {
   })
 
   // -----------------------------------------------------------------------
-  // project.created / project.deleted — workspace fan-out
-  // -----------------------------------------------------------------------
-
-  describe('board.create-project / delete-project', () => {
-    it('create then delete → both A and B receive project.created and project.deleted', async () => {
-      const a = await server.createClient()
-      const b = await server.createClient()
-      try {
-        await a.authenticate(userAEmail)
-        await b.authenticate(userBEmail)
-
-        const aCreated = waitForBroadcast(a, 'project.created')
-        const bCreated = waitForBroadcast(b, 'project.created')
-
-        const created = await sendAndWaitForResponse(a, 'board.create-project', {
-          workspaceId,
-          name: 'P1',
-        })
-
-        const [aCreEvt, bCreEvt] = await Promise.all([aCreated, bCreated])
-        expect(aCreEvt.project.projectId).toBe(created.project.projectId)
-        expect(aCreEvt.project.workspaceId).toBe(workspaceId)
-        expect(bCreEvt.project.projectId).toBe(created.project.projectId)
-
-        const aDeleted = waitForBroadcast(a, 'project.deleted')
-        const bDeleted = waitForBroadcast(b, 'project.deleted')
-
-        await sendAndWaitForResponse(a, 'board.delete-project', {
-          projectId: created.project.projectId,
-        })
-
-        const [aDelEvt, bDelEvt] = await Promise.all([aDeleted, bDeleted])
-        expect(aDelEvt.projectId).toBe(created.project.projectId)
-        expect(aDelEvt.workspaceId).toBe(workspaceId)
-        expect(bDelEvt.projectId).toBe(created.project.projectId)
-      } finally {
-        a.close()
-        b.close()
-      }
-    })
-  })
-
-  // -----------------------------------------------------------------------
   // app.install — owner workspace fan-out (private workspace = solo A)
   // -----------------------------------------------------------------------
 

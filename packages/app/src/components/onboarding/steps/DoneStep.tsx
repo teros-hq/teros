@@ -16,9 +16,12 @@ import { useAuthStore } from "../../../store/authStore"
 import { useWorkspaceStore } from "../../../store/workspaceStore"
 import { useTilingStore } from "../../../store/tilingStore"
 import { useColors } from "../../mca/primitives/useColors"
-import { Ph, T, Tile } from "../../ui/ds"
+import { Btn, Ph, T, Tile } from "../../ui/ds"
 import type { StepFooterConfig } from "../StepFooter"
 import { useEdition } from "../../../config/edition"
+import { isAdminRole } from "../../../services/windowRegistry"
+import { useSetupStore } from "../../../store/setupStore"
+import { RequirementList } from "../../setup/RequirementList"
 
 interface DoneStepProps {
   userName?: string
@@ -48,6 +51,19 @@ export function DoneStep({
   const { openWindow } = useTilingStore()
   const { setActiveWorkspace } = useWorkspaceStore()
   const [completed, setCompleted] = useState(false)
+  const isAdmin = useAuthStore((s) => isAdminRole(s.user?.role))
+  const setupStatus = useSetupStore((s) => s.status)
+  const refreshSetup = useSetupStore((s) => s.refresh)
+  const [setupLater, setSetupLater] = useState(false)
+
+  useEffect(() => {
+    if (isAdmin && edition !== "cloud") void refreshSetup()
+  }, [isAdmin, edition, refreshSetup])
+
+  const pendingSetup =
+    isAdmin && edition !== "cloud"
+      ? (setupStatus?.requirements ?? []).filter((r) => r.level === "recommended" && r.state !== "ready")
+      : []
 
   // Complete onboarding on mount — with retry
   useEffect(() => {
@@ -181,8 +197,33 @@ export function DoneStep({
         </View>
       )}
 
+      {pendingSetup.length > 0 && !setupLater ? (
+        <View testID="onboarding-setup-pending" style={{ width: "100%", gap: 10 }}>
+          <T step="sm" tone="text2" center>
+            {t("setup.onboarding.line", { count: pendingSetup.length })}
+          </T>
+          <RequirementList items={pendingSetup} compact style={{ backgroundColor: c.nest, boxShadow: "none" }} />
+          <View style={{ flexDirection: "row", justifyContent: "center", gap: 10 }}>
+            <Btn
+              size="sm"
+              variant="sec"
+              icon="wrench"
+              onPress={async () => {
+                await handleStartChatting()
+                openWindow("setup", {})
+              }}
+            >
+              {t("setup.actions.openSetup")}
+            </Btn>
+            <Btn size="sm" variant="ghost" onPress={() => setSetupLater(true)}>
+              {t("setup.actions.later")}
+            </Btn>
+          </View>
+        </View>
+      ) : null}
+
       <T step="12" tone="text3" center style={{ maxWidth: 360 }}>
-        {t(edition === "cloud" ? "onboarding.addMoreAnytimeCloud" : "onboarding.addMoreAnytime")}
+        {t(edition === "cloud" ? "onboarding.addMoreAnytimeCloud" : isAdmin ? "onboarding.addMoreAnytime" : "onboarding.addMoreAnytimeMember")}
       </T>
     </View>
   )

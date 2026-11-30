@@ -136,7 +136,7 @@ jobs:
           digest="${{ steps.build.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           # Arch first: with the image last, the manifest job's pattern cannot match
           # another image that shares the prefix (mca-runtime vs mca-runtime-bash).

@@ -2,80 +2,58 @@
 // TASK CARD — the `.tcard` of the OS prototype (design-testing, Oct 2026)
 //
 // A white/step card one step off the washed column, radius 16, padding 14:
-//   row 1  status glyph (by column) + title (sans 13)
-//   row 2  priority Badge + #tag chips
-//   row 3  dependency note (amber / red) when the task waits on others
-//   row 4  assignee Avatar 20 + name · meta (chat glyph, age in mono)
+//   row 0  the path from the scope to the task (only for nested tasks)
+//   row 1  status glyph (by state) + title (sans 13)
+//   row 2  #tag chips + agent-hours
+//   row 3  dependency lock — a single red lock while a dependency is unresolved
+//   row 4  assignee Avatar 20 + name · chat glyph
 // The whole card is the drag handle (cursor grab, opacity .4 while dragging).
+//
+// The card draws a task of the Tasks tree (UTTV-REQ-1): what the tree does not
+// carry (priority, creation age) is not drawn.
 // ============================================================================
 
 import React, { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, Pressable, View } from "react-native"
-import { PRIORITY_CONFIG, type BoardColumn, type Task } from "../../store/boardStore"
-import {
-  BLOCK_STATUS_CONFIG,
-  type DependencyHighlight,
-  getBlockStatus,
-  timeAgo,
-  type AgentMapEntry,
-} from "./board-utils"
 import { AppSpinner } from "../../components/ui"
 import { Avatar } from "../../components/Avatar"
-import { Badge, type BadgeTone, Ph, T } from "../../components/ui/ds"
+import { Badge, Ph, T } from "../../components/ui/ds"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { colors } from "../../components/mca/primitives/colors"
-import { normalizeTags } from "@teros/shared"
-import { useChannelAgentHours } from "../../hooks/useChannelAgentHours"
+import { useTaskCardExtra } from "../../cloud/ChannelExtras"
+import type { Person } from "../TodoWindow/data/usePeople"
+import type { NodeState } from "../TodoWindow/model/types"
+import { DepLock, isDependencyBlocked } from "../TodoWindow/ui/DepLock"
+import type { DependencyHighlight } from "./board-utils"
+import type { KanbanCard } from "./kanbanModel"
 
 interface TaskCardProps {
-  task: Task
+  card: KanbanCard
   isSelected: boolean
   /**
-   * Highlight state driven by hovering/selecting another task that this task
-   * depends on:
+   * Highlight state driven by hovering another task that this task depends on:
    *   - 'will-unblock'  → completing the hovered task fully unblocks this one (orange)
    *   - 'still-blocked' → this task would still be blocked by other deps (dark red)
    *   - null            → no highlight
    */
   dependencyHighlight?: DependencyHighlight
-  allColumns: BoardColumn[]
-  allTasks: Task[]
-  currentColumnSlug: string
-  onPress: () => void
-  onMoveTask: (taskId: string, columnId: string, position?: number) => void
-  onDeleteTask: (taskId: string) => void
+  /** The task's assignee (agent or person), resolved by the view. */
+  assignee?: Person
+  /** Stable callbacks (the card is memoized): they receive the task's node id. */
+  onSelect: (nodeId: string) => void
   onOpenConversation: (channelId: string) => void
-  agentMap: Record<string, AgentMapEntry>
-  /** Called when the card is hovered (mouse enter) */
-  onHoverIn?: () => void
-  /** Called when the card is no longer hovered (mouse leave) */
-  onHoverOut?: () => void
+  /** The card under the mouse (null when it leaves). */
+  onHover?: (nodeId: string | null) => void
 }
 
-// ─── Shared bits (also used by the list view) ───────────────────────────────
-
-/** Priority → badge tone + label (the prototype's Media/Alta/Baja/Urgente tints).
- *  Labels come from the store's PRIORITY_CONFIG so cards, list and detail agree;
- *  `board.priority_<key>` overrides them per locale when present. */
-export function priorityMeta(
-  priority: Task["priority"] | undefined,
-  t: (k: string, o?: any) => string,
-): { tone: BadgeTone; label: string } {
-  const key = priority ?? "medium"
-  const label = t(`board.priority_${key}`, { defaultValue: PRIORITY_CONFIG[key]?.label ?? key })
-  const tone: BadgeTone =
-    key === "urgent" ? "r" : key === "high" ? "a" : key === "low" ? "neutral" : "i"
-  return { tone, label }
-}
-
-/** The `.status-mark` glyph of a task, decided by the column it sits in. */
+/** The `.status-mark` glyph of a task, decided by its state. */
 export function StatusMark({
-  slug,
+  state,
   running,
   size = 18,
 }: {
-  slug: string
+  state: NodeState | null
   running?: boolean
   size?: number
 }) {
@@ -83,8 +61,8 @@ export function StatusMark({
   if (running) return <AppSpinner size="xs" variant="warning" />
   let name = "circle-dashed"
   let color = c.text3
-  switch (slug) {
-    case "in_progress":
+  switch (state) {
+    case "working":
       name = "circle-notch"
       color = colors.amber
       break
@@ -109,31 +87,27 @@ export function StatusMark({
 // Dependency highlight style config (hover of a dependency)
 const DEPENDENCY_HIGHLIGHT_CONFIG: Record<
   NonNullable<DependencyHighlight>,
-  { tone: "a" | "r"; color: string; label: string }
+  { tone: "a" | "r"; color: string; labelKey: string }
 > = {
-  "will-unblock": { tone: "a", color: colors.orange, label: "Would unblock" },
-  "still-blocked": { tone: "r", color: colors.red, label: "Would remain blocked" },
+  "will-unblock": { tone: "a", color: colors.orange, labelKey: "board.depWouldUnblock" },
+  "still-blocked": { tone: "r", color: colors.red, labelKey: "board.depWouldRemainBlocked" },
 }
 
-export function TaskCard({
-  task,
+/** @spec UTTV-REQ-1 */
+export const TaskCard = React.memo(function TaskCard({
+  card,
   isSelected,
   dependencyHighlight,
-  allColumns,
-  allTasks,
-  currentColumnSlug,
-  onPress,
+  assignee,
+  onSelect,
   onOpenConversation,
-  agentMap,
-  onHoverIn,
-  onHoverOut,
+  onHover,
 }: TaskCardProps) {
   const { t } = useTranslation()
   const c = useColors()
+  const task = card.node
   const [isDragging, setIsDragging] = useState(false)
   const [hover, setHover] = useState(false)
-  const blockStatus = getBlockStatus(task, allTasks, allColumns)
-  const blockConfig = BLOCK_STATUS_CONFIG[blockStatus]
   const cardRef = useRef<any>(null)
 
   const depConfig = dependencyHighlight ? DEPENDENCY_HIGHLIGHT_CONFIG[dependencyHighlight] : null
@@ -141,14 +115,14 @@ export function TaskCard({
   // Attach native drag events (RNW doesn't forward drag events). The whole
   // card is the handle, like the prototype (`.tcard { cursor: grab }`).
   useEffect(() => {
-    const card = cardRef.current as HTMLElement | null
-    if (!card) return
-    card.draggable = true
+    const el = cardRef.current as HTMLElement | null
+    if (!el || typeof el.addEventListener !== "function") return
+    el.draggable = true
     const handleDragStart = (e: DragEvent) => {
-      e.dataTransfer?.setData("text/plain", task.taskId)
+      e.dataTransfer?.setData("text/plain", task.nodeId)
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = "move"
-        e.dataTransfer.setDragImage(card, 20, 20)
+        e.dataTransfer.setDragImage?.(el, 20, 20)
       }
       // Hide original after a tick (browser needs it visible to capture drag image)
       requestAnimationFrame(() => setIsDragging(true))
@@ -156,54 +130,43 @@ export function TaskCard({
     const handleDragEnd = () => {
       setIsDragging(false)
     }
-    card.addEventListener("dragstart", handleDragStart)
-    card.addEventListener("dragend", handleDragEnd)
+    el.addEventListener("dragstart", handleDragStart)
+    el.addEventListener("dragend", handleDragEnd)
     return () => {
-      card.removeEventListener("dragstart", handleDragStart)
-      card.removeEventListener("dragend", handleDragEnd)
+      el.removeEventListener("dragstart", handleDragStart)
+      el.removeEventListener("dragend", handleDragEnd)
     }
-  }, [task.taskId])
+  }, [task.nodeId])
 
   // Attach hover events via native DOM (RNW onHoverIn/onHoverOut not always reliable)
   useEffect(() => {
-    const card = cardRef.current as HTMLElement | null
-    if (!card) return
+    const el = cardRef.current as HTMLElement | null
+    if (!el || typeof el.addEventListener !== "function") return
     const handleMouseEnter = () => {
       setHover(true)
-      onHoverIn?.()
+      onHover?.(task.nodeId)
     }
     const handleMouseLeave = () => {
       setHover(false)
-      onHoverOut?.()
+      onHover?.(null)
     }
-    card.addEventListener("mouseenter", handleMouseEnter)
-    card.addEventListener("mouseleave", handleMouseLeave)
+    el.addEventListener("mouseenter", handleMouseEnter)
+    el.addEventListener("mouseleave", handleMouseLeave)
     return () => {
-      card.removeEventListener("mouseenter", handleMouseEnter)
-      card.removeEventListener("mouseleave", handleMouseLeave)
+      el.removeEventListener("mouseenter", handleMouseEnter)
+      el.removeEventListener("mouseleave", handleMouseLeave)
     }
-  }, [onHoverIn, onHoverOut])
+  }, [onHover, task.nodeId])
 
-  const assignee = task.assignedAgentId ? agentMap[task.assignedAgentId] : undefined
-  const assigneeName = task.assignedAgentId
-    ? assignee?.name || task.assignedAgentId.slice(0, 12)
-    : ""
-  const priority = priorityMeta(task.priority, t)
-  // WS2: the task inherits the agent-hours of its linked conversation (same
-  // shared cache as the chat header chip and the conversations list).
-  const agentHours = useChannelAgentHours(task.channelId)
-  // Legacy data guard: tags can arrive as a JSON/CSV string from Mongo —
-  // normalize before any array op (bug "task.tags.slice(...).map is not a function").
-  const tags = normalizeTags(task.tags)
-  const hasDeps = !!task.dependencies && task.dependencies.length > 0
-  const showBlockNote = hasDeps && blockStatus !== "green" && !depConfig
+  const hoursExtra = useTaskCardExtra(task.nodeId, task.channelId)
+  const tags = task.tags
 
-  // Left accent strip: running → amber, blocked column → red (the prototype's
-  // In Progress / Blocked cards carry a coloured edge).
+  // Left accent strip: running / working → amber, blocked → red (the
+  // prototype's In Progress / Blocked cards carry a coloured edge).
   const edge =
-    task.running || currentColumnSlug === "in_progress"
+    task.running || task.state === "working"
       ? colors.amber
-      : currentColumnSlug === "blocked"
+      : task.state === "blocked"
         ? colors.red
         : null
 
@@ -217,7 +180,8 @@ export function TaskCard({
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => onSelect(task.nodeId)}
+      testID={`task-card-${task.nodeId}`}
       {...(Platform.OS === "web" ? ({ "data-task-card": true } as any) : {})}
     >
       <View
@@ -229,7 +193,6 @@ export function TaskCard({
             borderWidth: 1,
             borderColor,
             padding: 14,
-            paddingLeft: edge ? 14 : 14,
             gap: 10,
             opacity: isDragging ? 0.4 : 1,
             overflow: "hidden",
@@ -260,7 +223,14 @@ export function TaskCard({
           />
         ) : null}
 
-        {/* Row 1: status glyph + title (+ stop badge) */}
+        {/* Row 0: where the task sits below the scope (UTTV-REQ-1) */}
+        {card.path.length > 0 ? (
+          <T step="codenote" tone="text3" numberOfLines={1} testID={`task-card-path-${task.nodeId}`}>
+            {card.path.join(" › ")}
+          </T>
+        ) : null}
+
+        {/* Row 1: status glyph + title */}
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
           <View
             style={{
@@ -271,48 +241,29 @@ export function TaskCard({
               marginTop: 0,
             }}
           >
-            <StatusMark slug={currentColumnSlug} running={task.running} />
+            <StatusMark state={task.state} running={task.running} />
           </View>
           <T step="sm" style={{ flex: 1 }} numberOfLines={3}>
-            {task.title}
+            {task.text}
           </T>
-          {task.stopRequested ? (
-            <Badge tone="a" sm cap>
-              {t("board.stopPending", { defaultValue: "Stop" })}
-            </Badge>
-          ) : null}
         </View>
 
-        {/* Row 2: priority + tags + agent-hours (WS2) */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <Badge tone={priority.tone} sm>
-            {priority.label}
-          </Badge>
-          {tags.slice(0, 3).map((tag) => (
-            <Badge key={tag} tone="neutral" sm>
-              {`#${tag}`}
-            </Badge>
-          ))}
-          {tags.length > 3 ? (
-            <T step="codenote" tone="text3">
-              +{tags.length - 3}
-            </T>
-          ) : null}
-          {/* WS2: agent-hours inherited from the linked conversation. Quiet
-              text3 mini badge under the title — hidden until loaded and for
-              tasks without a linked channel. */}
-          {task.channelId && !agentHours.loading ? (
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 3, marginLeft: "auto" }}
-              testID={`task-card-agent-hours-${task.taskId}`}
-            >
-              <Ph name="clock" size={11} color={c.text3} />
+        {/* Row 2: tags + agent-hours (WS2) */}
+        {tags.length > 0 || hoursExtra ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {tags.slice(0, 3).map((tag) => (
+              <Badge key={tag} tone="neutral" sm>
+                {`#${tag}`}
+              </Badge>
+            ))}
+            {tags.length > 3 ? (
               <T step="codenote" tone="text3">
-                {agentHours.formatted}
+                +{tags.length - 3}
               </T>
-            </View>
-          ) : null}
-        </View>
+            ) : null}
+            {hoursExtra}
+          </View>
+        ) : null}
 
         {/* Row 3: dependency notes */}
         {depConfig ? (
@@ -323,61 +274,60 @@ export function TaskCard({
               color={depConfig.color}
             />
             <T step="12" color={depConfig.color}>
-              {depConfig.label}
+              {t(depConfig.labelKey)}
             </T>
           </View>
-        ) : showBlockNote ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Ph
-              name={blockStatus === "circular" ? "warning" : "hourglass"}
-              size={12}
-              color={blockConfig.color}
+        ) : isDependencyBlocked(task) ? (
+          // The single red lock of the tree (ui/DepLock), only while a
+          // dependency is unresolved; the tooltip names the blockers.
+          <View style={{ flexDirection: "row", alignSelf: "flex-start" }} testID={`task-card-dep-lock-${task.nodeId}`}>
+            <DepLock
+              dependencies={task.dependencies}
+              blockers={task.blockers}
+              blockStatus={task.blockStatus}
+              reasonPrefix={t("todo.dep.waitsOn")}
+              size={13}
             />
-            <T step="12" color={blockConfig.color}>
-              {blockConfig.label}
-            </T>
           </View>
         ) : null}
 
-        {/* Row 4: assignee + meta */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {task.assignedAgentId ? (
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}
-            >
-              <Avatar
-                name={assigneeName}
-                imageUrl={assignee?.avatarUrl}
-                size={20}
-                isAgent={assignee?.type !== "human"}
-              />
-              <T step="12" tone="text2" ellipsis style={{ flexShrink: 1 }}>
-                {assigneeName}
-              </T>
-            </View>
-          ) : (
-            <View style={{ flex: 1 }} />
-          )}
+        {/* Row 4: assignee + conversation */}
+        {task.assignee || task.channelId ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {task.assignee ? (
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}
+              >
+                <Avatar
+                  name={assignee?.name ?? task.assignee.id}
+                  imageUrl={assignee?.avatarUrl}
+                  size={20}
+                  isAgent={task.assignee.kind === "agent"}
+                />
+                <T step="12" tone="text2" ellipsis style={{ flexShrink: 1 }}>
+                  {assignee?.name ?? task.assignee.id.slice(0, 12)}
+                </T>
+              </View>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
 
-          {task.channelId ? (
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation?.()
-                onOpenConversation(task.channelId!)
-              }}
-              hitSlop={6}
-              {...(Platform.OS === "web" ? ({ title: t("board.conversation") } as any) : {})}
-              style={{ flexDirection: "row", alignItems: "center", gap: 3 }}
-            >
-              <Ph name="chat-circle" size={13} color={c.text3} />
-            </Pressable>
-          ) : null}
-
-          <T step="codenote" tone="text3">
-            {timeAgo(task.createdAt)}
-          </T>
-        </View>
+            {task.channelId ? (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation?.()
+                  onOpenConversation(task.channelId!)
+                }}
+                hitSlop={6}
+                {...(Platform.OS === "web" ? ({ title: t("board.conversation") } as any) : {})}
+                style={{ flexDirection: "row", alignItems: "center", gap: 3 }}
+              >
+                <Ph name="chat-circle" size={13} color={c.text3} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </Pressable>
   )
-}
+})

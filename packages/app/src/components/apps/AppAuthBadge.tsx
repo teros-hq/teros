@@ -30,6 +30,8 @@ import {
   type Theme,
 } from '../mca/primitives/colors';
 import { useColors } from '../mca/primitives/useColors';
+import i18n from "i18next"
+import { localizeAuthMessage } from "../../lib/authMessage"
 
 export type AppCredentialStatus =
   | 'ready' // All credentials configured and valid
@@ -89,13 +91,13 @@ function getStatusBadge(
   | null {
   switch (status) {
     case 'ready':
-      return { palette: 'ok', label: 'Conectada', shortLabel: 'OK', icon: Check };
+      return { palette: 'ok', label: i18n.t("apps.auth.ready"), shortLabel: 'OK', icon: Check };
     case 'needs_system_setup':
       return { palette: 'warn', label: 'Requires configuration', shortLabel: 'Config', icon: AlertTriangle };
     case 'needs_user_auth':
-      return { palette: 'info', label: 'Conectar cuenta', shortLabel: 'Conectar', icon: LogIn };
+      return { palette: 'info', label: i18n.t("apps.auth.connectAccount"), shortLabel: i18n.t("apps.auth.connect"), icon: LogIn };
     case 'expired':
-      return { palette: 'warn', label: 'Session expired', shortLabel: 'Expirado', icon: Clock };
+      return { palette: 'warn', label: i18n.t("apps.auth.sessionExpired"), shortLabel: i18n.t("apps.auth.expired"), icon: Clock };
     case 'error':
       return { palette: 'err', label: 'Error', shortLabel: 'Error', icon: AlertCircle };
     case 'not_required':
@@ -270,7 +272,7 @@ export function AppAuthStatusDetail({
             <Link size={14} color={semanticColors.green} />
             <View style={{ flex: 1 }}>
               <Text fontSize={12} color={c.text2} fontFamily="$body">
-                Cuenta conectada
+                {i18n.t("apps.auth.connectedAccount")}
               </Text>
               <Text fontSize={14} color={c.text} fontFamily="$body">
                 {authInfo.oauth.email}
@@ -279,7 +281,7 @@ export function AppAuthStatusDetail({
           </XStack>
           {authInfo.oauth.expiresAt && (
             <Text fontSize={11} color={c.text3} marginTop={4} fontFamily="$body">
-              Expira: {new Date(authInfo.oauth.expiresAt).toLocaleDateString()}
+              {i18n.t("apps.auth.expiresOnLabel", { date: new Date(authInfo.oauth.expiresAt).toLocaleDateString() })}
             </Text>
           )}
         </View>
@@ -288,7 +290,7 @@ export function AppAuthStatusDetail({
       {/* Message or error */}
       {authInfo.message && !isConnected && (
         <Text fontSize={13} color={c.text2} marginBottom={12} fontFamily="$body">
-          {authInfo.message}
+          {localizeAuthMessage(authInfo.message)}
         </Text>
       )}
       {authInfo.error && (
@@ -330,7 +332,7 @@ export function AppAuthStatusDetail({
                   color={badges[theme].info.text}
                   fontFamily="$body"
                 >
-                  {authInfo.authType === 'oauth2' ? 'Conectar cuenta' : 'Configurar'}
+                  {authInfo.authType === 'oauth2' ? i18n.t("apps.auth.connectAccount") : i18n.t("apps.auth.configure")}
                 </Text>
               </>
             )}
@@ -368,7 +370,7 @@ export function AppAuthStatusDetail({
                   color={badges[theme].err.text}
                   fontFamily="$body"
                 >
-                  Desconectar
+                  {i18n.t("apps.auth.disconnect")}
                 </Text>
               </>
             )}

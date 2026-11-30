@@ -4,7 +4,7 @@
  *
  * Before, an agent born without an avatar showed its core's (`agent.avatarUrl
  * || core.avatarUrl`), so every new agent looked like Iria. Now it gets one of
- * the twenty default portraits in `static/avatars/`, chosen so the agents a
+ * the nineteen default portraits in `static/avatars/`, chosen so the agents a
  * person sees look different from each other: the least-used portrait among
  * the avatars already in front of them (their own agents and, in a workspace,
  * the workspace's), ties broken at random.
@@ -15,7 +15,7 @@
 
 /** Relative to the static base, like every stored avatar (`buildAvatarUrl`). */
 export const DEFAULT_AVATARS: readonly string[] = Array.from(
-  { length: 20 },
+  { length: 19 },
   (_, i) => `avatars/default-${String(i + 1).padStart(2, "0")}.jpg`,
 )
 

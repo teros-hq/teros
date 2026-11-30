@@ -26,11 +26,14 @@
  * - move-node: Move node to different parent/position (with circular detection)
  * - delete-node: Delete a node and its entire subtree
  * - search-nodes: Search nodes by text with breadcrumb paths
+ * - list-projects: List the projects (nodes of kind project) with their context
+ * - get-project-status: Counts per state, running and blocked tasks of a project
+ * - get-project-activity: Recent events and daily statistics of a project
  * - set-archived: Archive/unarchive a node (hidden from the default views)
  * - archive-finished: Bulk-archive finished (done/cancelled) tasks
  * - add-log-entry: Add a chronological log entry to a node
  * - set-state: Move a task between planning/pending/working/blocked/review/done
- * - set-kind: Convert a node between task and group
+ * - set-kind: Convert a node between task, group and project
  * - set-progress: Report (or clear) a task's progress %
  * - set-input / set-output: Markdown, form or file (object storage) input/output
  * - toggle-instruction-item: Tick a "- [ ]" checklist item of the instructions

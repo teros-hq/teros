@@ -1,6 +1,6 @@
 /**
- * A viewer's input frame → one CDP Input call (spec BRW-REQ-4; the shapes
- * of the desktop/cloud browser, CLB-REQ-6). Pure, unit-tested.
+ * A viewer's input frame → one CDP Input call (spec BRW-REQ-4; the same
+ * shapes the desktop browser uses). Pure, unit-tested.
  *
  *   { k:'move'|'down'|'up', x, y, b?, cc?, mods? }
  *   { k:'wheel', x, y, dx, dy, mods? }

@@ -874,3 +874,208 @@ describe("CTX-020: summaryModel override", () => {
     expect(k2[0].model).toBe("fast-model")
   })
 })
+
+// ============================================================================
+// CHARACTERIZATION — pins current behaviour where mutation testing showed the
+// suite could not tell a mutant from the real code (mutator, 2026-11-26).
+// No spec covers compaction yet; these tests freeze what the code does today.
+// ============================================================================
+
+/** A tool part with no `state` at all (e.g. a call that never started). */
+function statelessToolMsg(): MessageWithParts {
+  const id = `message_${++seq}`
+  return {
+    info: { id, sessionID: "session_test", role: "assistant", time: { created: seq } } as any,
+    parts: [
+      {
+        id: `part_${seq}`,
+        sessionID: "session_test",
+        messageID: id,
+        type: "tool",
+        tool: "bash",
+        callID: `call_${seq}`,
+      } as any,
+    ],
+  }
+}
+
+function at(msg: MessageWithParts, created: number): MessageWithParts {
+  ;(msg.info as any).time = { created }
+  return msg
+}
+
+describe("CHARACTERIZATION: token estimation", () => {
+  it("a tool part without state counts name + '{}' + overhead, without throwing", () => {
+    // 'bash' = 2, '{}' = 1, no output = 0, overhead 10
+    expect(estimateMessageTokens(statelessToolMsg())).toBe(13)
+  })
+})
+
+describe("CHARACTERIZATION: checkNeedsCompaction protectedTokens", () => {
+  it("protects recent messages while the running sum stays <= protectRecent (strict >, exact fill)", () => {
+    // 3 messages × 20 tokens; protectRecent 40 → the last two fit exactly
+    const msgs = Array.from({ length: 3 }, () => textMsg("user", "x".repeat(25)))
+    const { client } = mockLLM()
+    const result = service(client, { triggerAt: 999, protectRecent: 40 }).checkNeedsCompaction(msgs)
+    expect(result.protectedTokens).toBe(40)
+  })
+})
+
+describe("CHARACTERIZATION: prune results and budgets", () => {
+  const OUT = 1000 // 400 tokens per output
+
+  it("disabled → full no-op result", () => {
+    const msgs = [toolMsg("A".repeat(OUT))]
+    const total = estimateConversationTokens(msgs)
+    const { client } = mockLLM()
+    const { result } = service(client, {
+      prune: { enabled: false, minSavings: 1, protectRecent: 0 },
+    }).prune(msgs)
+    expect(result).toEqual({
+      pruned: false,
+      partsPruned: 0,
+      partsTruncated: 0,
+      tokensBefore: total,
+      tokensAfter: total,
+      tokensSaved: 0,
+    })
+  })
+
+  it("savings below minSavings → full no-op result", () => {
+    const msgs = [toolMsg("A".repeat(OUT)), toolMsg("B".repeat(OUT))]
+    const total = estimateConversationTokens(msgs)
+    const { client } = mockLLM()
+    const { result } = service(client, {
+      prune: { enabled: true, minSavings: 401, protectRecent: 10 },
+    }).prune(msgs)
+    expect(result).toEqual({
+      pruned: false,
+      partsPruned: 0,
+      partsTruncated: 0,
+      tokensBefore: total,
+      tokensAfter: total,
+      tokensSaved: 0,
+    })
+  })
+
+  it("protected budget filled EXACTLY → the next older output is pruned (gate is <, not <=)", () => {
+    const msgs = [toolMsg("A".repeat(OUT)), toolMsg("B".repeat(OUT))]
+    const { client } = mockLLM()
+    const { messages, result } = service(client, {
+      prune: { enabled: true, minSavings: 1, protectRecent: 400 },
+    }).prune(msgs)
+    expect(result.partsPruned).toBe(1)
+    expect((messages[0].parts[0] as any).state.output).toStartWith("[Output pruned - completed]")
+    expect((messages[1].parts[0] as any).state.output).toBe("B".repeat(OUT))
+  })
+
+  it("protected budget one token short → the next older output is still protected (budget starts at 0)", () => {
+    const msgs = [toolMsg("A".repeat(OUT)), toolMsg("B".repeat(OUT))]
+    const { client } = mockLLM()
+    const { messages, result } = service(client, {
+      prune: { enabled: true, minSavings: 1, protectRecent: 401 },
+    }).prune(msgs)
+    expect(result.pruned).toBe(false)
+    expect(messages).toBe(msgs)
+  })
+
+  it("a tool part without state is skipped, not a crash", () => {
+    const msgs = [statelessToolMsg(), toolMsg("A".repeat(OUT)), toolMsg("B".repeat(OUT))]
+    const { client } = mockLLM()
+    const { messages, result } = service(client, {
+      prune: { enabled: true, minSavings: 1, protectRecent: 10 },
+    }).prune(msgs)
+    expect(result.partsPruned).toBe(1)
+    expect((messages[0].parts[0] as any).state).toBeUndefined()
+  })
+
+  it("an output of EXACTLY maxToolOutputTokens is not truncated (gate is >, not >=)", () => {
+    // The older output is pruned so prune really runs; the newest (exactly 400
+    // tokens = the cap) must come through untouched.
+    const msgs = [toolMsg("Z".repeat(OUT)), toolMsg("A".repeat(OUT))]
+    const { client } = mockLLM()
+    const { messages, result } = service(client, {
+      prune: { enabled: true, minSavings: 1, protectRecent: 400, maxToolOutputTokens: 400 },
+    }).prune(msgs)
+    expect(result.pruned).toBe(true)
+    expect(result.partsTruncated).toBe(0)
+    expect((messages[1].parts[0] as any).state.output).toBe("A".repeat(OUT))
+  })
+
+  it("truncation keeps the first ceil(max × 2.5) chars and appends the exact marker", () => {
+    const output = "0123456789ABCDEFGHIJ" // 20 chars = 8 tokens > max 4 → keep 10 chars
+    const msgs = [toolMsg(output)]
+    const { client } = mockLLM()
+    const { messages, result } = service(client, {
+      prune: { enabled: true, minSavings: 1, protectRecent: 40_000, maxToolOutputTokens: 4 },
+    }).prune(msgs)
+    expect(result.partsTruncated).toBe(1)
+    expect((messages[0].parts[0] as any).state.output).toBe(
+      "0123456789\n[... Output truncated: 20 chars → 10 chars ...]",
+    )
+  })
+})
+
+describe("CHARACTERIZATION: compact split", () => {
+  it("when only the OLDEST message overflows protectRecent, too few remain to compact → no LLM call", async () => {
+    // 5 × 20 tokens, protectRecent 80: messages 4..1 fit (80), message 0 overflows
+    // → protectFromIndex = 1 ≤ 2 → nothing is compacted
+    const msgs = Array.from({ length: 5 }, () => textMsg("user", "x".repeat(25)))
+    const { client, calls } = mockLLM()
+    const result = await service(client, {
+      targetSize: 1,
+      protectRecent: 80,
+      prune: { enabled: false, minSavings: 1, protectRecent: 0 },
+    }).compact(msgs)
+    expect(result.success).toBe(true)
+    expect(result.messagesCompacted).toBe(0)
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe("CHARACTERIZATION: summarization prompt body", () => {
+  it("formats roles, timestamps, tool calls and the 1000-char output cap exactly", async () => {
+    const exact = "o".repeat(1000)
+    const long = `P${"q".repeat(1000)}` // 1001 chars → truncated
+    const msgs = [
+      at(textMsg("user", "hello"), 0),
+      at(textMsg("assistant", "hi"), 1000),
+      at(toolMsg(exact), 2000),
+      at(toolMsg(long), 3000),
+      at(statelessToolMsg(), 4000),
+      at(textMsg("user", "tail-a"), 5000),
+      at(textMsg("user", "tail-b"), 6000), // always protected (last message)
+    ]
+    const { client, calls } = mockLLM(["ok"])
+    const result = await service(client, {
+      targetSize: 1,
+      protectRecent: 0,
+      prune: { enabled: false, minSavings: 1, protectRecent: 0 },
+    }).compact(msgs)
+
+    expect(result.success).toBe(true)
+    expect(result.messagesCompacted).toBe(6)
+    const input = `Input: ${JSON.stringify({ cmd: "ls" }, null, 2)}`
+    const body = [
+      "\n[USER] (1970-01-01T00:00:00.000Z)",
+      "hello",
+      "\n[ASSISTANT] (1970-01-01T00:00:01.000Z)",
+      "hi",
+      "\n[ASSISTANT] (1970-01-01T00:00:02.000Z)",
+      "[Tool: bash]",
+      input,
+      `Output: ${exact}`,
+      "\n[ASSISTANT] (1970-01-01T00:00:03.000Z)",
+      "[Tool: bash]",
+      input,
+      `Output: P${"q".repeat(999)}... (truncated)`,
+      "\n[ASSISTANT] (1970-01-01T00:00:04.000Z)",
+      "[Tool: bash]",
+      "\n[USER] (1970-01-01T00:00:05.000Z)",
+      "tail-a",
+    ].join("\n")
+    expect(calls[0].promptText).toContain(
+      `CONVERSATION TO SUMMARIZE:\n---\n\n${body}\n\n---\nSUMMARY:`,
+    )
+  })
+})

@@ -20,10 +20,6 @@
  * state is fully controlled here, and Tamagui's own trigger composes an extra
  * `onOpenToggle` that would double-toggle a controlled press. Outside presses
  * and Esc still reach us through `onOpenChange`.
- *
- * Shared by the Automate pickers AND the billing pickers (provider config /
- * team). testID contract (kept identical so the tests stay green): the
- * trigger is `testID`, each option `${testID}-opt-${key}`.
  */
 
 import { useState } from "react"
@@ -42,7 +38,6 @@ export interface SelectProps {
   value: string
   options: SelectOption[]
   onChange: (key: string) => void
-  /** Trigger min width (default 130). Billing pickers pass a wider value. */
   minWidth?: number
   /** Accessible name for the trigger (screen readers). */
   ariaLabel?: string

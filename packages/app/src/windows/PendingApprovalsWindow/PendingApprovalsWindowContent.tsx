@@ -32,7 +32,7 @@ import { usePendingPermissions } from "../../hooks/usePendingPermissions"
 import { usePendingPermissionCallbacks } from "../../hooks/usePendingPermissionCallbacks"
 import { PermissionContext } from "../../components/mca/types"
 import { PendingPermissionCards } from "../../components/permissions/PendingPermissionCards"
-import { TerminalNeedCard } from "../../components/needsYou/TerminalNeedCard"
+import { TerminalNeedRow } from "../../components/needsYou/TerminalNeedRow"
 import { terminalNeedKey } from "../../components/needsYou/terminalNeeds"
 import { useTerminalNeeds } from "../../components/needsYou/useTerminalNeeds"
 import { getDateLocale } from "../../i18n"
@@ -125,7 +125,7 @@ export function PendingApprovalsWindowContent({
           </View>
           <View style={{ gap: 4, marginTop: 10 }}>
             {terminalNeeds.map((need) => (
-              <TerminalNeedCard key={terminalNeedKey(need)} need={need} />
+              <TerminalNeedRow key={terminalNeedKey(need)} need={need} />
             ))}
           </View>
         </Card>

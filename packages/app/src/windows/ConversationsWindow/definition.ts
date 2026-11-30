@@ -10,6 +10,9 @@ import { lazyWithRetry } from "../../lib/lazyWithRetry"
 const ConversationsWindowContent = lazyWithRetry(() =>
   import("./ConversationsWindowContent").then((m) => ({ default: m.ConversationsWindowContent })),
 )
+const ConversationsWidget = lazyWithRetry(() =>
+  import("./ConversationsWidget").then((m) => ({ default: m.ConversationsWidget })),
+)
 import i18n from "../../i18n"
 
 export interface ConversationsWindowProps {
@@ -22,7 +25,7 @@ export interface ConversationsWindowProps {
 export const conversationsWindowDefinition: WindowTypeDefinition<ConversationsWindowProps> = {
   type: "conversations",
   audience: "user",
-  displayName: "Conversaciones",
+  displayName: "Conversations",
   icon: MessageCircle,
   phIcon: "chats-circle",
   color: "#4A9BA8",
@@ -48,6 +51,8 @@ export const conversationsWindowDefinition: WindowTypeDefinition<ConversationsWi
 
   serialize: (props) => ({ workspaceId: props.workspaceId, filter: props.filter }),
   deserialize: (data) => ({ workspaceId: data.workspaceId, filter: data.filter || "active" }),
+  /** @spec NAV-REQ-22 — the conversations as navbar v1's Conversations section lists them. */
+  widget: ConversationsWidget,
   /** @spec NAV-REQ-21 — the list travels; a single conversation never does. */
   portable: (props) => ({ filter: props.filter }),
 }

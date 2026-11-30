@@ -1,6 +1,6 @@
 /**
  * The inline "complete all / only this" prompt when completing a task whose
- * child tasks are still open (the actions live in ActionBar, TODODH-REQ-3).
+ * child tasks are still open (the actions live in ActionBar, TODODH-REQ-5).
  */
 import React from "react"
 import { useTranslation } from "react-i18next"

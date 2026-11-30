@@ -1,0 +1,229 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Internal health check tool. Verifies the Splitwise API key and connectivity with a get_current_user call."
+    },
+    "get-current-user": {
+      "name": "get-current-user",
+      "description": "Get the authenticated Splitwise user (GET /get_current_user): id, name, email, default currency, locale, notification settings. Call this first to learn your own user id (needed to build expense shares)."
+    },
+    "get-user": {
+      "name": "get-user",
+      "description": "Get information about another Splitwise user by id (GET /get_user/{id}). Only users you share a group or friendship with are visible (403 otherwise).",
+      "params": {
+        "id": "Splitwise user id"
+      }
+    },
+    "update-user": {
+      "name": "update-user",
+      "description": "Update a Splitwise user profile (POST /update_user/{id}). Only send the fields that change. Normally you can only update yourself (use the id from get-current-user). WARNING: `password` changes the account password — only set it when the user explicitly asks. Splitwise can answer HTTP 200 while rejecting the change; failures are raised as errors.",
+      "params": {
+        "id": "User id to update (your own id from get-current-user)",
+        "first_name": "New first name",
+        "last_name": "New last name",
+        "email": "New email address",
+        "password": "New password. Sensitive — only when explicitly requested.",
+        "locale": "Locale code, e.g. \"en\"",
+        "default_currency": "Default currency code (see get-currencies), e.g. \"EUR\""
+      }
+    },
+    "list-groups": {
+      "name": "list-groups",
+      "description": "List the current user's groups (GET /get_groups), with members and balances. NOTE: expenses that belong to no group are listed under a pseudo-group with id 0."
+    },
+    "get-group": {
+      "name": "get-group",
+      "description": "Get a group by id (GET /get_group/{id}): members, balances and simplified debts.",
+      "params": {
+        "id": "Group id"
+      }
+    },
+    "create-group": {
+      "name": "create-group",
+      "description": "Create a group (POST /create_group). The current user is added automatically. Members go in `users`; each needs user_id OR email (first_name/last_name optional, used when the email is not yet a Splitwise user). Prefer group_type \"home\" over \"house\"/\"apartment\".",
+      "params": {
+        "name": "Group name",
+        "group_type": "What the group is for. Prefer \"home\" over \"house\"/\"apartment\".",
+        "simplify_by_default": "Turn on \"simplify debts\" for this group",
+        "users": "Extra members. Flattened internally to users__{index}__{property}."
+      }
+    },
+    "delete-group": {
+      "name": "delete-group",
+      "description": "Delete a group (POST /delete_group/{id}). DESTRUCTIVE: destroys all associated records (expenses, etc.). It can be undone with restore-group. Check the returned success flag — Splitwise may answer HTTP 200 for a failure (raised as an error here).",
+      "params": {
+        "id": "Group id to delete"
+      }
+    },
+    "restore-group": {
+      "name": "restore-group",
+      "description": "Restore a previously deleted group (POST /undelete_group/{id}). Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "params": {
+        "id": "Group id to restore"
+      }
+    },
+    "add-user-to-group": {
+      "name": "add-user-to-group",
+      "description": "Add a user to a group (POST /add_user_to_group). Identify the user EITHER by user_id, OR by first_name + last_name + email (all three required). Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "params": {
+        "group_id": "Group id",
+        "user_id": "Existing user id (alternative to first_name/last_name/email)"
+      }
+    },
+    "remove-user-from-group": {
+      "name": "remove-user-from-group",
+      "description": "Remove a user from a group (POST /remove_user_from_group). Fails if the user has a non-zero balance in the group. Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "params": {
+        "group_id": "Group id",
+        "user_id": "User id to remove"
+      }
+    },
+    "list-friends": {
+      "name": "list-friends",
+      "description": "List the current user's friends (GET /get_friends) with balances. NOTE: the `groups` entries only contain the balances shared with that friend."
+    },
+    "get-friend": {
+      "name": "get-friend",
+      "description": "Get details about a friend by their user id (GET /get_friend/{id}).",
+      "params": {
+        "id": "User id of the friend"
+      }
+    },
+    "create-friend": {
+      "name": "create-friend",
+      "description": "Add a friend (POST /create_friend). If the other person is not on Splitwise yet, user_first_name is required; if they already exist, the name fields are ignored.",
+      "params": {
+        "user_email": "Email of the person to add",
+        "user_first_name": "First name (required when the user does not exist yet)",
+        "user_last_name": "Last name"
+      }
+    },
+    "create-friends": {
+      "name": "create-friends",
+      "description": "Add several friends at once (POST /create_friends). Each entry needs an email; first_name is required for people who are not on Splitwise yet. Entries are flattened internally to users__{index}__{property}.",
+      "params": {
+        "users": "People to add"
+      }
+    },
+    "delete-friend": {
+      "name": "delete-friend",
+      "description": "Break the friendship with a user (POST /delete_friend/{id}). Splitwise answers HTTP 200 even on failure; success=false is raised as an error here.",
+      "params": {
+        "id": "User id of the friend"
+      }
+    },
+    "get-expense": {
+      "name": "get-expense",
+      "description": "Get one expense by id (GET /get_expense/{id}): shares, repayments, category, comments count, receipt URLs.",
+      "params": {
+        "id": "Expense id"
+      }
+    },
+    "list-expenses": {
+      "name": "list-expenses",
+      "description": "List the current user's expenses (GET /get_expenses). If group_id is given, friend_id is IGNORED. group_id 0 = expenses outside any group. Dates are ISO 8601. Paginate with limit (server default 20) and offset.",
+      "params": {
+        "group_id": "Only expenses in this group (0 = outside any group). Overrides friend_id.",
+        "friend_id": "Only expenses between you and this user",
+        "dated_after": "Expense date >= this ISO 8601 date-time",
+        "dated_before": "Expense date < this ISO 8601 date-time",
+        "updated_after": "Last updated after this ISO 8601 date-time",
+        "updated_before": "Last updated before this ISO 8601 date-time",
+        "limit": "Max results (server default 20)",
+        "offset": "Pagination offset (default 0)"
+      }
+    },
+    "create-expense": {
+      "name": "create-expense",
+      "description": "Create an expense (POST /create_expense). Two split modes: (1) split_equally=true with a group_id > 0 — you are the payer and the cost is split equally among the group members; (2) explicit `users` shares, each with paid_share and owed_share (group_id 0 = expense outside any group). The two modes are mutually exclusive. Splitwise answers HTTP 200 even when it created nothing: a non-empty `errors` is raised as an error here. category_id must be a SUBcategory id (see get-categories); currency_code must be in get-currencies; paid_shares must sum to cost and owed_shares must sum to cost. Receipts: the Splitwise API v3.0 documents receipts only as a read-only field of the expense object (expense.receipt.original/large); it has no documented upload parameter, so receipts cannot be attached through this tool.",
+      "params": {
+        "cost": "Total cost as a decimal string with at most 2 decimals, e.g. \"25.00\"",
+        "description": "Short description of the expense",
+        "details": "Notes",
+        "date": "When the expense happened (ISO 8601 date-time). May differ from created_at.",
+        "repeat_interval": "Recurrence",
+        "currency_code": "Currency code; must be in get-currencies",
+        "category_id": "Category id from get-categories. MUST be a SUBcategory id, not a parent category (use the \"Other\" subcategory for a generic parent).",
+        "group_id": "Group id; 0 = expense outside any group (explicit shares only)",
+        "split_equally": "Split equally among the group members (requires group_id > 0, no users)",
+        "users": "Explicit shares (flattened internally to users__{index}__{property})"
+      }
+    },
+    "update-expense": {
+      "name": "update-expense",
+      "description": "Update an expense (POST /update_expense/{id}). Send only the fields that change. WARNING: if `users` is provided, ALL existing shares of the expense are OVERWRITTEN with the list you send — include every participant. group_id 0 = outside any group. category_id must be a SUBcategory id. Splitwise answers HTTP 200 even on failure: a non-empty `errors` is raised as an error here.",
+      "params": {
+        "id": "Expense id to update",
+        "cost": "Total cost as a decimal string with at most 2 decimals, e.g. \"25.00\"",
+        "description": "Short description of the expense",
+        "details": "Notes",
+        "date": "When the expense happened (ISO 8601 date-time). May differ from created_at.",
+        "repeat_interval": "Recurrence",
+        "currency_code": "Currency code; must be in get-currencies",
+        "category_id": "Category id from get-categories. MUST be a SUBcategory id, not a parent category (use the \"Other\" subcategory for a generic parent).",
+        "group_id": "Group id; 0 = outside any group",
+        "users": "Replacement shares — OVERWRITES ALL existing shares"
+      }
+    },
+    "delete-expense": {
+      "name": "delete-expense",
+      "description": "Delete an expense (POST /delete_expense/{id}). Reversible with restore-expense. Splitwise answers HTTP 200 even on failure (e.g. already deleted): success=false is raised as an error here.",
+      "params": {
+        "id": "Expense id"
+      }
+    },
+    "restore-expense": {
+      "name": "restore-expense",
+      "description": "Restore a deleted expense (POST /undelete_expense/{id}). Splitwise answers HTTP 200 even on failure: success=false is raised as an error here.",
+      "params": {
+        "id": "Expense id"
+      }
+    },
+    "get-comments": {
+      "name": "get-comments",
+      "description": "Get the comments of an expense (GET /get_comments?expense_id=).",
+      "params": {
+        "expense_id": "Expense id"
+      }
+    },
+    "create-comment": {
+      "name": "create-comment",
+      "description": "Post a comment on an expense (POST /create_comment). Visible to everyone involved in the expense, who may be notified.",
+      "params": {
+        "expense_id": "Expense id",
+        "content": "Comment text"
+      }
+    },
+    "delete-comment": {
+      "name": "delete-comment",
+      "description": "Delete a comment (POST /delete_comment/{id}). IRREVERSIBLE — there is no restore. Returns the deleted comment.",
+      "params": {
+        "id": "Comment id"
+      }
+    },
+    "get-notifications": {
+      "name": "get-notifications",
+      "description": "Get recent activity on the account, newest first (GET /get_notifications). `content` is HTML (only <strong>, <strike>, <small>, <br>, <font>). `type` codes (incomplete list — new ones may appear without warning): 0 expense added, 1 expense updated, 2 expense deleted, 3 comment added, 4 added to group, 5 removed from group, 6 group deleted, 7 group settings changed, 8 added as friend, 9 removed as friend, 10 news (URL included), 11 debt simplification, 12 group undeleted, 13 expense undeleted, 14 group currency conversion, 15 friend currency conversion. limit 0/omitted = server maximum (large for old updated_after on busy accounts).",
+      "params": {
+        "updated_after": "Only notifications after this ISO 8601 date-time",
+        "limit": "Max notifications; omit or 0 for the maximum"
+      }
+    },
+    "get-currencies": {
+      "name": "get-currencies",
+      "description": "List the currencies Splitwise supports (GET /get_currencies). Mostly ISO 4217, but also pending/colloquial codes (e.g. BTC). Use these codes for currency_code on expenses."
+    },
+    "get-categories": {
+      "name": "get-categories",
+      "description": "List expense categories with their subcategories (GET /get_categories). Expenses MUST use a SUBcategory id, not a parent category id; for a generic parent use its \"Other\" subcategory."
+    }
+  },
+  "name": "Splitwise",
+  "description": "Splitwise integration for shared expenses — manage groups, friends, expenses (equal or custom splits), comments, notifications, currencies and categories via the Splitwise API v3.0 with a personal API key (Bearer). Personal, non-commercial use only: Splitwise's self-serve API is not licensed for commercial or fee-based use.",
+  "changelog": [
+    {
+      "notes": "Initial release — full Splitwise API v3.0 coverage: users, groups, friends, expenses (equal and per-user splits, recurrence, categories, currencies), comments, notifications, currencies and categories. Authenticates with a personal API key; failures hidden behind HTTP 200 responses are surfaced as errors."
+    }
+  ]
+}

@@ -25,6 +25,7 @@ import { createResetDefaultHandler } from './reset-default'
 import { createSetOverrideHandler } from './set-override'
 import { createDeleteOverrideHandler } from './delete-override'
 import { createGetOverridesHandler } from './get-overrides'
+import { withCloudOnlyGate } from '../edition-gate'
 
 export interface FeatureFlagDomainDeps {
   db: Db
@@ -33,7 +34,8 @@ export interface FeatureFlagDomainDeps {
   featureFlagService?: FeatureFlagService | null
 }
 
-export function register(router: WsRouter, deps: FeatureFlagDomainDeps): void {
+export function register(baseRouter: WsRouter, deps: FeatureFlagDomainDeps): void {
+  const router = withCloudOnlyGate(baseRouter)
   const { db } = deps
   const userService = deps.userService ?? new UserService(db)
   const workspaceService = deps.workspaceService ?? undefined

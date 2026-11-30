@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { getTerosClient } from "../../services/terosClientSingleton"
-import { useAuthStore } from "../../store/authStore"
 import { useTilingStore } from "../../store/tilingStore"
 import { dedupeSessions, upsertSession } from "./terminalLayout"
 
@@ -19,9 +18,9 @@ export interface TerminalSession {
   lastActivity: string
   cols: number
   rows: number
-  agentState: { state: AgentStateName; message?: string; at: string } | null
+  agentState: { state: AgentStateName; message?: string; at: string; since?: string } | null
+  agentSeenAt?: number | null
   auth?: string
-  needsAuth?: string | null
   viewers: number
   watchers: Array<TerminalWatcher | string>
   lastInput?: { kind: "human" | "agent"; id: string; name?: string; at: number } | null
@@ -31,9 +30,16 @@ export interface TerminalSession {
   wheelRequest?: TerminalWheelRequest | null
   priorAgent?: TerminalWheelRequest["agent"] | null
   agentControl?: boolean
-  space?: "personal" | "shared"
-  watchable?: boolean
   openedBy?: "person" | "agent"
+  handOver?: TerminalHandOver | null
+}
+
+export interface TerminalHandOver {
+  kind: "outside" | "secret"
+  prompt: string
+  links: string[]
+  codes: string[]
+  at: number
 }
 
 export interface TerminalWheelRequest {
@@ -122,15 +128,6 @@ export function onSessionRevealed(listener: RevealListener): () => void {
   return () => revealListeners.delete(listener)
 }
 
-export function endsSessionFor(
-  event: { reason?: string; session?: unknown },
-  known: Pick<TerminalSession, "createdBy"> | undefined,
-  me: string | undefined,
-): boolean {
-  if (event.reason === "unwatchable") return !known || known.createdBy !== me
-  return event.reason === "exit" || !event.session
-}
-
 let wired: unknown = null
 function wireEvents(): void {
   const client = getTerosClient()
@@ -139,12 +136,6 @@ function wireEvents(): void {
   client.on("terminal_sessions", (event: any) => {
     const e = entries.get(event?.workspaceId)
     if (!e || typeof event.terminalId !== "string") return
-    const known = e.sessions.find((s) => s.terminalId === event.terminalId)
-    if (
-      event.reason === "unwatchable" &&
-      !endsSessionFor(event, known, useAuthStore.getState().user?.userId)
-    )
-      return
     const ended = event.reason === "exit" || !event.session
     if (ended) e.sessions = e.sessions.filter((s) => s.terminalId !== event.terminalId)
     else e.sessions = upsertSession(e.sessions, event.session as TerminalSession)
@@ -197,7 +188,6 @@ export function needsAttention(s: TerminalSession): boolean {
 }
 
 export function sessionLabel(s: Pick<TerminalSession, "title" | "command" | "kind">): string {
-  if (s.kind === "claude" && (!s.title || /^Shell \d+$/.test(s.title))) return "Claude Code"
   if (s.title) return s.title
   if (s.command && s.command !== "bash") return s.command
   return s.kind === "agent" ? "Agent shell" : "Shell"

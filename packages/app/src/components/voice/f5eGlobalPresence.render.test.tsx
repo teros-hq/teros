@@ -226,7 +226,7 @@ describe('F5e — InterimRow (the user\'s words flowing live, tenue)', () => {
     const { container } = renderWithTamagui(<InterimRow text="¿me estás escuch" />)
     expect(container.textContent).toContain('¿me estás escuch')
     // The live meta — it is being said, not said yet.
-    expect(container.textContent).toContain('hablando')
+    expect(container.textContent).toContain('speaking')
   })
 })
 

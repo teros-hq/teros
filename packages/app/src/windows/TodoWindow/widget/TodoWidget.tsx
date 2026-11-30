@@ -1,15 +1,18 @@
 /**
  * TodoWidget — the rail widget of a pinned Tasks window (NAV-REQ-20). Two
- * faces, chosen by the view the pin captured: "day" is today's plan (open,
- * overdue, done, the first tasks); "tree" is the state mix of the whole tree
- * or of the branch that was in focus when the tab was pinned.
+ * faces, chosen by the view the pin captured: Today is today's plan (open,
+ * overdue, done, the first tasks); any other view is the state mix of the
+ * whole tree or of the scope the tab showed when it was pinned (TASKW). The
+ * workspace's Projects view shows the projects instead (NAV-REQ-22).
  *
- * @spec NAV-REQ-20
+ * @spec NAV-REQ-20, NAV-REQ-22
  */
-import { useEffect } from "react"
+import { useEffect, useMemo } from "react"
 import { Text, View } from "react-native"
 import { useTranslation } from "react-i18next"
 import type { WindowWidgetProps } from "../../../services/windowRegistry"
+import { liveProjects, ProjectRows } from "../../../components/navbar/sectionRows"
+import { useProjects } from "../data/useProjects"
 import { useColors } from "../../../components/mca/primitives/useColors"
 import { FONT_MONO, FONT_SANS } from "../../../components/mca/primitives/fonts"
 import { subscribeApp, useAppSlice, watchDay } from "../data/todoStore"
@@ -29,8 +32,31 @@ const Dim = ({ children, testID }: { children: React.ReactNode; testID?: string 
   )
 }
 
+/**
+ * A window on the workspace's Projects view shows the projects as navbar v1's
+ * Projects section does (NAV-REQ-22); any other window its tasks summary.
+ * @spec NAV-REQ-20, NAV-REQ-22
+ */
+export function TodoWidget(p: WindowWidgetProps<TodoWindowProps>) {
+  if (p.props.view === "projects" && !p.props.scopeId) {
+    return <ProjectsFace workspaceId={p.props.workspaceId ?? p.workspaceId} />
+  }
+  return <SummaryWidget {...p} />
+}
+
+/** @spec NAV-REQ-22 */
+function ProjectsFace({ workspaceId }: { workspaceId: string | null | undefined }) {
+  const { projects: treeProjects } = useProjects(workspaceId)
+  const projects = useMemo(() => liveProjects(treeProjects), [treeProjects])
+  return (
+    <View testID="widget-todo-projects">
+      <ProjectRows workspaceId={workspaceId} projects={projects} />
+    </View>
+  )
+}
+
 /** @spec NAV-REQ-20 */
-export function TodoWidget({ props, workspaceId }: WindowWidgetProps<TodoWindowProps>) {
+function SummaryWidget({ props, workspaceId }: WindowWidgetProps<TodoWindowProps>) {
   const { t } = useTranslation()
   const app = useTodoApp({ workspaceId: props.workspaceId ?? workspaceId ?? undefined, appId: props.appId })
   const appId = app.status === "ready" ? app.appId : null
@@ -38,12 +64,12 @@ export function TodoWidget({ props, workspaceId }: WindowWidgetProps<TodoWindowP
 
   if (app.status === "resolving") return <Dim>…</Dim>
   if (!appId) return <Dim testID="widget-todo-unavailable">{t("nav.widgetUnavailable")}</Dim>
-  return props.view === "day" ? <DayFace appId={appId} /> : <TreeFace appId={appId} focusId={props.focusId} />
+  return props.view === "today" ? <DayFace appId={appId} /> : <TreeFace appId={appId} focusId={props.scopeId} />
 }
 
 function StateDot({ state, size = 7 }: { state: NodeState; size?: number }) {
   const td = useTd()
-  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: td.st[state] }} />
+  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: td.st[state] }} testID={`state-dot-${state}`} />
 }
 
 function TreeFace({ appId, focusId }: { appId: string; focusId?: string | null }) {
@@ -80,6 +106,30 @@ function TreeFace({ appId, focusId }: { appId: string; focusId?: string | null }
   )
 }
 
+/**
+ * One task of the Today face: the dot of its own state, as the tree draws it,
+ * and an "overdue" tag when it was planned for an earlier day.
+ * @spec NAV-REQ-23
+ */
+export function DayTaskRow({ task }: { task: { nodeId: string; text: string; state: NodeState; overdue: boolean } }) {
+  const { t } = useTranslation()
+  const c = useColors()
+  const td = useTd()
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }} testID={`widget-todo-task-${task.nodeId}`}>
+      <StateDot state={task.state} />
+      <Text style={{ fontFamily: FONT_SANS, fontSize: 12, color: c.text2, flexShrink: 1 }} numberOfLines={1}>
+        {task.text}
+      </Text>
+      {task.overdue ? (
+        <Text style={{ fontFamily: FONT_MONO, fontSize: 10, color: td.st.blocked }} testID={`widget-todo-overdue-${task.nodeId}`}>
+          {t("todo.day.overdue")}
+        </Text>
+      ) : null}
+    </View>
+  )
+}
+
 function DayFace({ appId }: { appId: string }) {
   const { t } = useTranslation()
   const c = useColors()
@@ -108,14 +158,7 @@ function DayFace({ appId }: { appId: string }) {
       {s.top.length === 0 ? (
         <Dim>{t("nav.widgetNoTasks")}</Dim>
       ) : (
-        s.top.map((task) => (
-          <View key={task.nodeId} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-            <StateDot state={task.overdue ? "blocked" : task.state} />
-            <Text style={{ fontFamily: FONT_SANS, fontSize: 12, color: c.text2, flex: 1 }} numberOfLines={1}>
-              {task.text}
-            </Text>
-          </View>
-        ))
+        s.top.map((task) => <DayTaskRow key={task.nodeId} task={task} />)
       )}
       {s.open + s.overdue > s.top.length ? <Dim>{t("nav.widgetMore", { n: s.open + s.overdue - s.top.length })}</Dim> : null}
     </View>

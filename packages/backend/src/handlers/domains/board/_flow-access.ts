@@ -17,6 +17,7 @@ import type { Db } from 'mongodb'
 import { canAccessWorkspace, canWriteWorkspace } from '../../../auth/workspace-access'
 import { COLLECTIONS, collection } from '../../../db'
 import { HandlerError } from '../../../ws-framework/WsRouter'
+import { findProjectNode } from '../../../services/tree-task-port'
 
 /** Returns the flow's workspaceId once the caller is allowed on it. */
 export async function requireFlowAccess(
@@ -39,13 +40,14 @@ export async function requireFlowAccess(
   return workspaceId
 }
 
-/** The project a trigger creates tasks in must be a live project of the flow's workspace. */
+/**
+ * The project a trigger creates tasks in must be a live project of the flow's
+ * workspace: a project node of its tree that is not archived (UTT-REQ-1).
+ * @spec UTT-REQ-1
+ */
 export async function requireFlowProject(db: Db, workspaceId: string, projectId: string): Promise<void> {
-  const project = await collection(db, COLLECTIONS.projects).findOne(
-    { projectId },
-    { projection: { workspaceId: 1, status: 1 } },
-  )
-  if (!project || project.workspaceId !== workspaceId || project.status === 'archived') {
+  const project = await findProjectNode(db, workspaceId, projectId)
+  if (!project || project.archived === true) {
     throw new HandlerError('PROJECT_NOT_FOUND', `Project not found in the flow's workspace: ${projectId}`)
   }
 }

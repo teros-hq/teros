@@ -2,6 +2,7 @@ import { render } from '@testing-library/react'
 import { Text } from 'react-native'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { captureException } from '../lib/sentry'
+import '../i18n'
 import { RootErrorBoundary } from './RootErrorBoundary'
 
 /**
@@ -33,8 +34,8 @@ describe('RootErrorBoundary (render)', () => {
     )
 
     // (a) fallback accionable visible
-    expect(getByText('Algo ha fallado')).toBeTruthy()
-    expect(getByLabelText('Recargar la aplicación')).toBeTruthy()
+    expect(getByText('Something went wrong')).toBeTruthy()
+    expect(getByLabelText('Reload the app')).toBeTruthy()
 
     // (b) reportado a Sentry con el error real (no un placeholder)
     expect(captureException).toHaveBeenCalledTimes(1)
@@ -53,7 +54,7 @@ describe('RootErrorBoundary (render)', () => {
     )
 
     expect(getByText('contenido OK')).toBeTruthy()
-    expect(queryByText('Algo ha fallado')).toBeNull()
+    expect(queryByText('Something went wrong')).toBeNull()
     expect(captureException).not.toHaveBeenCalled()
   })
 })

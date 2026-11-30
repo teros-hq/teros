@@ -22,6 +22,7 @@ import {
 } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { GITHUB_PALETTE, GitHubToolShell, actionLabel, formatDuration } from './shared';
+import i18n from "i18next"
 
 type HealthStatus = 'ready' | 'not_ready' | 'degraded';
 
@@ -93,7 +94,7 @@ export function HealthCheckRenderer({ toolName, status, output, error, duration 
     <GitHubToolShell
       toolName={toolName}
       status={status}
-      description={actionLabel(toolName, status, 'salud del MCA', title)}
+      description={actionLabel(toolName, status, i18n.t("mca.github.health"), title)}
     >
       {error && <ErrorBlock error={error} />}
       {!error && status === 'completed' && (

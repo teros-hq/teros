@@ -19,16 +19,13 @@ export interface SessionLike {
   title?: string
 }
 
-export function defaultTitle(preset: "shell" | "claude", sessions: readonly SessionLike[]): string {
-  const base = preset === "claude" ? "Claude Code" : "Shell"
-  const pattern = new RegExp(`^${base}(?: (\\d+))?$`)
+export function defaultTitle(sessions: readonly SessionLike[]): string {
   let highest = 0
   for (const s of sessions) {
-    const m = pattern.exec(s.title ?? "")
+    const m = /^Shell(?: (\d+))?$/.exec(s.title ?? "")
     if (m) highest = Math.max(highest, m[1] ? Number(m[1]) : 1)
   }
-  if (preset === "claude" && highest === 0) return base
-  return `${base} ${highest + 1}`
+  return `Shell ${highest + 1}`
 }
 
 function time(iso: string | undefined): number {

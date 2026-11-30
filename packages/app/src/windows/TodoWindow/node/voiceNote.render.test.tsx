@@ -90,8 +90,8 @@ afterEach(() => {
 
 function node(id: string, state: "review" | "blocked"): NodeDetail {
   return {
-    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", state,
-    blockedReason: state === "blocked" ? "Which VAT rate?" : null, allowedTransitions: [], progress: null, reportedProgress: null,
+    nodeId: id, parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state,
+    blockedReason: state === "blocked" ? "Which VAT rate?" : null, blockedFrom: state === "blocked" ? "working" : null, allowedTransitions: [], progress: null, reportedProgress: null,
     input: null, output: { format: "markdown", markdown: "# Done" }, hasInput: false, hasOutput: true, plannedFor: null, dayOrder: null,
     plannedTime: null, assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0,
     log: [], createdAt: 0, updatedAt: 0,

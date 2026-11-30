@@ -52,13 +52,15 @@ import { colors as semanticColors } from "../mca/primitives/colors"
 import { fx } from "../../styles/fx"
 import { IconBtn, Ph, SelectField } from "../ui/ds"
 import { Halo } from "../ui/ds/Halo"
-import type { NavbarPinData, NavbarPinScope, NavbarPinWindow } from "../../services/NavbarApi"
+import type { NavbarPinData, NavbarPinDisplay, NavbarPinScope, NavbarPinWindow } from "../../services/NavbarApi"
 import { isPinVisible, openProps, pinInputFromWindow, reorderPinIds, serializeWindowProps, splitZones, windowKey, WORKSPACE_LINK } from "./pinModel"
 import { selectPins, subscribePinsRealtime, usePinsStore } from "./pinsStore"
 import { PinMenu, PinPicker, type MenuAnchor } from "./PinMenu"
 import { UserMenu } from "./UserMenu"
 import { ZoneList } from "./ZoneList"
 import { useRailDrop } from "./useRailDrop"
+import { legacyTasksWindow } from "../../windows/TodoWindow/scope/legacyWindows"
+import { openTasks } from "../../windows/TodoWindow/scope/openTasks"
 import {
   COLLAPSED_WIDTH,
   EXPANDED_WIDTH,
@@ -276,6 +278,9 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
       return
     }
     const inNewTab = forceNewTab || (e ? shouldOpenInNewTab(e) : false)
+    // @spec TASKW-REQ-12 — a pin of a board / project / projects window opens the Tasks window on its scope.
+    const legacy = legacyTasksWindow(pin.window.type, pin.window.props ?? {})
+    if (legacy) return openTasks(legacy.props.workspaceId, { scopeId: legacy.props.scopeId ?? null, view: legacy.props.view }, { inNewTab })
     openWindow(pin.window.type, openProps(pin), inNewTab)
   }
 
@@ -354,7 +359,7 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
       toast.error(t("common.error"), err?.code === "ACCESS_DENIED" ? t("nav.zoneLocked") : (err?.message ?? String(err)))
     }
   }
-  const onPatch = async (pin: NavbarPinData, patch: { label?: string; display?: "row" | "widget" }) => {
+  const onPatch = async (pin: NavbarPinData, patch: { label?: string; display?: NavbarPinDisplay }) => {
     if (!activeWorkspaceId) return
     try {
       await pinStore().update(pin.pinId, patch, activeWorkspaceId)

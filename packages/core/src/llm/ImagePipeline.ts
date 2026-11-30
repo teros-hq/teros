@@ -9,23 +9,19 @@
  *
  * ## Vision Model Detection
  *
- * By default, ImagePipeline uses a built-in list of known vision-capable model name
- * substrings (e.g. 'claude-3', 'gpt-4o', 'gemini-2'). This list can be overridden
- * without changing code via:
- *
- *   TEROS_VISION_MODEL_PATTERNS="model-a,model-b"   (env var, comma-separated)
- *
- * Or per-instance via constructor options:
- *
- *   new ImagePipeline({ visionPatterns: ['my-custom-vision-model'] })
- *
- * Patterns are matched case-insensitively as substrings against the model string.
+ * Catalog or nothing: `resolveVision` reads the in-memory snapshot of
+ * `models.capabilities.vision` (see ./vision-catalog). There are no name
+ * patterns and no env override; a model the catalog does not declare is
+ * reported as `declared: false`.
  */
 
 import fs from 'fs/promises';
 import { posix as pathPosix } from 'path';
 import sharp from 'sharp';
 import { log } from '../logger';
+import { lookupCatalogVision } from './vision-catalog';
+import { ownServerFetchUrl } from './safe-fetch';
+import { emitUserNotice } from './notice-context';
 import type { FilePart } from '../session/types';
 
 /** Canonical workspace mount root. Local file URLs must resolve inside it. */
@@ -148,65 +144,42 @@ const MAX_DOWNLOAD_REDIRECTS = 5;
  * - LRU cache with 5-minute TTL
  * - Graceful error handling (logs warning, skips image)
  */
-/** Default vision-capable model name patterns (case-insensitive substring match) */
-const DEFAULT_VISION_PATTERNS = [
-  // Anthropic
-  'claude-3', 'claude-4',
-  // OpenAI
-  'gpt-4o', 'gpt-4.1', 'gpt-5',
-  'o3', 'o4',
-  // Google
-  'gemini-2', 'gemini-1.5',
-  // Moonshot / Kimi (Fireworks AI hosting)
-  'kimi-k2', 'kimi-vl',
-  // Mistral
-  'pixtral',
-  // Meta
-  'llama-3.2-vision', 'llama-4',
-  // Alibaba
-  'qwen2-vl', 'qwen2.5-vl', 'qwen-vl',
-  // Zhipu
-  'glm-4v',
-  // Generic
-  'llava', 'vision',
-];
+export interface VisionResolution {
+  /** true when the catalog declares this model (vision may still be false). */
+  declared: boolean;
+  /** Declared capability; always false when !declared. */
+  vision: boolean;
+  reason: 'catalog' | 'not-in-catalog';
+}
 
 /**
- * Parse vision model patterns from environment variable.
- * TEROS_VISION_MODEL_PATTERNS: comma-separated substring patterns.
- * If set, overrides the built-in defaults entirely.
+ * THE single resolution point for "can this model take images?". Catalog or
+ * nothing: no name patterns. Distinguishes "declared, does not see"
+ * (declared:true, vision:false) from "not declared" (declared:false).
+ *
+ * No I/O: the catalog is an in-memory Map, safe on the per-request path.
  */
-function getEnvVisionPatterns(): string[] | null {
-  const env = process.env.TEROS_VISION_MODEL_PATTERNS;
-  if (env) {
-    return env.split(',').map((p) => p.trim()).filter(Boolean);
-  }
-  return null;
+export function resolveVision(modelString: string): VisionResolution {
+  const hit = lookupCatalogVision(modelString);
+  if (hit.found) return { declared: true, vision: hit.vision === true, reason: 'catalog' };
+  return { declared: false, vision: false, reason: 'not-in-catalog' };
 }
 
 export interface ImagePipelineOptions {
   /** Allowed domains for image URL validation. If omitted, uses TEROS_FILE_DOMAIN env var. */
   allowedDomains?: string[] | null;
-  /** Vision-capable model name patterns (case-insensitive substring match).
-   *  If omitted, uses TEROS_VISION_MODEL_PATTERNS env var or built-in defaults. */
-  visionPatterns?: string[] | null;
 }
 
 export class ImagePipeline {
   private cache = new Map<string, CacheEntry>();
   private currentCacheSize = 0;
   private allowedDomains: string[] | null;
-  private visionPatterns: string[];
 
   constructor(options?: ImagePipelineOptions) {
     // Resolve at construction time so tests can mutate process.env between instances
     this.allowedDomains = options?.allowedDomains !== undefined
       ? options.allowedDomains
       : getDefaultAllowedDomains();
-    const envPatterns = getEnvVisionPatterns();
-    this.visionPatterns = options?.visionPatterns !== undefined
-      ? (options.visionPatterns ?? DEFAULT_VISION_PATTERNS)
-      : (envPatterns ?? DEFAULT_VISION_PATTERNS);
   }
 
   /**
@@ -375,7 +348,7 @@ export class ImagePipeline {
       let hop = 0;
       try {
         while (true) {
-          response = await fetch(currentUrl, {
+          response = await fetch(ownServerFetchUrl(currentUrl), {
             signal: controller.signal,
             redirect: 'manual',
           });
@@ -652,21 +625,82 @@ export class ImagePipeline {
   }
 
   /**
-   * Check if a model string supports vision.
-   * Matches against configurable patterns (instance-level or env-level).
+   * Log + notify the user that `count` image(s) could not be shown to the model.
+   * Used by prepareImages and by call sites that drop images without processing
+   * them (embedded document images, history re-sends). Returns the notice text.
    */
-  supportsVision(modelString: string): boolean {
-    const model = modelString.toLowerCase();
-    return this.visionPatterns.some((v) => model.includes(v));
+  reportDroppedImages(modelString: string, count: number, source: string, declaredVision?: boolean): string {
+    const declared = declaredVision !== undefined ? true : resolveVision(modelString).declared;
+    const text = declared
+      ? `Este modelo (${modelString}) no admite imágenes, por eso no puedo ver la imagen.`
+      : `Este modelo (${modelString}) no está declarado en el catálogo, por eso no puedo ver la imagen. No es un fallo del agente: hay que declararlo en el catálogo de modelos.`;
+    const code = declared ? 'vision_not_supported' : 'vision_model_not_in_catalog';
+    log.error(
+      'ImagePipeline',
+      `Dropped ${count} image(s) from ${source}: model "${modelString}" ${declared ? 'is declared without vision' : 'is not declared in the model catalog'} (reason=${declared ? 'no-vision' : 'not-in-catalog'})`,
+      undefined,
+      { model: modelString, code, source, count },
+    );
+    emitUserNotice({ level: declared ? 'warning' : 'error', code, text });
+    return text;
   }
 
   /**
-   * Static convenience method that uses default patterns.
-   * Prefer the instance method for configurable behavior.
+   * THE single decision point for user-attached / tool-result images.
+   * Catalog or nothing; decision (a): an image the model cannot see is dropped,
+   * the turn continues, and the USER is told out-of-band (stream notice, never
+   * the model prompt). Every drop is logged per occurrence with the exact model.
+   *
+   * `declaredVision` lets an adapter pass an explicit per-config override
+   * (OpenAI-compatible `supportsVision`); it counts as declared.
    */
+  async prepareImages(
+    modelString: string,
+    parts: FilePart[],
+    provider: string,
+    source: string,
+    declaredVision?: boolean,
+  ): Promise<{ images: Map<string, ProcessedImage>; notice: string | null }> {
+    const none = new Map<string, ProcessedImage>();
+    if (parts.length === 0) return { images: none, notice: null };
+    const r: VisionResolution =
+      declaredVision !== undefined
+        ? { declared: true, vision: declaredVision, reason: 'catalog' }
+        : resolveVision(modelString);
+    if (!r.vision) {
+      return { images: none, notice: this.reportDroppedImages(modelString, parts.length, source, declaredVision) };
+    }
+    try {
+      return { images: await this.processImages(parts, provider), notice: null };
+    } catch (error: any) {
+      log.error('ImagePipeline', `Failed to process ${parts.length} image(s) from ${source} for model "${modelString}"`, undefined, {
+        model: modelString,
+        code: 'vision_image_unreadable',
+        source,
+        count: parts.length,
+        reason: error.message,
+      });
+      const text = `No he podido leer la imagen adjunta (${error.message}), así que no puedo verla. El modelo (${modelString}) sí admite imágenes: el problema es el archivo.`;
+      emitUserNotice({ level: 'error', code: 'vision_image_unreadable', text });
+      return { images: none, notice: text };
+    }
+  }
+
+  /** Catalog-declared vision (undeclared → false). Use resolveVision to tell them apart. */
+  supportsVision(modelString: string): boolean {
+    return resolveVision(modelString).vision;
+  }
+
+  /** Explicit resolution: declared / vision / reason. */
+  resolveVision(modelString: string): VisionResolution {
+    return resolveVision(modelString);
+  }
+
   static supportsVision(modelString: string): boolean {
-    const model = modelString.toLowerCase();
-    const patterns = getEnvVisionPatterns() ?? DEFAULT_VISION_PATTERNS;
-    return patterns.some((v) => model.includes(v));
+    return resolveVision(modelString).vision;
+  }
+
+  static resolveVision(modelString: string): VisionResolution {
+    return resolveVision(modelString);
   }
 }

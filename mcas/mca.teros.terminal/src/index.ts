@@ -40,14 +40,27 @@
 
 import { HealthCheckBuilder, McaServer, type ToolContext } from "@teros/mca-sdk"
 import {
-  AGENT_COMMANDS,
+  isProgramCommand,
   runTool,
-  agentName,
+  programName,
   backendAction,
   commandOutput,
   CONTROL_LABELS,
+  closedSessionLine,
   type ControlOutcome,
   controlButtons,
+  destroyRefusal,
+  screenLinks,
+  handOverText,
+  humanStep,
+  noteHandOver,
+  reportHandOver,
+  inputPrompt,
+  keyFirst,
+  keyFirstText,
+  missingProgramHint,
+  quietTurnText,
+  waitingForInputText,
   controlNote,
   controlRequestText,
   type Driver,
@@ -55,7 +68,6 @@ import {
   isOwnText,
   isWsConnected,
   KEY_HELP,
-  needsLoginText,
   newTerminalId,
   noAccessText,
   type RenderedScreen,
@@ -139,11 +151,9 @@ interface SessionInfo {
   persistent?: boolean
   /** awake, frozen (idle, paused) or sleeping (saved, no machine): both wake when used. */
   lifecycle?: "awake" | "frozen" | "sleeping"
-  space?: "personal" | "shared"
   sleptAt?: string | null
   resumed?: ResumeInfo | null
   agentState?: { state: string; message?: string } | null
-  needsAuth?: string | null
   createdBy?: string
   viewers?: number
   watchers?: Array<{ id: string; kind: "human" | "agent"; name: string }>
@@ -151,7 +161,6 @@ interface SessionInfo {
   conflict?: { ids: string[]; at: number } | null
   openedBy?: "person" | "agent"
   agentControl?: boolean
-  shared?: boolean
 }
 
 // =============================================================================
@@ -382,7 +391,7 @@ function extractCdError(output: string, sentinel: string): string {
 // SERVER
 // =============================================================================
 
-const VERSION = "2.1.0"
+const VERSION = "2.7.0"
 
 const server = new McaServer({
   id: "mca.teros.terminal",
@@ -420,13 +429,30 @@ const lastScreens = new Map<string, string[]>()
 function screenBlock(terminalId: string, screen: RenderedScreen | null): string {
   if (!screen) return ""
   lastScreens.set(terminalId, screen.lines)
-  return `\n--- screen (${screen.cols}x${screen.rows}) ---\n${screenText(screen)}\n--- end of screen ---`
+  const links = screenLinks(screen.lines, screen.cols)
+  const linkBlock = links.length
+    ? `\nLinks on the screen (whole, as one line each; give them to the user as clickable links):\n${links.map((l) => `- ${l}`).join("\n")}`
+    : ""
+  const step = humanStep(screen.lines, screen.cols)
+  if (step) noteHandOver(terminalId, step)
+  reportHandOver(terminalId, step, (id, handOver) => {
+    void backendAction("terminal.update", { terminalId: id, handOver }).catch(() => undefined)
+  })
+  const pressFirst = keyFirst(screen.lines)
+  const stepBlock = step
+    ? `\n${handOverText(step, terminalId)}`
+    : pressFirst
+      ? `\n${keyFirstText(pressFirst, terminalId)}`
+      : ""
+  return `\n--- screen (${screen.cols}x${screen.rows}) ---\n${screenText(screen)}\n--- end of screen ---${linkBlock}${stepBlock}`
 }
 
-function defaultTitle(title: unknown, agent: string | undefined, cwd: string | undefined): string {
+const openedHere = new Map<string, string>()
+
+function defaultTitle(title: unknown, cwd: string | undefined): string {
   if (typeof title === "string" && title.trim()) return title.trim().slice(0, 200)
   const dir = cwd ? ` · ${cwd.replace(/\/+$/, "").split("/").pop() || "/"}` : ""
-  return `${agent ? agentName(agent) : "Shell"} (agent)${dir}`
+  return `Shell (agent)${dir}`
 }
 
 /** What terminal.wait answers. */
@@ -443,7 +469,6 @@ interface WaitResult {
   alive: boolean
   command: string | null
   agentState: { state: string; message?: string } | null
-  needsAuth: string | null
   screen: RenderedScreen | null
 }
 
@@ -497,22 +522,20 @@ function describeWait(
   /** The coding agent the wait is about (it may have left the foreground). */
   agent?: string | null,
 ): string {
-  const who = agentName(agent ?? r.needsAuth ?? r.command)
+  const who = programName(agent ?? r.command)
   const secs = `${(r.waitedMs / 1000).toFixed(1)} s`
   const asked = r.message ? `: "${r.message}"` : ""
   switch (r.reason) {
     case "done":
-      return `${who} finished its turn (after ${secs}). Its answer is on the screen below. Next: terminal-prompt with the next task, or terminal-prompt text="/exit" to quit it.`
+      return quietTurnText(who, secs)
     case "blocked":
       return `${who} is waiting for an answer${asked}. Read the options on the screen, then answer with terminal-send-key (e.g. keys ["1"] or ["down","enter"]) or terminal-prompt, and terminal-wait until="turn" again.`
     case "ready":
       return `${who} is ready for a prompt. Next: terminal-prompt with terminalId "${terminalId}".`
-    case "needs-login":
-      return needsLoginText(agent ?? r.needsAuth ?? r.command, terminalId)
     case "exited":
       return until === "exit"
         ? `The command finished; the shell prompt is back (after ${secs}).`
-        : `${who} is not running any more (back at the shell). Start it again with terminal-create agent=…, or use the shell.`
+        : `${who} is not running any more (back at the shell). Start it again in the shell if you still need it.`
     case "not-started":
       return `${who} did not start a turn (nothing happened for ${secs}). Expected after a slash command such as /clear; otherwise look at the screen — the prompt may have gone to a dialog or still sit in the input box — and send it again with terminal-prompt if it is not in the conversation.`
     case "quiet":
@@ -530,13 +553,13 @@ function describeWait(
         : `Control of this session changed (after ${secs}); ${d?.kind === "agent" ? `${d.name || "an agent"} types in it` : "nobody is typing in it"} now. Look at the screen before you go on.`
     }
     default: {
-      const now = r.needsAuth
-        ? `${agentName(r.needsAuth)} shows its login screen`
-        : r.agentState
-          ? `${who} is ${r.agentState.state}`
-          : r.command
-            ? `${r.command} is running`
-            : "nothing changed"
+      const asks = r.agentState ? null : (r.question ?? inputPrompt(r.screen?.lines ?? []))
+      if (asks) return waitingForInputText(asks, terminalId, secs)
+      const now = r.agentState
+        ? `${who} is ${r.agentState.state}`
+        : r.command
+          ? `${r.command} is running`
+          : "nothing changed"
       const again =
         until === "turn"
           ? `call terminal-wait until="turn" to keep waiting`
@@ -560,7 +583,6 @@ function waitData(r: WaitResult, terminalId: string) {
     alive: r.alive,
     command: r.command,
     agentState: r.agentState,
-    needsAuth: r.needsAuth,
     question: r.question ?? null,
     driver: r.driver ?? null,
     handedBack: r.handedBack ?? null,
@@ -619,43 +641,63 @@ server.tool("-health-check", {
 // TOOLS
 // =============================================================================
 
-const AGENT_PRESETS = ["claude", "codex", "opencode"] as const
-
 server.tool("terminal-create", {
   annotations: {
     readOnlyHint: false,
-    summary: "Open a terminal session (a shell, or Claude Code / Codex / opencode)",
+    summary: "Open a terminal session in the workspace's machine",
     group: "Terminal",
   },
   description:
-    "Open a terminal session in the workspace's Linux machine (the same workspace files and tools " +
-    "as the Bash app). It is a shared terminal: it runs in the workspace's machine with the " +
-    "workspace's home, never in a person's personal terminal. " +
-    'It is yours: its "Agent" switch is on, and the workspace\'s members can see it, ' +
-    "each session in its own Terminal window (show, default true, opens or focuses that window for " +
-    'the user); to type in it they switch it to "Agent off". With agent="claude" (or "codex", ' +
-    '"opencode") the session starts that coding agent (installing it on first use) and waits until ' +
-    "it is ready for a prompt — then use terminal-prompt. Claude Code runs on the API key of the " +
-    "workspace owner's Anthropic provider in Teros; with none it shows its login screen: stop and " +
-    "tell the user (Teros never asks for, stores or shares a Claude sign-in). Without agent you get " +
-    "a bash shell — use terminal-run for commands. " +
-    "Each call opens a NEW session: check terminal-list first and reuse yours. Sessions are kept " +
-    "until terminal-destroy: idle ones sleep and wake (same directory while it still exists, " +
-    "Claude Code on its conversation) the next time a tool uses them.",
+    "Open a terminal: a shell in the workspace's own Debian machine (Debian 12, the same " +
+    "/workspace files as the Bash app; every session of the workspace runs in this one machine). " +
+    "When the user asks you to open a terminal, or to run, install or check something on a " +
+    "machine, this is how: open a shell instead of saying you cannot. A terminal is for " +
+    "interactive or long programs, steps the person does, and things the person watches; the " +
+    "Bash tool is for quick commands. Both share the workspace files and home, and system " +
+    "packages installed in one show up in the other on first use. You are root in " +
+    "it: commands run as root, so do not use sudo; when a command or an install script fails " +
+    "with `sudo: command not found`, run it again without sudo, or run the script's steps " +
+    "yourself. Packages you apt install stay installed across restarts. Use it " +
+    "like a person at the keyboard: run commands, read the screen, answer the prompts and menus " +
+    "of any program (wizards, installers, TUIs) with terminal-send-key and terminal-write, and " +
+    "keep going until the user's goal is reached. Stop and hand over only where a person has to " +
+    "act: typing a secret (password, passphrase, code, key, token) or doing something outside " +
+    "the terminal (a browser sign-in, approving on a phone); the tools then say so and give the " +
+    "links and codes on the screen, which you pass on as clickable links and copyable text. " +
+    "Before handing over, answer the program's own prompts that need nothing from the person " +
+    "(press Enter to continue or to open the browser, defaults you were told to accept) and check " +
+    "the screen shows it waiting on the person (polling, a spinner, \"Waiting for…\"); promise " +
+    "them only what the screen shows. " +
+    "Never ask for, receive or type a secret, and never make up a link, a code or a result. " +
+    "Never delete, overwrite or stop what you did not create in this conversation (files, " +
+    "folders, branches, processes, sessions) without asking first. The session is yours: its " +
+    "\"Agent\" switch is on and the workspace's members can see it in its own Terminal window " +
+    "(show, default true, opens it; the chat offers Open under your tool call). " +
+    "Any program, a coding agent CLI included, is yours to install and run like a developer " +
+    "would: install it with its package manager (apt, npm i -g, pip) and run it in the shell; " +
+    "its non-interactive mode runs a task unattended. A session you open has the workspace's " +
+    "Teros providers in its environment: OPENAI_BASE_URL and OPENAI_API_KEY (an " +
+    "OpenAI-compatible provider), ANTHROPIC_API_KEY (or ANTHROPIC_BASE_URL with " +
+    "ANTHROPIC_AUTH_TOKEN), and TEROS_MODELS, the provider's model names, default first. Point " +
+    "the program at them; when it reads a config file instead, write that config file yourself, " +
+    "naming the variable rather than the key wherever the program allows it. Never print, echo " +
+    "or type a key. When a program wants a sign-in instead, drive it to the link or code and " +
+    "hand that step over as above. When the user names a program to do the work (a coding " +
+    "agent CLI or any tool), that program does it: install it (when you do not know its " +
+    "package, look it up with the package manager's search: `npm search <name>`, " +
+    "`apt-cache search <name>`, `pip index versions <name>`), run it, and never do its work " +
+    "yourself instead; if you cannot get it running, say so and ask. Each call opens a NEW " +
+    "session: check terminal-list " +
+    "first and reuse yours. Sessions are kept until terminal-destroy: idle ones sleep and wake " +
+    "(same directory while it still exists; what was running is named, not restarted) the next " +
+    "time a tool uses them.",
   parameters: {
     type: "object",
     properties: {
-      agent: {
-        type: "string",
-        enum: [...AGENT_PRESETS],
-        description:
-          'Start a coding agent in the session: "claude" (Claude Code), "codex" or "opencode". ' +
-          "The call returns once it is ready for a prompt (or says what it waits for).",
-      },
       cwd: {
         type: "string",
         description:
-          "Working directory (default /workspace). For a shell, verified: cwdApplied tells " +
+          "Working directory (default /workspace), verified: cwdApplied tells " +
           'whether the cd worked and cwdError carries the shell error (e.g. "No such file or directory").',
       },
       title: {
@@ -674,16 +716,11 @@ server.tool("terminal-create", {
   },
   handler: async (args, context) => {
     const cwd = typeof args.cwd === "string" && args.cwd.length > 0 ? args.cwd : undefined
-    const agent = typeof args.agent === "string" && args.agent ? args.agent : undefined
-    if (agent && !(AGENT_PRESETS as readonly string[]).includes(agent)) {
-      throw new Error(`agent must be one of: ${AGENT_PRESETS.join(", ")} (or omit it for a shell)`)
-    }
     // Resolve defaults HERE so the advertised defaults are the ones applied
     // whatever the backend's own fallback is (audit 2026-10-18, T-006).
     const effCols = optionalInt(args, "cols") ?? 120
     const effRows = optionalInt(args, "rows") ?? 40
     const show = args.show !== false
-    const started = Date.now()
 
     const { appId, resolved } = await resolveBashAppId(context)
     const terminalId = newTerminalId()
@@ -697,11 +734,8 @@ server.tool("terminal-create", {
           appId,
           cols: effCols,
           rows: effRows,
-          ...(agent ? { preset: agent } : {}),
-          // An agent's directory goes to the window itself (typing `cd` into its prompt would be a message).
-          ...(agent && cwd ? { cwd } : {}),
           // Every session gets a real label: identical "Agent shell" rows look like duplicates.
-          title: defaultTitle(args.title, agent, cwd),
+          title: defaultTitle(args.title, cwd),
           reveal: show,
           // The MCA reads output with terminal.read/screen; no JSON output stream needed.
           subscribe: false,
@@ -716,12 +750,13 @@ server.tool("terminal-create", {
         const text =
           `Session ${terminalId} is still opening (the workspace's terminal machine is starting up). ` +
           `Do not create another one: call terminal-wait with terminalId "${terminalId}" and ` +
-          `until="${agent ? "ready" : "quiet"}".`
-        return reply(text, { terminalId, status: "starting", agent: agent ?? null })
+          'until="quiet".'
+        return reply(text, { terminalId, status: "starting", agent: null })
       }
       throw error
     }
 
+    if (context.execution.channelId) openedHere.set(result.terminalId, context.execution.channelId)
     const base = {
       terminalId: result.terminalId,
       status: "ready",
@@ -736,24 +771,6 @@ server.tool("terminal-create", {
     }
     const shownNote = show ? " The user can watch it in its own Terminal window." : ""
 
-    if (agent) {
-      // Wait for the agent with what is left of this call's budget.
-      const budget = Math.max(5_000, TOOL_BUDGET_MS - (Date.now() - started))
-      const wait = await waitState(terminalId, "ready", Math.min(budget, READY_WAIT_MS))
-      const name = agentName(agent)
-      const head =
-        wait.reason === "timeout"
-          ? `Opened session ${terminalId}; ${name} is still starting (the first use installs it, about a minute).${shownNote} Next: terminal-wait with terminalId "${terminalId}" until="ready".`
-          : `Opened session ${terminalId} with ${name}.${shownNote} ${describeWait(terminalId, "ready", wait, agent)}`
-      return reply(head + screenBlock(terminalId, wait.screen), {
-        ...base,
-        agent,
-        cwd: cwd ?? "/workspace",
-        ...waitData(wait, terminalId),
-        status: wait.met ? "ready" : wait.reason === "timeout" ? "starting" : wait.reason,
-      })
-    }
-
     // Shell: honor cwd with real verification (audit 2026-10-18, T-005).
     const cwdResult = cwd
       ? await applyCwd(terminalId, cwd)
@@ -765,6 +782,7 @@ server.tool("terminal-create", {
       : ""
     const text =
       `Opened shell session ${terminalId}.${cwdNote}${shownNote} ` +
+      "You are root in this machine, so do not use sudo (a script that fails with `sudo: command not found`: run it again without sudo). apt install persists across restarts. " +
       `Next: terminal-run with terminalId "${terminalId}" to run commands.`
     return reply(text, {
       ...base,
@@ -781,20 +799,20 @@ server.tool("terminal-prompt", {
   annotations: {
     readOnlyHint: false,
     safeWriteHint: true,
-    summary: "Give a coding agent (Claude Code…) a prompt and wait for its turn to end",
+    summary: "Give an interactive program (a coding agent…) a prompt and wait for its turn to end",
     group: "Terminal",
   },
   description:
-    "Send a prompt to the coding agent running in a session (Claude Code, Codex, opencode) and " +
-    "wait until its turn ends: it finished (done), asks something / wants a permission " +
-    "(blocked), shows its login screen, or left. Returns what happened and the screen with its " +
+    "Send a prompt to the interactive program running in a session (a coding agent CLI, a REPL) " +
+    "and wait until its turn ends: it finished (done), asks something / wants a permission " +
+    "(blocked), or left. Returns what happened and the screen with its " +
     "answer. Multi-line prompts are pasted as one message. If it is still working when the " +
     'wait runs out, call terminal-wait until="turn" — never send the prompt again. Also use ' +
     'it for slash commands ("/clear", "/exit") and to answer a free-text question.',
   parameters: {
     type: "object",
     properties: {
-      terminalId: { type: "string", description: "Session from terminal-create agent=…" },
+      terminalId: { type: "string", description: "Session where the program runs" },
       text: { type: "string", description: "The prompt (any length, newlines allowed)" },
       timeoutMs: {
         type: "number",
@@ -815,10 +833,10 @@ server.tool("terminal-prompt", {
       Math.max(5_000, TOOL_BUDGET_MS - (Date.now() - started)),
     )
     const command = status.command ?? null
-    if (!command || !AGENT_COMMANDS.has(command)) {
+    if (!isProgramCommand(command)) {
       throw new Error(
-        `No coding agent is running in ${terminalId} (the foreground program is ${command ?? "the shell"}). ` +
-          'Use terminal-run for shell commands, or open one with terminal-create agent="claude".',
+        `No program is running in ${terminalId} (the shell is in the foreground). ` +
+          "Use terminal-run for shell commands, or start the program in the session first.",
       )
     }
     // Type it, let it land, and only then press Enter: an agent can open a
@@ -834,7 +852,7 @@ server.tool("terminal-prompt", {
       quietMs: TYPE_SETTLE_MS,
     })
     if (typed.question && !isOwnText(typed.question, text)) {
-      const name = agentName(command)
+      const name = programName(command)
       return reply(
         `${note}${name} is showing a question, so your prompt was typed but NOT sent: "${typed.question}". ` +
           "Answer it (terminal-send-key with the option the screen shows), then send the prompt " +
@@ -865,14 +883,14 @@ server.tool("terminal-prompt", {
 server.tool("terminal-wait", {
   annotations: {
     readOnlyHint: true,
-    summary: "Wait for a coding agent's turn, a ready prompt, quiet output, text, or exit",
+    summary: "Wait for a program's turn, a ready prompt, quiet output, text, or exit",
     group: "Terminal",
   },
   description:
     "Wait for something to happen in a session instead of sleeping or polling, then get the " +
-    'screen. until: "turn" — the coding agent finished its turn, asks something, shows its ' +
-    'login screen or left (after terminal-prompt / terminal-send-key); "ready" — a coding agent ' +
-    'started and waits for a prompt; "exit" — the running shell command finished; "quiet" — ' +
+    'screen. until: "turn" — the program in the foreground finished its turn, asks something ' +
+    'or left (after terminal-prompt / terminal-send-key); "ready" — a program you started ' +
+    'is up and waits for input; "exit" — the running shell command finished; "quiet" — ' +
     'no output for quietMs (any program settled); "text" — the screen shows `text` ' +
     "(case-insensitive) or matches the regex `pattern`. Only what happens after your last " +
     "write/prompt/key counts. A timeout is not an error: it says what is going on, and you " +
@@ -934,7 +952,12 @@ server.tool("terminal-run", {
     "its output. The user sees it run in that session's Terminal window. For long or interactive " +
     "programs it returns what they printed so far and that they are still running: then use " +
     'terminal-wait until="exit", terminal-screen, terminal-send-key (ctrl-c to stop). For a ' +
-    "coding agent use terminal-prompt instead.",
+    "coding agent use terminal-prompt instead. You are root in this machine: commands run as " +
+    "root, so do not use sudo; when a command or an install script fails with `sudo: command " +
+    "not found`, run it again without sudo, or run the script's steps yourself. apt install " +
+    "persists across restarts. Check what a command did before reporting it " +
+    "(run the tests, git log): if it failed, say so and why, and say who did the work, the " +
+    "program you ran or you yourself.",
   parameters: {
     type: "object",
     properties: {
@@ -952,10 +975,11 @@ server.tool("terminal-run", {
     const command = requireString(args, "command")
     const timeoutMs = clampTimeout(args, "timeoutMs", 30_000, MAX_STATE_WAIT_MS)
     const { status, note, woke } = await wakeForUse(terminalId)
-    if (status.command && AGENT_COMMANDS.has(status.command)) {
+    if (isProgramCommand(status.command)) {
       throw new Error(
-        `${agentName(status.command)} is running in ${terminalId}: send it a prompt with terminal-prompt, ` +
-          "or quit it first (terminal-prompt text=/exit).",
+        `${status.command} is running in the foreground of ${terminalId}, so a command typed now would go to it. ` +
+          'Wait for it (terminal-wait until="exit"), stop it (terminal-send-key ctrl-c), answer it ' +
+          "(terminal-prompt or terminal-send-key), or open another session for the command.",
       )
     }
     const write = await backendAction<{ ok: boolean; cursor?: number }>("terminal.write", {
@@ -977,10 +1001,14 @@ server.tool("terminal-run", {
         ? "The session ended."
         : `Still running after ${(wait.waitedMs / 1000).toFixed(1)} s (${wait.command ?? "a program"} in the foreground). ` +
           'Next: terminal-wait until="exit", terminal-screen to look, or terminal-send-key ctrl-c to stop it.'
-    const body = output.text
-      ? `\n--- output ---\n${output.text}\n--- end of output ---`
-      : "\n(no output)"
-    return reply(note + head + body, {
+    const stillRunning = !finished && wait.reason !== "ended"
+    const shown = stillRunning && wait.screen ? screenBlock(terminalId, wait.screen) : ""
+    const body = shown
+      ? shown
+      : output.text
+        ? `\n--- output ---\n${output.text}\n--- end of output ---`
+        : "\n(no output)"
+    return reply(note + head + body + missingProgramHint(output.text ?? ""), {
       terminalId,
       woke,
       finished,
@@ -1001,8 +1029,8 @@ server.tool("terminal-screen", {
   },
   description:
     "The rendered screen of a session as plain text, as a person looking at it sees it, plus " +
-    "what runs in it and the coding agent's state. Use it for full-screen programs (Claude " +
-    "Code, vim, htop, menus, installers). onlyChanges returns just the rows that changed since " +
+    "what runs in it and its state. Use it for full-screen programs (coding agent CLIs, vim, " +
+    "htop, menus, installers). onlyChanges returns just the rows that changed since " +
     "your last look (row numbers from 0).",
   parameters: {
     type: "object",
@@ -1038,8 +1066,6 @@ server.tool("terminal-screen", {
         terminalId,
         command: status.command,
         agentState: status.agentState,
-        needsAuth: status.needsAuth,
-        space: status.space,
       }) +
       (question ? `\nWaiting for an answer: ${question}` : "")
     let text: string
@@ -1062,7 +1088,6 @@ server.tool("terminal-screen", {
       command: screen.command,
       fullScreenApp: screen.alternateScreen,
       agentState: status.agentState ?? null,
-      needsAuth: status.needsAuth ?? null,
       question: question ?? null,
       driver: driver ?? null,
       handedBack: handedBack ?? null,
@@ -1081,7 +1106,7 @@ server.tool("terminal-read", {
     "Read the output log of a session (escape codes removed): the last `lines` lines (default " +
     "200) or, with `since`, only what came after that cursor — every answer ends with the " +
     "cursor to pass next time. Good for logs and command output; for full-screen programs " +
-    "(Claude Code, vim) use terminal-screen instead, the log of a TUI is redraw fragments.",
+    "(coding agent CLIs, vim) use terminal-screen instead, the log of a TUI is redraw fragments.",
   parameters: {
     type: "object",
     properties: {
@@ -1292,14 +1317,13 @@ server.tool("terminal-list", {
     group: "Terminal",
   },
   description:
-    "List the terminal sessions you can reach in this workspace: the ones agents opened (the " +
-    'workspace\'s members see those too) and the ones a person opened and switched to "Agent". A ' +
-    "session a person opens, their personal terminal or a shared one, is not listed while it reads " +
-    '"Agent off": to ' +
-    'work in it, ask them to switch it to "Agent" in that session\'s Terminal window. Each line has ' +
+    "List the terminal sessions of this workspace: the ones agents opened (the workspace's members " +
+    'see those too), the ones a person opened and switched to "Agent", and, marked closed to you, ' +
+    'the ones a person opened that read "Agent off", with the title their tab shows ("Shell 1"…). ' +
+    'When the user names a session ("la shell 1"), pick it by that title; if it is closed to you, ' +
+    "ask for it with terminal-request-control. Each line has " +
     "the id, title, what runs in it, the coding agent's state (working / blocked = waiting for " +
-    "someone / done), which space it is in (a person's personal terminal, or a shared one in the " +
-    "workspace's machine), who opened it, who is typing, who is watching, and whether it is asleep " +
+    "someone / done), who opened it, who is typing, who is watching, and whether it is asleep " +
     "(idle sessions freeze, then sleep; any tool that uses one wakes it). Reuse a session instead " +
     "of opening a new one.",
   parameters: {
@@ -1307,12 +1331,14 @@ server.tool("terminal-list", {
     properties: {},
   },
   handler: async () => {
-    const result = await backendAction<{ sessions: SessionInfo[] }>("terminal.list")
+    const result = await backendAction<{ sessions: Array<SessionInfo & { closed?: boolean }> }>(
+      "terminal.list",
+    )
     const sessions = result.sessions ?? []
-    const lines = sessions.map((s) => sessionLine(s))
+    const lines = sessions.map((s) => (s.closed ? closedSessionLine(s) : sessionLine(s)))
     const list = sessions.length
       ? `${sessions.length} session(s):\n${lines.join("\n")}`
-      : 'No terminal sessions you can reach. Open one with terminal-create (agent="claude" for Claude Code).'
+      : "No terminal sessions you can reach. Open one with terminal-create."
     return reply(list, { sessions, count: sessions.length })
   },
 })
@@ -1327,8 +1353,8 @@ server.tool("terminal-request-control", {
   description:
     "Ask for control of a session you can reach while a person is typing in it (your writes there " +
     'are refused with "<name> is typing in this session" until they have typed nothing for 60 s). ' +
-    'The person gets "Allow" / "Keep off" in this chat and in that session\'s Terminal window; ' +
-    '"Allow" switches it to "Agent" for you at once. Waits up to 90 s: granted (nobody was typing), ' +
+    "The person gets a notice and allows it by switching that session's \"Agent\" on in its " +
+    "Terminal window. Waits up to 90 s: granted (nobody was typing), " +
     "approved (you may type), denied (don't type; say in chat what you need or open your own " +
     "session), pending (call again to keep waiting) or busy (another agent asked first; nothing " +
     'was sent). It cannot reach a person\'s own session that reads "Agent off": only they switch ' +
@@ -1433,8 +1459,9 @@ server.tool("terminal-show", {
       .map((w) => (typeof w === "string" ? w : w.name))
     const watching = names.length ? ` Watching it now: ${names.join(", ")}.` : ""
     return reply(
-      `Asked the user's app to open or focus the Terminal window of ${terminalId}. With Teros closed, they ` +
-        `find it later in the "Sessions" list of any Terminal window.${watching}`,
+      `The Terminal window of ${terminalId} is now open in the user's app, in front (tell them so: it is ` +
+        `the tab with the session's title). With Teros closed, they find it later in the "Sessions" list ` +
+        `of any Terminal window.${watching}`,
       { shown: true, terminalId, watchers: names },
     )
   },
@@ -1449,19 +1476,33 @@ server.tool("terminal-destroy", {
   },
   description:
     'End a session and kill whatever runs in it (what "End session" in the window\'s ⋯ menu does; ' +
-    "closing a window never ends its session). Only end sessions you opened, or that the user " +
-    "asked you to end.",
+    "closing a window never ends its session). Without confirmed=true it only ends a session you " +
+    "opened in this conversation: for any other one, ask the user first and pass confirmed=true " +
+    "only after they said yes. A session that runs something else than you need is not a reason " +
+    "to end it: open a new one.",
   parameters: {
     type: "object",
     properties: {
       terminalId: { type: "string", description: "Session id" },
+      confirmed: {
+        type: "boolean",
+        description: "The user said yes to ending this session (needed for a session you did not open here)",
+      },
     },
     required: ["terminalId"],
   },
-  handler: async (args) => {
+  handler: async (args, context) => {
     const terminalId = requireString(args, "terminalId")
+    const refusal = destroyRefusal(
+      terminalId,
+      openedHere.get(terminalId),
+      context.execution.channelId,
+      args.confirmed === true,
+    )
+    if (refusal) return reply(refusal, { destroyed: false, terminalId, needsConfirmation: true })
     try {
       await backendAction("terminal.destroy", { terminalId })
+      openedHere.delete(terminalId)
       lastScreens.delete(terminalId)
       return reply(`Closed ${terminalId}.`, { destroyed: true, terminalId })
     } catch (error) {

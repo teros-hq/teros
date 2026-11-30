@@ -1,5 +1,4 @@
 import type { ToolConfig, ToolContext } from '@teros/mca-sdk';
-import { estimateCronRunsPerDay } from '@teros/shared';
 import { z, type ZodTypeAny } from 'zod';
 import {
   AutomateError,
@@ -28,7 +27,7 @@ export function structured<T>(data: T): StructuredResult<T> {
 export function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
     throw new AutomateError(
       'INVALID_INPUT',
@@ -117,49 +116,6 @@ export async function createStarter(
 ): Promise<{ automation: Automation; webhookUrl?: string; existing: boolean }> {
   const res = await callBackend<CreateStarterResponse>(context, 'automate.create-starter', body);
   return { automation: formatAutomation(res.starter, timezone), webhookUrl: res.url, existing: res.existing === true };
-}
-
-// ---------------------------------------------------------------------------
-// Daily execution quota (plan cap on Automate runs per UTC day)
-// ---------------------------------------------------------------------------
-
-export const QUOTA_ERROR_PREFIX = 'quota-automate_daily_limit';
-
-export interface QuotaStatus {
-  limit: number;
-  used: number;
-  remaining: number | null;
-  exhausted: boolean;
-  planId: string;
-  planName: string;
-  resetsAt: string;
-  topStarters: Array<{ starterId: string; name: string; workspaceId: string; count: number }>;
-}
-
-export function fetchQuota(context: ToolContext): Promise<QuotaStatus> {
-  return callBackend<QuotaStatus>(context, 'automate.quota', {});
-}
-
-/**
- * A schedule that alone fires more times a day than the subscriber's plan
- * allows will have most of its runs skipped. Returns the warning text to
- * attach to the create/update result, or undefined when the schedule fits
- * (or the quota lookup fails — a warning must never block a creation).
- */
-export async function cronQuotaWarning(context: ToolContext, cron: string): Promise<string | undefined> {
-  const runsPerDay = estimateCronRunsPerDay(cron);
-  if (runsPerDay === null) return undefined;
-  try {
-    const quota = await fetchQuota(context);
-    if (quota.limit <= 0 || runsPerDay <= quota.limit) return undefined;
-    return (
-      `This schedule fires about ${runsPerDay} times a day, but the ${quota.planName} plan allows ${quota.limit} Automate runs a day ` +
-      `(all automations together, resets at 00:00 UTC). Runs beyond the limit are skipped. ` +
-      `Tell the user: space it out (e.g. a few times a day), or upgrade the plan for more runs.`
-    );
-  } catch {
-    return undefined;
-  }
 }
 
 export async function setEnabled(context: ToolContext, automationId: string, enabled: boolean, timezone: string): Promise<Automation> {

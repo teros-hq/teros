@@ -1,21 +1,31 @@
 /**
- * Board HTTP Routes
+ * Task HTTP Routes
  *
- * REST endpoints for board/task dependency management.
+ * REST endpoints for task dependency management, on the Tasks tree: a task is
+ * a task node of `todo_nodes` and a dependency is the tree's own
+ * (mca-actions/todo.ts add-dependency / remove-dependency — same cycle
+ * detection, log entries, events and scheduling as every other writer).
  *
  * Endpoints:
  *   POST   /api/tasks/:id/blocked-by        — Add a dependency (taskId depends on depId)
  *   DELETE /api/tasks/:id/blocked-by/:depId — Remove a dependency
  *
  * Auth: Bearer <sessionToken> in Authorization header.
- * Both tasks must belong to the same board.
- * Cycle detection is performed before persisting.
+ * The task is looked up in the workspaces the user belongs to; both tasks
+ * must be in the same workspace.
+ *
+ * @spec UTTX-REQ-1
  */
 
 import type { IncomingMessage, ServerResponse } from 'http';
-import type { BoardService } from '../services/board-service';
+import type { Db } from 'mongodb';
+import { McaActionError } from '../mca-actions';
+import { todoCapability } from '../mca-actions/todo';
+import { findTaskNodeIn } from '../services/tree-task-port';
 import type { WorkspaceService } from '../services/workspace-service';
 import type { SessionManager } from '../services/session-manager';
+
+const TODO_MCA_ID = 'mca.teros.todo-list';
 
 // ============================================================================
 // HELPERS
@@ -62,21 +72,44 @@ async function resolveUserId(
 // ============================================================================
 
 export interface BoardRoutesConfig {
-  boardService: BoardService;
+  db: Db;
   workspaceService: WorkspaceService;
   sessionManager: SessionManager;
 }
 
 /**
- * Create the board HTTP routes handler.
+ * Create the task HTTP routes handler (the name dates from the board).
  * Returns a function that returns `true` when it handled the request.
+ * @spec UTTX-REQ-1
  */
 export function createBoardRoutes(cfg: BoardRoutesConfig) {
-  const { boardService, workspaceService, sessionManager } = cfg;
+  const { db, workspaceService, sessionManager } = cfg;
 
   // Regex patterns for the two endpoints
   const RE_ADD    = /^\/api\/tasks\/([^/]+)\/blocked-by$/;
   const RE_REMOVE = /^\/api\/tasks\/([^/]+)\/blocked-by\/([^/]+)$/;
+
+  /**
+   * The task node `taskId` in one of the workspaces the user belongs to, with
+   * what a write on it needs: the user's role in its workspace and the
+   * workspace's todo-list app (the identity the tree's actions run under).
+   * Null when the user can reach no such task.
+   * Scope: { workspaceId: { $in: the user's workspaces }, nodeId }.
+   */
+  async function resolveTask(
+    userId: string,
+    taskId: string,
+  ): Promise<{ role: string | null; appId: string } | null> {
+    const workspaceIds = (await workspaceService.listUserWorkspaces(userId)).map((w) => w.workspaceId);
+    const node = await findTaskNodeIn(db, workspaceIds, taskId);
+    if (!node) return null;
+    const app = await db
+      .collection<{ appId: string }>('apps')
+      .findOne({ mcaId: TODO_MCA_ID, ownerId: node.workspaceId }, { projection: { _id: 0, appId: 1 } });
+    if (!app) return null;
+    const role = await workspaceService.getUserRole(node.workspaceId, userId);
+    return { role, appId: app.appId };
+  }
 
   return async function handleBoardRoutes(
     req: IncomingMessage,
@@ -99,7 +132,7 @@ export function createBoardRoutes(cfg: BoardRoutesConfig) {
         return true;
       }
 
-      let body: any;
+      let body: unknown;
       try {
         body = await readBody(req);
       } catch {
@@ -107,8 +140,8 @@ export function createBoardRoutes(cfg: BoardRoutesConfig) {
         return true;
       }
 
-      const dependsOnTaskId: string | undefined = (body as any)?.dependsOnTaskId;
-      if (!dependsOnTaskId) {
+      const dependsOnTaskId = (body as { dependsOnTaskId?: unknown } | null)?.dependsOnTaskId;
+      if (typeof dependsOnTaskId !== 'string' || dependsOnTaskId === '') {
         sendJson(res, 400, {
           error: 'MISSING_FIELDS',
           message: 'dependsOnTaskId is required in the request body',
@@ -116,37 +149,29 @@ export function createBoardRoutes(cfg: BoardRoutesConfig) {
         return true;
       }
 
-      // Resolve task → board → project → workspace for permission check
-      const task = await boardService.getTask(taskId);
-      if (!task) {
+      // Resolve the task node and its workspace for the permission check
+      const target = await resolveTask(userId, taskId);
+      if (!target) {
         sendJson(res, 404, { error: 'NOT_FOUND', message: `Task ${taskId} not found` });
         return true;
       }
-
-      const board = await boardService.getBoard(task.boardId);
-      const project = board ? await boardService.getProject(board.projectId) : null;
-      if (!project) {
-        sendJson(res, 404, { error: 'NOT_FOUND', message: 'Project not found' });
-        return true;
-      }
-
-      const role = await workspaceService.getUserRole(project.workspaceId, userId);
-      if (role !== 'owner' && role !== 'admin' && role !== 'write') {
+      if (target.role !== 'owner' && target.role !== 'admin' && target.role !== 'write') {
         sendJson(res, 403, { error: 'FORBIDDEN', message: 'Write access required' });
         return true;
       }
 
-      // Delegate to service — handles same-board validation + DFS cycle detection
+      // Delegate to the tree — same-workspace validation + cycle detection
       try {
-        const updatedTask = await boardService.addDependency(taskId, dependsOnTaskId, userId);
-        sendJson(res, 200, { task: updatedTask });
-      } catch (err: any) {
-        if (err.message?.startsWith('CIRCULAR_DEPENDENCY:')) {
+        const result = (await todoCapability.actions['add-dependency'](
+          { mcaId: TODO_MCA_ID, appId: target.appId },
+          db,
+          { nodeId: taskId, blockerNodeId: dependsOnTaskId, callerUserId: userId },
+        )) as { node: unknown };
+        sendJson(res, 200, { task: result.node });
+      } catch (err) {
+        if (err instanceof McaActionError && err.code === 'CIRCULAR_DEPENDENCY') {
           sendJson(res, 409, { error: 'CIRCULAR_DEPENDENCY', message: err.message });
-        } else if (
-          err.message?.includes('not found') ||
-          err.message?.includes('Cross-board')
-        ) {
+        } else if (err instanceof McaActionError && (err.code === 'NOT_FOUND' || err.code === 'NOT_A_TASK')) {
           sendJson(res, 422, { error: 'VALIDATION_ERROR', message: err.message });
         } else {
           console.error('[BoardRoutes] addDependency error:', err);
@@ -170,32 +195,27 @@ export function createBoardRoutes(cfg: BoardRoutesConfig) {
         return true;
       }
 
-      // Resolve task → board → project → workspace for permission check
-      const task = await boardService.getTask(taskId);
-      if (!task) {
+      // Resolve the task node and its workspace for the permission check
+      const target = await resolveTask(userId, taskId);
+      if (!target) {
         sendJson(res, 404, { error: 'NOT_FOUND', message: `Task ${taskId} not found` });
         return true;
       }
-
-      const board = await boardService.getBoard(task.boardId);
-      const project = board ? await boardService.getProject(board.projectId) : null;
-      if (!project) {
-        sendJson(res, 404, { error: 'NOT_FOUND', message: 'Project not found' });
-        return true;
-      }
-
-      const role = await workspaceService.getUserRole(project.workspaceId, userId);
-      if (role !== 'owner' && role !== 'admin' && role !== 'write') {
+      if (target.role !== 'owner' && target.role !== 'admin' && target.role !== 'write') {
         sendJson(res, 403, { error: 'FORBIDDEN', message: 'Write access required' });
         return true;
       }
 
-      // Delegate to service — idempotent (no-op if dependency does not exist)
+      // Delegate to the tree — idempotent (no-op if the dependency does not exist)
       try {
-        const updatedTask = await boardService.removeDependency(taskId, dependsOnTaskId, userId);
-        sendJson(res, 200, { task: updatedTask });
-      } catch (err: any) {
-        if (err.message?.includes('not found')) {
+        const result = (await todoCapability.actions['remove-dependency'](
+          { mcaId: TODO_MCA_ID, appId: target.appId },
+          db,
+          { nodeId: taskId, blockerNodeId: dependsOnTaskId, callerUserId: userId },
+        )) as { node: unknown };
+        sendJson(res, 200, { task: result.node });
+      } catch (err) {
+        if (err instanceof McaActionError && err.code === 'NOT_FOUND') {
           sendJson(res, 404, { error: 'NOT_FOUND', message: err.message });
         } else {
           console.error('[BoardRoutes] removeDependency error:', err);

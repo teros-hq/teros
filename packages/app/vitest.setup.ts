@@ -17,6 +17,17 @@ Object.defineProperty(window, 'matchMedia', {
   }),
 })
 
+// Node 25+ defines its own `localStorage` / `sessionStorage` globals. Without
+// --localstorage-file they are undefined, and they shadow the ones of the jsdom
+// window, so code under test would find no storage. Point the globals at jsdom's
+// (a no-op on older Node, where they already are jsdom's). NODERT-NFR-1.
+for (const key of ['localStorage', 'sessionStorage'] as const) {
+  const jsdomWindow = (globalThis as { jsdom?: { window: Window } }).jsdom?.window
+  if (jsdomWindow && globalThis[key] !== jsdomWindow[key]) {
+    Object.defineProperty(globalThis, key, { configurable: true, get: () => jsdomWindow[key] })
+  }
+}
+
 // jsdom does not implement scrollIntoView; MentionDropdown calls it on the
 // selected item every render (render tests assert structure, not scrolling).
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})

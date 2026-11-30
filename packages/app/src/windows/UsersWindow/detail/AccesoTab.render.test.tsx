@@ -46,9 +46,8 @@ function mkUser(over: Partial<UserSummary> = {}): UserSummary {
     providers: [],
     stats: { apps: 0, channels: 0 },
     activity: [],
-    billing: null,
     ...over,
-  } as UserSummary
+  } as unknown as UserSummary
 }
 
 function renderAcceso(opts: {

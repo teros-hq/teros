@@ -15,10 +15,6 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
-  # Manual trigger for the behavioural prompt-regression gate (F4·C3). It runs a
-  # REAL agent over the golden set → flaky + costs a provider call, so it is NOT
-  # per-PR (the deterministic contract gate covers per-PR in the Tests job). Run
-  # it on demand; add a `schedule:` here once a provider key secret is wired.
   workflow_dispatch:
 
 # Cancela runs obsoletos por rama: un push nuevo mata el run anterior de esa rama.
@@ -35,8 +31,9 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     # Red de seguridad: un step patológico (p.ej. un cache que se atasca) muere a los 30 min
-    # en vez del default de 360. TER-548.
-    timeout-minutes: 30
+    # en vez del default de 360. TER-548. 60 desde v1.5.0: con la caché fría (Node 26) solo
+    # construir las imágenes de test pasa de 30 min.
+    timeout-minutes: 60
     # Cache de capas en GHCR (registry): el push del cache requiere packages:write. TER-557.
     permissions:
       contents: read
@@ -44,7 +41,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # The ubuntu runner boots with only ~17GB free (72G disk, 56G used by
       # preinstalled SDKs). Building the docker-compose test stack on top
@@ -150,12 +147,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: yarn
 
       - name: Install dependencies
@@ -182,13 +179,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: yarn
+
+      # One Node major, declared in .nvmrc: Dockerfiles, engines and CI agree (NODERT-REQ-6).
+      - name: Check the Node major
+        run: node scripts/check-node-version.mjs
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile --ignore-engines
@@ -202,6 +203,28 @@ jobs:
       # drift that today only surfaces at runtime.
       - name: Type-check backend
         run: yarn workspace @teros/backend typecheck
+
+  data-layer:
+    name: Data layer (lint + ratchet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.4
+
+      # Cheap, no Docker, no DB: the GritQL plugin parses packages/backend/src
+      # and the script counts its diagnostics against a pinned baseline.
+      # Deliberately NOT `biome check .` — the repo carries thousands of
+      # unrelated style diagnostics and gating on them would block everything.
+      # See scripts/lint-data-layer.ts for why 718 != the ratchet's 713.
+      - name: Lint the data layer (no raw .collection outside src/db)
+        run: bun run lint:data-layer
 
   mca-github:
     name: mca.github (unit)
@@ -232,7 +255,6 @@ jobs:
     # — las ramas de feature se validan en local. Es una red de seguridad post-merge, no un gate
     # por-commit. Esto recupera el objetivo de ahorro de TER-548. TER-553.
     # workflow_dispatch: para validar una rama ANTES del merge sin hacerlo gate por-PR
-    # (`gh workflow run ci.yml --ref <rama>`); de paso corre el prompt-regression.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     # Suite completa (incl. @llm) + 3 imágenes → más lento que Tests. Medido (oct-2026): build de
     # imágenes 19-24 min (frontend sin cache) + la suite (123 tests, workers:1) no caben en 40 min
@@ -250,7 +272,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # El runner no tiene disco para 3 imágenes + node_modules (mismo motivo que Tests).
       - name: Free disk space
@@ -344,7 +366,7 @@ jobs:
 
       - name: Upload Playwright report on failure
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -361,40 +383,3 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
-
-  # Behavioural prompt-regression gate (F4·C3). Runs the golden set through a REAL
-  # agent turn and reports pass@1 / pass-rate vs baseline. Informative (never
-  # blocks) — the deterministic contract gate (Tests job → core-prompt-contract)
-  # is the per-PR blocker. Manual-only (`workflow_dispatch`) because it needs a
-  # provider call; SKIPS (green) until a key is wired. To enable: set repo vars
-  # EVAL_PROVIDER + EVAL_MODEL and secret EVAL_API_KEY, then run this workflow.
-  prompt-regression:
-    name: Prompt regression (behavioural, informative)
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile --ignore-engines
-
-      # The script resolves @teros/core from dist.
-      - name: Build workspace deps
-        run: yarn workspace @teros/shared build && yarn workspace @teros/core build
-
-      # Informative: no --block. Skips with exit 0 when EVAL_* is unset, so this
-      # job stays green until a provider key is wired.
-      - name: Run behavioural gate
-        env:
-          EVAL_PROVIDER: ${{ vars.EVAL_PROVIDER }}
-          EVAL_MODEL: ${{ vars.EVAL_MODEL }}
-          EVAL_API_KEY: ${{ secrets.EVAL_API_KEY }}
-        run: npx tsx --tsconfig packages/backend/tsconfig.json scripts/prompt-regression-gate.ts --k=3

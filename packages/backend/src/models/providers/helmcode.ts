@@ -11,6 +11,10 @@ import type { ModelDefinition } from "../types"
  *
  * Billing: flat-rate per key, not per token → billingType: 'subscription', cost omitted.
  * Only models with tool calling support are included.
+ *
+ * `capabilities.vision` follows the Helmcode upstream catalogue in ./teros.ts
+ * (verified against the live API).
+ * @spec TPROV-REQ-13
  */
 export const MODELS_HELMCODE: ModelDefinition[] = [
   // ============================================================================
@@ -29,7 +33,46 @@ export const MODELS_HELMCODE: ModelDefinition[] = [
     capabilities: {
       streaming: true,
       tools: true,
-      vision: false,
+      vision: true,
+      thinking: true,
+    },
+    context: {
+      maxTokens: 1000000,
+      // @todo nira - 2026.09.22 : maxOutputTokens not documented by Helmcode — using 32768 as conservative default. Confirm against API/docs.
+      maxOutputTokens: 32768,
+    },
+    defaults: {
+      temperature: 0.7,
+      maxTokens: 4096,
+    },
+    reservations: {
+      systemPrompt: 4000,
+      memory: 8000,
+      output: 4096,
+    },
+    compaction: {
+      triggerAt: 800000,
+      targetSize: 600000,
+      protectRecent: 20000,
+    },
+    // @todo nira - 2026.09.22 : Helmcode is flat-rate per key (tarifa plana), not per-token.
+    // Marginal cost is 0 → cost omitted, billingType set to 'subscription'.
+    // If Helmcode introduces per-token billing in the future, add cost here.
+    billingType: "subscription",
+    status: "active",
+  },
+  // @spec TPROV-REQ-14
+  {
+    modelId: "helmcode-glm-5.3-flash",
+    provider: "helmcode",
+    name: "GLM 5.3 Flash (Helmcode)",
+    description:
+      "Zhipu AI GLM-5.3 Flash via Helmcode. 1M context, vision, reasoning and function calling. EU-hosted, zero logs, flat-rate.",
+    modelString: "glm5.3-flash",
+    capabilities: {
+      streaming: true,
+      tools: true,
+      vision: true,
       thinking: true,
     },
     context: {
@@ -67,7 +110,7 @@ export const MODELS_HELMCODE: ModelDefinition[] = [
     capabilities: {
       streaming: true,
       tools: true,
-      vision: false,
+      vision: true,
       thinking: true,
     },
     context: {

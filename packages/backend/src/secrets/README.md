@@ -1,51 +1,51 @@
 # Secrets Manager
 
-Sistema centralizado para gestionar secretos y credenciales del sistema.
+Centralized manager for system secrets and credentials.
 
-## Estructura de Archivos
+## File structure
 
 ```
 .secrets/
 ├── system/
-│   ├── anthropic.json       # Credenciales de Anthropic
-│   ├── openai.json          # Credenciales de OpenAI
-│   ├── database.json        # Credenciales de MongoDB
-│   └── auth.json            # Secretos de autenticación
+│   ├── anthropic.json       # Anthropic credentials
+│   ├── openai.json          # OpenAI credentials
+│   ├── database.json        # MongoDB credentials
+│   └── auth.json            # Authentication secrets
 │
 └── mcas/
-    ├── mca.teros.perplexity/
+    ├── mca.perplexity/
     │   └── credentials.json
-    └── mca.teros.gmail/
+    └── mca.google.gmail/
         └── credentials.json
 ```
 
 ## API
 
-### Uso Básico
+### Basic usage
 
 ```typescript
 import { secretsManager } from './secrets/secrets-manager';
 
-// Cargar todos los secretos al inicio
+// Load all secrets at boot
 await secretsManager.load();
 
-// Obtener secretos del sistema
-const anthropicKey = secretsManager.getSystem('anthropic').apiKey;
-const dbUri = secretsManager.getSystem('database').uri;
+// Read system secrets
+const anthropicKey = secretsManager.requireSystem('anthropic').apiKey;
+const dbUri = secretsManager.system('database').uri;
 
-// Obtener secretos de una MCA
-const perplexityKey = secretsManager.getMCA('mca.teros.perplexity').apiKey;
+// Read an MCA's secrets
+const perplexityKey = secretsManager.mca('mca.perplexity').apiKey;
 
-// Verificar si existen secretos
+// Check whether a secret exists
 if (secretsManager.hasSystem('openai')) {
-  const openaiKey = secretsManager.getSystem('openai').apiKey;
+  const openaiKey = secretsManager.system('openai').apiKey;
 }
 
-// Recargar secretos (hot-reload)
+// Reload secrets (hot-reload)
 await secretsManager.reload();
 ```
 
-### Formato de Archivos
+### File format
 
 #### `.secrets/system/database.json`
 ```json
@@ -62,36 +62,36 @@ await secretsManager.reload();
 }
 ```
 
-#### `.secrets/mcas/mca.teros.perplexity/credentials.json`
+#### `.secrets/mcas/mca.perplexity/credentials.json`
 ```json
 {
   "apiKey": "pplx-..."
 }
 ```
 
-## Validación
+## Validation
 
-El SecretsManager valida:
-- ✅ Que los archivos existan
-- ✅ Que sean JSON válido
-- ✅ Que contengan las claves requeridas
-- ✅ Que los valores no estén vacíos
+The SecretsManager checks that:
+- ✅ The files exist
+- ✅ They are valid JSON
+- ✅ They contain the required keys
+- ✅ The values are not empty
 
-## Errores
+## Errors
 
-Si falta un secreto requerido:
+When a required secret is missing:
 ```
-Error: Missing required secret file: .secrets/system/database.json
-```
-
-Si falta una clave en el archivo:
-```
-Error: Missing required key 'apiKey' in .secrets/system/openai.json
+Error: Required system secret 'database' not found. Expected file: .secrets/system/database.json
 ```
 
-## Seguridad
+When a key is missing from the file:
+```
+Error: Missing required key 'apiKey' in secret 'openai'
+```
 
-- ❌ NO commitear archivos `.secrets/` a git (incluido en .gitignore)
-- ✅ Usar permisos 600 en archivos de secretos
-- ✅ Mantener backups cifrados
-- ✅ Rotar secretos regularmente
+## Security
+
+- ❌ Do NOT commit `.secrets/` files to git (included in .gitignore)
+- ✅ Use 600 permissions on secret files
+- ✅ Keep encrypted backups
+- ✅ Rotate secrets regularly

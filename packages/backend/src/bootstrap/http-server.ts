@@ -31,7 +31,10 @@ import { HttpMediaHandler } from '../handlers/http-media-handler'
 import { HttpShareHandler } from '../handlers/http-share-handler'
 import { HttpUploadHandler } from '../handlers/http-upload-handler'
 import { secrets } from '../secrets/secrets-manager'
-import { getEmailService } from '../services/email-service'
+import { getEmailService, isEmailConfigured } from '../services/email-service'
+import { signUpStatus } from '../services/setup/sign-up-status'
+import { isCloudEdition } from '@teros/shared'
+import { resolveFeedbackRecipient } from '../services/feedback-notification'
 import { McaManager } from '../services/mca-manager'
 import { MCAEventSubscriptionService } from '../services/mca-event-subscription-service'
 import { SessionManager } from '../services/session-manager'
@@ -151,8 +154,7 @@ export interface HttpHandlers {
   latitudeWebhookHandler?: LatitudeWebhookHandler
   appWebhookHandler: AppWebhookHandler
   flowWebhookHandler: FlowWebhookHandler
-  /** Stripe webhook (FASE 4). Optional: absent when Stripe is not configured. */
-  stripeWebhookHandler?: import('../handlers/stripe-webhook-handler').StripeWebhookHandler
+  billingWebhook?: import('./billing-runtime').BillingWebhookRoute
   uploadHandler: HttpUploadHandler
   mediaHandler: HttpMediaHandler
   fileHandler: HttpFileHandler
@@ -243,7 +245,7 @@ export function createHttpHandler(handlers: HttpHandlers) {
     latitudeWebhookHandler,
     appWebhookHandler,
     flowWebhookHandler,
-    stripeWebhookHandler,
+    billingWebhook,
     uploadHandler,
     mediaHandler,
     fileHandler,
@@ -413,9 +415,8 @@ export function createHttpHandler(handlers: HttpHandlers) {
       if (await latitudeWebhookHandler.handleRoute(req, res, url)) return
     }
 
-    // Stripe webhook (signature-verified, FASE 4). Only when Stripe is wired.
-    if (stripeWebhookHandler && url.startsWith('/webhooks/stripe')) {
-      if (await stripeWebhookHandler.handleRoute(req, res, url)) return
+    if (billingWebhook) {
+      if (await billingWebhook.handleRoute(req, res, url)) return
     }
 
     // Generic per-app webhooks (any MCA with webhook support)
@@ -453,6 +454,12 @@ export function createHttpHandler(handlers: HttpHandlers) {
     if (url === '/api/auth-methods' && method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       res.end(JSON.stringify(getSignInMethods()))
+      return
+    }
+
+    if (url === '/api/sign-up-status' && method === 'GET' && !isCloudEdition()) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      res.end(JSON.stringify(signUpStatus(isCloudEdition(), isEmailConfigured(secrets))))
       return
     }
 
@@ -639,7 +646,7 @@ export function createHttpHandler(handlers: HttpHandlers) {
  * Body: { topic: string, payload: Record<string, unknown> }
  * Dispatches to all matching channel and agent subscriptions via MCAEventSubscriptionService.
  */
-async function handleMcaEventRoute(
+export async function handleMcaEventRoute(
   req: IncomingMessage,
   res: ServerResponse,
   mcaEventSubscriptionService: MCAEventSubscriptionService,
@@ -647,7 +654,9 @@ async function handleMcaEventRoute(
   try {
     // SECURITY: Validate MCA internal token for service-to-service authentication
     const authHeader = req.headers['authorization']
-    const mcaSecret = secrets.getSystem<{ internalToken: string }>('mca')
+    const mcaSecret = isCloudEdition()
+      ? secrets.getSystem<{ internalToken: string }>('mca')
+      : secrets.getSystemOptional<{ internalToken: string }>('mca')
 
     if (
       !authHeader ||
@@ -993,25 +1002,26 @@ async function handleFeedbackSubmit(
       }
     }
 
-    // Send email notification to support
-    try {
-      const emailService = getEmailService(db)
-      await emailService.sendFeedbackNotification('support@teros.ai', {
-        TYPE: body.type,
-        TYPE_LABEL: body.type === 'bug' ? 'Bug' : 'Suggestion',
-        TITLE: body.title,
-        SEVERITY: body.severity,
-        REPORTED_BY: body.reportedByName || body.reportedBy,
-        AGENT_ID: body.agentId || 'N/A',
-        OWNER_ID: agentOwnerId || 'N/A',
-        DESCRIPTION: body.description,
-        FEEDBACK_ID: feedbackId,
-        DATE: now,
-      })
-      console.log(`[Feedback] Email notification sent for ${feedbackId}`)
-    } catch (emailErr) {
-      console.error('[Feedback] Failed to send email notification:', emailErr)
-      // Non-fatal: feedback is saved even if email fails
+    const recipient = resolveFeedbackRecipient()
+    if (recipient) {
+      try {
+        const emailService = getEmailService(db)
+        await emailService.sendFeedbackNotification(recipient, {
+          TYPE: body.type,
+          TYPE_LABEL: body.type === 'bug' ? 'Bug' : 'Suggestion',
+          TITLE: body.title,
+          SEVERITY: body.severity,
+          REPORTED_BY: body.reportedByName || body.reportedBy,
+          AGENT_ID: body.agentId || 'N/A',
+          OWNER_ID: agentOwnerId || 'N/A',
+          DESCRIPTION: body.description,
+          FEEDBACK_ID: feedbackId,
+          DATE: now,
+        })
+        console.log(`[Feedback] Email notification sent for ${feedbackId}`)
+      } catch (emailErr) {
+        console.error('[Feedback] Failed to send email notification:', emailErr)
+      }
     }
 
     res.writeHead(201, { 'Content-Type': 'application/json' })

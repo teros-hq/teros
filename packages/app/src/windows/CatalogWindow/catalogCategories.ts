@@ -3,7 +3,7 @@
  * i18n keys, and icons. Imported by both CatalogWindowContent (the marketplace)
  * and mcaHealth.utils (the health dashboard) so the two views stay synchronised.
  *
- * To add a new category group (e.g. "microsoft"), add it to CAT_ORDER, CAT_I18N,
+ * To add a new category group (e.g. "atlassian"), add it to CAT_ORDER, CAT_I18N,
  * and CAT_ICONS here, then add the corresponding i18n keys.
  */
 
@@ -14,11 +14,13 @@ import type { TFunction } from "i18next"
  * never alphabetical or by-count. Any catalog category not in this list buckets
  * into "other" (via bucketCategory in mcaHealth.utils).
  *
- * "google" and "microsoft" are curated suite groups that always sit first/second.
+ * "google", "microsoft" and "atlassian" are curated suite groups that always sit
+ * first/second/third.
  */
 export const CAT_ORDER = [
   "google", // Google Suite — always first
   "microsoft", // Microsoft Suite — second
+  "atlassian", // Atlassian Suite — third
   "communication",
   "productivity",
   "development",
@@ -42,6 +44,7 @@ export type CategoryKey = (typeof CAT_ORDER)[number]
 export const CAT_I18N: Record<string, string> = {
   google: "catalog.categoryGoogleSuite",
   microsoft: "catalog.categoryMicrosoftSuite",
+  atlassian: "catalog.categoryAtlassianSuite",
   communication: "catalog.categoryCommunication",
   productivity: "catalog.categoryProductivity",
   development: "catalog.categoryDevelopment",
@@ -59,6 +62,7 @@ export const CAT_I18N: Record<string, string> = {
 export const CAT_ICONS: Record<string, string> = {
   google: "google-logo",
   microsoft: "microsoft-outlook-logo",
+  atlassian: "kanban",
   communication: "chat-circle",
   productivity: "check-square",
   development: "code",

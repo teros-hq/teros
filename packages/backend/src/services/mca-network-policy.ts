@@ -24,6 +24,8 @@
  * INTERNAL/EGRESS layers are additive on top, and remain disjoint from each other.
  */
 
+import { networkNamespace } from './install-scope';
+
 /** Platform MCAs that legitimately reach internal services (Mongo/Qdrant). */
 export const MCAS_WITH_INTERNAL_ACCESS: readonly string[] = [
   'mca.teros.feedback',
@@ -42,11 +44,11 @@ export const MCAS_WITH_EGRESS: readonly string[] = [
   'mca.teros.bash',
 ];
 
-export const TEROS_INTERNAL_NETWORK = 'teros_teros-network';
-export const TEROS_EGRESS_NETWORK = 'teros_egress';
+export const TEROS_INTERNAL_NETWORK = `${networkNamespace()}_teros-network`;
+export const TEROS_EGRESS_NETWORK = `${networkNamespace()}_egress`;
 
 /** Prefix for per-workspace networks: `teros_ws_<sanitized-workspaceId>`. */
-export const TEROS_WORKSPACE_NETWORK_PREFIX = 'teros_ws_';
+export const TEROS_WORKSPACE_NETWORK_PREFIX = `${networkNamespace()}_ws_`;
 
 /** Preferred subnet for `teros_egress` so the host firewall (iptables) can target it.
  *  172.19.0.0/16 matches the subnet Docker actually assigned to `teros_egress` in

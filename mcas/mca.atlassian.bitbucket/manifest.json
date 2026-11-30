@@ -1,0 +1,82 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.atlassian.bitbucket",
+  "name": "Bitbucket",
+  "version": "1.0.0",
+  "description": "Bitbucket Cloud repositories, pull requests (review, approve, request changes, merge), branches, commits and diffs, Pipelines (list, inspect, trigger, stop, step logs), file read/commit and workspace code search through the Bitbucket Cloud REST API 2.0. Mirrors the GitHub app's tool names where Bitbucket has an equivalent; no issue tracker, releases, rate-limit or local git tools (see README).",
+  "agentInstructions": "- Anything about a repository (files, pull requests, branches, commits, pipelines) comes from a Bitbucket tool result: call a Bitbucket tool first, and if it fails say so. Never reconstruct repository content from memory.\n- Bitbucket calls a GitHub \"owner\" a workspace: pass `workspace` (the slug in the URL, bitbucket.org/<workspace>/<repo>) and `repo` (the repository slug). If a workspace is pinned in the app settings it is the default.\n- There is NO issue tracker (Atlassian retired the API: HTTP 410), NO releases API, NO workflow-rerun and NO rate-limit endpoint. Do not look for those tools.\n- merge-pull and trigger-pipeline change real systems (the target branch / a CI run that can deploy). Only call them when the user asked for exactly that.\n- Users are identified by account UUID (`{...}`), not by username: get-user or the pull request author fields give it.\n- Connection problems are fixed by the user in Teros: Apps → Bitbucket → Connect (or Reconnect).",
+  "type": "integration",
+  "icon": "icon.png",
+  "category": "atlassian",
+  "entrypoint": "./src/index.ts",
+  "author": {
+    "name": "Teros Team",
+    "email": "team@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": true,
+    "system": false,
+    "hidden": false,
+    "role": "user"
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app",
+    "port": 3000,
+    "healthCheck": "/health"
+  },
+  "keywords": [
+    "bitbucket",
+    "atlassian",
+    "git",
+    "repositories",
+    "pull-requests",
+    "pipelines",
+    "ci-cd",
+    "code-review"
+  ],
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": false,
+    "permissions": false,
+    "auth": {
+      "type": "oauth2",
+      "provider": "bitbucket",
+      "systemSecrets": ["CLIENT_ID", "CLIENT_SECRET"],
+      "userSecrets": ["ACCESS_TOKEN", "REFRESH_TOKEN"],
+      "authorizeUrl": "https://bitbucket.org/site/oauth2/authorize",
+      "tokenUrl": "https://bitbucket.org/site/oauth2/access_token",
+      "scopes": [
+        "account",
+        "repository",
+        "repository:write",
+        "repository:admin",
+        "pullrequest",
+        "pullrequest:write",
+        "pipeline",
+        "pipeline:write"
+      ],
+      "pkce": false,
+      "extraFields": [
+        {
+          "name": "BITBUCKET_WORKSPACE",
+          "label": "Default workspace (optional)",
+          "type": "text",
+          "required": false,
+          "placeholder": "my-workspace",
+          "hint": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>) used when a tool call does not pass `workspace`. Leave empty to pass the workspace on every call."
+        }
+      ]
+    },
+    "agent": false
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-19",
+      "notes": "Initial release — Bitbucket Cloud REST 2.0 as a GitHub-shaped app: repositories, pull requests and reviews, branches, commits/diffstat, Pipelines, file read/commit, workspace code search. OAuth consumer flow (no Atlassian cloudId)."
+    }
+  ]
+}

@@ -11,6 +11,9 @@ Gmail email management - send, read, search, label, and filter emails via Google
 - Manage filters (create, delete)
 - Download attachments
 - Draft management (create, update, delete)
+- Signatures (get and set)
+- Mailbox statistics
+- Event subscriptions and an email watcher
 
 ## Configuration
 
@@ -68,3 +71,18 @@ This MCA uses `per-app` deployment, meaning each installed app gets its own proc
 
 ### Health
 - `-health-check` - Verify OAuth credentials and connectivity
+
+### Signature
+- `get-signature` - Get the current signature
+- `set-signature` - Set the signature
+
+### Stats
+- `get-stats` - Mailbox statistics
+
+### Events and watcher
+- `-subscribe` - Subscribe to `email.received` events
+- `-unsubscribe` - Remove an event subscription
+- `-list-subscriptions` - List event subscriptions
+- `start-email-watcher` - Start watching the mailbox
+- `stop-email-watcher` - Stop watching the mailbox
+- `get-watcher-status` - Watcher status (deprecated)

@@ -34,6 +34,7 @@ import { getResolvedFlag, useFeatureFlagsStore } from "./featureFlagsStore"
 import { preloadWindowChunks } from "../lib/preloadWindowChunks"
 import { getTerosClient } from "../services/terosClientSingleton"
 import { getActiveWorkspaceId } from "./workspaceStoreRef"
+import { migrateLegacyWindow } from "../windows/TodoWindow/scope/legacyWindows"
 
 // ============================================
 // TYPES
@@ -583,6 +584,22 @@ function computeDerivedState(desktops: Desktop[], activeDesktopIndex: number): T
 const _channelWorkspaceCache = new Map<string, string | null>()
 
 /**
+ * Channels whose workspace could NOT be verified (access denied, not found,
+ * network error). They must never be re-verified automatically: re-entering
+ * the guard on failure is what produced an unbounded `channel.get` retry loop
+ * (one client sustained ~80 req/s for days). A failed channel is opened once
+ * WITHOUT the guard so ChatView can render its own error state, and any later
+ * attempt short-circuits here until the app reloads.
+ */
+const _channelVerifyFailed = new Set<string>()
+
+/**
+ * Channels with an in-flight verification. Dedupes concurrent opens of the
+ * same channel so N windows do not each fire their own `channel.get`.
+ */
+const _channelVerifying = new Set<string>()
+
+/**
  * Check if a channel belongs to the currently active workspace.
  * Channels with no workspaceId (superagent channels) are always allowed.
  * Returns true if the channel is in the active workspace or has no workspace.
@@ -622,6 +639,12 @@ async function _verifyAndOpenChatWindow(
   get: () => any,
   set: (partial: any) => void,
 ): Promise<void> {
+  // Re-entrancy guard. openWindow() calls this on a cache MISS and, on
+  // failure, this used to call openWindow() again — which was another cache
+  // MISS — forever. One client sustained ~80 channel.get/s for days this way.
+  if (_channelVerifying.has(channelId) || _channelVerifyFailed.has(channelId)) return
+  _channelVerifying.add(channelId)
+
   try {
     const client = getTerosClient()
     const ch = (await client.channel.get(channelId)) as any
@@ -637,11 +660,16 @@ async function _verifyAndOpenChatWindow(
     }
     // If mismatch, the warning was already logged by _isChannelInActiveWorkspace
   } catch (err) {
-    // On error (network, channel not found, etc.), allow opening — the ChatView
-    // will handle the error state (notFound, etc.)
+    // Verification failed (access denied, channel not found, network error).
+    // Record the failure FIRST so the re-entrant openWindow() below cannot
+    // loop, then open once WITHOUT the boundary guard — ChatView renders its
+    // own error state (notFound / access denied) from here.
+    _channelVerifyFailed.add(channelId)
     console.warn(`[TilingStore] Could not verify workspace for channel ${channelId}:`, err)
     const state = get()
     state.openWindow(type, props, options)
+  } finally {
+    _channelVerifying.delete(channelId)
   }
 }
 
@@ -653,6 +681,8 @@ export function _setChannelWorkspace(channelId: string, workspaceId: string | nu
 /** Export for testing — clear the cache between tests */
 export function _clearChannelWorkspaceCache(): void {
   _channelWorkspaceCache.clear()
+  _channelVerifyFailed.clear()
+  _channelVerifying.clear()
 }
 
 // ============================================
@@ -1252,8 +1282,9 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
     if (rawWindows && Object.keys(rawWindows).length > 0) {
       console.log('[DesktopStateSync] restoring windows:', Object.keys(rawWindows))
       for (const [id, raw] of Object.entries(rawWindows)) {
-        const w = raw as any
-        if (!w || !w.type) continue
+        // TASKW-REQ-12: a saved board / project / projects window opens as a Tasks window.
+        if (!raw || !(raw as any).type) continue
+        const w = migrateLegacyWindow(raw as any)
 
         // Warn on unknown types but still restore with raw props
         if (!windowRegistry.get(w.type)) {
@@ -1381,7 +1412,12 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
       const channelId = props.channelId as string
       const cachedWs = _channelWorkspaceCache.get(channelId)
 
-      if (cachedWs !== undefined) {
+      // A channel whose verification already failed is opened WITHOUT the
+      // guard. It must not re-enter the async path: that re-entry is the
+      // retry loop (see _verifyAndOpenChatWindow). ChatView owns the error UI.
+      if (_channelVerifyFailed.has(channelId)) {
+        // fall through — open the window normally
+      } else if (cachedWs !== undefined) {
         // Cache hit — synchronous check
         if (!_isChannelInActiveWorkspace(channelId, cachedWs)) {
           return null
@@ -1722,6 +1758,11 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
     const definition = windowRegistry.get(newType)
     if (!definition) {
       console.error(`[TilingStore] Unknown window type: ${newType}`)
+      return
+    }
+
+    if (!windowRegistry.isInEdition(definition)) {
+      console.warn(`[TilingStore] Window type "${newType}" is not available in this edition`)
       return
     }
 
@@ -2623,7 +2664,9 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
 
       // Validate that window types exist in the registry
       const validWindows: Record<string, TilingWindow> = {}
-      for (const [id, window] of Object.entries(saved.windows)) {
+      for (const [id, saved_] of Object.entries(saved.windows)) {
+        // TASKW-REQ-12: a saved board / project / projects window opens as a Tasks window.
+        const window = migrateLegacyWindow(saved_)
         if (windowRegistry.has(window.type)) {
           // Backwards-compat: add history if missing (pre-history saves)
           const withHistory: TilingWindow = {

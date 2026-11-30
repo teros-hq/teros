@@ -43,7 +43,7 @@ export const MCAAvailabilitySchema = z.object({
    * System-capability default (v1.4.4): for system MCAs, whether the
    * capability is ON for every agent unless the agent opts out
    * (agent.disabledSystemApps) — the default for ambient + toggleable
-   * capabilities (memory, tasks, boards, automate, workflows…).
+   * capabilities (memory, tasks, automate, workflows…).
    * When false, the capability is OFF unless the agent opts IN
    * (agent.enabledSystemApps) — used by the power capabilities
    * (terminal, filesystem, browser, ui). Absent = true (default ON),
@@ -213,7 +213,7 @@ const MCAAuthGitHubAppSchemaBase = MCAAuthBaseSchema.extend({
    * on github.com — the schema does not enforce that match, but mismatches
    * surface as 403 INSUFFICIENT_PERMISSIONS at runtime.
    */
-  permissions: z.record(z.enum(['read', 'write', 'admin'])),
+  permissions: z.record(z.string(), z.enum(['read', 'write', 'admin'])),
   /** Webhook events subscribed by the App. */
   events: z.array(z.string()).default([]),
   /**
@@ -428,7 +428,7 @@ export const MCARuntimeSchema = z.object({
    * Additional environment variables injected at container launch time.
    * Merged with the standard MCA environment variables.
    */
-  systemEnvironment: z.record(z.string()).optional(),
+  systemEnvironment: z.record(z.string(), z.string()).optional(),
   /**
    * If true, a persistent directory is mounted into the container at /app-data.
    * The host path is {workspaceHostPath}/.apps/{app.name}/ — scoped per app instance.
@@ -482,6 +482,7 @@ export const MCACategorySchema = z.enum([
   'other',
   'google',
   'microsoft',
+  'atlassian',
 ]);
 export type MCACategory = z.infer<typeof MCACategorySchema>;
 
@@ -512,7 +513,7 @@ export const MCAEventDeclarationSchema = z.object({
   /** What it means, for the UI and the agents. */
   description: z.string().max(300).optional(),
   /** Payload fields (name → JSON type or short description) usable in filters. */
-  payload: z.record(z.string()).optional(),
+  payload: z.record(z.string(), z.string()).optional(),
 })
 export type MCAEventDeclaration = z.infer<typeof MCAEventDeclarationSchema>
 
@@ -537,7 +538,7 @@ export const MCAContextPrehookSchema = z.object({
   /** Static text to inject (required for kind 'static'). */
   text: z.string().max(4000).optional(),
   /** Arguments for the prehook tool call. */
-  args: z.record(z.unknown()).optional(),
+  args: z.record(z.string(), z.unknown()).optional(),
   /** Token budget for the tool output (default 1500). */
   maxTokens: z.number().int().min(50).max(8000).optional(),
 })
@@ -771,7 +772,7 @@ export function parseMCAManifest(data: unknown): MCAManifest {
 /**
  * Safely parse an MCA manifest, returning result object
  */
-export function safeParseMCAManifest(data: unknown): z.SafeParseReturnType<unknown, MCAManifest> {
+export function safeParseMCAManifest(data: unknown): z.ZodSafeParseResult<MCAManifest> {
   return MCAManifestRefinedSchema.safeParse(data);
 }
 

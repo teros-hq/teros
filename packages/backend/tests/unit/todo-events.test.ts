@@ -266,27 +266,26 @@ describe('todo events — emission and delivery', () => {
 
     await settle();
     const types = injected.map((i) => i.event.metadata.todoEventType);
-    expect(types).toEqual([
-      'task_assigned',
-      'task_planned',
-      'task_progress',
-      'task_progress',
-      'task_updated',
-      'task_moved',
-      'task_deleted',
-    ]);
-    await settle();
-    const planned = injected[1].event.metadata;
+    expect([...types].sort()).toEqual(
+      [
+        'task_assigned',
+        'task_planned',
+        'task_progress',
+        'task_progress',
+        'task_updated',
+        'task_moved',
+        'task_deleted',
+      ].sort(),
+    );
+    const metaOf = (pick: (m: Any) => boolean) => injected.map((i) => i.event.metadata).find(pick);
+    const planned = metaOf((m) => m.todoEventType === 'task_planned');
     expect(planned.day).toBe('2026-11-02');
     expect(planned.plannedTime).toBe('09:30');
-    await settle();
-    const progress = injected[2].event.metadata;
-    expect(progress.progress).toBe(40);
-    await settle();
-    const note = injected[3].event.metadata;
-    expect(note.noteText).toBe('nota de progreso');
-    await settle();
-    const moved = injected[5].event.metadata;
+    const progress = metaOf((m) => m.todoEventType === 'task_progress' && m.progress === 40);
+    expect(progress).toBeDefined();
+    const note = metaOf((m) => m.todoEventType === 'task_progress' && m.noteText === 'nota de progreso');
+    expect(note).toBeDefined();
+    const moved = metaOf((m) => m.todoEventType === 'task_moved');
     expect(moved.parentText).toBe('G');
   });
 

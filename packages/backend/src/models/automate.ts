@@ -14,6 +14,7 @@
 import type { Collection, Db, ObjectId } from 'mongodb'
 import { COLLECTIONS, ensureCollectionIndexes } from '../db'
 import { generateId } from '@teros/core'
+import { projectNamesOf } from '../services/tree-task-port'
 import type {
   AutomateAction,
   AutomateExecution,
@@ -134,13 +135,14 @@ export class AutomateModel {
       }
     }
 
+    // A project is a project node of the starter's workspace (UTTX-REQ-2).
     const projectById = new Map<string, string>()
     if (projectIds.size > 0) {
-      const projects = await this.db
-        .collection<{ projectId: string; name: string }>('projects')
-        .find({ projectId: { $in: [...projectIds] } })
-        .toArray()
-      for (const p of projects) projectById.set(p.projectId, p.name)
+      for (const workspaceId of new Set(starters.map((s) => s.workspaceId))) {
+        for (const [projectId, name] of await projectNamesOf(this.db, workspaceId, [...projectIds])) {
+          projectById.set(`${workspaceId}:${projectId}`, name)
+        }
+      }
     }
 
     const agentById = new Map<string, string>()
@@ -150,22 +152,6 @@ export class AutomateModel {
         .find({ agentId: { $in: [...agentIds] } })
         .toArray()
       for (const a of agents) agentById.set(a.agentId, a.name)
-    }
-
-    const columnById = new Map<string, string>()
-    const createTaskProjectIds = starters
-      .filter((s) => (s.action as AutomateAction).type === 'create-task')
-      .map((s) => (s.action as AutomateAction & { type: 'create-task' }).projectId)
-    if (createTaskProjectIds.length > 0) {
-      const boards = await this.db
-        .collection<{ projectId: string; columns: Array<{ columnId: string; name: string }> }>('boards')
-        .find({ projectId: { $in: [...new Set(createTaskProjectIds)] } })
-        .toArray()
-      for (const board of boards) {
-        for (const col of board.columns ?? []) {
-          columnById.set(col.columnId, col.name)
-        }
-      }
     }
 
     const channelById = new Map<string, string>()
@@ -199,15 +185,16 @@ export class AutomateModel {
         flowName: undefined as string | undefined,
       }
       if (action.type === 'create-task') {
-        base.projectName = projectById.get(action.projectId)
+        base.projectName = projectById.get(`${starter.workspaceId}:${action.projectId}`)
         base.agentName = agentById.get(action.agentId)
-        base.columnName = action.targetColumnId ? columnById.get(action.targetColumnId) : undefined
+        // The column of a create-task action is a task state: its name is the state.
+        base.columnName = action.targetColumnId
       } else if (action.type === 'channel-event') {
         base.channelName = channelById.get(action.channelId)
         base.agentName = agentById.get(action.agentId)
       } else if (action.type === 'start-flow') {
         base.flowName = flowById.get(action.flowId)
-        base.projectName = projectById.get(action.projectId)
+        base.projectName = projectById.get(`${starter.workspaceId}:${action.projectId}`)
       }
       return base
     })

@@ -15,7 +15,7 @@
  */
 import { render } from "@testing-library/react"
 import { TamaguiProvider } from "tamagui"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import config from "../../tamagui.config"
 
 // Partial mock: keep initReactI18next (the app's ../i18n init needs it) but force
@@ -35,6 +35,7 @@ vi.mock("@tamagui/lucide-icons", async (importOriginal) => {
 })
 
 import { isProviderErrorClass, ProviderErrorWidget } from "./ProviderErrorWidget"
+import { useAuthStore } from "../store/authStore"
 
 function renderWidget(
   props: Partial<Parameters<typeof ProviderErrorWidget>[0]> & { errorClass: string },
@@ -72,7 +73,10 @@ describe("ProviderErrorWidget — transient (recovers on its own)", () => {
 })
 
 describe("ProviderErrorWidget — persistent (needs a decision)", () => {
-  it("spend_gate → billing copy, NO Retry, Change model primary", () => {
+  afterEach(() => useAuthStore.setState({ user: null as any }))
+
+  it("spend_gate on the cloud → billing copy, NO Retry, Change model primary", () => {
+    useAuthStore.setState({ user: { edition: "cloud" } as any })
     const { getByText, queryByText } = renderWidget({ errorClass: "spend_gate" })
     expect(getByText("errors.provider.billing.title")).toBeTruthy()
     // Persistent never offers Retry — a retry would not help.
@@ -80,6 +84,15 @@ describe("ProviderErrorWidget — persistent (needs a decision)", () => {
     expect(getByText("errors.changeModel")).toBeTruthy()
     // And no countdown.
     expect(queryByText(/errors\.remaining/)).toBeNull()
+  })
+
+  it("spend_gate on self-hosted → the person's own provider is out of credit, NO Retry", () => {
+    useAuthStore.setState({ user: { edition: "self-hosted" } as any })
+    const { getByText, queryByText } = renderWidget({ errorClass: "spend_gate" })
+    expect(getByText("errors.provider.ownBilling.title")).toBeTruthy()
+    expect(getByText("errors.provider.ownBilling.hint")).toBeTruthy()
+    expect(queryByText("errors.provider.billing.title")).toBeNull()
+    expect(queryByText("common.retry")).toBeNull()
   })
 
   it("not_found → model-unavailable copy, no Retry", () => {

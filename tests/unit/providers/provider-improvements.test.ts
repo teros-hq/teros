@@ -17,6 +17,7 @@ import { AnthropicLLMAdapter } from '../../../packages/core/src/llm/AnthropicLLM
 import { createLLMClientManager } from '../../../packages/backend/src/handlers/message/llm-client-manager';
 import { ProviderService } from '../../../packages/backend/src/services/provider-service';
 import type { ILLMClient } from '@teros/core';
+import { isCloudEdition } from '@teros/shared';
 
 // ===========================================================================
 // 1. Zhipu new models
@@ -204,7 +205,7 @@ describe('OpenAICompatibleLLMAdapter', () => {
 
   it('should construct without apiKey', () => {
     expect(() =>
-      new OpenAICompatibleLLMAdapter({ baseUrl: 'https://tower.romerolabs.dev', model: 'qwen3.5' }),
+      new OpenAICompatibleLLMAdapter({ baseUrl: 'https://llm.example.com', model: 'qwen3.5' }),
     ).not.toThrow();
   });
 
@@ -250,7 +251,7 @@ describe('LLMClientManager — openai-compatible provider', () => {
       provider: 'openai-compatible' as const,
       modelString: 'qwen3.5',
       maxTokens: 4096,
-      providerConfig: { baseUrl: 'https://tower.romerolabs.dev' },
+      providerConfig: { baseUrl: 'https://llm.example.com' },
       context: { maxTokens: 128000 },
     };
 
@@ -414,7 +415,7 @@ describe('ProviderService.discoverOpenAICompatibleModels', () => {
 
     const service = makeService();
     const models = await (service as any).discoverOpenAICompatibleModels(
-      'https://tower.romerolabs.dev/',
+      'https://llm.example.com/',
       'sk-test',
       { 'CF-Access-Client-Id': 'abc.access' },
     );
@@ -428,7 +429,7 @@ describe('ProviderService.discoverOpenAICompatibleModels', () => {
     expect(models[0].capabilities.tools).toBe(true);
 
     // URL: trailing slash trimmed + /v1/models appended
-    expect(calls[0].url).toBe('https://tower.romerolabs.dev/v1/models');
+    expect(calls[0].url).toBe('https://llm.example.com/v1/models');
     const headers = calls[0].init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer sk-test');
     expect(headers['CF-Access-Client-Id']).toBe('abc.access');
@@ -446,14 +447,14 @@ describe('ProviderService.discoverOpenAICompatibleModels', () => {
     expect(calls[0]).toBe('https://api.example.com/v1/models');
   });
 
-  it('falls back to pinned config.model when fetch returns non-ok', async () => {
+  it.if(isCloudEdition())('cloud: falls back to pinned config.model when fetch returns non-ok', async () => {
     global.fetch = mock(
       async () =>
         new Response('forbidden', { status: 403, statusText: 'Forbidden' }),
     ) as any;
 
     const service = makeService();
-    const models = await (service as any).discoverOpenAICompatibleModels(
+    const models = await (service as any).listOpenAICompatibleModelIds(
       'https://private.example.com',
       undefined,
       undefined,
@@ -465,7 +466,7 @@ describe('ProviderService.discoverOpenAICompatibleModels', () => {
     expect(models[0].modelId).toBe('openai-compatible-qwen3-5');
   });
 
-  it('falls back to pinned config.model when /v1/models returns empty data', async () => {
+  it.if(isCloudEdition())('cloud: falls back to pinned config.model when /v1/models returns empty data', async () => {
     global.fetch = mock(
       async () =>
         new Response(JSON.stringify({ data: [] }), {
@@ -475,7 +476,7 @@ describe('ProviderService.discoverOpenAICompatibleModels', () => {
     ) as any;
 
     const service = makeService();
-    const models = await (service as any).discoverOpenAICompatibleModels(
+    const models = await (service as any).listOpenAICompatibleModelIds(
       'https://empty.example.com',
       undefined,
       undefined,

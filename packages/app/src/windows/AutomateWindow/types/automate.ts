@@ -178,27 +178,9 @@ export interface AutomateExecution {
   taskId?: string
   executionRefId?: string
   error?: string
-  /** True when a guard (billing / daily quota) refused the run — nothing executed. */
   refused?: boolean
   createdAt: string
 }
-
-/** automate.quota — the caller's daily execution budget. */
-export interface AutomateQuota {
-  /** Runs per UTC day the plan allows; 0 = unlimited. */
-  limit: number
-  used: number
-  remaining: number | null
-  exhausted: boolean
-  planId: string
-  planName: string
-  /** ISO — next 00:00 UTC. */
-  resetsAt: string
-  topStarters: Array<{ starterId: string; name: string; workspaceId: string; count: number }>
-}
-
-/** Error prefix of a run refused by the daily quota (automate_executions.error). */
-export const AUTOMATE_QUOTA_ERROR_PREFIX = 'quota-automate_daily_limit'
 
 export interface ListExecutionsResult {
   executions: AutomateExecution[]

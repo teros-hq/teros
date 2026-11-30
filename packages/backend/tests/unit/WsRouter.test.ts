@@ -1,5 +1,6 @@
 import { describe, it, expect, mock, beforeEach, spyOn } from 'bun:test';
 import { WsRouter, HandlerError } from '../../src/ws-framework/WsRouter';
+import { isCloudEdition } from '@teros/shared';
 
 // Minimal WebSocket mock
 function createMockWs() {
@@ -114,7 +115,9 @@ describe('WsRouter', () => {
       expect(msg.code).toBe('INTERNAL_ERROR');
       // TER-397: un Error crudo (sin userMessage) se normaliza a un mensaje
       // user-facing; el técnico ('Something went wrong') se oculta al cliente.
-      expect(msg.message).toBe('Ocurrió un error inesperado. Intenta de nuevo.');
+      expect(msg.message).toBe(
+        isCloudEdition() ? 'Ocurrió un error inesperado. Intenta de nuevo.' : "That didn't go through. Give it another go.",
+      );
     });
 
     it('should use HandlerError code when handler throws HandlerError', async () => {

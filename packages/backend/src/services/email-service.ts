@@ -13,7 +13,9 @@ import type { Collection, Db } from "mongodb"
 import { generateId } from "@teros/core"
 import { Resend } from "resend"
 import { fileURLToPath } from "url"
-import { secrets } from "../secrets/secrets-manager"
+import { TEROS_EDITION, type TerosEdition } from "@teros/shared"
+import { type SecretsManager, secrets } from "../secrets/secrets-manager"
+import { pointCloudLinksAtThisInstall } from "../lib/self-hosted-links"
 
 const require = createRequire(import.meta.url)
 
@@ -287,7 +289,7 @@ export class EmailService {
     }
 
     const allVariables = { ...baseVariables, ...options.variables }
-    html = this.replaceVariables(html, allVariables)
+    html = pointCloudLinksAtThisInstall(this.replaceVariables(html, allVariables))
 
     let delay = INITIAL_RETRY_DELAY_MS
     let result: SendEmailResult = { success: false, error: "No attempts made" }
@@ -462,38 +464,50 @@ export class EmailService {
     this.templateCache.clear()
   }
 }
-
-// Singleton instance (initialized when needed)
 let emailServiceInstance: EmailService | null = null
+let emailServiceKey = ""
+let emailServiceDb: Db | undefined
+
+export interface EmailSender {
+  fromEmail: string
+  fromName: string
+}
+
+export function emailSender(secretsManager?: SecretsManager, edition: TerosEdition = TEROS_EDITION): EmailSender | null {
+  const { config } = require("../config")
+  if (edition === "cloud") return { fromEmail: config.email.fromEmail, fromName: config.email.fromName }
+  const saved = (secretsManager ?? secrets).system("email")
+  const fromEmail = String(saved?.fromEmail || process.env.EMAIL_FROM || "").trim()
+  if (!fromEmail) return null
+  return { fromEmail, fromName: String(saved?.fromName || process.env.EMAIL_FROM_NAME || "Teros").trim() }
+}
+
+export function rememberEmailDb(db: Db): void {
+  emailServiceDb = db
+}
 
 export function getEmailService(db?: Db): EmailService {
-  if (!emailServiceInstance) {
-    const { config } = require("../config")
-    const emailSecret = secrets.system("email")
-    if (!emailSecret?.resendApiKey) {
-      throw new Error(
-        "Resend API key not configured.\n" +
-          "Add it to .secrets/system/email.json:\n" +
-          '  { "resendApiKey": "re_..." }',
-      )
-    }
-    emailServiceInstance = new EmailService(emailSecret.resendApiKey, {
-      fromEmail: config.email.fromEmail,
-      fromName: config.email.fromName,
-      db,
-    })
+  const emailSecret = secrets.system("email")
+  if (!emailSecret?.resendApiKey) {
+    throw new Error(
+      "Resend API key not configured.\n" +
+        "Add it in Setup > Email, or to .secrets/system/email.json:\n" +
+        '  { "resendApiKey": "re_...", "fromEmail": "teros@your-domain" }',
+    )
+  }
+  const sender = emailSender()
+  if (!sender) throw new Error("Email has no sender address. Set one in Setup > Email.")
+  if (db) emailServiceDb = db
+  const key = [emailSecret.resendApiKey, sender.fromEmail, sender.fromName].join("\n")
+  if (!emailServiceInstance || key !== emailServiceKey) {
+    emailServiceInstance = new EmailService(emailSecret.resendApiKey, { ...sender, db: emailServiceDb })
+    emailServiceKey = key
   }
   return emailServiceInstance
 }
 
-/**
- * Check if email service is configured. The optional `secretsManager`
- * argument exists because under tsx + ESM the module singleton can be
- * initialised twice (CJS interop) and the second instance throws on
- * `loaded=false`; callers that already `.load()`-ed an instance pass it in.
- */
-export function isEmailConfigured(secretsManager?: import("../secrets/secrets-manager").SecretsManager): boolean {
+export function isEmailConfigured(secretsManager?: SecretsManager, edition: TerosEdition = TEROS_EDITION): boolean {
   const sm = secretsManager ?? secrets
   const emailSecret = sm.system("email")
-  return !!emailSecret?.resendApiKey
+  return !!emailSecret?.resendApiKey && emailSender(sm, edition) !== null
 }

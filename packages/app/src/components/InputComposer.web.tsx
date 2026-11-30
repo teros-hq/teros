@@ -7,6 +7,8 @@ import { useColors } from "./mca/primitives/useColors"
 import { colors as semanticColors, surface } from "./mca/primitives/colors"
 import { FONT_SANS } from "./mca/primitives/fonts"
 import { type UploadedFile, useFileUpload } from "../hooks/useFileUpload"
+import { transcriptionFailureText } from "../hooks/voice/transcriptionFailure"
+import { useEdition } from "../config/edition"
 import { StopButton } from "./chat/StopButton"
 import { STORAGE_KEYS, storage } from "../services/storage"
 import { useAudioStore, getPendingAudio } from "../store/audioStore"
@@ -16,7 +18,7 @@ import { TerosLoading } from "./TerosLoading"
 import { useToast } from "./Toast"
 import { getTerosClient } from "../services/terosClientSingleton"
 import type { AgentAppData } from "../services/AgentApi"
-import { ChipBtn, IconBtn, Ph, T } from "./ui/ds"
+import { ChipBtn, DisabledReason, IconBtn, Ph, T } from "./ui/ds"
 import { Halo } from "./ui/ds/Halo"
 import { THREAD_MAX_WIDTH, useChatPane } from "./chat/bubbles"
 import {
@@ -35,6 +37,7 @@ import { MentionDropdown } from "./mention/MentionDropdown"
 import { MentionChip } from "./mention/MentionChip"
 import { fx } from "../styles/fx"
 import { backendUrl } from "../config/runtime"
+import { useSetupGuidance } from "../store/setupStore"
 
 type WebRecordingState = "idle" | "recording" | "paused"
 
@@ -338,6 +341,7 @@ export function InputComposer({
   bottomInset = 0,
 }: InputComposerProps) {
   const { t } = useTranslation()
+  const cloudEdition = useEdition() === "cloud"
   const c = useColors()
   const pane = useChatPane()
   const openWindow = useTilingStore((s) => s.openWindow)
@@ -1014,6 +1018,10 @@ export function InputComposer({
   }, [isPlaying])
 
   // Start audio recording with RecordRTC
+  const setupGuidance = useSetupGuidance()
+  const micUnavailable = setupGuidance.missing("voiceNotes")
+  const micUnavailableLine = t(setupGuidance.isAdmin ? "setup.gate.micAdmin" : "setup.gate.micOther")
+
   const startRecording = useCallback(async () => {
     setRecordingError(null)
 
@@ -1348,11 +1356,11 @@ export function InputComposer({
     } catch (error: any) {
       const message = error?.message || "Transcription failed. Please try again."
       setRecordingError({ type: "unknown", details: message })
-      toast.error(t("recording.transcribeFailed"))
+      toast.error(cloudEdition ? t("recording.transcribeFailed") : transcriptionFailureText(error, t))
     } finally {
       setIsTranscribing(false)
     }
-  }, [onTranscribe, isTranscribing, audioRecording, recordingState, stopTimer, toast, t])
+  }, [onTranscribe, isTranscribing, audioRecording, recordingState, stopTimer, toast, t, cloudEdition])
 
   // Play/pause audio preview
   const togglePlayback = useCallback(() => {
@@ -1554,6 +1562,7 @@ export function InputComposer({
         e.preventDefault()
         e.stopPropagation()
         if (!isActiveWindow) return
+        if (micUnavailable && recordingState === "idle") return
         if (recordingState === "idle") {
           startRecording()
         } else if (recordingState === "recording") {
@@ -1622,6 +1631,7 @@ export function InputComposer({
     getNativeInput,
     startRecording,
     stopRecording,
+    micUnavailable,
   ])
 
   // (Alt+X guard is now handled via isActiveWindow from useTilingStore — no pointerdown tracking needed)
@@ -1885,12 +1895,15 @@ export function InputComposer({
     <Pressable
       testID="composer-mic"
       accessibilityRole="button"
+      accessibilityState={{ disabled: micUnavailable || disabled }}
       onPress={startRecording}
-      disabled={disabled || isStartingRecording}
+      disabled={disabled || isStartingRecording || micUnavailable}
       onHoverIn={() => setIsMicHovered(true)}
       onHoverOut={() => setIsMicHovered(false)}
       {...({
-        title: t("conversation.recordVoice", { defaultValue: "Record a voice note (Alt+X)" }),
+        title: micUnavailable
+          ? micUnavailableLine
+          : t("conversation.recordVoice", { defaultValue: "Record a voice note (Alt+X)" }),
       } as object)}
       style={({ pressed }) => [
         {
@@ -1900,16 +1913,20 @@ export function InputComposer({
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
-          opacity: disabled ? 0.5 : 1,
-          transform: pressed ? [{ scale: 0.94 }] : undefined,
+          opacity: disabled || micUnavailable ? 0.5 : 1,
+          transform: pressed && !micUnavailable ? [{ scale: 0.94 }] : undefined,
         },
-        { cursor: disabled ? "default" : "pointer", transition: "color 0.2s" } as any,
+        { cursor: disabled || micUnavailable ? "default" : "pointer", transition: "color 0.2s" } as any,
       ]}
     >
       {isStartingRecording ? (
         <SpinningLoader size={18} color={semanticColors.red} />
       ) : (
-        <Ph name="microphone" size={18} color={isMicHovered ? c.text : c.text3} />
+        <Ph
+          name={micUnavailable ? "microphone-slash" : "microphone"}
+          size={18}
+          color={isMicHovered && !micUnavailable ? c.text : c.text3}
+        />
       )}
     </Pressable>
   )
@@ -2484,6 +2501,11 @@ export function InputComposer({
           {stopButton}
           {sendButton}
         </XStack>
+        {micUnavailable && !isRecordingOrPaused ? (
+          <DisabledReason testID="composer-mic-reason" style={{ marginTop: 6, paddingLeft: pane.compact ? 0 : 12 }}>
+            {micUnavailableLine}
+          </DisabledReason>
+        ) : null}
 
         {/* `.compose-meta` — "{agent} can use" + app chips (scroll) + Manage (pinned right).
             In conversations with ≥1 message the row is REPLACED by the

@@ -1,15 +1,15 @@
 # Demo Recordings
 
-Animated GIFs of the Teros landing page demo section (`DemoReplaySection`), used in the GitHub README and documentation.
+Animated GIFs of the Teros landing page demo section (`DemoReplaySection`), kept for the landing page and documentation. They show the landing-page mock, not the Teros app. The root README no longer uses them.
 
 ## Files
 
 | File | Demo case | Size |
 |------|-----------|------|
-| `demo-briefing.gif` | Daily Briefing — Iria checks emails, calendar & tasks | ~203 KB |
-| `demo-developer.gif` | Dev Workflow — Nua reads Sentry errors & creates Linear issues | ~205 KB |
-| `demo-research.gif` | Research — Vera searches with Perplexity & saves to Notion | ~197 KB |
-| `demo-creator.gif` | Content — Rai generates images with FLUX & uploads to Drive | ~207 KB |
+| `demo-briefing.gif` | Daily Briefing — Iria checks emails, calendar & tasks | ~0.9 MB |
+| `demo-developer.gif` | Dev Workflow — Nua reads Sentry errors & creates Linear issues | ~0.9 MB |
+| `demo-research.gif` | Research — Vera searches with Perplexity & saves to Notion | ~0.9 MB |
+| `demo-creator.gif` | Content — Rai generates images with FLUX & uploads to Drive | ~0.9 MB |
 
 ---
 
@@ -51,7 +51,7 @@ const fs = require('fs');
 
 (async () => {
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const page = await browser.newPage({ deviceScaleFactor: 2 });
 
   await page.setViewportSize({ width: 1280, height: 1200 });
   await page.goto('https://teros.ai');
@@ -105,7 +105,7 @@ const fs = require('fs');
 ```bash
 for tab in briefing developer research creator; do
   ffmpeg -y -framerate 6 -i frames/${tab}/frame_%04d.png \
-    -vf "fps=6,scale=798:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256[p];[s1][p]paletteuse=dither=bayer" \
+    -vf "fps=6,scale=1596:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256[p];[s1][p]paletteuse=dither=bayer" \
     docs/demo-recordings/demo-${tab}.gif
   echo "✓ demo-${tab}.gif"
 done

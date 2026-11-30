@@ -37,7 +37,7 @@ import { useTilingStore } from '../../store/tilingStore'
 import { useWorkspaceStore } from '../../store/workspaceStore'
 import { ConfirmDialog } from '../UsersWindow/detail/ConfirmDialog'
 import { AutomationDetailScreen } from './AutomationDetailScreen'
-import { QuotaStrip } from './QuotaStrip'
+import { useAutomateExtras } from '../../cloud/AutomateExtras'
 import { StarterCard, knownStarter } from './StarterCard'
 import { ACTION_ORDER, TRIGGER_ORDER, TRIGGER_SECTION, actionMeta, triggerMeta } from './starter-meta'
 import { WebhookUrlDialog } from './WebhookUrlDialog'
@@ -46,7 +46,6 @@ import {
   filterStarters,
   hasActiveFilters,
   type ActionType,
-  type AutomateQuota,
   type AutomateStarter,
   type StarterFiltersState,
   type StarterType,
@@ -72,7 +71,6 @@ export function AutomateWindowContent(props: AutomateWindowProps & { windowId: s
   const [pendingDelete, setPendingDelete] = useState<AutomateStarter | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [revealedUrl, setRevealedUrl] = useState<string | null>(null)
-  const [quota, setQuota] = useState<AutomateQuota | null>(null)
   // Bumped on every live run so an open detail screen reloads its history.
   const [executionsVersion, setExecutionsVersion] = useState(0)
 
@@ -103,51 +101,11 @@ export function AutomateWindowContent(props: AutomateWindowProps & { windowId: s
     void load()
   }, [load])
 
-  // Daily budget: loaded with the list and refreshed when the backend says
-  // today's runs are spent (automate.quota-exhausted, once a day).
-  const loadQuota = useCallback(async () => {
-    try {
-      setQuota(await client.automate.getQuota())
-    } catch (err) {
-      console.warn('[AutomateWindow] quota unavailable:', err instanceof Error ? err.message : err)
-    }
-  }, [client])
-
-  useEffect(() => {
-    void loadQuota()
-    const onExhausted = () => void loadQuota()
-    // Live feed: the backend sends the fresh budget with every run of one of
-    // the user's starters. The strip updates from the payload; the list is
-    // reloaded silently so lastExecutionAt / runs-per-day follow along.
-    const onUpdated = (data: unknown) => {
-      const d = data as Partial<AutomateQuota> | null
-      if (!d || typeof d.limit !== 'number' || typeof d.used !== 'number') return
-      setQuota({
-        limit: d.limit,
-        used: d.used,
-        remaining: typeof d.remaining === 'number' ? d.remaining : null,
-        exhausted: d.exhausted === true,
-        planId: typeof d.planId === 'string' ? d.planId : '',
-        planName: typeof d.planName === 'string' ? d.planName : '',
-        resetsAt: typeof d.resetsAt === 'string' ? d.resetsAt : '',
-        topStarters: Array.isArray(d.topStarters) ? d.topStarters : [],
-      })
-      setExecutionsVersion((v) => v + 1)
-      void load({ silent: true })
-    }
-    client.on('automate.quota-exhausted', onExhausted)
-    client.on('automate.quota-updated', onUpdated)
-    return () => {
-      client.off('automate.quota-exhausted', onExhausted)
-      client.off('automate.quota-updated', onUpdated)
-    }
-  }, [client, loadQuota, load])
-
-  const handleUpgrade = () => {
-    // Preview routing (preview-tabs.md): a plain click reuses the desktop's
-    // preview tab; only ctrl/cmd-click opens a separate tab.
-    openWindow('profile', { initialMode: 'plan' }, false, windowId)
-  }
+  const onRun = useCallback(() => {
+    setExecutionsVersion((v) => v + 1)
+    void load({ silent: true })
+  }, [load])
+  const automateExtras = useAutomateExtras({ windowId, onRun })
 
   // ── Mutations ─────────────────────────────────────────────────────────────
 
@@ -239,7 +197,8 @@ export function AutomateWindowContent(props: AutomateWindowProps & { windowId: s
         <AutomationDetailScreen
           starter={starter}
           workspaceId={activeWorkspaceId}
-          dailyLimit={quota?.limit ?? 0}
+          renderScheduleNotice={automateExtras.renderScheduleNotice}
+          skippedLabel={automateExtras.skippedLabel}
           executionsVersion={executionsVersion}
           onBack={() => setView({ kind: 'list' })}
           onSaved={async () => {
@@ -368,13 +327,9 @@ export function AutomateWindowContent(props: AutomateWindowProps & { windowId: s
           </View>
         ) : null}
 
-        <QuotaStrip
-          quota={quota}
-          onUpgrade={handleUpgrade}
-          onOpenStarter={(starterId) => {
-            if (starters.some((s) => s.starterId === starterId)) setView({ kind: 'edit', starterId })
-          }}
-        />
+        {automateExtras.renderStrip((starterId) => {
+          if (starters.some((s) => s.starterId === starterId)) setView({ kind: 'edit', starterId })
+        })}
 
         {/* Filter chips — only once there is something to filter */}
         {starters.length > 0 ? (

@@ -14,7 +14,6 @@ interface CreateChannelData {
   agentId: string
   metadata?: Record<string, any>
   workspaceId?: string
-  parentChannelId?: string
 }
 
 export function createCreateChannelHandler(
@@ -30,28 +29,10 @@ export function createCreateChannelHandler(
       throw new Error('[channel.create] agentId is required')
     }
 
-    // Resolve workspaceId: explicit > inherited from parent channel
-    let workspaceId = data.workspaceId
-
-    if (!workspaceId && data.parentChannelId) {
-      const parentChannel = await channelManager.getChannel(data.parentChannelId)
-      if (!parentChannel) {
-        throw new Error(
-          `[channel.create] parentChannelId "${data.parentChannelId}" not found. Cannot inherit workspaceId.`,
-        )
-      }
-      if (!parentChannel.workspaceId) {
-        throw new Error(
-          `[channel.create] parentChannel "${data.parentChannelId}" has no workspaceId. Cannot inherit workspaceId.`,
-        )
-      }
-      workspaceId = parentChannel.workspaceId
-    }
-
+    // No conversation is created as the child of another (APO-REQ-3).
+    const workspaceId = data.workspaceId
     if (!workspaceId) {
-      throw new Error(
-        `[channel.create] workspaceId is required. Provide it explicitly or via parentChannelId. agentId: ${data.agentId}`,
-      )
+      throw new Error(`[channel.create] workspaceId is required. agentId: ${data.agentId}`)
     }
 
     // SEC-2 (TER-721 / A2): the caller must be a member of the target workspace
@@ -63,10 +44,7 @@ export function createCreateChannelHandler(
       ctx.userId,
       data.agentId,
       data.metadata,
-      {
-        workspaceId,
-        ...(data.parentChannelId && { originChannelId: data.parentChannelId }),
-      },
+      { workspaceId },
     )
 
     const baseChannelData = {

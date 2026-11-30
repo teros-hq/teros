@@ -19,7 +19,6 @@
 import { describe, expect, it, mock } from 'bun:test'
 import type { WsHandlerContext } from '@teros/shared'
 import { resolveWithinDir } from '../../src/bootstrap/http-server'
-import { createGetTaskByChannelHandler } from '../../src/handlers/domains/board/get-task-by-channel'
 import { createCreateChannelHandler } from '../../src/handlers/domains/channel/create'
 import { createCreateWithMessageHandler } from '../../src/handlers/domains/channel/create-with-message'
 import { HttpFileHandler } from '../../src/handlers/http-file-handler'
@@ -219,34 +218,6 @@ describe('channel.create-with-message handler wires the A2 gate', () => {
 
     expect(createChannel).not.toHaveBeenCalled()
     expect(messageHandler.handleSendMessage).not.toHaveBeenCalled()
-  })
-})
-
-// ===========================================================================
-// M5 — board.get-task-by-channel enforces channel access
-// ===========================================================================
-
-describe('board.get-task-by-channel gate (M5)', () => {
-  it('rejects when the caller cannot access the channel and never reads the task', async () => {
-    const getTaskByChannel = mock(async () => ({ taskId: 't' }))
-    const boardService: any = { getTaskByChannel }
-    const channelManager: any = { canAccessChannel: mock(async () => false) }
-    const handler = createGetTaskByChannelHandler(boardService, channelManager)
-
-    await expect(handler(ctx(USER), { channelId: 'ch_victim' })).rejects.toMatchObject({
-      code: 'ACCESS_DENIED',
-      message: 'You do not have access to this channel',
-    })
-    expect(getTaskByChannel).not.toHaveBeenCalled()
-  })
-
-  it('returns the task when the caller can access the channel', async () => {
-    const task = { taskId: 't', title: 'x' }
-    const boardService: any = { getTaskByChannel: mock(async () => task) }
-    const channelManager: any = { canAccessChannel: mock(async () => true) }
-    const handler = createGetTaskByChannelHandler(boardService, channelManager)
-
-    expect(await handler(ctx(USER), { channelId: 'ch_mine' })).toEqual({ channelId: 'ch_mine', task })
   })
 })
 

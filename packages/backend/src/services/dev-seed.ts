@@ -4,8 +4,8 @@
  * `dev@teros.local` (super, password `devdev1234`) with real, usable state:
  * private + shared workspace, the general assistant (Iria) plus two workspace
  * agents, the system apps plus filesystem/bash, an LLM provider when
- * DEV_SEED_PROVIDER_KEY is set, a project board with tasks (in the private
- * workspace, where the app lands) and a few conversations. Everything goes
+ * DEV_SEED_PROVIDER_KEY is set, a project with tasks in the Tasks tree (in the
+ * private workspace, where the app lands) and a few conversations. Everything goes
  * through the same services signup and the app use, so the account looks like
  * a real one.
  *
@@ -35,13 +35,13 @@ import { UserService } from "../auth/user-service"
 import { config } from "../config"
 import { COLLECTIONS, collection } from "../db"
 import { createLogger } from "../lib/logger"
+import "../mca-actions"
+import { todoCapability } from "../mca-actions/todo"
 import { AgentProvisioningService } from "./agent-provisioning-service"
-import { BoardEventService } from "./board-event-service"
-import { BoardService } from "./board-service"
 import { ChannelManager } from "./channel-manager"
 import { DeletionService } from "./deletion-service"
 import { FeatureFlagService } from "./feature-flag-service"
-import { McaService } from "./mca-service"
+import { McaService, TASKS_MCA_ID } from "./mca-service"
 import { ProviderService, type UserProviderRecord } from "./provider-service"
 import { VolumeService } from "./volume-service"
 import { WorkspaceService } from "./workspace-service"
@@ -150,49 +150,46 @@ const CONVERSATIONS: Array<{
   },
 ]
 
+/** The tasks of the seeded project; `state` is a state of the Tasks tree (the UTT-REQ-18 mapping of the old columns). */
 const SEED_TASKS: Array<{
-  column: string
+  state: "planning" | "pending" | "working" | "review" | "done"
   title: string
   instructions: string
-  priority?: "low" | "high"
 }> = [
   {
-    column: "backlog",
+    state: "planning",
     title: "Write onboarding guide",
     instructions: "Draft a short guide for new teammates: setup, conventions, where things live.",
   },
   {
-    column: "backlog",
+    state: "planning",
     title: "Evaluate vector database options",
     instructions:
       "Compare pgvector, Qdrant and Weaviate for ~5M embeddings; summarise cost and latency.",
-    priority: "low",
   },
   {
-    column: "todo",
+    state: "pending",
     title: "Prepare Thursday demo",
     instructions: "Script the demo flow, seed demo data and do a dry run on Wednesday.",
-    priority: "high",
   },
   {
-    column: "todo",
+    state: "pending",
     title: "Add dark mode to settings",
     instructions: "Expose the theme toggle in Settings → Appearance and persist the choice.",
   },
   {
-    column: "in_progress",
+    state: "working",
     title: "Fix Safari logout on reload",
     instructions:
       "Session cookie is dropped in private windows; check SameSite/Secure and restore order.",
-    priority: "high",
   },
   {
-    column: "review",
+    state: "review",
     title: "Refactor billing webhook handler",
     instructions: "Split parsing from side effects and add idempotency on event id.",
   },
   {
-    column: "done",
+    state: "done",
     title: "Set up CI pipeline",
     instructions: "Lint, typecheck and unit tests on every PR.",
   },
@@ -226,7 +223,6 @@ interface Services {
   provisioning: AgentProvisioningService
   defaultAgent: DefaultAgentService
   providers: ProviderService
-  boards: BoardService
   channels: ChannelManager
 }
 
@@ -266,7 +262,6 @@ function createServices(db: Db, volumesBasePath: string): Services {
     provisioning,
     defaultAgent,
     providers,
-    boards: new BoardService(db, undefined, new BoardEventService(db)),
     channels: new ChannelManager(db, providers),
   }
 }
@@ -284,7 +279,7 @@ export async function seedDevUser(db: Db, options: DevSeedOptions = {}): Promise
   const agents = await ensureAgents(ctx)
   await ensureApps(ctx, agents)
   const provider = await ensureProvider(ctx, [...agents.values()], options.env ?? process.env)
-  const tasks = await ensureBoard(ctx)
+  const tasks = await ensureProject(ctx)
   const conversations = await ensureConversations(ctx, agents)
 
   const apps = await collection(db, COLLECTIONS.apps).countDocuments({
@@ -587,39 +582,32 @@ async function ensureProvider(
   return "configured"
 }
 
-async function ensureBoard({ db, s, userId, workspaceIds }: Ctx): Promise<number> {
+/**
+ * The Dev Sandbox project in the private workspace's Tasks tree, with its
+ * tasks, written through the Tasks app's own actions (UTT-REQ-1: the tree is
+ * the only store of tasks). Tasks are only added to a project that has none.
+ */
+async function ensureProject({ db, s, userId, workspaceIds }: Ctx): Promise<number> {
   // The private workspace is where the app lands after sign-in
   const workspaceId = workspaceIds.private
-  const existing = await collection(db, COLLECTIONS.projects).findOne({
-    workspaceId,
-    name: PROJECT_NAME,
-    status: "active",
-  })
-  const boardId = existing
-    ? (existing.boardId as string)
-    : (
-        await s.boards.createProject(workspaceId, userId, {
-          name: PROJECT_NAME,
-          description: "Seeded board for local development",
-        })
-      ).board.boardId
-  const count = await collection(db, COLLECTIONS.tasks).countDocuments({ boardId })
+  await s.mca.ensureTasksApp(workspaceId)
+  const app = await collection(db, COLLECTIONS.apps).findOne({ ownerId: workspaceId, mcaId: TASKS_MCA_ID, status: "active" })
+  const ctx = { mcaId: TASKS_MCA_ID, appId: app?.appId as string }
+  const call = (action: string, body: Record<string, unknown>) =>
+    todoCapability.actions[action](ctx, db, { ...body, callerUserId: userId }) as Promise<any>
+
+  const nodes = collection(db, COLLECTIONS.todoNodes)
+  const existing = await nodes.findOne({ workspaceId, kind: "project", text: PROJECT_NAME, archived: { $ne: true } })
+  const projectId = existing
+    ? (existing.nodeId as string)
+    : ((await call("add-node", { kind: "project", text: PROJECT_NAME, description: "Seeded project for local development" })).node.nodeId as string)
+  const count = await nodes.countDocuments({ workspaceId, parentId: projectId })
   if (count > 0) return count
 
-  const board = await collection(db, COLLECTIONS.boards).findOne({ boardId })
-  const columns = (board?.columns ?? []) as Array<{ slug: string; columnId: string }>
-  const columnBySlug = new Map(columns.map((c) => [c.slug, c.columnId]))
-  const created = await s.boards.batchCreateTasks(
-    boardId,
-    userId,
-    SEED_TASKS.map((t) => ({
-      title: t.title,
-      instructions: t.instructions,
-      priority: t.priority,
-      columnId: columnBySlug.get(t.column),
-    })),
-  )
-  return created.length
+  for (const t of SEED_TASKS) {
+    await call("add-node", { parentId: projectId, text: t.title, instructions: t.instructions, state: t.state })
+  }
+  return SEED_TASKS.length
 }
 
 async function ensureConversations(

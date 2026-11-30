@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getTerosClient } from '../services/terosClientSingleton';
 import { useChatStore } from '../store/chatStore';
+import { displayChannelName } from '../lib/channelTitle';
 
 /** @spec PERMW-REQ-2 */
 export interface PendingPermission {
@@ -99,7 +100,7 @@ export function usePendingPermissions() {
           {
             requestId,
             channelId,
-            channelName: channel?.title || 'Chat',
+            channelName: displayChannelName(channel?.title) || 'Chat',
             agentId: channel?.agentId,
             agentName: channel?.agentName,
             agentAvatarUrl: channel?.agentAvatarUrl || undefined,

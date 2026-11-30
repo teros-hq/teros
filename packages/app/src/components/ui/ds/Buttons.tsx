@@ -20,6 +20,7 @@ import {
   type PressableProps,
   StyleSheet,
   View,
+  type TextStyle,
   type ViewStyle,
 } from "react-native"
 import { useColors } from "../../mca/primitives/useColors"
@@ -61,9 +62,36 @@ export interface BtnProps extends Omit<PressableProps, "style" | "children"> {
   style?: ViewStyle
   children?: React.ReactNode
   testID?: string
+  disabledReason?: string
 }
 
-export function Btn({
+export function DisabledReason({ children, testID, style }: { children: string; testID?: string; style?: TextStyle }) {
+  return (
+    <T step="12" tone="text3" testID={testID} style={[{ maxWidth: 320 }, style]}>
+      {children}
+    </T>
+  )
+}
+
+function Reasoned({ reason, testID, children }: { reason: string; testID?: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.reasoned}>
+      {children}
+      <DisabledReason testID={testID ? `${testID}-reason` : undefined}>{reason}</DisabledReason>
+    </View>
+  )
+}
+
+export function Btn({ disabledReason, ...props }: BtnProps) {
+  if (!disabledReason) return <BtnBody {...props} />
+  return (
+    <Reasoned reason={disabledReason} testID={props.testID}>
+      <BtnBody {...props} disabled />
+    </Reasoned>
+  )
+}
+
+function BtnBody({
   variant = "sec",
   size = "md",
   icon,
@@ -75,7 +103,7 @@ export function Btn({
   style,
   children,
   ...rest
-}: BtnProps) {
+}: Omit<BtnProps, "disabledReason">) {
   const c = useColors()
   const [hover, setHover] = React.useState(false)
 
@@ -198,9 +226,19 @@ export interface IconBtnProps extends Omit<PressableProps, "style"> {
   style?: ViewStyle
   /** Tooltip (web `title`). */
   title?: string
+  disabledReason?: string
 }
 
-export function IconBtn({
+export function IconBtn({ disabledReason, ...props }: IconBtnProps) {
+  if (!disabledReason) return <IconBtnBody {...props} />
+  return (
+    <Reasoned reason={disabledReason} testID={props.testID ?? undefined}>
+      <IconBtnBody {...props} disabled />
+    </Reasoned>
+  )
+}
+
+function IconBtnBody({
   icon,
   plain,
   sm,
@@ -212,7 +250,7 @@ export function IconBtn({
   style,
   title,
   ...rest
-}: IconBtnProps) {
+}: Omit<IconBtnProps, "disabledReason">) {
   const c = useColors()
   const [hover, setHover] = React.useState(false)
   const size = sm ? 28 : 36
@@ -370,6 +408,10 @@ export function InkToggle({
 }
 
 const styles = StyleSheet.create({
+  reasoned: {
+    alignItems: "flex-start",
+    gap: 6,
+  },
   base: {
     flexDirection: "row",
     alignItems: "center",

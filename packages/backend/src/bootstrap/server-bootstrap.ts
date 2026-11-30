@@ -24,10 +24,7 @@ import { getDevAutologin, initDevAutologin } from '../auth/dev-autologin'
 import { AgentProvisioningService } from '../services/agent-provisioning-service'
 import { maybeAutoSeedDevUser } from '../services/dev-seed'
 import { auditLogger } from '../lib/audit-logger'
-import { initGoogleAuth } from '../auth/google-auth'
-import { initGitHubAuth } from '../auth/github-auth'
-import { initMicrosoftAuth } from '../auth/microsoft-auth'
-import { enableSocialSignIn } from '../auth/sign-in-methods'
+import { applySocialSignIn } from '../auth/social-sign-in-config'
 import type { McaOAuth } from '../auth/mca-oauth'
 import type { AuthManager } from '../auth/auth-manager'
 import type { SecretsManager } from '../secrets/secrets-manager'
@@ -36,7 +33,6 @@ import { GitHubAppService } from '../auth/github-app'
 import { GitHubWebhookHandler } from '../handlers/github-webhook-handler'
 import { LatitudeWebhookHandler } from '../handlers/latitude-webhook-handler'
 import { AppWebhookHandler } from '../handlers/app-webhook-handler'
-import { StripeWebhookHandler } from '../handlers/stripe-webhook-handler'
 import { createLogger } from '../lib/logger'
 import { extractClientIp } from '../lib/http-security'
 import { RateLimiter } from '../services/rate-limiter'
@@ -63,8 +59,7 @@ import {
 import { createAutomateRoutes } from '../routes/automate-routes'
 import { AutomateModel } from '../models/automate'
 import { AutomateRunner } from '../services/automate-runner'
-import type { Message } from '@teros/shared'
-import { AUTOMATE_QUOTA_REASON, AutomateQuotaService } from '../services/automate-quota'
+import { wireAutomateQuota } from '../services/automate-quota'
 import { createMcaCallbackRoutes } from '../routes/mca-callback-routes'
 import { AwaitingAuthRegistry } from '../handlers/message/awaiting-auth-registry'
 import { setMcaActionDeps } from '../mca-actions'
@@ -92,9 +87,10 @@ import { InstanceRegistry } from '../services/instance-registry'
 import { FlowWebhookService } from '../services/flow-webhook-service'
 import { FlowEventService } from '../services/flow-event-service'
 import { FlowWebhookHandler } from '../handlers/flow-webhook-handler'
-import { UpgradeRequiredError, HoursExhaustedError, PaymentDueError } from '../services/billing-gate'
-import { getEmailService, isEmailConfigured } from '../services/email-service'
-import { setTodoBusDispatch } from '../services/todo-event-emitters'
+import { getEmailService, isEmailConfigured, rememberEmailDb } from '../services/email-service'
+import { setTodoBusDispatch, setTodoEventRecorder } from '../services/todo-event-emitters'
+import { TodoEventRecorder } from '../services/todo-event-recorder'
+import { TodoAutoArchiveService } from '../services/todo-auto-archive-service'
 import { runMcaBootSync } from '../services/mca-boot-sync'
 import { runMigrations } from '../migrations/runner'
 import { ensureAllIndexes } from '../db/indexes'
@@ -106,7 +102,14 @@ import { type BackfillMarker, runCoreAppsBackfillOnce } from './core-apps-backfi
 import { AgentUsageSentryAlerts } from '../services/agent-usage-sentry-alerts'
 import { createMetricsRoute } from '../routes/metrics-routes'
 import { createAgentAppsStorageRoutes } from '../routes/agent-apps-storage-routes'
-import { seedBillingPlans, seedDefaultTerosProviderConfig } from '../models/billing'
+import {
+  billingMetricsSources,
+  billingWsDeps,
+  createBillingWebhookRoute,
+  drainBillingJobs,
+  seedBillingAtBoot,
+  startBillingJobs,
+} from './billing-runtime'
 import { resolveApiToken } from '../auth/api-tokens'
 
 export interface BootstrapInput {
@@ -139,6 +142,7 @@ export async function bootstrapServer({
   // EMAIL SERVICE
   // -------------------------------------------------------------------------
 
+  rememberEmailDb(db)
   if (isEmailConfigured(secretsManager)) {
     getEmailService(db)
   }
@@ -157,52 +161,7 @@ export async function bootstrapServer({
   auditLogger.init(db)
   console.log('AuditLogger initialized')
 
-  // Google OAuth (optional)
-  const oauthSecrets = secretsManager.system('oauth')
-  if (oauthSecrets?.google?.clientId && oauthSecrets?.google?.clientSecret) {
-    initGoogleAuth(db, {
-      clientId: oauthSecrets.google.clientId,
-      clientSecret: oauthSecrets.google.clientSecret,
-      redirectUri:
-        oauthSecrets.google.redirectUri ||
-        `http://localhost:${config.server.port}/auth/google/callback`,
-    })
-    enableSocialSignIn('google')
-    console.log('Google OAuth initialized')
-  } else {
-    console.log('Google OAuth: not configured')
-  }
-
-  // Microsoft OAuth (optional)
-  if (oauthSecrets?.microsoft?.clientId && oauthSecrets?.microsoft?.clientSecret) {
-    initMicrosoftAuth(db, {
-      clientId: oauthSecrets.microsoft.clientId,
-      clientSecret: oauthSecrets.microsoft.clientSecret,
-      redirectUri:
-        oauthSecrets.microsoft.redirectUri ||
-        `http://localhost:${config.server.port}/auth/microsoft/callback`,
-      tenant: oauthSecrets.microsoft.tenantId || 'common',
-    })
-    enableSocialSignIn('microsoft')
-    console.log('Microsoft OAuth initialized')
-  } else {
-    console.log('Microsoft OAuth: not configured')
-  }
-
-  // GitHub OAuth (optional)
-  if (oauthSecrets?.github?.clientId && oauthSecrets?.github?.clientSecret) {
-    initGitHubAuth(db, {
-      clientId: oauthSecrets.github.clientId,
-      clientSecret: oauthSecrets.github.clientSecret,
-      redirectUri:
-        oauthSecrets.github.redirectUri ||
-        `http://localhost:${config.server.port}/auth/github/callback`,
-    })
-    enableSocialSignIn('github')
-    console.log('GitHub OAuth initialized')
-  } else {
-    console.log('GitHub OAuth: not configured')
-  }
+  applySocialSignIn(db, secretsManager, config.server.port)
 
   console.log('MCA OAuth initialized')
 
@@ -221,7 +180,6 @@ export async function bootstrapServer({
   const providerService = container.get(Tokens.ProviderService)
   const modelService = container.get(Tokens.ModelService)
   const skillService = container.get(Tokens.SkillService)
-  const projectService = container.get(Tokens.ProjectService)
   const shareService = container.get(Tokens.ShareService)
   const desktopStateService = container.get(Tokens.DesktopStateService)
   const userService = container.get(Tokens.UserService)
@@ -236,7 +194,7 @@ export async function bootstrapServer({
   // apps in the new workspace. Idempotent — safe on every creation.
   const navbarPinsService = new NavbarPinsService(container.get(Tokens.Db), workspaceService, container.get(Tokens.PubSubService))
   workspaceService.setOnWorkspaceCreated(async (workspace) => {
-    // NAV-REQ-7: a new workspace starts with its factory navbar pins.
+    // NAV-REQ-24: a new workspace starts with its factory navbar pins.
     await navbarPinsService.seedFactoryPins(workspace.workspaceId, workspace.ownerId)
     const agentsCollection = container.get(Tokens.Db).collection('agents')
     const superagents = await agentsCollection
@@ -319,13 +277,7 @@ export async function bootstrapServer({
   })
   // Note: setInjectTextAndWakeFn is wired after wsHandler is created
 
-  const boardSubscriptionService = container.get(Tokens.BoardSubscriptionService)
-  boardSubscriptionService.setEventInjector(
-    eventHandler.handleScheduledEvent.bind(eventHandler),
-  )
-
-  // To-do list events (todo/events spec — board parity): same two rails as
-  // the board. Conversation subscriptions wake through the same injector;
+  // To-do list events (todo/events spec): two rails. Conversation subscriptions wake through the same injector;
   // every todo.* event is also published on the MCA event bus (with its
   // workspace in the envelope) so Automate starters, flows and generic
   // channel subscriptions can react to it.
@@ -336,17 +288,9 @@ export async function bootstrapServer({
   setTodoBusDispatch(async (event) => {
     await mcaEventSubscriptionService.dispatch({ topic: event.topic, payload: event.payload })
   })
-
-  const boardService = container.get(Tokens.BoardService)
-  const reviewClaimService = container.get(Tokens.ReviewClaimService)
-
-  const boardEventService = container.get(Tokens.BoardEventService)
-  // Board is an event emitter like any app: every board.* activity event is
-  // published on the MCA event bus (with its workspace in the envelope) so
-  // subscriptions, flows and Automate starters can react to it.
-  boardEventService.setEventDispatcher(async (topic, payload) => {
-    await mcaEventSubscriptionService.dispatch({ topic, payload })
-  })
+  // Events and daily statistics of the tasks of the tree (UTT-REQ-14).
+  const todoEventRecorder = new TodoEventRecorder(db)
+  setTodoEventRecorder((workspaceId, eventType, payload) => todoEventRecorder.record(workspaceId, eventType, payload))
 
   const featureFlagService = container.get(Tokens.FeatureFlagService)
   await featureFlagService.syncRegistry()
@@ -360,21 +304,9 @@ export async function bootstrapServer({
   // can read the access.auto-grant flag (late binding to avoid circular deps).
   authService.setFeatureFlagService(featureFlagService)
 
-  const autoplayService = container.get(Tokens.AutoplayService)
   const todoAutoplayService = container.get(Tokens.TodoAutoplayService)
 
-  // -------------------------------------------------------------------------
-  // BILLING — seed (indexes: src/db/indexes.ts, applied after migrations)
-  // -------------------------------------------------------------------------
-  await seedBillingPlans(db)
-
-  // Seed default Teros provider config from existing Fireworks system secret
-  const fwSecrets = secretsManager.system<{ apiKey: string }>('fireworks')
-  if (fwSecrets?.apiKey) {
-    await seedDefaultTerosProviderConfig(db, fwSecrets.apiKey)
-  } else {
-    console.log('[Billing] No Fireworks system secret found — skipping default Teros provider config seed')
-  }
+  await seedBillingAtBoot(db, secretsManager.system<{ apiKey: string }>('fireworks')?.apiKey)
 
   const mcaManager = container.has(Tokens.McaManager) ? container.get(Tokens.McaManager) : null
   if (mcaManager) {
@@ -474,11 +406,7 @@ export async function bootstrapServer({
     secretsManager,
     mcaEventSubscriptionService,
   )
-  // Stripe webhook (FASE 4) — only wired when Stripe is configured.
-  const stripePaymentService = container.get(Tokens.StripePaymentService)
-  const stripeWebhookHandler = stripePaymentService.isEnabled()
-    ? new StripeWebhookHandler(db, stripePaymentService, createLogger('StripeWebhookHandler'))
-    : undefined
+  const billingWebhook = createBillingWebhookRoute(db, container)
   const httpMcaAuthHandler = new HttpMcaAuthHandler(
     mcaOAuth,
     mcaService,
@@ -498,15 +426,13 @@ export async function bootstrapServer({
   )
 
   const adminRoutes = createAdminRoutes({ db, secretsManager, pubSubService, sessionManager })
-  const boardRoutes = createBoardRoutes({ boardService, workspaceService, sessionManager })
+  const boardRoutes = createBoardRoutes({ db, workspaceService, sessionManager })
   const automateModel = new AutomateModel(db)
   const automateRunner = new AutomateRunner({
     db,
     model: automateModel,
-    boardService,
     handleScheduledEvent: eventHandler.handleScheduledEvent.bind(eventHandler),
     actionBridgeManager: null, // injected below once ActionBridgeManager exists
-    pubSubService,
   })
   const automateRoutes = createAutomateRoutes({ model: automateModel, runner: automateRunner, db })
   // v2 non-blocking interactions: awaiting-auth wake pointers, shared between
@@ -624,10 +550,7 @@ export async function bootstrapServer({
     buffer: container.get(Tokens.UsageEventBuffer),
     reconciler: container.get(Tokens.AgentUsageReconciler),
     rollup: container.get(Tokens.AgentUsageRollupJob),
-    tracker: container.get(Tokens.AgentHoursTracker),
-    resetCron: container.get(Tokens.BillingResetCron),
-    reconciliationCron: container.get(Tokens.BillingReconciliationCron),
-    chargeCron: container.get(Tokens.BillingChargeCron),
+    ...billingMetricsSources(container),
     db, // model-health series (TER-616/R5)
     latitudeExport: container.get(Tokens.LatitudeExportMetrics), // F3a export health
     latitudeScores: container.get(Tokens.LatitudeScoreMetrics), // F4·C0 score emitter health
@@ -736,7 +659,7 @@ export async function bootstrapServer({
     latitudeWebhookHandler,
     appWebhookHandler,
     flowWebhookHandler,
-    stripeWebhookHandler,
+    billingWebhook,
     uploadHandler: httpUploadHandler,
     mediaHandler: httpMediaHandler,
     fileHandler: httpFileHandler,
@@ -775,13 +698,10 @@ export async function bootstrapServer({
     workspaceService,
     navbarPinsService,
     volumeService,
-    boardService,
     automateRunner,
-    autoplayService,
     eventHandler,
     pubSubService,
     mcaEventSubscriptionService,
-    boardSubscriptionService,
     ptyManager,
     terminalStream,
     getStreamRelay: () => streamRelay,
@@ -793,12 +713,11 @@ export async function bootstrapServer({
     mcaService,
     shareService,
     skillService,
-    projectService,
     desktopStateService,
     featureFlagService,
     feedbackService,
     latitudeScoreEmitter: container.get(Tokens.LatitudeScoreEmitter),
-    stripePaymentService: container.get(Tokens.StripePaymentService),
+    ...billingWsDeps(container),
     agentUsageSessionService: container.get(Tokens.AgentUsageSessionService),
     toolExecutionService: container.get(Tokens.ToolExecutionService),
     agentUsageHealthDeps: {
@@ -823,12 +742,8 @@ export async function bootstrapServer({
   wsHandler.getMessageHandler().setAwaitingAuthRegistry(awaitingAuth)
 
   eventHandler.setAgentWakeUpCallback(wsHandler.getAgentWakeUpCallback())
-  autoplayService.setWakeUpCallback(wsHandler.getAgentWakeUpCallback())
-  // Notify the supervising channel when a stuck task is auto-blocked (TER-650/G2).
-  autoplayService.setEventHandler(eventHandler)
-  autoplayService.startPeriodicScheduler()
-  // To Do autoplay (TODOAP): same wake-up callback and 60 s scheduler as the
-  // board's; the message handler sets the running flag of linked To Do tasks
+  // To Do autoplay (TODOAP), the only autoplay (UTT-REQ-11): 60 s scheduler;
+  // the message handler sets the running flag of linked To Do tasks
   // and the todo actions reach the service through the MCA action deps.
   todoAutoplayService.setWakeUpCallback(wsHandler.getAgentWakeUpCallback())
   wsHandler.getMessageHandler().setTodoAutoplayService(todoAutoplayService)
@@ -956,7 +871,6 @@ export async function bootstrapServer({
     const wsTokenExpiryMs = process.env.CONTAINER_PROVIDER === 'kubernetes' ? 120000 : 30000
     const actionBridgeManager = new ActionBridgeManager(
       db,
-      boardService,
       pubSubService,
       mcaManager ? new WorkflowToolExecutor(mcaManager as any) : undefined,
     )
@@ -977,13 +891,10 @@ export async function bootstrapServer({
       secretsManager,
       authManager,
       channelManager,
-      boardService,
-      reviewClaimService,
       sessionManager,
       wsRouter: wsHandler.getWsRouter(),
       pubSubService,
       mcaEventSubscriptionService,
-      boardSubscriptionService,
       workspaceService,
       volumeService,
       actionBridgeManager,
@@ -1336,6 +1247,10 @@ export async function bootstrapServer({
   // The workflow engine's collections are owned by @teros/workflows.
   if (mcaManager) await ensureWorkflowIndexes(db)
 
+  // Auto-archive of finished tasks (UTT-REQ-23): once now — after the migrations,
+  // so tasks that came from a board are in the tree — and once a day.
+  new TodoAutoArchiveService(db).start()
+
   // Dev auto-login (local only, guards already passed): seed dev@teros.local
   // when missing so the auto-login lands in a usable account. Never blocks boot.
   try {
@@ -1346,92 +1261,8 @@ export async function bootstrapServer({
 
   // Automate runner (scheduler tick + event trigger execution) starts only
   // once migrations have run, so it never sees pre-v2 starter documents.
-  // Leader-gated in multi-instance; per execution, billing-gated on the
-  // starter's acting agent (TER-650/G6) and capped by the creator's daily
-  // Automate execution quota (plan.automateDailyExecutionLimit).
   automateRunner.setLeaderElection(container.get(Tokens.LeaderElectionService))
-  const automateQuota = new AutomateQuotaService(db, automateModel)
-  // First refusal of a user's day: one WS notice to their live sessions
-  // (toast + global banner + Automate window strip) and, when the refused
-  // action was a channel message, a chat block in that channel — the same
-  // 'upgrade_required' carrier HoursExhaustedWidget uses, disambiguated by
-  // context.reason === 'automate_quota'. Never wakes an agent.
-  automateQuota.setOnExhausted(async (starter, notice) => {
-    pubSubService.broadcastToUser(notice.userId, { type: 'automate.quota-exhausted', ...notice })
-
-    if (starter.action.type !== 'channel-event') return
-    const channelId = starter.action.channelId
-    const resetHuman = notice.resetsAt.slice(11, 16)
-    const message: Message = {
-      messageId: channelManager.createMessageId(),
-      channelId,
-      role: 'assistant',
-      agentId: starter.action.agentId,
-      content: {
-        type: 'error',
-        errorType: 'upgrade_required',
-        userMessage:
-          `"${notice.starterName}" was skipped: the ${notice.limit} Automate runs a day of the ` +
-          `${notice.planName} plan are used up. The budget resets at ${resetHuman} UTC.`,
-        technicalMessage: `${AUTOMATE_QUOTA_REASON}: ${notice.used}/${notice.limit} (starter ${notice.starterId})`,
-        context: {
-          reason: 'automate_quota',
-          used: notice.used,
-          limit: notice.limit,
-          planId: notice.planId,
-          planName: notice.planName,
-          resetsAt: notice.resetsAt,
-          starterId: notice.starterId,
-          starterName: notice.starterName,
-          topStarters: notice.topStarters,
-        },
-      },
-      timestamp: new Date().toISOString(),
-    }
-    await channelManager.saveMessage(message)
-    pubSubService.broadcastToTopic(`channel:${channelId}`, { type: 'message', channelId, message })
-  })
-  automateRunner.setCanExecute(async (starter) => {
-    const agentId = (starter.action as { agentId?: string }).agentId
-    if (agentId) {
-      try {
-        await providerService.resolveProviderForAgent(agentId, undefined, starter.createdBy)
-      } catch (gateErr) {
-        if (
-          gateErr instanceof UpgradeRequiredError ||
-          gateErr instanceof HoursExhaustedError ||
-          gateErr instanceof PaymentDueError
-        ) {
-          return { allowed: false, reason: `billing-${gateErr.code}` }
-        }
-        console.warn('[Automate] billing pre-check error (allowing):', gateErr instanceof Error ? gateErr.message : gateErr)
-      }
-    }
-    return automateQuota.check(starter)
-  })
-  // Live feed for the Automate window: after every run (or refusal) of a
-  // starter, its creator's sessions get the fresh daily budget plus a short
-  // description of the run, so the quota strip, the list stats and the open
-  // run history update without polling. One countDocuments per execution.
-  automateRunner.setOnExecutionRecorded(async (starter, result, ctx) => {
-    if (!starter.createdBy) return
-    const status = await automateQuota.getStatus(starter.createdBy)
-    const topStarters = status.exhausted ? await automateQuota.topStartersToday(starter.createdBy) : []
-    pubSubService.broadcastToUser(starter.createdBy, {
-      type: 'automate.quota-updated',
-      ...status,
-      topStarters,
-      execution: {
-        starterId: starter.starterId,
-        workspaceId: starter.workspaceId,
-        source: ctx.source,
-        ok: result.ok,
-        refused: result.refused === true,
-        error: result.error,
-        at: new Date().toISOString(),
-      },
-    })
-  })
+  wireAutomateQuota({ db, automateModel, automateRunner, pubSubService, channelManager, providerService })
   automateRunner.start()
 
   const listenCallback = () => {
@@ -1571,7 +1402,6 @@ export async function bootstrapServer({
     db,
     eventHandler,
     channelManager,
-    autoplayService,
     sessionStore,
     instanceRegistry,
   )
@@ -1597,22 +1427,14 @@ export async function bootstrapServer({
   const agentUsageReconciler = container.get(Tokens.AgentUsageReconciler)
   const agentUsageRollupJob = container.get(Tokens.AgentUsageRollupJob)
 
-  const agentHoursTracker = container.get(Tokens.AgentHoursTracker)
-  const billingResetCron = container.get(Tokens.BillingResetCron)
-  const billingReconciliationCron = container.get(Tokens.BillingReconciliationCron)
-  const billingChargeCron = container.get(Tokens.BillingChargeCron)
-
   const backgroundJobsEnabled =
     (process.env.AGENT_USAGE_BACKGROUND_JOBS_ENABLED ?? 'true') !== 'false'
   if (backgroundJobsEnabled) {
     agentUsageReconciler.start()
     agentUsageRollupJob.start()
-    agentHoursTracker.start()
-    billingResetCron.start()
-    billingReconciliationCron.start()
-    billingChargeCron.start() // no-op when Stripe is not configured
+    const accountJobs = startBillingJobs(container)
     console.log(
-      '📈 Agent usage background jobs started (reconciler + rollup + tracker + reset + reconciliation + charge)',
+      `📈 Agent usage background jobs started (${['reconciler', 'rollup', ...accountJobs].join(' + ')})`,
     )
   } else {
     console.log('📈 Agent usage background jobs DISABLED via env')
@@ -1669,19 +1491,8 @@ export async function bootstrapServer({
     agentUsageSentryAlerts.stop()
     agentUsageRollupJob.stop()
     agentUsageReconciler.stop()
-    // Billing crons: drain in parallel — stop scheduling, wait for any in-flight
-    // tick to finish (so we never tear down Mongo mid-write), and release the
-    // leader lock for fast failover. Bounded so we still fit PM2's kill_timeout.
     const DRAIN_TIMEOUT_MS = 8000
-    const drained = await Promise.all([
-      agentHoursTracker.drain(DRAIN_TIMEOUT_MS),
-      billingResetCron.drain(DRAIN_TIMEOUT_MS),
-      billingReconciliationCron.drain(DRAIN_TIMEOUT_MS),
-      billingChargeCron.drain(DRAIN_TIMEOUT_MS),
-    ])
-    if (drained.some((ok) => !ok)) {
-      console.warn('⏳ Some billing crons did not drain before timeout — forcing shutdown')
-    }
+    await drainBillingJobs(container, DRAIN_TIMEOUT_MS)
     try {
       // Bounded flush: within 10s the buffer either persists to Mongo or drains
       // the tail to the dead-letter — the "Mongo OR dead-letter" guarantee must

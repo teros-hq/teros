@@ -55,6 +55,7 @@ export {
 export {
   COLLECTION_TYPES,
   deleteAgentCollections,
+  EmbeddingsChangedError,
   ensureAgentCollections,
   getAgentCollection,
   getAgentMemoryStats,

@@ -163,8 +163,40 @@ export interface Model {
     protectRecent: number;
   };
 
-  /** Model status */
+  /**
+   * Model status
+   * - 'active': available for selection and resolution.
+   * - 'deprecated': still resolves (agents pinned to it keep working) but it is
+   *   flagged as legacy and should migrate — see `replacedBy`. New selections
+   *   should be discouraged in favour of the replacement.
+   * - 'disabled': hidden, not selectable. Kept in the collection only for
+   *   historical references; resolution should not pick it.
+   */
   status: 'active' | 'deprecated' | 'disabled';
+
+  /**
+   * The `modelId` to migrate to when this model is retired.
+   *
+   * Must point to a model of the **same provider** that exists in the catalog
+   * and is `status: 'active'` — the intent is a drop-in migration (same
+   * credentials, same billing path), so cross-provider targets are invalid.
+   *
+   * Typically set together with `status: 'deprecated'`. Consumers that resolve
+   * a pinned `modelId` may follow this hop to avoid failing on a retired model.
+   */
+  replacedBy?: string;
+
+  /**
+   * ISO 8601 date (e.g. '2026-09-25') when this model entered `deprecated`.
+   * Informational: useful to tell how long users have had to migrate.
+   */
+  deprecatedAt?: string;
+
+  /**
+   * ISO 8601 date (e.g. '2026-09-25') when the model stops existing upstream.
+   * After this date resolutions against it are expected to fail.
+   */
+  retiresAt?: string;
 
   /**
    * Provider-specific configuration
@@ -613,7 +645,8 @@ export interface McpCatalogEntry {
     | 'utility'
     | 'other'
     | 'google'
-    | 'microsoft';
+    | 'microsoft'
+    | 'atlassian';
 
   /** Icon identifier (lucide icon name) or URL */
   icon?: string;
@@ -915,6 +948,12 @@ export interface NavbarPinWindow {
   props: Record<string, unknown>;
 }
 /**
+ * How a pin is drawn: a row, a widget in a card, or a widget integrated in the
+ * rail without a card (navbar v1 section header).
+ * @spec NAV-REQ-20, NAV-REQ-25
+ */
+export type NavbarPinDisplay = 'row' | 'widget' | 'integrated';
+/**
  * One anchored window of the navbar (NAV spec v2.0.0). Workspace-scope pins are
  * shared by every member; personal pins belong to `userId` and are local to
  * `workspaceId` unless `global` (then `workspaceId` is the user's private workspace).
@@ -934,7 +973,8 @@ export interface NavbarPin {
   labelKey?: string;
   /** Phosphor icon name; the window definition's `phIcon` when absent. */
   icon?: string;
-  display: 'row' | 'widget';
+  /** @spec NAV-REQ-20, NAV-REQ-25 */
+  display: NavbarPinDisplay;
   enabled: boolean;
   order: number;
   factory: boolean;

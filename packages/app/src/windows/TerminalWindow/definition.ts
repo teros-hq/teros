@@ -1,5 +1,4 @@
 import { Terminal } from "@tamagui/lucide-icons"
-import type { Space } from "@teros/shared"
 import i18n from "../../i18n"
 import { lazyWithRetry } from "../../lib/lazyWithRetry"
 import type { WindowTypeDefinition } from "../../services/windowRegistry"
@@ -14,9 +13,7 @@ export interface TerminalWindowProps {
   title?: string
   initialCwd?: string
   appId?: string
-  preset?: "shell" | "claude"
   pendingCreate?: boolean
-  space?: Space
 }
 
 export const terminalWindowDefinition: WindowTypeDefinition<TerminalWindowProps> = {

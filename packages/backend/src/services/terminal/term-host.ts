@@ -27,15 +27,10 @@
  * unpauses first: nothing ever waits on a frozen host.
  */
 
-import {
-  isSpace,
-  type Space,
-  terminalSessionPerson,
-  terminalSessionSpace,
-} from "@teros/shared"
 import { spawn } from "child_process"
 import { createHash } from "crypto"
 import { StringDecoder } from "string_decoder"
+import { installLabels } from "../install-scope"
 import { dockerCliEnv, type ExecStream, spawnDockerExec } from "./exec-stream"
 import {
   buildSnapshot,
@@ -46,35 +41,13 @@ import {
   renderedScreen,
   replaceControls,
 } from "./snapshot"
+import type { Relaunch } from "./resume"
 import { TmuxControlClient, tmuxQuote } from "./tmux-control"
 
 export const TERM_LABEL_STACK = "teros.term.stack"
 export const TERM_LABEL_APP = "teros.term.app"
 export const TERM_LABEL_WORKSPACE = "teros.term.workspace"
 export const TERM_LABEL_PERSON = "teros.term.person"
-export const HOME_LABEL_STACK = "teros.home.stack"
-export const HOME_LABEL_WORKSPACE = "teros.home.workspace"
-export const HOME_LABEL_PERSON = "teros.home.person"
-
-export function termHostKey(appId: string, person: string | null | undefined): string {
-  return person ? `${appId}~${person}` : appId
-}
-
-export const personOfCreator = terminalSessionPerson
-
-export const spaceOfSession = terminalSessionSpace
-
-export function hostPersonOf(session: {
-  createdBy?: string | null
-  space?: Space | null
-}): string | null {
-  return spaceOfSession(session) === "personal" ? personOfCreator(session.createdBy) : null
-}
-
-export interface PersonalHost {
-  person: string
-  seedSharedHome?: boolean
-}
 
 /** tmux socket name and session inside every host. */
 const TMUX_SOCKET = "teros"
@@ -102,7 +75,7 @@ export interface TermWindowMeta {
   createdAt: number
   /** How a coding agent in it signs in (chip text, never a secret), "" for none. */
   auth?: string
-  space?: Space
+  relaunch?: Relaunch
 }
 
 export interface TermWindow extends TermWindowMeta {
@@ -140,9 +113,20 @@ const META_FIELDS = [
   "#{@teros_created}",
   "#{@teros_auth}",
   "#{@teros_driver}",
-  "#{@teros_space}",
+  "#{@teros_relaunch}",
   "#{@teros_title}",
 ].join("\u001f")
+
+
+function parseRelaunch(value: string | undefined): Relaunch | undefined {
+  if (!value) return undefined
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64").toString("utf8")) as Relaunch
+    return typeof parsed?.cwd === "string" ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
 
 function parseWindow(line: string): TermWindow | null {
   const f = line.split("\u001f")
@@ -167,8 +151,7 @@ function parseWindow(line: string): TermWindow | null {
     createdAt: Number(f[15]) || 0,
     auth: f[16] ?? "",
     lease: f[17] ?? "",
-    ...(isSpace(f[18]) ? { space: f[18] } : {}),
-    // Last: a title may hold the separator.
+    ...(parseRelaunch(f[18]) ? { relaunch: parseRelaunch(f[18]) } : {}),
     title: f.slice(19).join("\u001f"),
   }
 }
@@ -291,12 +274,8 @@ export class TermHost {
     ) => ExecStream,
     private readonly docker: DockerRunner,
     private readonly historyLimit: number,
-    readonly person: string | null = null,
+    readonly key: string = workspaceId,
   ) {}
-
-  get key(): string {
-    return termHostKey(this.appId, this.person)
-  }
 
   get connected(): boolean {
     return this.control?.alive === true
@@ -477,7 +456,13 @@ export class TermHost {
       control.command(`set -w ${target} @teros_created ${meta.createdAt}`),
       control.command(`set -w ${target} @teros_title ${tmuxQuote(clean(meta.title))}`),
       control.command(`set -w ${target} @teros_auth ${tmuxQuote(clean(meta.auth ?? ""))}`),
-      control.command(`set -w ${target} @teros_space ${tmuxQuote(spaceOfSession(meta))}`),
+      ...(meta.relaunch
+        ? [
+            control.command(
+              `set -w ${target} @teros_relaunch ${Buffer.from(JSON.stringify(meta.relaunch)).toString("base64")}`,
+            ),
+          ]
+        : []),
     ])
     return {
       ...meta,
@@ -695,7 +680,6 @@ export class TermHost {
     this.onUnpause?.(Date.now() - started)
   }
 
-  /** Run a bash script (stdin) in the host container, as root, outside any session. */
   async runScript(script: string, timeoutMs = 60_000): Promise<DockerResult> {
     if (this.paused) await this.unpause()
     return this.docker(["exec", "-i", this.container, "bash", "-s"], timeoutMs, script)
@@ -758,7 +742,11 @@ export class TermHostManager {
 
   constructor(options: TermHostManagerOptions = {}) {
     this.stackId = sanitize(
-      options.stackId ?? process.env.TERMINAL_STACK_ID ?? process.env.MONGODB_DATABASE ?? "teros",
+      options.stackId ??
+        process.env.TERMINAL_STACK_ID ??
+        process.env.TEROS_INSTALL ??
+        process.env.MONGODB_DATABASE ??
+        "teros",
     )
     this.docker = options.docker ?? runDocker
     this.execStream = options.execStream ?? ((c, argv, env) => spawnDockerExec(c, argv, { env }))
@@ -767,18 +755,13 @@ export class TermHostManager {
       options.historyLimit ?? (Number(process.env.TERMINAL_HISTORY_LIMIT) || 10_000)
   }
 
-  containerName(appId: string, person: string | null = null): string {
+  containerName(workspaceId: string): string {
     const stack = createHash("sha256").update(this.stackId).digest("hex").slice(0, 6)
-    const app = appId
-      .replace(/[^a-zA-Z0-9]/g, "")
-      .slice(-8)
-      .toLowerCase()
-    return person ? `teros-term-${stack}-${app}-u${shortHash(person)}` : `teros-term-${stack}-${app}`
+    return `teros-term-${stack}-w${shortHash(workspaceId)}`
   }
 
-  homeVolumeName(workspaceId: string, person: string): string {
-    const stack = createHash("sha256").update(this.stackId).digest("hex").slice(0, 6)
-    return `teros-home-${stack}-${shortHash(workspaceId)}-${shortHash(person)}`
+  isStarting(workspaceId: string): boolean {
+    return this.starting.has(workspaceId)
   }
 
   get(key: string): TermHost | undefined {
@@ -789,37 +772,33 @@ export class TermHostManager {
     return [...this.hosts.values()]
   }
 
-  async running(appId: string, person: string | null = null): Promise<TermHost | null> {
-    const known = this.hosts.get(termHostKey(appId, person))
+  async running(workspaceId: string): Promise<TermHost | null> {
+    const known = this.hosts.get(workspaceId)
     if (known && (await this.isRunning(known.container))) return known
     return null
   }
 
   ensure(
-    appId: string,
     workspaceId: string,
+    appId: string,
     cloneFrom: () => Promise<string>,
-    personal?: PersonalHost,
   ): Promise<TermHost> {
-    const key = termHostKey(appId, personal?.person)
-    const pending = this.starting.get(key)
+    const pending = this.starting.get(workspaceId)
     if (pending) return pending
-    const p = this.ensureInner(appId, workspaceId, cloneFrom, personal).finally(() =>
-      this.starting.delete(key),
+    const p = this.ensureInner(workspaceId, appId, cloneFrom).finally(() =>
+      this.starting.delete(workspaceId),
     )
-    this.starting.set(key, p)
+    this.starting.set(workspaceId, p)
     return p
   }
 
   private async ensureInner(
-    appId: string,
     workspaceId: string,
+    appId: string,
     cloneFrom: () => Promise<string>,
-    personal?: PersonalHost,
   ): Promise<TermHost> {
-    const person = personal?.person ?? null
-    const name = this.containerName(appId, person)
-    const known = this.hosts.get(termHostKey(appId, person))
+    const known = this.hosts.get(workspaceId)
+    const name = known?.container ?? this.containerName(workspaceId)
     if (known && (await this.isRunning(name))) return known
     if (!(await this.isRunning(name))) {
       if (this.hosts.size >= this.maxHosts && !known) {
@@ -827,17 +806,16 @@ export class TermHostManager {
           `Terminal host limit reached (${this.maxHosts}). Close idle terminals and retry.`,
         )
       }
-      await this.create(name, appId, workspaceId, await cloneFrom(), personal)
+      await this.create(name, appId, workspaceId, await cloneFrom())
     }
     const host = this.track(
       new TermHost(
         name,
-        appId,
+        known?.appId ?? appId,
         workspaceId,
         this.execStream,
         this.docker,
         this.historyLimit,
-        person,
       ),
     )
     await host.ensureControl()
@@ -860,21 +838,18 @@ export class TermHostManager {
     appId: string,
     workspaceId: string,
     source: string,
-    personal?: PersonalHost,
   ): Promise<void> {
     const inspect = await this.docker(["inspect", source], 15_000)
     if (inspect.code !== 0) throw new Error(`cannot inspect ${source}: ${dockerFailure(inspect)}`)
     const [info] = JSON.parse(inspect.stdout) as InspectedContainer[]
-    const home = personal ? await this.privateHome(info, workspaceId, personal) : null
     const args = cloneRunArgs(info, {
       name,
       labels: {
+        ...installLabels(),
         [TERM_LABEL_STACK]: this.stackId,
         [TERM_LABEL_APP]: appId,
         [TERM_LABEL_WORKSPACE]: workspaceId,
-        ...(personal ? { [TERM_LABEL_PERSON]: personal.person } : {}),
       },
-      home,
     })
     await this.docker(["rm", "-f", name], 30_000)
     const run = await this.docker(args.run, 120_000)
@@ -886,61 +861,6 @@ export class TermHostManager {
       await this.docker(["network", "connect", net, name], 15_000)
     }
     console.log(`[TermHost] started ${name} for app ${appId} (clone of ${source})`)
-  }
-
-  private async privateHome(
-    info: InspectedContainer,
-    workspaceId: string,
-    personal: PersonalHost,
-  ): Promise<PrivateHome | null> {
-    const path = homeOf(info)
-    if (!path) return null
-    const volume = this.homeVolumeName(workspaceId, personal.person)
-    const exists = (await this.docker(["volume", "inspect", volume], 15_000)).code === 0
-    if (!exists) {
-      const made = await this.docker(
-        [
-          "volume",
-          "create",
-          "--label",
-          `${HOME_LABEL_STACK}=${this.stackId}`,
-          "--label",
-          `${HOME_LABEL_WORKSPACE}=${workspaceId}`,
-          "--label",
-          `${HOME_LABEL_PERSON}=${personal.person}`,
-          volume,
-        ],
-        30_000,
-      )
-      if (made.code !== 0) throw new Error(`private home ${volume}: ${dockerFailure(made)}`)
-      const shared = sharedHomeSource(info, path)
-      if (personal.seedSharedHome && shared) await this.seedHome(info.Config.Image, shared, volume)
-    }
-    return { volume, path }
-  }
-
-  private async seedHome(image: string, shared: string, volume: string): Promise<void> {
-    const copy = await this.docker(
-      [
-        "run",
-        "--rm",
-        "--network",
-        "none",
-        "-v",
-        `${shared}:/from:ro`,
-        "-v",
-        `${volume}:/to`,
-        "--entrypoint",
-        "cp",
-        image,
-        "-a",
-        "/from/.",
-        "/to/",
-      ],
-      120_000,
-    )
-    if (copy.code !== 0)
-      console.warn(`[TermHost] could not copy the shared home into ${volume}: ${dockerFailure(copy)}`)
   }
 
   /** Re-attach every host of this stack still running or frozen (backend boot). Returns them. */
@@ -957,19 +877,17 @@ export class TermHostManager {
     )
     if (r.code !== 0) return []
     const found: TermHost[] = []
-    for (const row of r.stdout.split("\n").filter(Boolean)) {
-      const [name, appId, workspaceId, state, person] = row.split("\t")
+    const rows = r.stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((row) => row.split("\t"))
+      .sort((a, b) => Number(!!a[4]) - Number(!!b[4]))
+    for (const [name, appId, workspaceId, state, person] of rows) {
       if (!name || !appId || !workspaceId) continue
+      const machine = this.hosts.get(workspaceId)
+      const key = !person && (!machine || machine.container === name) ? workspaceId : name
       const host = this.track(
-        new TermHost(
-          name,
-          appId,
-          workspaceId,
-          this.execStream,
-          this.docker,
-          this.historyLimit,
-          person || null,
-        ),
+        new TermHost(name, appId, workspaceId, this.execStream, this.docker, this.historyLimit, key),
       )
       // Frozen, not dead (`docker ps` lists paused containers): the first command unpauses it.
       host.paused = state === "paused"
@@ -987,8 +905,7 @@ export class TermHostManager {
     const host = this.hosts.get(key)
     host?.disconnect()
     this.hosts.delete(key)
-    const [appId, person] = key.split("~")
-    const name = host?.container ?? this.containerName(appId ?? key, person ?? null)
+    const name = host?.container ?? this.containerName(key)
     await this.docker(["unpause", name], 15_000)
     await this.docker(["exec", name, "tmux", "-L", TMUX_SOCKET, "kill-server"], 15_000)
     await this.docker(["rm", "-f", name], 30_000)
@@ -998,25 +915,6 @@ export class TermHostManager {
 
 function shortHash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 12)
-}
-
-interface PrivateHome {
-  volume: string
-  path: string
-}
-
-function homeOf(info: InspectedContainer): string | null {
-  const home = (info.Config?.Env ?? []).find((e) => e.startsWith("HOME="))?.slice(5)
-  return home?.startsWith("/") ? home : null
-}
-
-function sharedHomeSource(info: InspectedContainer, home: string): string | null {
-  for (const m of info.Mounts ?? []) {
-    if (m.Type !== "bind") continue
-    if (home === m.Destination) return m.Source
-    if (home.startsWith(`${m.Destination}/`)) return `${m.Source}${home.slice(m.Destination.length)}`
-  }
-  return null
 }
 
 function sanitize(value: string): string {
@@ -1029,7 +927,7 @@ function sanitize(value: string): string {
  */
 export function cloneRunArgs(
   info: InspectedContainer,
-  opts: { name: string; labels: Record<string, string>; home?: PrivateHome | null },
+  opts: { name: string; labels: Record<string, string> },
 ): { run: string[]; extraNetworks: string[] } {
   const hc = info.HostConfig ?? {}
   // No healthcheck: the image's probes the MCA server, which a terminal host never runs.
@@ -1059,10 +957,10 @@ export function cloneRunArgs(
     const source = m.Type === "volume" && m.Name ? m.Name : m.Source
     run.push("-v", `${source}:${m.Destination}:${m.RW ? "rw" : "ro"}`)
   }
-  if (opts.home) run.push("-v", `${opts.home.volume}:${opts.home.path}:rw`)
   for (const e of info.Config?.Env ?? []) {
     if (!SKIPPED_ENV.test(e)) run.push("-e", e)
   }
+  run.push("-e", "NODE_ENV=")
   const networks = Object.keys(info.NetworkSettings?.Networks ?? {})
   if (networks[0]) run.push("--network", networks[0])
   if (info.Config?.WorkingDir) run.push("-w", info.Config.WorkingDir)

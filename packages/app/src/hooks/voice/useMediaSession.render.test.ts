@@ -55,6 +55,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import '../../i18n'
 import { useMediaSession } from './useMediaSession'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -194,7 +195,7 @@ describe('useMediaSession — behavioral (the claim/keep-alive/release contract)
     )
 
     expect(ms.metadata).not.toBeNull()
-    expect((ms.metadata as { title: string }).title).toBe('Alice — sesión de voz')
+    expect((ms.metadata as { title: string }).title).toBe('Alice — voice session')
     expect((ms.metadata as { artist: string }).artist).toBe('Teros')
     expect(ms.playbackState).toBe('playing')
     expect(ms.setActionHandler).toHaveBeenCalledWith('play', expect.any(Function))

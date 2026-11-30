@@ -1,3 +1,5 @@
 {
-  "resendApiKey": "re_YOUR_RESEND_API_KEY_HERE"
+  "resendApiKey": "re_YOUR_RESEND_API_KEY_HERE",
+  "fromEmail": "teros@your-domain.com",
+  "fromName": "Teros"
 }

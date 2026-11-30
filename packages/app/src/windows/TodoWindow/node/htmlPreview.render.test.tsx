@@ -23,8 +23,8 @@ function fileIO(name: string, mime: string, url = URL_HTML): Extract<NodeIO, { f
 
 function detail(output: NodeIO): NodeDetail {
   return {
-    nodeId: "n1", parentId: null, text: "Quarterly report", description: "", instructions: "", kind: "task", state: "review",
-    blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output,
+    nodeId: "n1", parentId: null, text: "Quarterly report", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "review",
+    blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output,
     hasInput: false, hasOutput: true, plannedFor: null, dayOrder: null, plannedTime: null,
     assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0, log: [],
     createdAt: 0, updatedAt: 0,

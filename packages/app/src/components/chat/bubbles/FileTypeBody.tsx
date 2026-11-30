@@ -36,6 +36,7 @@ import {
   kindLabel,
   type FileRenderKind,
 } from "./fileRenderers"
+import i18n from "i18next"
 
 export interface FileTypeBodyProps {
   kind: FileRenderKind
@@ -206,7 +207,7 @@ function JsonBody({
     <View testID={testID} style={fill ? { flex: 1, padding: 12 } : { padding: 12, maxHeight: 320 }}>
       {invalid && (
         <T step="codenote" tone="text3" style={{ paddingBottom: 6 }}>
-          JSON inválido — mostrando texto plano
+          {i18n.t("chat.file.invalidJson")}
         </T>
       )}
       <ScrollView>
@@ -654,8 +655,8 @@ function FallbackBody({
         </T>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        {btn("Descargar", "download-simple", handleDownload, `${testID}-download`, true)}
-        {isPdf && btn("Abrir", "arrow-square-out", handleNewTab, `${testID}-newtab`)}
+        {btn(i18n.t("chat.file.download"), "download-simple", handleDownload, `${testID}-download`, true)}
+        {isPdf && btn(i18n.t("chat.file.open"), "arrow-square-out", handleNewTab, `${testID}-newtab`)}
       </View>
     </View>
   )

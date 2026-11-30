@@ -8,6 +8,7 @@
  */
 
 import type { Db } from "mongodb"
+import { providerOwnerFilter } from "../../../services/instance-providers"
 import { HandlerError } from "../../../ws-framework/WsRouter"
 
 export async function assertOwnProviders(
@@ -25,7 +26,7 @@ export async function assertOwnProviders(
   if (ids.length === 0) return
   const owned = await db
     .collection("user_providers")
-    .find({ providerId: { $in: ids }, userId }, { projection: { providerId: 1 } })
+    .find({ providerId: { $in: ids }, ...(await providerOwnerFilter(db, userId)) }, { projection: { providerId: 1 } })
     .toArray()
   const ownedIds = new Set(owned.map((p) => p.providerId as string))
   const foreign = ids.filter((id) => !ownedIds.has(id))

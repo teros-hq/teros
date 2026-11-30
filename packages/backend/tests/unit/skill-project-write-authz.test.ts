@@ -1,10 +1,11 @@
 /**
- * Skill and project writes require WRITE access to the workspace.
+ * Skill writes require WRITE access to the workspace.
  *
- * skill.create/update/delete/set-enabled/grant-access/revoke-access and
- * project.create/update gated on canAccessWorkspace, the READ check: an
- * active member with role 'read' could edit the skills injected into every
- * agent of the workspace, or create and rename projects. They now use
+ * skill.create/update/delete/set-enabled/grant-access/revoke-access were
+ * gated on canAccessWorkspace, the READ check: an active member with role
+ * 'read' could edit the skills injected into every agent of the workspace.
+ * (project.create/update went with the old projects collection, UTT-REQ-1;
+ * projects are project nodes written through the tree.) They now use
  * canWriteWorkspace (owner, or active member with role 'admin' / 'write').
  *
  * The Db fake is faithful to both helpers (workspaces.findOne by
@@ -15,8 +16,6 @@
 
 import { describe, expect, it, mock } from 'bun:test'
 import type { WsHandlerContext } from '@teros/shared'
-import { createCreateProjectHandler } from '../../src/handlers/domains/project/create'
-import { createUpdateProjectHandler } from '../../src/handlers/domains/project/update'
 import { createCreateSkillHandler } from '../../src/handlers/domains/skill/create'
 import { createDeleteSkillHandler } from '../../src/handlers/domains/skill/delete'
 import { createGrantSkillAccessHandler } from '../../src/handlers/domains/skill/grant-access'
@@ -30,7 +29,6 @@ const WRITER = 'user_writer'
 const WS = 'work_team'
 const AGENT = 'agent_team'
 const SKILL = { skillId: 'sk_1', workspaceId: WS, name: 'Style guide', content: 'x', category: 'general' }
-const PROJECT = { projectId: 'proj_1', workspaceId: WS, name: 'Roadmap', boardId: 'board_1', status: 'active' }
 
 const members: Record<string, { role: string; status: string }> = {
   [READER]: { role: 'read', status: 'active' },
@@ -74,14 +72,6 @@ function makeSkillService() {
   } as any
 }
 
-function makeProjectService() {
-  return {
-    create: mock(async () => PROJECT),
-    get: mock(async () => PROJECT),
-    update: mock(async () => ({ ...PROJECT, name: 'Renamed' })),
-  } as any
-}
-
 type Case = {
   name: string
   run: (userId: string) => Promise<unknown>
@@ -91,7 +81,6 @@ type Case = {
 
 function cases(): Case[] {
   const skills = makeSkillService()
-  const projects = makeProjectService()
   const db = makeDb()
   return [
     {
@@ -129,18 +118,6 @@ function cases(): Case[] {
       run: (u) => createRevokeSkillAccessHandler(skills, db)(ctx(u), { agentId: AGENT, skillId: SKILL.skillId }),
       write: () => skills.revokeSkillAccess,
       code: 'FORBIDDEN_WORKSPACE',
-    },
-    {
-      name: 'project.create',
-      run: (u) => createCreateProjectHandler(projects, db)(ctx(u), { workspaceId: WS, name: 'New', boardId: 'board_new' }),
-      write: () => projects.create,
-      code: 'FORBIDDEN',
-    },
-    {
-      name: 'project.update',
-      run: (u) => createUpdateProjectHandler(projects, db)(ctx(u), { projectId: PROJECT.projectId, name: 'Renamed' }),
-      write: () => projects.update,
-      code: 'FORBIDDEN',
     },
   ]
 }

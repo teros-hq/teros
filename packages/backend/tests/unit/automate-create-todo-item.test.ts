@@ -128,8 +128,6 @@ beforeAll(async () => {
   runner = new AutomateRunner({
     db,
     model,
-    // biome-ignore lint/suspicious/noExplicitAny: minimal board service — create-todo-item never touches it
-    boardService: {} as any,
     handleScheduledEvent: async () => ({ success: true }),
     actionBridgeManager: null,
   })
@@ -303,6 +301,9 @@ describe('AutomateRunner — create-todo-item execution', () => {
       text: 'Responder a Pablo',
       description: 'Email de Pablo',
       kind: 'task',
+      // Fields every task node carries (UTT-REQ-6, UTT-REQ-23).
+      tags: [],
+      unarchivedAt: null,
       state: 'pending',
       assignee: { kind: 'agent', id: AGENT_A },
       plannedFor: '2026-11-02',

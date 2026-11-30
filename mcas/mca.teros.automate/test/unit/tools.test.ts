@@ -21,7 +21,6 @@ import {
   listAutomations,
   listEventTopics,
   listExecutions,
-  getQuota,
   listUpcoming,
   listWebhookCalls,
   parseTimeExpressionTool,
@@ -359,25 +358,7 @@ describe('create tools', () => {
     expect(calls[1].params).toMatchObject({ trigger: { type: 'scheduler', cronExpression: '0 9 * * 1-5', timezone: 'Europe/Madrid' } });
     // No channel in context and none given → explicit error, no backend call.
     await expect(scheduleReminder.handler({ time: 'in 1 hour', message: 'x' }, ctx({ channelId: undefined }))).rejects.toThrow('channelId is required');
-    // Two creations + the quota lookup the schedule triggers (no fake response → warning silently skipped).
     expect(calls.filter((c) => c.action === 'automate.create-starter')).toHaveLength(2);
-    expect(calls.filter((c) => c.action === 'automate.quota')).toHaveLength(1);
-  });
-
-  it('a schedule that outruns the daily quota comes back with a warning; one that fits does not', async () => {
-    responses['automate.create-starter'] = { starter: starter({ trigger: { type: 'scheduler', cronExpression: '* * * * *' } }) };
-    responses['automate.quota'] = { limit: 5, used: 0, remaining: 5, exhausted: false, planId: 'plan_seed', planName: 'Seed', resetsAt: '2026-10-16T00:00:00.000Z', topStarters: [] };
-    const noisy = unwrap(await createRecurringTask.handler({ cron: '* * * * *', message: 'tick' }, ctx()));
-    expect(noisy.warning).toContain('1440 times a day');
-    expect(noisy.warning).toContain('Seed plan allows 5');
-    const viaCreate = unwrap(await createAutomation.handler({ name: 'x', trigger: { type: 'schedule', cron: '*/5 * * * *' }, action: { type: 'channel-event', messageTemplate: 'tick' } }, ctx()));
-    expect(viaCreate.warning).toContain('288 times a day');
-    const fine = unwrap(await createRecurringTask.handler({ cron: '0 9 * * 1-5', message: 'Standup' }, ctx()));
-    expect(fine.warning).toBeUndefined();
-    // Unlimited plan → never warns.
-    responses['automate.quota'] = { ...(responses['automate.quota'] as object), limit: 0, remaining: null };
-    const unlimited = unwrap(await createRecurringTask.handler({ cron: '* * * * *', message: 'tick' }, ctx()));
-    expect(unlimited.warning).toBeUndefined();
   });
 
   it('create-webhook requires the URL back unless the key matched an existing one', async () => {
@@ -452,39 +433,5 @@ describe('modify tools', () => {
     const byFilter = unwrap(await bulkCancel.handler({ channelId: CHANNEL, before: new Date(Date.now() + 86_400_000).toISOString() }, ctx()));
     expect(byFilter.deleted).toEqual(['starter_0000000000000003']);
     await expect(bulkCancel.handler({}, ctx())).rejects.toThrow('Pass automationIds');
-  });
-});
-
-describe('daily quota', () => {
-  it('get-quota returns the budget with a one-line summary', async () => {
-    responses['automate.quota'] = { limit: 20, used: 7, remaining: 13, exhausted: false, planId: 'plan_starter', planName: 'Starter', resetsAt: '2026-10-16T00:00:00.000Z', topStarters: [{ starterId: ID, name: 'Daily digest', workspaceId: WS, count: 7 }] };
-    const out = unwrap(await getQuota.handler({}, ctx()));
-    expect(calls[0].action).toBe('automate.quota');
-    expect(out.unlimited).toBe(false);
-    expect(out.summary).toBe('7 of 20 Automate runs used today (Starter plan, 13 left, resets at 00:00 UTC).');
-    expect(out.topStarters[0].name).toBe('Daily digest');
-    responses['automate.quota'] = { limit: 0, used: 0, remaining: null, exhausted: false, planId: 'plan_enterprise', planName: 'Enterprise', resetsAt: '2026-10-16T00:00:00.000Z', topStarters: [] };
-    const unlimited = unwrap(await getQuota.handler({}, ctx()));
-    expect(unlimited.unlimited).toBe(true);
-    expect(unlimited.summary).toContain('No daily limit');
-  });
-
-  it('list-executions marks refused rows as skipped and says by what', async () => {
-    responses['automate.list-executions'] = {
-      executions: [
-        { executionId: 'e1', source: 'scheduler', ok: true, createdAt: '2026-10-15T09:00:00.000Z' },
-        { executionId: 'e2', source: 'scheduler', ok: false, refused: true, error: 'quota-automate_daily_limit: 5/5 used', createdAt: '2026-10-15T09:01:00.000Z' },
-        { executionId: 'e3', source: 'webhook', ok: false, refused: true, error: 'billing-hours_exhausted', createdAt: '2026-10-15T09:02:00.000Z' },
-        { executionId: 'e4', source: 'event', ok: false, error: 'EMPTY_TITLE', createdAt: '2026-10-15T09:03:00.000Z' },
-      ],
-    };
-    const out = unwrap(await listExecutions.handler({ automationId: ID }, ctx()));
-    expect(out.skipped).toBe(2);
-    expect(out.items.map((i: any) => [i.skipped, i.skippedBy])).toEqual([
-      [false, undefined],
-      [true, 'daily-quota'],
-      [true, 'billing'],
-      [false, undefined],
-    ]);
   });
 });

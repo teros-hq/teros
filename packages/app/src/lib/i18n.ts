@@ -1,5 +1,8 @@
 import es from '../locales/es.json';
 import en from '../locales/en.json';
+import i18next from 'i18next';
+import { resolvePublicEdition } from '../config/edition';
+import { localeFor } from './localeFor';
 
 type Locale = 'es' | 'en';
 
@@ -8,14 +11,14 @@ const LOCALES: Record<Locale, Record<string, unknown>> = {
   en: en as Record<string, unknown>,
 };
 
-let currentLocale: Locale = 'es';
+let activeLocale: Locale = 'es';
 
 export function setLocale(locale: Locale): void {
-  currentLocale = locale;
+  activeLocale = locale;
 }
 
 export function getLocale(): Locale {
-  return currentLocale;
+  return activeLocale;
 }
 
 function lookup(obj: Record<string, unknown>, path: string): string | undefined {
@@ -47,6 +50,7 @@ function pluralize(key: string, count: number): string {
  * Translate `key`. `{{name}}` placeholders interpolate from `params`. Passing `{ count: N }` resolves to `${key}_one` / `${key}_other`.
  */
 export function t(key: string, params?: Record<string, string | number>): string {
+  const currentLocale = localeFor(resolvePublicEdition(undefined), i18next.language, activeLocale);
   let resolvedKey = key;
   if (params && typeof params.count === 'number') {
     resolvedKey = pluralize(key, params.count);

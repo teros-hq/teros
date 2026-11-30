@@ -1,0 +1,59 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.splitwise",
+  "name": "Splitwise",
+  "version": "1.0.0",
+  "description": "Splitwise integration for shared expenses — manage groups, friends, expenses (equal or custom splits), comments, notifications, currencies and categories via the Splitwise API v3.0 with a personal API key (Bearer). Personal, non-commercial use only: Splitwise's self-serve API is not licensed for commercial or fee-based use.",
+  "type": "integration",
+  "icon": "icon.png",
+  "category": "productivity",
+  "entrypoint": "./src/index.ts",
+  "author": {
+    "name": "Teros Team",
+    "email": "team@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": true,
+    "system": false,
+    "hidden": false,
+    "role": "user"
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app",
+    "port": 3000,
+    "healthCheck": "/health"
+  },
+  "keywords": [
+    "splitwise",
+    "expenses",
+    "split",
+    "bills",
+    "groups",
+    "friends",
+    "debts",
+    "settle-up",
+    "finance"
+  ],
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": false,
+    "permissions": false,
+    "auth": {
+      "type": "api-key",
+      "userSecrets": [
+        "SPLITWISE_API_KEY"
+      ]
+    },
+    "agent": false
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-19",
+      "notes": "Initial release — full Splitwise API v3.0 coverage: users, groups, friends, expenses (equal and per-user splits, recurrence, categories, currencies), comments, notifications, currencies and categories. Authenticates with a personal API key; failures hidden behind HTTP 200 responses are surfaced as errors."
+    }
+  ]
+}

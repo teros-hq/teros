@@ -169,6 +169,45 @@ describe('todo — archive: set-archived', () => {
     expect((await raw(parent.nodeId)).archived).toBeUndefined();
   });
 
+  it('[UTT-AC-36] archiving a working task fails with TASK_WORKING and leaves it not archived', async () => {
+    const task = await add('Being worked on', { state: 'working' });
+    const err = await failure('set-archived', { nodeId: task.nodeId, archived: true });
+    expect(err.code).toBe('TASK_WORKING');
+    expect((await raw(task.nodeId)).archived).toBeUndefined();
+  });
+
+  it('[UTT-AC-36] archiving a project with a working task two levels below fails and names it; it succeeds once the task is pending', async () => {
+    const project = (await call('add-node', { text: 'Project', kind: 'project' })).node;
+    const g = await add('Group', { kind: 'group', parentId: project.nodeId });
+    const task = await add('Deep task', { state: 'working', parentId: g.nodeId });
+
+    const err = await failure('set-archived', { nodeId: project.nodeId, archived: true });
+    expect(err.code).toBe('TASK_WORKING');
+    expect(err.message).toContain('Deep task');
+    expect((await raw(project.nodeId)).archived).toBeUndefined();
+
+    await call('set-state', { nodeId: task.nodeId, state: 'pending' });
+    const res = await call('set-archived', { nodeId: project.nodeId, archived: true });
+    expect(res.node.archived).toBe(true);
+  });
+
+  it('[UTT-AC-36] a pending task with progress and a planned day is archived and restored as it was', async () => {
+    const task = await add('Half done', { state: 'pending' });
+    await db.collection('todo_nodes').updateOne({ nodeId: task.nodeId }, { $set: { progress: 30, plannedFor: '2026-11-29' } });
+
+    await call('set-archived', { nodeId: task.nodeId, archived: true });
+    const archived = await raw(task.nodeId);
+    expect(archived.archived).toBe(true);
+    expect(archived.state).toBe('pending');
+
+    await call('set-archived', { nodeId: task.nodeId, archived: false });
+    const restored = await raw(task.nodeId);
+    expect(restored.archived).toBe(false);
+    expect(restored.state).toBe('pending');
+    expect(restored.progress).toBe(30);
+    expect(restored.plannedFor).toBe('2026-11-29');
+  });
+
   it('works on groups and on nodes without children', async () => {
     const g = await add('Group', { kind: 'group' });
     const res = await call('set-archived', { nodeId: g.nodeId, archived: true });

@@ -16,6 +16,7 @@
 import { UserService } from '../../../auth/user-service'
 import type { WsRouter } from '../../../ws-framework/WsRouter'
 import type { Db } from 'mongodb'
+import type { SetupCapabilities } from '@teros/shared'
 import { createGetProfileHandler } from './get'
 import { createUpdateProfileHandler } from './update'
 import { createAcceptTermsHandler } from './accept-terms'
@@ -29,12 +30,13 @@ import { createDeleteAccountHandler } from './delete-account'
 interface ProfileDeps {
   db: Db
   userService?: UserService | null
+  capabilities?: (userId: string) => Promise<SetupCapabilities> | SetupCapabilities | undefined
 }
 
 export function register(router: WsRouter, deps: ProfileDeps): void {
   const userService = deps.userService ?? new UserService(deps.db)
 
-  router.register('profile.get', createGetProfileHandler(userService))
+  router.register('profile.get', createGetProfileHandler(userService, deps.capabilities))
   router.register('profile.update', createUpdateProfileHandler(userService))
   router.register('profile.accept-terms', createAcceptTermsHandler(userService))
   router.register('profile.stats', createGetProfileStatsHandler(deps.db))

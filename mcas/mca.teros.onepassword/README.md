@@ -2,7 +2,7 @@
 
 Read-only access to 1Password vaults for Teros agents, via a **1Password Service Account**.
 
-Agents can discover vaults, list items, and read item fields — **including secret values** (API keys, passwords, credentials) — so they can fetch secrets on demand (e.g. writing an API key to `.secrets/system/`) without Pablo having to copy keys by hand.
+Agents can discover vaults, list items, and read item fields — **including secret values** (API keys, passwords, credentials) — so they can fetch secrets on demand (e.g. writing an API key to `.secrets/system/`) without copying keys by hand.
 
 > **Read-only by design.** This MCA only exposes `vaults.list`, `items.list`, `items.get` from the SDK. There are no tools to create, update, delete, or archive anything in 1Password. A test enforces this at the source level (see `test/unit/onepassword.test.ts`, "read-only surface").
 
@@ -23,15 +23,15 @@ Three options were evaluated for programmatic access from Teros:
 
 | Option | Verdict | Why |
 |---|---|---|
-| **1Password Connect** | ❌ rejected | Requires deploying and operating a self-hosted Connect server (extra infra to babysit on RAW, extra attack surface). |
+| **1Password Connect** | ❌ rejected | Requires deploying and operating a self-hosted Connect server (extra infra to operate, extra attack surface). |
 | **CLI `op`** | ❌ rejected | Not installed on the host or in the `teros/mca-runtime` image (verified). Adding it means an external binary + session management in every container. |
 | **Service Account** | ✅ **chosen** | A single token created in 1Password.com. No server, no CLI, no interactive session. Scoped permissions (`can read items`) per vault — least privilege by construction. |
 
 Technical note: Service Account tokens do **not** authenticate against the hosted Connect REST API (`connect.1password.com`). The official `@1password/sdk` uses an encrypted session protocol (SRP + session keys, endpoints on `*.ent.1password.com`, implemented in a WASM core) — which is why this MCA depends on the SDK rather than a plain HTTP client. Verified empirically: SDK loads under Bun 1.3.4 and returns a clean, typed error for an invalid token.
 
-## Connect your 1Password account (Pablo's 3 steps)
+## Connect your 1Password account (3 steps)
 
-1. **Create a Service Account** — on 1Password.com: **Developer → Service Accounts → New Service Account** (or the equivalent section in your account settings). Give it a name like `Teros (RAW)`.
+1. **Create a Service Account** — on 1Password.com: **Developer → Service Accounts → New Service Account** (or the equivalent section in your account settings). Give it a name like `Teros`.
 2. **Grant vault access** — in the Service Account settings, mark the vaults it should read (e.g. your main vault) with **"Can read items"**. Only mark the vaults you want agents to see.
 3. **Copy the token and paste it in Teros** — copy the generated Service Account token, then in Teros open the 1Password app settings and set it as the `OP_SERVICE_ACCOUNT_TOKEN` secret. That's it — the health check should go green.
 

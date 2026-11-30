@@ -47,6 +47,7 @@ function parseArgs(): {
     console.error(
       "Usage: npx ts-node src/scripts/create-user.ts <email> <password> [displayName] [--role <role>] [--migrate-from <oldUserId>]",
     )
+    console.error("A password of - is read from the first line of stdin, so it never shows in the process list.")
     console.error("")
     console.error("Examples:")
     console.error("  npx ts-node src/scripts/create-user.ts user@example.com mypassword123")
@@ -139,8 +140,19 @@ async function migrateUserData(db: Db, oldUserId: string, newUserId: string): Pr
   }
 }
 
+async function readPasswordLine(): Promise<string> {
+  let input = ""
+  for await (const chunk of process.stdin) {
+    input += chunk
+    if (input.includes("\n")) break
+  }
+  return input.split(/\r?\n/)[0]
+}
+
 async function main() {
-  const { email, password, displayName, role, migrateFrom } = parseArgs()
+  const args = parseArgs()
+  const { email, displayName, role, migrateFrom } = args
+  const password = args.password === "-" ? await readPasswordLine() : args.password
 
   console.log("👤 Create User Script")
   console.log("=====================\n")

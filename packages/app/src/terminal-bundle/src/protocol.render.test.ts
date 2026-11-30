@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { terminalHtml } from "../../windows/TerminalWindow/terminalBundle"
-import { DEFAULT_LABELS, isAsleep, isViewOnly, paneStateForError } from "./protocol"
+import { DEFAULT_LABELS, paneStateForError } from "./protocol"
 
 describe("paneStateForError", () => {
   it.each(["FORBIDDEN_TERMINAL", "FORBIDDEN_WORKSPACE", "FORBIDDEN_WORKSPACE_ROLE", "FORBIDDEN"])(
@@ -28,26 +28,17 @@ describe("paneStateForError", () => {
   })
 })
 
-describe("watching someone's personal terminal", () => {
-  it("[SPACE-AC-18] the refusal of a watcher's keys is not an error state: the session stays on screen", () => {
-    expect(isViewOnly("TERMINAL_VIEW_ONLY")).toBe(true)
-    expect(isViewOnly("WHEEL_HELD")).toBe(false)
-    expect(isViewOnly("FORBIDDEN_TERMINAL")).toBe(false)
+describe("no view-only pane for watchers", () => {
+  it("[TOM-AC-7] the page has no watcher state: no view-only or asleep refusal, and no words about spaces or watching", () => {
+    expect(terminalHtml).not.toContain("TERMINAL_VIEW_ONLY")
+    expect(terminalHtml).not.toContain("TERMINAL_ASLEEP")
+    expect(Object.keys(DEFAULT_LABELS)).not.toContain("watchOnly")
+    expect(Object.keys(DEFAULT_LABELS)).not.toContain("asleep")
+    expect(JSON.stringify(DEFAULT_LABELS)).not.toMatch(/personal|shared|watch|view only/i)
   })
 
-  it("[SPACE-AC-18] the page says it is view only, in its own words and in the built page", () => {
-    expect(DEFAULT_LABELS.watchOnly).toMatch(/view only/i)
-    expect(terminalHtml).toContain("TERMINAL_VIEW_ONLY")
-    expect(terminalHtml).toContain(DEFAULT_LABELS.watchOnly.split(" — ")[0])
-  })
-})
-
-describe("a sleeping terminal someone only watches", () => {
-  it("[SPACE-AC-15] the page says it is asleep and that only its person wakes it, instead of a failure", () => {
-    expect(isAsleep("TERMINAL_ASLEEP")).toBe(true)
-    expect(isAsleep("TERMINAL_WAKE_FAILED")).toBe(false)
-    expect(DEFAULT_LABELS.asleep).toMatch(/asleep/i)
-    expect(DEFAULT_LABELS.asleep).toMatch(/only its person/i)
-    expect(terminalHtml).toContain("TERMINAL_ASLEEP")
+  it("[TW-AC-11] while an agent types the page says who types and offers the way out, and sends no keys", () => {
+    expect(DEFAULT_LABELS.readOnly).toBe("{{name}} is typing")
+    expect(terminalHtml).toContain("WHEEL_HELD")
   })
 })

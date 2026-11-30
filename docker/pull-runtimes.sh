@@ -10,19 +10,29 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+./docker/prepare.sh
+
 if [ -z "${TEROS_IMAGE_TAG:-}" ] && [ -f .env ]; then
   TEROS_IMAGE_TAG=$(sed -n 's/^TEROS_IMAGE_TAG=//p' .env | tail -n 1)
 fi
 TAG="${TEROS_IMAGE_TAG:-latest}"
 REGISTRY="${TEROS_IMAGE_REGISTRY:-ghcr.io/teros-hq}"
 
+TEROS_INSTALL=$(sh ./docker/naming.sh name)
+TEROS_RUNTIME_REPO=$TEROS_INSTALL
+export TEROS_INSTALL TEROS_RUNTIME_REPO
+
 for name in mca-runtime mca-runtime-bash mca-runtime-playwright; do
   echo "Pulling $name ($TAG)..."
-  if ! docker pull --quiet "$REGISTRY/teros-$name:$TAG" >/dev/null; then
-    echo "Could not pull $REGISTRY/teros-$name:$TAG; building the runtimes locally instead (slow)."
+  src="$REGISTRY/teros-$name:$TAG"
+  had=0
+  docker image inspect "$src" >/dev/null 2>&1 && had=1
+  if ! docker pull --quiet "$src" >/dev/null; then
+    echo "Could not pull $src; building the runtimes locally instead (slow)."
     exec ./scripts/build-mca-runtimes.sh
   fi
-  docker tag "$REGISTRY/teros-$name:$TAG" "teros/$name:latest"
+  [ "$had" = 1 ] || sh ./docker/naming.sh record "$src"
+  sh ./docker/naming.sh runtime "$src" "$name"
 done
 
 echo "MCA runtimes ready."

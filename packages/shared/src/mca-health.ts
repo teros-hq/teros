@@ -135,7 +135,7 @@ export const WsConnectionAckSchema = z.object({
   type: z.literal("connection_ack"),
   appId: z.string(),
   serverTime: z.number(), // Unix timestamp ms
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
 })
 export type WsConnectionAck = z.infer<typeof WsConnectionAckSchema>
 
@@ -153,7 +153,7 @@ export type WsPing = z.infer<typeof WsPingSchema>
  */
 export const WsCredentialsUpdatedSchema = z.object({
   type: z.literal("credentials_updated"),
-  credentials: z.record(z.string()),
+  credentials: z.record(z.string(), z.string()),
 })
 export type WsCredentialsUpdated = z.infer<typeof WsCredentialsUpdatedSchema>
 
@@ -165,7 +165,7 @@ export const WsSubscriptionAddedSchema = z.object({
   subscriptionId: z.string(),
   event: z.object({
     type: z.string(),
-    filter: z.record(z.unknown()).optional(),
+    filter: z.record(z.string(), z.unknown()).optional(),
   }),
   subscriber: z.object({
     userId: z.string(),
@@ -198,7 +198,7 @@ export type WsSubscriptionRemoved = z.infer<typeof WsSubscriptionRemovedSchema>
 export const WsCommandSchema = z.object({
   type: z.literal("command"),
   command: z.enum(["shutdown", "reload", "health_check"]),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
 })
 export type WsCommand = z.infer<typeof WsCommandSchema>
 
@@ -208,7 +208,7 @@ export type WsCommand = z.infer<typeof WsCommandSchema>
 export const WsSystemSecretsResponseSchema = z.object({
   type: z.literal("system_secrets"),
   requestId: z.string(),
-  secrets: z.record(z.string()).nullable(), // null if not available
+  secrets: z.record(z.string(), z.string()).nullable(), // null if not available
   error: z.string().optional(),
 })
 export type WsSystemSecretsResponse = z.infer<typeof WsSystemSecretsResponseSchema>
@@ -219,7 +219,7 @@ export type WsSystemSecretsResponse = z.infer<typeof WsSystemSecretsResponseSche
 export const WsUserSecretsResponseSchema = z.object({
   type: z.literal("user_secrets"),
   requestId: z.string(),
-  secrets: z.record(z.string()).nullable(), // null if not available/not authenticated
+  secrets: z.record(z.string(), z.string()).nullable(), // null if not available/not authenticated
   error: z.string().optional(),
 })
 export type WsUserSecretsResponse = z.infer<typeof WsUserSecretsResponseSchema>
@@ -317,7 +317,7 @@ export const WsMcaEventSchema = z.object({
   eventId: z.string(),
   subscriptionId: z.string(),
   eventType: z.string(), // e.g., 'email.received', 'reminder.trigger'
-  data: z.record(z.unknown()),
+  data: z.record(z.string(), z.unknown()),
   timestamp: z.number().optional(), // Unix timestamp ms
 })
 export type WsMcaEvent = z.infer<typeof WsMcaEventSchema>
@@ -377,7 +377,7 @@ export type WsGetUserSecrets = z.infer<typeof WsGetUserSecretsSchema>
 export const WsUpdateUserSecretsSchema = z.object({
   type: z.literal("update_user_secrets"),
   requestId: z.string(),
-  secrets: z.record(z.string()), // Partial update - only keys provided will be updated
+  secrets: z.record(z.string(), z.string()), // Partial update - only keys provided will be updated
 })
 export type WsUpdateUserSecrets = z.infer<typeof WsUpdateUserSecretsSchema>
 
@@ -389,7 +389,7 @@ export const WsAdminRequestSchema = z.object({
   type: z.literal("admin_request"),
   requestId: z.string(),
   action: z.string(), // e.g. 'admin-api.mca-status'
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
 })
 export type WsAdminRequest = z.infer<typeof WsAdminRequestSchema>
 
@@ -404,7 +404,7 @@ export const WsDomainRequestSchema = z.object({
   type: z.literal("domain_request"),
   requestId: z.string(),
   action: z.string(),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
   /** Who is acting, as seen by the tool (from its execution context). */
   actor: z
     .object({
@@ -432,52 +432,6 @@ export const WsQueryConversationsActionSchema = z.enum([
   // Agent secret tools (docs/specs/20261031_agent-secret-tools.md) — value-based
   // redaction sweep over the calling channel, self-redacting.
   "redact_by_value",
-  // Board actions
-  "get_my_task",
-  "get_tasks_by_agent",
-  "get_board_summary",
-  "get_task",
-  "list_tasks",
-  "list_projects",
-  "create_project",
-  "create_task",
-  "batch_create_tasks",
-  "update_task",
-  "move_task",
-  "assign_task",
-  "start_task",
-  "link_conversation",
-  "delete_task",
-  "archive_task",
-  "complete_my_task",
-  "block_my_task",
-  "cancel_my_task",
-  "move_my_task",
-  "update_my_task_status",
-  "add_my_progress_note",
-  "update_task_status",
-  "add_progress_note",
-  // Board manager read/write actions added in board-manager MCA
-  "get_project",
-  "update_project",
-  "list_board_agents",
-  "add_dependency",
-  "remove_dependency",
-  // Autoplay v2 + board supervision (Fase 3)
-  "set_agent_slots",
-  "set_agent_play",
-  "subscribe_to_board",
-  "unsubscribe_from_board",
-  "list_board_subscriptions",
-  "get_board_status",
-  "stop_task",
-  // Drift fix (TER-444): these have switch handlers in
-  // mca-connection-manager.queries-* but were missing from the enum, so the
-  // schema rejected them ("Invalid message format" + silent timeout).
-  "archive_project", // queries-board-write.ts
-  "subscribe_to_events", // queries-board-runner.ts
-  "unsubscribe_from_events", // queries-board-runner.ts
-  "list_event_subscriptions", // queries-board-runner.ts
 ])
 export type WsQueryConversationsAction = z.infer<typeof WsQueryConversationsActionSchema>
 
@@ -485,7 +439,7 @@ export const WsQueryConversationsSchema = z.object({
   type: z.literal("query_conversations"),
   requestId: z.string(),
   action: WsQueryConversationsActionSchema,
-  params: z.record(z.unknown()),
+  params: z.record(z.string(), z.unknown()),
 })
 export type WsQueryConversations = z.infer<typeof WsQueryConversationsSchema>
 
@@ -541,7 +495,7 @@ export type SubscriptionSubscriber = z.infer<typeof SubscriptionSubscriberSchema
  */
 export const SubscriptionEventSchema = z.object({
   type: z.string(),
-  filter: z.record(z.unknown()).optional(),
+  filter: z.record(z.string(), z.unknown()).optional(),
 })
 export type SubscriptionEvent = z.infer<typeof SubscriptionEventSchema>
 

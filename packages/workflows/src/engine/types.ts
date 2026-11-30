@@ -92,8 +92,6 @@ export interface WorkflowEngineConfig {
    * with a clear error message.
    */
   projectId?: string;
-  /** Default priority for created tasks (default: 'medium') */
-  defaultPriority?: 'urgent' | 'high' | 'medium' | 'low';
   /**
    * Optional function to resolve artifact schemas by schemaId.
    * The engine uses this to resolve gate.schemaId → ArtifactSchema
@@ -191,8 +189,6 @@ export interface NodeHandlerContext {
   bridge: import('../bridge/types').BoardBridge;
   /** Project ID for task creation */
   projectId: string;
-  /** Default priority for tasks */
-  defaultPriority: 'urgent' | 'high' | 'medium' | 'low';
   /** Resolved artifact schemas for gate validation (schemaId → ArtifactSchema) */
   schemaMap?: Map<string, ArtifactSchema> | null;
   /** Tool executor for function nodes to call MCA tools */

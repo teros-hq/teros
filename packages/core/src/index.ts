@@ -101,11 +101,23 @@ export {
   CODEX_OAUTH_CONFIG,
 } from './llm/CodexOAuth';
 export { OpenAICodexOAuthAdapter } from './llm/OpenAICodexOAuthAdapter';
+export {
+  buildOpenAIChatParams,
+  recoverChatParams,
+  resolveOpenAIChatCapabilities,
+  UNKNOWN_MODEL_CAPABILITIES,
+  DEFAULT_OPENAI_TEMPERATURE,
+  type OpenAIChatCapabilities,
+  type OpenAIChatParamsPlan,
+  type ToolReasoningPolicy,
+} from './llm/openai-model-capabilities';
 export type { ClaudeCodeCredentials } from './llm/ClaudeCodeCredentials';
 export type { OllamaConfig } from './llm/OllamaLLMAdapter';
 export { OllamaLLMAdapter } from './llm/OllamaLLMAdapter';
 export type { OpenAICompatibleConfig } from './llm/OpenAICompatibleLLMAdapter';
 export { OpenAICompatibleLLMAdapter } from './llm/OpenAICompatibleLLMAdapter';
+export type { OpenAIConfig } from './llm/OpenAILLMAdapter';
+export { OpenAILLMAdapter } from './llm/OpenAILLMAdapter';
 // Claude Code Credentials (from Claude Code CLI)
 export {
   getClaudeCodeAccessToken,
@@ -139,6 +151,12 @@ export type {
   ToolDefinition,
 } from './llm/ILLMClient';
 export { ImagePipeline, type ProcessedImage } from './llm/ImagePipeline';
+export {
+  setVisionCatalog,
+  clearVisionCatalog,
+  lookupCatalogVision,
+  type VisionCatalogEntry,
+} from './llm/vision-catalog';
 export {
   decInflight,
   getInflightSnapshot,

@@ -74,6 +74,7 @@ function makeHandler(overrides?: {
       appId,
       mcaId: 'mca.test',
       ownerId: 'user_1',
+      installedBy: 'user_1',
       ownerType: 'user',
     })),
     getMcaFromCatalog: overrides?.getMcaFromCatalog ?? (async () => ({
@@ -128,6 +129,56 @@ describe('HttpMcaAuthHandler — Req 2.1.1: Bearer headers, no URL token', () =>
       expect(res.statusCode).toBe(200);
       expect(res.headers['Content-Type']).toBe('application/json');
       expect(res.jsonBody.url).toBe('https://provider.com/auth?client_id=xxx');
+    });
+
+    it('[MUW-AC-25] a member who did not install the app cannot connect it: 403 and no OAuth flow starts', async () => {
+      let started = false;
+      const handler = makeHandler({
+        getApp: async (appId: string) => ({
+          appId,
+          mcaId: 'mca.test',
+          ownerId: 'work_w',
+          ownerType: 'workspace',
+          scope: 'shared',
+          installedBy: 'user_installer',
+        }),
+        generateAuthUrl: async () => {
+          started = true;
+          return { url: 'https://provider.com/auth' };
+        },
+      });
+      const req = makeReq({ headers: { authorization: 'Bearer valid-token', accept: 'application/json' } });
+      const res = new FakeRes();
+
+      await handler.handleRoute(req as any, res as any, req.url);
+
+      expect(res.statusCode).toBe(403);
+      expect(started).toBe(false);
+    });
+
+    it('[MUW-AC-25] the installer of a workspace app connects it and the OAuth flow is started under the installer', async () => {
+      const seen: string[] = [];
+      const handler = makeHandler({
+        getApp: async (appId: string) => ({
+          appId,
+          mcaId: 'mca.test',
+          ownerId: 'work_w',
+          ownerType: 'workspace',
+          scope: 'personal',
+          installedBy: 'user_1',
+        }),
+        generateAuthUrl: async (_appId: string, userId: string) => {
+          seen.push(userId);
+          return { url: 'https://provider.com/auth' };
+        },
+      });
+      const req = makeReq({ headers: { authorization: 'Bearer valid-token', accept: 'application/json' } });
+      const res = new FakeRes();
+
+      await handler.handleRoute(req as any, res as any, req.url);
+
+      expect(res.statusCode).toBe(200);
+      expect(seen).toEqual(['user_1']);
     });
 
     it('rejects with 401 when no auth header and no cookie', async () => {
@@ -206,6 +257,7 @@ describe('HttpMcaAuthHandler — Req 2.1.1: Bearer headers, no URL token', () =>
           appId: 'app_test',
           mcaId: 'mca.test',
           ownerId: 'user_1',
+      installedBy: 'user_1',
           ownerType: 'user',
         }),
       });
@@ -228,6 +280,7 @@ describe('HttpMcaAuthHandler — Req 2.1.1: Bearer headers, no URL token', () =>
           appId: 'app_test',
           mcaId: 'mca.test',
           ownerId: 'user_1',
+      installedBy: 'user_1',
           ownerType: 'user',
         }),
         getMcaFromCatalog: async () => ({ auth: { type: 'oauth' } }),

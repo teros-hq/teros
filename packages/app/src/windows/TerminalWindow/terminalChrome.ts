@@ -1,21 +1,18 @@
-import type { Space } from "@teros/shared"
 import type { TFunction } from "i18next"
 import type {
-  WindowCloseQuestion,
   WindowFace,
   WindowMenuEntry,
   WindowTabIcon,
   WindowTabMark,
 } from "../../store/windowChromeStore"
-import { type CloseOutcome, closeOutcome } from "./closeTerminal"
 import { sessionLabel, type TerminalSession } from "./terminalSessions"
 import { agentDisplayName, busyTypist, firstName } from "./sessionText"
-import type { SharedOffer, ToolbarState } from "./terminalWindowModel"
+import type { ToolbarState } from "./terminalWindowModel"
 
 export interface TerminalMenuActions {
   goToSession: () => void
   rename: () => void
-  openNew: (space: Space) => void
+  openNew: () => void
   openToSide: () => void
   end: () => void
   toggleOptionMeta?: () => void
@@ -24,8 +21,6 @@ export interface TerminalMenuActions {
 export interface TerminalMenuOptions {
   me?: string
   mac: boolean
-  sideSpace: Space
-  sharedOffer?: SharedOffer
   optionIsMeta?: boolean
   statusLine?: string
   now?: number
@@ -59,7 +54,8 @@ export function terminalTabIcon(
   if (d?.kind === "agent") {
     const name = agentDisplayName(d)
     return {
-      face: { id: d.id ?? "agent", name, imageUrl: d.avatarUrl, agent: true },
+      icon: "robot",
+      tone: "accent",
       pulse: true,
       tooltip: t("terminal.window.someoneTypes", { defaultValue: "{{name}} is typing", name }),
     }
@@ -76,48 +72,22 @@ export function terminalTabIcon(
 
 export function terminalTabMarks(
   session: TerminalSession,
-  state: ToolbarState,
   me: string | undefined,
   t: TFunction,
 ): WindowTabMark[] {
   const others = othersIn(session, me)
-  if (state.space === "shared")
-    return [
-      {
-        id: "shared",
-        icon: "users",
-        faces: others,
-        label:
-          others.length > 0
-            ? t("terminal.window.sharedWith", {
-                defaultValue: "Shared · here now: {{names}}",
-                names: others.map((o) => firstName(o.name) || "?").join(", "),
-              })
-            : t("sharing.shared", { defaultValue: "Shared" }),
-      },
-    ]
-  if (state.watching)
-    return [
-      {
-        id: "view-only",
-        icon: "eye",
-        label: t("terminal.window.watchingHint", {
-          defaultValue: "Someone's personal terminal: you can watch it, not type in it",
-        }),
-      },
-    ]
-  if (state.watchable)
-    return [
-      {
-        id: "watched",
-        icon: "eye",
-        count: others.length,
-        label: t("terminal.window.watchedMark", {
-          defaultValue: "Yours, and the workspace can watch it",
-        }),
-      },
-    ]
-  return []
+  if (others.length === 0) return []
+  return [
+    {
+      id: "people",
+      icon: "users",
+      count: others.length,
+      label: t("terminal.window.hereNow", {
+        defaultValue: "Here now: {{names}}",
+        names: others.map((o) => firstName(o.name) || "?").join(", "),
+      }),
+    },
+  ]
 }
 
 export function agentReason(
@@ -127,10 +97,6 @@ export function agentReason(
   options: Pick<TerminalMenuOptions, "me" | "now">,
 ): string | undefined {
   if (state.canToggle) return undefined
-  if (state.watching)
-    return t("terminal.window.agentNotYours", {
-      defaultValue: "Only its person switches Agent here",
-    })
   const busy = busyTypist(session, options.me, options.now)
   if (!busy) return undefined
   return t("terminal.window.agentBusy", {
@@ -139,26 +105,10 @@ export function agentReason(
   })
 }
 
-export function sharedOfferNote(offer: SharedOffer | undefined, t: TFunction): string | undefined {
-  if (!offer || offer.kind === "ready") return undefined
-  return offer.mine
-    ? t("terminal.window.needsBashNote", {
-        defaultValue: "Needs the Bash app to be shared · My Apps → Bash → Settings",
-      })
-    : t("terminal.window.needsBashNoteOther", {
-        defaultValue: "Needs the Bash app to be shared · ask the member who installed it",
-      })
-}
-
-export function sharedOfferOpen(offer: SharedOffer | undefined): boolean {
-  return !offer || offer.kind === "ready"
-}
-
 export function newTerminalEntries(
   t: TFunction,
   actions: Pick<TerminalMenuActions, "goToSession" | "openNew">,
   mac: boolean,
-  offer?: SharedOffer,
 ): WindowMenuEntry[] {
   return [
     {
@@ -169,18 +119,10 @@ export function newTerminalEntries(
       onPress: actions.goToSession,
     },
     {
-      id: "new-personal",
-      icon: "lock-simple",
-      label: t("terminal.window.newPersonal", { defaultValue: "New personal terminal" }),
-      onPress: () => actions.openNew("personal"),
-    },
-    {
-      id: "new-shared",
-      icon: "users",
-      label: t("terminal.window.newShared", { defaultValue: "New shared terminal" }),
-      detail: sharedOfferNote(offer, t),
-      disabled: sharedOfferOpen(offer) ? undefined : true,
-      onPress: () => actions.openNew("shared"),
+      id: "new",
+      icon: "plus",
+      label: t("terminal.window.newTerminal", { defaultValue: "New terminal" }),
+      onPress: actions.openNew,
     },
   ]
 }
@@ -192,12 +134,7 @@ export function terminalMenu(
   actions: TerminalMenuActions,
   options: TerminalMenuOptions,
 ): WindowMenuEntry[] {
-  const [goTo, newPersonal, newShared] = newTerminalEntries(
-    t,
-    actions,
-    options.mac,
-    options.sharedOffer,
-  )
+  const [goTo, newTerminal] = newTerminalEntries(t, actions, options.mac)
   const entries: Array<WindowMenuEntry | null> = [
     goTo,
     state.canManage
@@ -208,16 +145,11 @@ export function terminalMenu(
           onPress: actions.rename,
         }
       : null,
-    newPersonal,
-    newShared,
+    newTerminal,
     {
       id: "new-side",
       icon: "columns",
       label: t("terminal.window.openToSide", { defaultValue: "New terminal to the side" }),
-      trailing:
-        options.sideSpace === "shared"
-          ? t("sharing.shared", { defaultValue: "Shared" })
-          : t("sharing.personal", { defaultValue: "Personal" }),
       onPress: actions.openToSide,
     },
     actions.toggleOptionMeta
@@ -247,61 +179,15 @@ export function terminalMenu(
   return entries.filter((entry): entry is WindowMenuEntry => entry !== null)
 }
 
-export function closeNote(outcome: CloseOutcome, name: string, t: TFunction): string | null {
-  if (outcome !== "keep") return null
-  return t("terminal.window.keepsRunningShared", {
-    defaultValue: "{{name}} keeps running for the workspace",
-    name,
-  })
-}
-
-export interface TerminalCloseContext {
-  me: string | undefined
-  shownElsewhere: boolean
-  end: () => void
-  note: (text: string) => void
-}
-
-export function terminalCloseGuard(
-  session: TerminalSession,
-  t: TFunction,
-  context: Pick<TerminalCloseContext, "me" | "shownElsewhere" | "end">,
-): WindowCloseQuestion | null {
-  if (context.shownElsewhere || closeOutcome(session, context.me) !== "ask") return null
-  return {
-    message: t("terminal.window.closeBusy", {
-      defaultValue: "{{name}} has something running. Ending it stops it.",
-      name: sessionLabel(session),
-    }),
-    confirmLabel: t("terminal.window.closeEnd", { defaultValue: "End" }),
-    keepLabel: t("terminal.window.closeKeep", { defaultValue: "Keep running" }),
-    onConfirm: context.end,
-  }
-}
-
 export function terminalClosed(
   session: TerminalSession,
   t: TFunction,
-  context: TerminalCloseContext,
+  note: (text: string) => void,
 ): void {
-  if (context.shownElsewhere) return
-  const outcome = closeOutcome(session, context.me)
-  if (outcome === "end") {
-    context.end()
-    return
-  }
-  const note = closeNote(outcome, sessionLabel(session), t)
-  if (note) context.note(note)
-}
-
-export function watchConfirmText(sharedOpen: boolean, t: TFunction): string {
-  return sharedOpen
-    ? t("terminal.window.watchConfirm", {
-        defaultValue:
-          "Let the workspace watch this terminal? Every member with write access will see this screen live, with whatever it shows. They cannot type in it or reach your home. To work together, open a shared terminal instead.",
-      })
-    : t("terminal.window.watchConfirmNoShared", {
-        defaultValue:
-          "Let the workspace watch this terminal? Every member with write access will see this screen live, with whatever it shows. They cannot type in it or reach your home.",
-      })
+  note(
+    t("terminal.window.keepsRunning", {
+      defaultValue: "{{name}} keeps running",
+      name: sessionLabel(session),
+    }),
+  )
 }

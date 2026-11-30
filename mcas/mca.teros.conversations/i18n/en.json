@@ -39,19 +39,10 @@
     },
     "create-conversation": {
       "name": "create-conversation",
-      "description": "Create a new conversation with a specific agent. Returns the new channel ID that can be used to send messages.",
+      "description": "Create a new conversation with a specific agent in this workspace, listed like any other conversation. It sends no message, nothing wakes the agent, and nothing comes back to this conversation; to give it work, use send-message with the returned channel ID. To get another agent to do something, create a task assigned to that agent instead: its autoplay starts it.",
       "params": {
         "agentId": "The ID of the agent to start a conversation with",
         "name": "Optional name for the conversation"
-      }
-    },
-    "delegate-task": {
-      "name": "delegate-task",
-      "description": "Delegate a task to a new sub-conversation with an agent (defaults to yourself). Creates the conversation, sends the task prompt, and returns immediately. The sub-agent works independently and each of its responses is automatically forwarded back to this conversation.",
-      "params": {
-        "prompt": "Full task description and instructions to send to the sub-agent",
-        "agentId": "Agent ID to delegate to. Defaults to the current agent (self-delegation).",
-        "taskName": "Optional name for the delegated task conversation"
       }
     },
     "send-message": {

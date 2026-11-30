@@ -14,6 +14,7 @@
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { captureException } from '../lib/sentry';
 import type { ContainerInfo, ContainerStartOptions, IContainerBackend } from './container-backend';
+import { appContainerPrefix } from './install-scope';
 
 export type { ContainerInfo, ContainerStartOptions };
 export type { VolumeMount } from './container-backend';
@@ -60,7 +61,7 @@ export class McaContainerManager {
   // ── Name helpers ───────────────────────────────────────────────────────────
 
   private mcaIdToBaseName(mcaId: string): string {
-    return mcaId.replace(/\./g, '-');
+    return `${appContainerPrefix()}${mcaId.replace(/\./g, '-')}`;
   }
 
   private getContainerKey(mcaId: string, options?: ContainerStartOptions): string {

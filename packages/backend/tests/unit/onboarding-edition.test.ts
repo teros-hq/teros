@@ -35,7 +35,7 @@ describe("ONB backend", () => {
     expect(clientUser.edition).toBe(TEROS_EDITION)
   })
 
-  it("[ONB-AC-2] on self-hosted new users get access even when the auto-grant flag is off", async () => {
+  it.if(TEROS_EDITION === "self-hosted")("[ONB-AC-2] on self-hosted new users get access even when the auto-grant flag is off", async () => {
     expect(TEROS_EDITION).toBe("self-hosted") // test env default
     const svc = new UserService({ collection: () => ({}) } as never)
     svc.setFeatureFlagService?.({ resolve: mock(() => Promise.resolve(false)) } as never)

@@ -1,6 +1,5 @@
-import { terminalSessionSpace } from "@teros/shared"
 import { useSyncExternalStore } from "react"
-import { isUnnamedAgent, openerOf } from "./sessionText"
+import { isUnnamedAgent } from "./sessionText"
 import type { TerminalSession } from "./terminalSessions"
 
 export type CloseReason =
@@ -10,11 +9,6 @@ export type CloseReason =
   | null
 
 const SHELLS = new Set(["bash", "-bash", "zsh", "-zsh", "sh", "dash", "fish", "login", "tmux"])
-const CODING_AGENTS: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "opencode",
-}
 
 export function isShellCommand(command: string | null | undefined): boolean {
   if (!command) return true
@@ -24,14 +18,14 @@ export function isShellCommand(command: string | null | undefined): boolean {
 
 export function closeReason(s: TerminalSession, me: string | undefined): CloseReason {
   const state = s.agentState?.state
-  const agent = CODING_AGENTS[s.command ?? ""] ?? CODING_AGENTS[s.kind] ?? null
-  if (agent && (state === "working" || state === "blocked")) return { kind: "working", agent }
+  const program = isShellCommand(s.command) ? null : (s.command ?? null)
+  if (program && (state === "working" || state === "blocked")) return { kind: "working", agent: program }
   const d = s.driver
   if (d && d.kind === "agent")
     return { kind: "driver", name: isUnnamedAgent(d) ? "" : d.name || "", agent: true }
   if (d && d.kind === "human" && d.id && d.id !== me)
     return { kind: "driver", name: d.name || "", agent: false }
-  if (!isShellCommand(s.command) && !agent) return { kind: "program", command: s.command ?? "" }
+  if (program) return { kind: "program", command: program }
   return null
 }
 
@@ -40,15 +34,6 @@ export function isBusy(s: Pick<TerminalSession, "command" | "agentState" | "driv
   if (state === "working" || state === "blocked") return true
   if (s.driver?.kind === "agent") return true
   return !s.command || !isShellCommand(s.command)
-}
-
-export type CloseOutcome = "end" | "ask" | "keep" | "view"
-
-export function closeOutcome(s: TerminalSession, me: string | undefined): CloseOutcome {
-  if (terminalSessionSpace(s) !== "personal") return "keep"
-  if (openerOf(s, me) !== "you") return "view"
-  if (s.watchable) return "keep"
-  return isBusy(s) ? "ask" : "end"
 }
 
 export const UNDO_MS = 5_000

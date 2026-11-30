@@ -49,7 +49,7 @@ beforeEach(async () => {
     'agents',
     'workspaces',
     'channels',
-    'projects',
+    'todo_nodes',
     'skills',
     'agent_skill_access',
     'apps',
@@ -206,10 +206,14 @@ describe('buildSystemPrompt — ensamblado exacto', () => {
       name: 'Mi Workspace',
       context: 'Reglas del workspace.',
     })
-    await db.collection('channels').insertOne({ channelId: CHANNEL_ID, projectId: 'proj_1' })
-    await db.collection('projects').insertOne({
-      projectId: 'proj_1',
-      name: 'Proyecto Atlas',
+    // UTT-REQ-5: a project is a node of the workspace's task tree.
+    await db.collection('channels').insertOne({ channelId: CHANNEL_ID, workspaceId: WORKSPACE_ID, projectId: 'proj_1' })
+    await db.collection('todo_nodes').insertOne({
+      workspaceId: WORKSPACE_ID,
+      nodeId: 'proj_1',
+      parentId: null,
+      kind: 'project',
+      text: 'Proyecto Atlas',
       context: 'Detalles del proyecto.',
     })
     await seedSkill('sk_1', 'saludo', 'Saluda como {{agent.name}} en {{workspace.name}}.')
@@ -380,10 +384,14 @@ describe('inyección de app_instructions', () => {
 
   it('ORDEN canónico: app_instructions va DESPUÉS de <project> y ANTES de <context>', async () => {
     await seedAgent()
-    await db.collection('channels').insertOne({ channelId: CHANNEL_ID, projectId: 'proj_1' })
-    await db.collection('projects').insertOne({
-      projectId: 'proj_1',
-      name: 'Proyecto Atlas',
+    // UTT-REQ-5: a project is a node of the workspace's task tree.
+    await db.collection('channels').insertOne({ channelId: CHANNEL_ID, workspaceId: WORKSPACE_ID, projectId: 'proj_1' })
+    await db.collection('todo_nodes').insertOne({
+      workspaceId: WORKSPACE_ID,
+      nodeId: 'proj_1',
+      parentId: null,
+      kind: 'project',
+      text: 'Proyecto Atlas',
       context: 'Detalles del proyecto.',
     })
     await seedApp('app_ord', 'mca.notion', 'Notion', 'Instrucción de la app.')
@@ -443,6 +451,7 @@ describe('getEffectiveAgentConfig', () => {
       temperature: 0.2, // override del core
       maxTokens: 4096, // default del modelo
       maxTokensUserOverride: undefined,
+      temperatureUserOverride: 0.2,
       capabilities: { streaming: true, tools: true, vision: false, thinking: false },
       context: { maxTokens: 200_000 },
       compaction: undefined,

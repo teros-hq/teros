@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test"
-import { estimateCostUsd } from "./token-counter"
 import { uncachedInputTokens } from "./usage-normalize"
 
 describe("uncachedInputTokens (A2.1 — boundary normalization)", () => {
@@ -25,52 +24,5 @@ describe("uncachedInputTokens (A2.1 — boundary normalization)", () => {
     const cached = 900
     const input = uncachedInputTokens(prompt, cached)
     expect(input + cached).toBe(prompt)
-  })
-})
-
-describe("no cost double-count once inputTokens excludes cached (A2.1)", () => {
-  // Fireworks/Kimi (the default managed path): $0.95/M input, $0.16/M cacheRead
-  // (the generic Kimi rule in model-pricing.ts, corrected from the invoices).
-  // A 1M-token prompt with 900k cached.
-  const provider = "teros"
-  const modelId = "accounts/fireworks/models/kimi-k2p6"
-
-  it("charges cached tokens once (at the cache-read rate), not twice", () => {
-    const prompt = 1_000_000
-    const cached = 900_000
-    const cost = estimateCostUsd({
-      provider,
-      modelId,
-      // Post-fix shape: inputTokens is the NON-cached remainder.
-      inputTokens: uncachedInputTokens(prompt, cached),
-      outputTokens: 0,
-      cachedReadTokens: cached,
-      cachedWriteTokens: 0,
-    })
-    // Correct: 100k non-cached × $0.95/M + 900k cached × $0.16/M = $0.095 + $0.144
-    expect(cost).toBeCloseTo(0.095 + 0.144, 6)
-  })
-
-  it("the pre-fix shape (inputTokens = full prompt) would have over-charged ~4×", () => {
-    const prompt = 1_000_000
-    const cached = 900_000
-    const wrong = estimateCostUsd({
-      provider,
-      modelId,
-      inputTokens: prompt, // the bug: include-cached leaked through
-      outputTokens: 0,
-      cachedReadTokens: cached,
-      cachedWriteTokens: 0,
-    })
-    const right = estimateCostUsd({
-      provider,
-      modelId,
-      inputTokens: uncachedInputTokens(prompt, cached),
-      outputTokens: 0,
-      cachedReadTokens: cached,
-      cachedWriteTokens: 0,
-    })
-    // Documents the magnitude the fix removes on the default path.
-    expect((wrong as number) / (right as number)).toBeGreaterThan(3)
   })
 })

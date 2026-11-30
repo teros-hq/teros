@@ -32,6 +32,8 @@ import { useColors, useMcaTheme } from "../mca/primitives/useColors"
 import { TerosLogo } from "../TerosLogo"
 import { AuthColumns } from "./AuthColumns"
 import { Ph, T } from "../ui/ds"
+import { usePublicEdition } from "../../config/edition"
+import { cloudAuthFooterNote } from "../../cloud/AuthExtras"
 
 // ─── Welcome background (web) ────────────────────────────────────────────────
 
@@ -74,6 +76,7 @@ export function AuthShell({
   const theme = useMcaTheme()
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
+  const cloudEdition = usePublicEdition() === "cloud"
   const width = maxWidth ?? (wide ? 480 : 416)
 
   const card = bare ? (
@@ -128,11 +131,11 @@ export function AuthShell({
           <View style={{ flex: 1, justifyContent: "center" }}>{card}</View>
           {footer ? (
             <View style={styles.footer}>
-              <T step="12" tone="text3" center>
-                {t("auth.footerNote", {
-                  defaultValue:
-                    "Teros · private alpha · Your session lasts 30 days in this browser",
-                })}
+              <T step="12" tone="text3" center testID="auth-footer-note">
+                {(cloudEdition && cloudAuthFooterNote(t)) ||
+                  t("auth.footerNoteSelfHosted", {
+                    defaultValue: "Teros · Your session lasts 30 days in this browser",
+                  })}
               </T>
             </View>
           ) : null}

@@ -30,17 +30,12 @@
     },
     "list-executions": {
       "name": "list-executions",
-      "description": "Historial de ejecuciones de una automatización, de más reciente a más antigua: qué la disparó (horario / una vez / webhook / evento), si tuvo éxito, la tarea o ejecución de flow producida y el error si lo hubo. Las filas con skipped:true no llegaron a correr: un guardián las rechazó. Un error que empieza por \"quota-automate_daily_limit\" significa que el usuario agotó las ejecuciones diarias de Automate de su plan ese día UTC (ver get-quota: explica el límite, el reinicio a las 00:00 UTC y las salidas: espaciar el horario, desactivar una automatización ruidosa o subir de plan); uno que empieza por \"billing-\" significa que lo bloquearon sus horas de agente o un pago.",
+      "description": "Historial de ejecuciones de una automatización, de más reciente a más antigua: qué la disparó (horario / una vez / webhook / evento), si tuvo éxito, la tarea o ejecución de flow producida y el error si lo hubo. Las filas con skipped:true no llegaron a correr: un guardián las rechazó.",
       "params": {
         "automationId": "Id de la automatización (starter_…).",
         "limit": "Tamaño de página (1-200, por defecto 50).",
         "cursor": "nextCursor de la página anterior."
       }
-    },
-    "get-quota": {
-      "name": "get-quota",
-      "description": "Presupuesto diario de Automate del usuario: cuántas ejecuciones al día (UTC) permite su plan (todas las automatizaciones y tipos de disparo juntos: horarios, recordatorios, webhooks y eventos), cuántas han corrido hoy, cuántas quedan, cuándo se reinicia (00:00 UTC) y qué automatizaciones han corrido más. Úsala antes de crear un horario frecuente y cuando una automatización \"no saltó\": si used >= limit se están saltando ejecuciones hasta el reinicio. Salidas: espaciar el horario, desactivar una automatización ruidosa o subir de plan (Perfil → Plan). limit 0 significa sin límite.",
-      "params": {}
     },
     "list-webhook-calls": {
       "name": "list-webhook-calls",

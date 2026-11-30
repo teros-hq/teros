@@ -8,13 +8,10 @@
  * - Find all channels where `running === true`
  * - Classify by `runningAt`:
  *   - runningAt < now - ZOMBIE_THRESHOLD_MS  → zombie (crash happened long ago) → reset to running=false
- *   - runningAt >= now - ZOMBIE_THRESHOLD_MS → recoverable → check if linked to a board task
+ *   - runningAt >= now - ZOMBIE_THRESHOLD_MS → recoverable → system_resume
  *
- * For recoverable channels:
- *   - If linked to a board task → delegate to AutoplayService.scheduleAgentTasks()
- *     (AutoplayService handles slots, columns, priorities — no direct system_resume)
- *   - If NOT linked to a board task → trigger system_resume directly
- *     (normal user conversations not managed by the board)
+ * The board autoplay that used to take over channels linked to board tasks is
+ * gone (UTT-REQ-11); every recoverable channel gets a direct system_resume.
  *
  * system_resume is the ONLY recovery mechanism. Boot does NOT re-drive queued
  * user messages through the agent pipeline: the interrupted messages are
@@ -34,9 +31,7 @@ import { reconcileChannel, type SessionStore } from '@teros/core';
 import type { Db } from 'mongodb';
 import type { EventHandler } from '../handlers/event-handler';
 import type { ChannelManager } from './channel-manager';
-import type { AutoplayService } from './autoplay-service';
 import type { InstanceRegistry } from './instance-registry';
-import { cappedPush, TASK_ACTIVITY_CAP } from '../lib/task-arrays';
 
 // Channels running for more than this threshold are considered zombies and just reset
 const ZOMBIE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
@@ -61,7 +56,6 @@ export class ResumeService {
     private db: Db,
     private eventHandler: EventHandler,
     private channelManager: ChannelManager,
-    private autoplayService: AutoplayService | null = null,
     private sessionStore: SessionStore | null = null,
   ) {}
 
@@ -116,10 +110,6 @@ export class ResumeService {
             { channelId },
             { $set: { running: false }, $unset: { runningAt: '' } },
           );
-          // Also reset any board task linked to this channel — a zombie channel
-          // means the task's running flag is also stale. Without this the task
-          // keeps consuming autoplay slots forever (the root bug).
-          await this.resetTaskRunningForChannel(channelId);
           console.log(`🔄 ResumeService: Reset zombie channel ${channelId}`);
         }
       }
@@ -168,14 +158,17 @@ export class ResumeService {
     }
   }
 
-  /**
-   * For each recoverable channel, decide whether to delegate to AutoplayService
-   * (board tasks) or trigger system_resume directly (normal conversations).
-   */
+  /** Reconcile every recoverable channel, then trigger system_resume on each. */
   private async recoverChannels(channelIds: string[]): Promise<void> {
     const reconciled = await this.reconcileOrphansAcross(channelIds);
-    const { boardPairs, normalChannels } = await this.classifyByBoardLink(reconciled);
-    await this.dispatchRecovery(boardPairs, normalChannels);
+    if (reconciled.length > 0) {
+      console.log(
+        `🔄 ResumeService: Triggering direct system_resume for ${reconciled.length} channel(s)`,
+      );
+    }
+    for (const channelId of reconciled) {
+      await this.triggerResumeEvent(channelId);
+    }
   }
 
   private async reconcileOrphansAcross(channelIds: string[]): Promise<string[]> {
@@ -265,126 +258,14 @@ export class ResumeService {
     }
   }
 
-  /** Board pairs deduped by `${projectId}:${agentId}` — N tasks → 1 call. */
-  private async classifyByBoardLink(channelIds: string[]): Promise<{
-    boardPairs: Map<string, { projectId: string; agentId: string }>;
-    normalChannels: string[];
-  }> {
-    const boardPairs = new Map<string, { projectId: string; agentId: string }>();
-    const normalChannels: string[] = [];
-
-    for (const channelId of channelIds) {
-      const task = await this.db.collection('tasks').findOne(
-        { channelId },
-        { projection: { taskId: 1, boardId: 1, assignedAgentId: 1, columnId: 1 } },
-      );
-
-      if (!task || !task.boardId || !task.assignedAgentId || !this.autoplayService) {
-        normalChannels.push(channelId);
-        if (task && !this.autoplayService) {
-          console.warn(
-            `🔄 ResumeService: Channel ${channelId} linked to board task but AutoplayService not available — falling back to direct resume`,
-          );
-        }
-        continue;
-      }
-
-      const project = await this.db.collection('projects').findOne(
-        { boardId: task.boardId },
-        { projection: { projectId: 1 } },
-      );
-
-      if (!project?.projectId) {
-        console.warn(
-          `🔄 ResumeService: Channel ${channelId} linked to task ${task.taskId} but project not found (boardId: ${task.boardId}) — falling back to direct resume`,
-        );
-        normalChannels.push(channelId);
-        continue;
-      }
-
-      const key = `${project.projectId}:${task.assignedAgentId}`;
-      boardPairs.set(key, { projectId: project.projectId, agentId: task.assignedAgentId });
-      console.log(
-        `🔄 ResumeService: Channel ${channelId} linked to task ${task.taskId} → will delegate to AutoplayService (project ${project.projectId}, agent ${task.assignedAgentId})`,
-      );
-    }
-    return { boardPairs, normalChannels };
-  }
-
-  private async dispatchRecovery(
-    boardPairs: Map<string, { projectId: string; agentId: string }>,
-    normalChannels: string[],
-  ): Promise<void> {
-    if (boardPairs.size > 0) {
-      console.log(
-        `🔄 ResumeService: Delegating to AutoplayService for ${boardPairs.size} unique (project, agent) pair(s)`,
-      );
-      for (const { projectId, agentId } of boardPairs.values()) {
-        console.log(`🔄 ResumeService: scheduleAgentTasks(${projectId}, ${agentId})`);
-        this.autoplayService!.scheduleAgentTasks(projectId, agentId).catch((err) => {
-          console.error(
-            `🔄 ResumeService: AutoplayService.scheduleAgentTasks error for project ${projectId}, agent ${agentId}:`,
-            err,
-          );
-        });
-      }
-    }
-
-    if (normalChannels.length > 0) {
-      console.log(
-        `🔄 ResumeService: Triggering direct system_resume for ${normalChannels.length} normal channel(s)`,
-      );
-      for (const channelId of normalChannels) {
-        await this.triggerResumeEvent(channelId);
-      }
-    }
-  }
-
   private async clearRunningFlag(channelId: string): Promise<void> {
     await this.db
       .collection('channels')
       .updateOne({ channelId }, { $set: { running: false }, $unset: { runningAt: '' } });
-    // Also clear the task running flag — if the channel is no longer running,
-    // neither is the task. Without this the task stays running=true and blocks
-    // autoplay slots indefinitely.
-    await this.resetTaskRunningForChannel(channelId);
-  }
-
-  /**
-   * Reset the running flag on any board task linked to the given channel.
-   * Called during zombie/recovery cleanup to ensure task.running matches
-   * channel.running. Without this, tasks stuck with running=true consume
-   * autoplay slots and prevent new tasks from being picked up.
-   */
-  private async resetTaskRunningForChannel(channelId: string): Promise<void> {
-    try {
-      const result = await this.db.collection('tasks').updateMany(
-        { channelId, running: true },
-        {
-          $set: { running: false, updatedAt: new Date().toISOString() },
-          $push: {
-            activity: cappedPush({
-              eventType: 'status_changed',
-              actor: 'system:resume-service',
-              timestamp: new Date().toISOString(),
-              details: { reason: 'channel_running_reset', fromRunning: true, toRunning: false },
-            }, TASK_ACTIVITY_CAP) as any,
-          },
-        },
-      );
-      if (result.modifiedCount > 0) {
-        console.log(
-          `🔄 ResumeService: Reset running=false on ${result.modifiedCount} task(s) linked to channel ${channelId}`,
-        );
-      }
-    } catch (err) {
-      console.error(`🔄 ResumeService: Failed to reset task running flag for channel ${channelId}:`, err);
-    }
   }
 
   /**
    * Trigger a system_resume event for a channel that was interrupted.
-   * Used only for normal (non-board) conversations.
    *
    * Revalidates that the channel is still running before emitting — if the
    * agent already finished its turn (running=false by the time we get here),
@@ -428,7 +309,6 @@ export class ResumeService {
     db: Db,
     eventHandler: EventHandler,
     channelManager: ChannelManager,
-    autoplayService: AutoplayService | null = null,
     sessionStore: SessionStore | null = null,
     instanceRegistry: InstanceRegistry | null = null,
     startupDelayMs: number = STARTUP_DELAY_MS,
@@ -437,7 +317,6 @@ export class ResumeService {
       db,
       eventHandler,
       channelManager,
-      autoplayService,
       sessionStore,
     );
 

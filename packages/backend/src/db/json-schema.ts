@@ -20,11 +20,11 @@
 import type { Document } from 'mongodb'
 import { z } from 'zod'
 
-const SCALARS: Partial<Record<z.ZodFirstPartyTypeKind, string>> = {
-  [z.ZodFirstPartyTypeKind.ZodString]: 'string',
-  [z.ZodFirstPartyTypeKind.ZodNumber]: 'number', // $jsonSchema alias for double | int | long | decimal
-  [z.ZodFirstPartyTypeKind.ZodBoolean]: 'bool',
-  [z.ZodFirstPartyTypeKind.ZodDate]: 'date',
+const SCALARS: Partial<Record<string, string>> = {
+  string: 'string',
+  number: 'number', // $jsonSchema alias for double | int | long | decimal
+  boolean: 'bool',
+  date: 'date',
 }
 
 function isPlainBsonType(s: Document): s is { bsonType: string | string[] } {
@@ -41,8 +41,8 @@ function withNull(s: Document): Document {
 }
 
 export function toJsonSchema(schema: z.ZodTypeAny): Document {
-  const def = schema._def as { typeName: z.ZodFirstPartyTypeKind }
-  const scalar = SCALARS[def.typeName]
+  const type = schema.def.type
+  const scalar = SCALARS[type]
   if (scalar) return { bsonType: scalar }
 
   if (schema instanceof z.ZodObject) {
@@ -50,18 +50,18 @@ export function toJsonSchema(schema: z.ZodTypeAny): Document {
     const keys = Object.keys(shape)
     if (keys.length === 0) return { bsonType: 'object' }
     const out: Document = { bsonType: 'object' }
-    const unknownKeys = schema._def.unknownKeys as string
-    if (unknownKeys === 'passthrough') out.additionalProperties = true
-    else if (unknownKeys === 'strict') out.additionalProperties = false
+    const catchall = schema.def.catchall?._zod.def.type
+    if (catchall === 'unknown') out.additionalProperties = true
+    else if (catchall === 'never') out.additionalProperties = false
     const required = keys.filter((k) => !shape[k].isOptional())
     if (required.length > 0) out.required = required
     out.properties = Object.fromEntries(keys.map((k) => [k, toJsonSchema(shape[k])]))
     return out
   }
   if (schema instanceof z.ZodEnum) return { enum: [...(schema.options as string[])] }
-  if (schema instanceof z.ZodOptional) return toJsonSchema(schema.unwrap())
-  if (schema instanceof z.ZodNullable) return withNull(toJsonSchema(schema.unwrap()))
-  if (schema instanceof z.ZodArray) return { bsonType: 'array', items: toJsonSchema(schema.element) }
+  if (schema instanceof z.ZodOptional) return toJsonSchema(schema.unwrap() as z.ZodTypeAny)
+  if (schema instanceof z.ZodNullable) return withNull(toJsonSchema(schema.unwrap() as z.ZodTypeAny))
+  if (schema instanceof z.ZodArray) return { bsonType: 'array', items: toJsonSchema(schema.element as z.ZodTypeAny) }
   if (schema instanceof z.ZodUnion) {
     const members = (schema.options as z.ZodTypeAny[]).map(toJsonSchema)
     if (members.every(isPlainBsonType)) {
@@ -70,5 +70,5 @@ export function toJsonSchema(schema: z.ZodTypeAny): Document {
     }
     return { anyOf: members }
   }
-  throw new Error(`toJsonSchema: unsupported zod type ${def.typeName}`)
+  throw new Error(`toJsonSchema: unsupported zod type ${type}`)
 }

@@ -70,7 +70,7 @@ describe('automate.sync-flow-triggers', () => {
       status: 'active',
       members: [{ userId: OTHER_USER, role: 'owner' }],
     })
-    await db.collection('projects').insertOne({ projectId: PROJECT, workspaceId: WS, name: 'P', status: 'active' })
+    await db.collection('todo_nodes').insertOne({ nodeId: PROJECT, parentId: null, workspaceId: WS, text: 'P', description: '', instructions: '', completed: false, collapsed: false, position: 0, log: [], createdAt: 1, updatedAt: 1, kind: 'project', context: '', input: null, unarchivedAt: null })
     await db.collection('flows').insertOne({ flowId: FLOW, workspaceId: WS, projectId: PROJECT, name: 'Nightly sync', status: 'active' })
     const router = new WsRouter()
     register(router, { db, workspaceService: new WorkspaceService(db), runner: null })

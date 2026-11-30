@@ -50,16 +50,32 @@ for (const dir of readdirSync(MCAS_DIR)) {
   }
 }
 
+const PLAYWRIGHT_DOCKERFILE = 'docker/mca-runtime-playwright/Dockerfile';
+const baseMatch = readFileSync(join(ROOT, PLAYWRIGHT_DOCKERFILE), 'utf8').match(
+  /^FROM mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-/m,
+);
+if (!baseMatch) {
+  console.error(`[gen-mca-union-deps] no mcr.microsoft.com/playwright:vX.Y.Z base image in ${PLAYWRIGHT_DOCKERFILE}`);
+  process.exit(1);
+}
+const PLAYWRIGHT_VERSION = baseMatch[1];
+
 function emit(outPath, includeBrowser) {
   const picked = Object.keys(all)
     .filter((k) => includeBrowser || !BROWSER_DEPS.has(k))
     .sort();
   const deps = Object.fromEntries(picked.map((k) => [k, all[k]]));
+  if (includeBrowser) {
+    for (const name of ['playwright', 'playwright-core']) {
+      if (name in deps) deps[name] = PLAYWRIGHT_VERSION;
+    }
+  }
   writeFileSync(
     join(ROOT, outPath),
     JSON.stringify({ name: 'mca-deps', private: true, dependencies: deps }, null, 2) + '\n',
   );
-  console.log(`[gen-mca-union-deps] ${picked.length} deps -> ${outPath}`);
+  const pin = includeBrowser ? ` (playwright ${PLAYWRIGHT_VERSION}, from the base image)` : '';
+  console.log(`[gen-mca-union-deps] ${picked.length} deps -> ${outPath}${pin}`);
 }
 
 emit('docker/mca-runtime/deps.generated.json', false);

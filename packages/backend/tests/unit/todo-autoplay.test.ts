@@ -11,7 +11,7 @@
  *   - buildTodoInitialMessage cross-checked with the todo-list tools.json;
  *   - the running hook (handlers/message/todo-running.ts);
  *   - the todo actions: get-autoplay / set-agent-* / remove-agent with their
- *     roles and broadcasts, start-node, set-state's reply, expectedOutput
+ *     roles and broadcasts, set-state's reply and a person's move of an agent's\n *     task to working (APO-REQ-2), expectedOutput
  *     (definition and set-output validation) and the re-wake count resets;
  *   - the io share actions share-io / get-io-share / unshare-io (TODOOV).
  */
@@ -25,14 +25,15 @@ import { type Db, MongoClient } from 'mongodb';
 import { config } from '../../src/config';
 import { getMcaActionDeps, setMcaActionDeps, type McaActionCtx } from '../../src/mca-actions';
 import { todoCapability } from '../../src/mca-actions/todo';
+import pickUnplannedMigration from '../../src/migrations/20261126_003_runner_pick_unplanned';
 import { updateTodoNodeRunning } from '../../src/handlers/message/todo-running';
 import { __setChannelWorkerRegistryForTests } from '../../src/services/channel-worker-host';
-import { SYSTEM_SENDER } from '../../src/services/board-service';
 import {
   TodoAutoplayService,
   buildTodoInitialMessage,
   buildTodoRewakeMessage,
   exhaustedReason,
+  SYSTEM_SENDER,
   startFailedReason,
   todoToday,
 } from '../../src/services/todo-autoplay-service';
@@ -53,8 +54,8 @@ const CAP = 2;
 
 const ctx: McaActionCtx = { mcaId: MCA_ID, appId: APP };
 
-/** The scope fields of a runner without a scope (TODOAP-REQ-22). */
-const NO_SCOPE = { scopeNodeId: null, scopePath: null, pickUnassigned: false, scopeMissing: false };
+/** The scope fields of a runner without a scope (TODOAP-REQ-22) and the default of TODOAP-REQ-33. */
+const NO_SCOPE = { scopeNodeId: null, scopePath: null, pickUnassigned: false, scopeMissing: false, pickUnplanned: false };
 
 type Any = any;
 
@@ -124,6 +125,7 @@ async function runner(agentId: string, slots: number, playEnabled: boolean, work
     agentId,
     slots,
     playEnabled,
+    pickUnplanned: false,
     createdAt: new Date(),
     updatedAt: new Date(),
   });
@@ -421,7 +423,7 @@ describe('TodoAutoplayService — start-failure cap', () => {
     setMcaActionDeps({ todoSubscriptions: undefined });
   });
 
-  it('[TODOAP-AC-43] a first failed start rolls back to pending with the real error in the log', async () => {
+  it('[TODOAP-AC-49] a first failed start rolls back to pending with the real error in the log', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_sf1', ATLAS, day(0));
     failStart();
@@ -434,7 +436,7 @@ describe('TodoAutoplayService — start-failure cap', () => {
     expect(wake).not.toHaveBeenCalled();
   });
 
-  it('[TODOAP-AC-43] the second consecutive failed start blocks the task with the error as the reason — no third attempt, ever', async () => {
+  it('[TODOAP-AC-49] the second consecutive failed start blocks the task with the error as the reason — no third attempt, ever', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_sf2', ATLAS, day(0));
     failStart();
@@ -457,7 +459,7 @@ describe('TodoAutoplayService — start-failure cap', () => {
     expect(channelManager.createChannel).toHaveBeenCalledTimes(2);
   });
 
-  it('[TODOAP-AC-43] blocking on the cap emits todo.task_blocked with the reason for the owner/coordinator', async () => {
+  it('[TODOAP-AC-49] blocking on the cap emits todo.task_blocked with the reason for the owner/coordinator', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_sf2b', ATLAS, day(0));
     failStart();
@@ -469,7 +471,7 @@ describe('TodoAutoplayService — start-failure cap', () => {
     expect(blockedEvents[0][1].payload).toMatchObject({ nodeId: 't_sf2b', reason: startFailedReason(CAP, 'boom: no terminal host') });
   });
 
-  it('[TODOAP-AC-43] a successful start resets the count — failures after it start over', async () => {
+  it('[TODOAP-AC-49] a successful start resets the count — failures after it start over', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_sf3', ATLAS, day(0));
     failStart();
@@ -489,7 +491,7 @@ describe('TodoAutoplayService — start-failure cap', () => {
     expect((await raw('t_sf3')).state).toBe('blocked');
   });
 
-  it('[TODOAP-AC-43] unblocking is the manual retry: set-state resets the counter and the task leaves blocked', async () => {
+  it('[TODOAP-AC-49] unblocking is the manual retry: set-state resets the counter and the task leaves blocked', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_sf4', ATLAS, day(0));
     failStart();
@@ -503,7 +505,7 @@ describe('TodoAutoplayService — start-failure cap', () => {
     expect(node.running).toBe(false);
   });
 
-  it('[TODOAP-AC-43] an orphaned working task whose start fails twice is blocked too — nothing in limbo', async () => {
+  it('[TODOAP-AC-49] an orphaned working task whose start fails twice is blocked too — nothing in limbo', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_sf5', ATLAS, day(0), { state: 'working' });
     failStart();
@@ -932,7 +934,7 @@ describe('running flag', () => {
 
 // =============================================================================
 // One working per runner — leftover demotion (TODOAP-REQ-28) and the idle
-// sweep (TODOAP-REQ-29)
+// sweep (TODOAP-REQ-38)
 // =============================================================================
 
 describe('TodoAutoplayService — one working per runner', () => {
@@ -1097,12 +1099,209 @@ describe('TodoAutoplayService — one working per runner', () => {
   });
 });
 
+describe('TodoAutoplayService — overlapping cycles of one agent (specs/014-runner-stability)', () => {
+  it('[TODOAP-AC-4] two cycles of the same agent at once with one slot start one task, not two', async () => {
+    await runner(BEA, 1, true);
+    await agentTask('t_ov_1', BEA, day(0), { dayOrder: 0 });
+    await agentTask('t_ov_2', BEA, day(0), { dayOrder: 1 });
+    await Promise.all([svc.scheduleAgentTasks(WS, BEA), svc.scheduleAgentTasks(WS, BEA)]);
+    await settle();
+    expect(await db.collection('todo_nodes').countDocuments({ workspaceId: WS, state: 'working' })).toBe(1);
+    expect((await raw('t_ov_1')).state).toBe('working');
+  });
+
+  it('[TODOAP-AC-4] a cycle held before its pending read while another cycle starts a task starts nothing more on one slot', async () => {
+    await runner(BEA, 1, true);
+    await agentTask('t_ov_1', BEA, day(0), { dayOrder: 0 });
+    await agentTask('t_ov_2', BEA, day(0), { dayOrder: 1 });
+    let reached = () => {};
+    const atPendingRead = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let pendingReads = 0;
+    const bound = (target: Any, prop: PropertyKey) => {
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    };
+    const gatedDb = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'collection') return bound(target, prop);
+        return (name: string, ...rest: Any[]) => {
+          const col = (target.collection as Any)(name, ...rest);
+          if (name !== 'todo_nodes') return col;
+          return new Proxy(col, {
+            get(c, p) {
+              if (p !== 'find') return bound(c, p);
+              return (filter: Any, ...args: Any[]) => {
+                if (filter?.state !== 'pending' || pendingReads++ > 0) return c.find(filter, ...args);
+                return {
+                  toArray: async () => {
+                    reached();
+                    await held;
+                    return c.find(filter, ...args).toArray();
+                  },
+                };
+              };
+            },
+          });
+        };
+      },
+    });
+    const racer = new TodoAutoplayService(gatedDb as Any, pubSub as Any, channelManager as Any, CAP);
+    racer.setWakeUpCallback(wake);
+
+    const slow = racer.scheduleAgentTasks(WS, BEA);
+    await atPendingRead;
+    const fast = racer.scheduleAgentTasks(WS, BEA);
+    await Promise.race([fast, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    release();
+    await Promise.all([slow, fast]);
+    await settle();
+
+    expect(await db.collection('todo_nodes').countDocuments({ workspaceId: WS, state: 'working' })).toBe(1);
+  });
+});
+
+describe('TodoAutoplayService — Claude Code runner tasks (specs/014-runner-stability)', () => {
+  function fakeRunner() {
+    const opening = new Set<string>();
+    const watched = new Set<string>();
+    let release: (err?: Error) => void = () => {};
+    const gate = new Promise<void>((resolve, reject) => {
+      release = (err) => (err ? reject(err) : resolve());
+    });
+    gate.catch(() => {});
+    const startTask = mock(async (_ws: string, node: Any) => {
+      opening.add(node.nodeId);
+      try {
+        await gate;
+        return node;
+      } finally {
+        opening.delete(node.nodeId);
+      }
+    });
+    const fake = {
+      startTask,
+      hasWatch: (id: string) => watched.has(id),
+      holds: (_ws: string, id: string) => opening.has(id) || watched.has(id),
+    };
+    svc.setClaudeCodeRunner(fake as Any);
+    return { startTask, watched, release };
+  }
+
+  beforeEach(async () => {
+    await db.collection('agents').updateOne({ agentId: ATLAS }, { $set: { runner: 'claude-code' } });
+  });
+
+  it('[CCR-AC-1] two cycles over an orphaned runner task start it once: one "Autoplay: started", one failure counted', async () => {
+    await runner(ATLAS, 1, true);
+    await agentTask('t_cc_orphan', ATLAS, day(0), { state: 'working' });
+    const r = fakeRunner();
+    const first = svc.scheduleAgentTasks(WS, ATLAS);
+    const second = svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+    const third = svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+    r.release(new Error('Claude Code did not become ready (timeout)'));
+    await Promise.all([first, second, third]);
+    const node = await raw('t_cc_orphan');
+    expect(r.startTask).toHaveBeenCalledTimes(1);
+    expect(node.log.filter((e: Any) => e.text === 'Autoplay: started by Atlas')).toHaveLength(1);
+    expect(node.log.filter((e: Any) => /start failed \(attempt/.test(e.text))).toHaveLength(1);
+    expect(node.startFailCount).toBe(1);
+  });
+
+  it('[TODOAP-AC-4] a runner task its runner follows holds the slot even between turns: with one slot, no second task starts', async () => {
+    await runner(ATLAS, 1, true);
+    await agentTask('t_cc_live', ATLAS, day(0), { state: 'working', running: false });
+    await agentTask('t_cc_next', ATLAS, day(0), { dayOrder: 1 });
+    const r = fakeRunner();
+    r.watched.add('t_cc_live');
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(r.startTask).not.toHaveBeenCalled();
+    expect((await raw('t_cc_next')).state).toBe('pending');
+    expect((await raw('t_cc_live')).state).toBe('working');
+    expect((await raw('t_cc_live')).log.some((e: Any) => /Autoplay: started/.test(e.text))).toBe(false);
+  });
+
+  for (const [from, to, closes] of [
+    ['review', 'done', true],
+    ['working', 'cancelled', true],
+    ['working', 'review', false],
+  ] as const) {
+    it(`[CCR-AC-9] set-state ${from} → ${to} ${closes ? 'closes' : 'keeps'} the task's runner sessions`, async () => {
+      await agentTask('t_cc_close', ATLAS, day(0), {
+        state: from,
+        runner: { kind: 'claude-code', terminalId: 'term_ccr_a', reviewTerminalId: 'term_ccr_b' },
+      });
+      const closeSessions = mock(async () => {});
+      setMcaActionDeps({ claudeCodeRunner: { closeSessions } as Any });
+      try {
+        await call('set-state', { nodeId: 't_cc_close', state: to, callerUserId: OWNER });
+        await settle();
+      } finally {
+        setMcaActionDeps({ claudeCodeRunner: undefined });
+      }
+      expect(closeSessions).toHaveBeenCalledTimes(closes ? 1 : 0);
+      if (closes) {
+        const [ws, node, agentId, billing] = closeSessions.mock.calls[0] as Any[];
+        expect([ws, node.nodeId, agentId, billing]).toEqual([WS, 't_cc_close', ATLAS, OWNER]);
+      }
+    });
+  }
+
+  for (const [label, act] of [
+    ['the checkbox ticks it done', () => call('toggle-complete', { nodeId: 't_cc_close2' })],
+    ['delete-node removes it', () => call('delete-node', { nodeId: 't_cc_close2' })],
+  ] as const) {
+    it(`[CCR-AC-9] ${label}: the task's runner sessions close`, async () => {
+      await agentTask('t_cc_close2', ATLAS, day(0), {
+        state: 'review',
+        runner: { kind: 'claude-code', terminalId: 'term_ccr_a', reviewTerminalId: 'term_ccr_b' },
+      });
+      const closeSessions = mock(async () => {});
+      setMcaActionDeps({ claudeCodeRunner: { closeSessions } as Any });
+      try {
+        await act();
+        await settle();
+      } finally {
+        setMcaActionDeps({ claudeCodeRunner: undefined });
+      }
+      expect(closeSessions).toHaveBeenCalledTimes(1);
+      expect((closeSessions.mock.calls[0] as Any[])[1].runner.terminalId).toBe('term_ccr_a');
+    });
+  }
+
+  it('[TODOAP-AC-4] with two slots and one followed runner task, the free slot goes to the next pending task', async () => {
+    await runner(ATLAS, 2, true);
+    await agentTask('t_cc_live2', ATLAS, day(0), { state: 'working', running: false, dayOrder: 0 });
+    await agentTask('t_cc_next2', ATLAS, day(0), { dayOrder: 1 });
+    const r = fakeRunner();
+    r.watched.add('t_cc_live2');
+    r.release();
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(r.startTask).toHaveBeenCalledTimes(1);
+    expect(r.startTask.mock.calls[0][1].nodeId).toBe('t_cc_next2');
+    expect((await raw('t_cc_live2')).state).toBe('working');
+  });
+});
+
 describe('TodoAutoplayService — idle working sweep', () => {
-  it('[TODOAP-AC-40] an idle working task with no live turn is swept to pending after the timeout', async () => {
-    // No playing runner at all — the "agent never came back" case.
-    await agentTask('t_idle', ATLAS, day(0), { state: 'working', channelId: 'ch_idle', running: false });
-    // Age the node past the timeout (constructor default 4 h).
-    await db.collection('todo_nodes').updateOne({ nodeId: 't_idle' }, { $set: { updatedAt: Date.now() - 5 * 60 * 60 * 1000 } });
+  const MIN = 60 * 1000;
+  const age = (nodeId: string, ms: number) =>
+    db.collection('todo_nodes').updateOne({ nodeId }, { $set: { updatedAt: Date.now() - ms } });
+
+  it('[TODOAP-AC-51] a working task idle for 6 minutes is swept to pending with no playing runner; one idle for 4 minutes stays working', async () => {
+    // No playing runner at all — nobody is on these tasks.
+    await agentTask('t_idle', ATLAS, day(0), { state: 'working', channelId: 'ch_idle', running: false, autoWakeCount: 2 });
+    await agentTask('t_fresh', ATLAS, day(0), { state: 'working', channelId: 'ch_fresh', running: false });
+    // The constructor default is 5 min.
+    await age('t_idle', 6 * MIN);
+    await age('t_fresh', 4 * MIN);
 
     await (svc as Any)._runPeriodicSchedule();
 
@@ -1110,13 +1309,28 @@ describe('TodoAutoplayService — idle working sweep', () => {
     expect(swept.state).toBe('pending');
     expect(swept.channelId).toBe('ch_idle'); // kept for reuse
     expect(swept.plannedFor).toBe(day(0));
+    expect(swept.autoWakeCount).toBe(2);
     expect(swept.log.at(-1).text).toBe('Autoplay: back to pending — working without activity for too long');
+    expect((await raw('t_fresh')).state).toBe('working');
   });
 
-  it('[TODOAP-AC-40] a working task with a live channel is never swept, however old the node looks', async () => {
+  it('[TODOAP-AC-51] the sweep runs with the workspace globally paused, and nothing is started', async () => {
+    await runner(ATLAS, 1, true);
+    await svc.setGlobalPlay(WS, false);
+    await agentTask('t_paused', ATLAS, day(0), { state: 'working', channelId: 'ch_paused', running: false });
+    await age('t_paused', 6 * MIN);
+
+    await (svc as Any)._runPeriodicSchedule();
+    await settle();
+
+    expect((await raw('t_paused')).state).toBe('pending');
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  it('[TODOAP-AC-51] a working task with a live channel is never swept, however old the node looks', async () => {
     await agentTask('t_live_sweep', ATLAS, day(0), { state: 'working', channelId: 'ch_live_sweep', running: true });
     await db.collection('channels').insertOne({ channelId: 'ch_live_sweep', workspaceId: WS, running: true });
-    await db.collection('todo_nodes').updateOne({ nodeId: 't_live_sweep' }, { $set: { updatedAt: Date.now() - 5 * 60 * 60 * 1000 } });
+    await age('t_live_sweep', 5 * 60 * MIN);
 
     await (svc as Any)._runPeriodicSchedule();
 
@@ -1125,23 +1339,139 @@ describe('TodoAutoplayService — idle working sweep', () => {
     expect((await raw('t_live_sweep')).state).toBe('working');
   });
 
-  it('[TODOAP-AC-40] a recent working task is not swept; a human working task is never swept', async () => {
+  it('[TODOAP-AC-51] a task the Claude Code runner holds between turns is never swept', async () => {
+    await agentTask('t_held', ATLAS, day(0), { state: 'working', running: false });
+    await age('t_held', 6 * MIN);
+    svc.setClaudeCodeRunner({ hasWatch: () => true, holds: (_ws: string, id: string) => id === 't_held' } as Any);
+
+    await (svc as Any)._runPeriodicSchedule();
+
+    expect((await raw('t_held')).state).toBe('working');
+  });
+
+  it('[TODOAP-AC-51] a human working task is never swept', async () => {
     await runner(ATLAS, 1, true);
-    // Recent agent task: below the timeout.
-    await agentTask('t_recent', ATLAS, day(0), { state: 'working', running: false });
     // Human task, however old: out of scope (humans manage working by hand).
     await seed({
       nodeId: 't_human',
       state: 'working',
       assignee: { kind: 'user', id: 'user_pablo' },
       plannedFor: day(0),
-      updatedAt: Date.now() - 5 * 60 * 60 * 1000,
+      updatedAt: Date.now() - 5 * 60 * MIN,
     });
 
     await (svc as Any)._runPeriodicSchedule();
 
-    expect((await raw('t_recent')).state).toBe('working');
     expect((await raw('t_human')).state).toBe('working');
+  });
+});
+
+describe('TodoAutoplayService — archived tasks', () => {
+  it('[TODOAP-AC-50] an archived pending task planned for yesterday is not started; the task planned for today is', async () => {
+    await runner(ATLAS, 1, true);
+    await agentTask('t_arch', ATLAS, day(-1), { archived: true });
+    await agentTask('t_today', ATLAS, day(0));
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+
+    expect((await raw('t_arch')).state).toBe('pending');
+    expect((await raw('t_today')).state).toBe('working');
+  });
+
+  it('[TODOAP-AC-50] a task under an archived project is not started although the task itself is not flagged', async () => {
+    await runner(ATLAS, 1, true);
+    await seed({ nodeId: 'p_arch', kind: 'project', state: undefined, archived: true });
+    await group('g_in', 'p_arch');
+    await agentTask('t_under', ATLAS, day(0), { parentId: 'g_in' });
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+
+    expect((await raw('t_under')).state).toBe('pending');
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  it('[TODOAP-AC-50] an archived task with no planned day is not taken with pickUnplanned, nor an archived unassigned task in the scope', async () => {
+    await group('g_scope', null);
+    await scopedRunner(ATLAS, 2, 'g_scope', true, true);
+    await agentTask('t_arch_noday', ATLAS, null, { archived: true });
+    await freeTask('u_arch', 'g_scope', day(0), { archived: true });
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+
+    expect((await raw('t_arch_noday')).state).toBe('pending');
+    const free = await raw('u_arch');
+    expect(free.state).toBe('pending');
+    expect(free.assignee ?? null).toBeNull();
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  it('[TODOAP-AC-50] an archived working task is neither re-woken nor started, and an archived review round is not reviewed', async () => {
+    await runner(ATLAS, 3, true);
+    await agentTask('t_arch_stuck', ATLAS, day(0), { state: 'working', channelId: 'ch_arch_stuck', running: false, archived: true });
+    await agentTask('t_arch_orphan', ATLAS, day(0), { state: 'working', running: false, archived: true });
+    await agentTask('t_arch_review', BEA, day(0), {
+      state: 'review',
+      reviewer: { kind: 'agent', id: ATLAS },
+      reviewPending: true,
+      archived: true,
+    });
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+
+    expect(wake).not.toHaveBeenCalled();
+    expect(channelManager.createChannel).not.toHaveBeenCalled();
+    expect((await raw('t_arch_stuck')).autoWakeCount ?? 0).toBe(0);
+    expect((await raw('t_arch_orphan')).channelId).toBeUndefined();
+    expect((await raw('t_arch_review')).reviewPending).toBe(true);
+  });
+
+  it('[TODOAP-AC-50] an archived working task holds no slot: a one-slot runner still starts its task planned for today', async () => {
+    await runner(ATLAS, 1, true);
+    await agentTask('t_arch_w1', ATLAS, day(-3), { state: 'working', channelId: 'ch_arch_w1', running: false, archived: true });
+    await agentTask('t_arch_w2', ATLAS, day(-3), { state: 'working', running: false, archived: true });
+    await agentTask('t_slot_today', ATLAS, day(0));
+
+    expect(await svc.countActive(WS, ATLAS)).toBe(0);
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+
+    expect((await raw('t_slot_today')).state).toBe('working');
+    expect((await raw('t_arch_w1')).state).toBe('working');
+    expect((await raw('t_arch_w1')).autoWakeCount ?? 0).toBe(0);
+  });
+
+  it('[TODOAP-AC-50] an archived working task idle for hours is not swept and gets no planned day', async () => {
+    await agentTask('t_arch_idle', ATLAS, null, { state: 'working', running: false, archived: true });
+    await seed({ nodeId: 'p_arch_idle', kind: 'project', state: undefined, archived: true });
+    await agentTask('t_under_idle', ATLAS, null, { state: 'working', running: false, parentId: 'p_arch_idle' });
+    const old = Date.now() - 5 * 60 * 60 * 1000;
+    await db.collection('todo_nodes').updateMany({ nodeId: { $in: ['t_arch_idle', 't_under_idle'] } }, { $set: { updatedAt: old } });
+
+    await (svc as Any)._runPeriodicSchedule();
+
+    for (const id of ['t_arch_idle', 't_under_idle']) {
+      const node = await raw(id);
+      expect(node.state).toBe('working');
+      expect(node.plannedFor).toBeNull();
+    }
+  });
+
+  it('[TODOAP-AC-50] a restored task is started by the next cycle', async () => {
+    await runner(ATLAS, 1, true);
+    await agentTask('t_restored', ATLAS, day(-1), { archived: true });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+    expect((await raw('t_restored')).state).toBe('pending');
+
+    await db.collection('todo_nodes').updateOne({ nodeId: 't_restored' }, { $set: { archived: false } });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    await settle();
+
+    expect((await raw('t_restored')).state).toBe('working');
   });
 });
 
@@ -1434,7 +1764,7 @@ function freeTask(nodeId: string, parentId: string | null, plannedFor: string | 
   return seed({ nodeId, parentId, plannedFor, dayOrder: plannedFor ? 0 : null, ...extra });
 }
 
-async function scopedRunner(agentId: string, slots: number, scopeNodeId: string | null, pickUnassigned: boolean) {
+async function scopedRunner(agentId: string, slots: number, scopeNodeId: string | null, pickUnassigned: boolean, pickUnplanned = false) {
   await db.collection('todo_autoplay_runners').insertOne({
     workspaceId: WS,
     agentId,
@@ -1442,6 +1772,7 @@ async function scopedRunner(agentId: string, slots: number, scopeNodeId: string 
     playEnabled: true,
     scopeNodeId,
     pickUnassigned,
+    pickUnplanned,
     createdAt: new Date(),
     updatedAt: new Date(),
   });
@@ -1563,6 +1894,189 @@ describe('TodoAutoplayService — runner scope', () => {
   });
 });
 
+describe('TodoAutoplayService — tasks with no planned day', () => {
+  const setUnplanned = (agentId: string, pickUnplanned: boolean) =>
+    db.collection('todo_autoplay_runners').updateOne({ workspaceId: WS, agentId }, { $set: { pickUnplanned } });
+  const workingIds = async () =>
+    (await db.collection('todo_nodes').find({ state: 'working' }).toArray()).map((n) => n.nodeId).sort();
+
+  it('[TODOAP-AC-44] pickUnplanned off does not start the agent\'s pending task with no planned day; on, the runner starts it after a task planned for today and the task still has no planned day', async () => {
+    await runner(ATLAS, 1, true);
+    // Lower position than the planned task: only the rule can put it second.
+    await agentTask('t_noday', ATLAS, null, { position: 0 });
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(await raw('t_noday')).toMatchObject({ state: 'pending' });
+    expect((await raw('t_noday')).channelId).toBeUndefined();
+
+    await setUnplanned(ATLAS, true);
+    await agentTask('t_today', ATLAS, day(0), { position: 5 });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(await workingIds()).toEqual(['t_today']);
+
+    // The planned task leaves the slot: the task with no day is next.
+    await db.collection('todo_nodes').updateOne({ nodeId: 't_today' }, { $set: { state: 'review' } });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    const started = await raw('t_noday');
+    expect(started.state).toBe('working');
+    expect(typeof started.channelId).toBe('string');
+    expect(started.plannedFor).toBeNull();
+    expect(started.dayOrder).toBeNull();
+  });
+
+  it('[TODOAP-AC-44] a task with no plannedFor field at all, null or empty is a task with no planned day; several are taken in tree order', async () => {
+    await runner(ATLAS, 1, true);
+    await setUnplanned(ATLAS, true);
+    // Inserted out of order; a stale dayOrder plays no part.
+    await seed({ nodeId: 'n_c', assignee: { kind: 'agent', id: ATLAS }, plannedFor: '', position: 7, dayOrder: 0 });
+    await seed({ nodeId: 'n_a', assignee: { kind: 'agent', id: ATLAS }, position: 2 });
+    await seed({ nodeId: 'n_b', assignee: { kind: 'agent', id: ATLAS }, plannedFor: null, position: 4, dayOrder: 9 });
+
+    const picked: string[] = [];
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await svc.scheduleAgentTasks(WS, ATLAS);
+      const working = await workingIds();
+      expect(working).toHaveLength(1);
+      picked.push(working[0]);
+      await db.collection('todo_nodes').updateOne({ nodeId: working[0] }, { $set: { state: 'review' } });
+    }
+    expect(picked).toEqual(['n_a', 'n_b', 'n_c']);
+    expect((await raw('n_a')).plannedFor).toBeUndefined();
+  });
+
+  it('[TODOAP-AC-45] with pickUnplanned on, a task planned for tomorrow and a task in planning with no planned day are not started', async () => {
+    await runner(ATLAS, 5, true);
+    await setUnplanned(ATLAS, true);
+    await agentTask('t_tomorrow', ATLAS, day(1));
+    await agentTask('t_planning', ATLAS, null, { state: 'planning' });
+    await agentTask('t_noday', ATLAS, null);
+    // Unassigned ones too, with the unassigned pickup on.
+    await db.collection('todo_autoplay_runners').updateOne({ workspaceId: WS, agentId: ATLAS }, { $set: { pickUnassigned: true, scopeNodeId: null } });
+    await freeTask('u_tomorrow', null, day(1));
+    await freeTask('u_planning', null, null, { state: 'planning' });
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(await workingIds()).toEqual(['t_noday']);
+    expect(await raw('t_tomorrow')).toMatchObject({ state: 'pending', plannedFor: day(1) });
+    expect((await raw('t_planning')).state).toBe('planning');
+    expect((await raw('u_tomorrow')).assignee).toBeUndefined();
+    expect((await raw('u_planning')).assignee).toBeUndefined();
+    for (const id of ['t_tomorrow', 't_planning', 'u_tomorrow', 'u_planning']) {
+      expect((await raw(id)).channelId).toBeUndefined();
+    }
+  });
+
+  it('[TODOAP-AC-46] with pickUnassigned and pickUnplanned on, an unassigned pending task with no planned day inside the scope is claimed and started; with pickUnplanned off it is not', async () => {
+    await group('g', null, 'Garden');
+    await freeTask('u_in', 'g', null);
+    await freeTask('u_out', null, null);
+    await scopedRunner(ATLAS, 5, 'g', true, false);
+
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(await raw('u_in')).toMatchObject({ state: 'pending' });
+    expect((await raw('u_in')).assignee).toBeUndefined();
+
+    await setUnplanned(ATLAS, true);
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    const claimed = await raw('u_in');
+    expect(claimed).toMatchObject({ state: 'working', assignee: { kind: 'agent', id: ATLAS }, plannedFor: null });
+    expect(typeof claimed.channelId).toBe('string');
+    expect(logTexts(claimed)).toContain('Autoplay: picked up by Atlas');
+    // Outside the scope: left alone.
+    expect((await raw('u_out')).assignee).toBeUndefined();
+    expect((await raw('u_out')).state).toBe('pending');
+  });
+
+  it('[TODOAP-AC-46] pickUnplanned without pickUnassigned leaves unassigned tasks alone; unassigned tasks with no day come after the unassigned planned ones', async () => {
+    await scopedRunner(ATLAS, 1, null, false, true);
+    await freeTask('u_noday', null, null, { position: 0 });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect((await raw('u_noday')).assignee).toBeUndefined();
+
+    await db.collection('todo_autoplay_runners').updateOne({ workspaceId: WS, agentId: ATLAS }, { $set: { pickUnassigned: true } });
+    await freeTask('u_today', null, day(0), { position: 9 });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(await workingIds()).toEqual(['u_today']);
+    expect((await raw('u_noday')).state).toBe('pending');
+  });
+});
+
+describe('20261126_003_runner_pick_unplanned', () => {
+  it('[TODOAP-REQ-33] every runner written before the field existed gets pickUnplanned false; a runner that has it keeps it; a second run changes nothing', async () => {
+    const runners = db.collection('todo_autoplay_runners');
+    const at = new Date(1);
+    await runners.insertMany([
+      // As set-agent-slots wrote them before TODOAP-REQ-22, and after it.
+      { workspaceId: WS, agentId: ATLAS, slots: 2, playEnabled: true, createdAt: at, updatedAt: at },
+      { workspaceId: WS, agentId: BEA, slots: 1, playEnabled: false, scopeNodeId: 'g', pickUnassigned: true, createdAt: at, updatedAt: at },
+      { workspaceId: OTHER_WS, agentId: 'agent_foreign', slots: 1, playEnabled: true, scopeNodeId: null, pickUnassigned: false, pickUnplanned: true, createdAt: at, updatedAt: at },
+    ]);
+
+    await pickUnplannedMigration.up(db);
+    const after = await runners.find({}, { projection: { _id: 0 } }).sort({ agentId: 1 }).toArray();
+    expect(after).toEqual([
+      { workspaceId: WS, agentId: ATLAS, slots: 2, playEnabled: true, pickUnplanned: false, createdAt: at, updatedAt: at },
+      { workspaceId: WS, agentId: BEA, slots: 1, playEnabled: false, scopeNodeId: 'g', pickUnassigned: true, pickUnplanned: false, createdAt: at, updatedAt: at },
+      { workspaceId: OTHER_WS, agentId: 'agent_foreign', slots: 1, playEnabled: true, scopeNodeId: null, pickUnassigned: false, pickUnplanned: true, createdAt: at, updatedAt: at },
+    ]);
+    expect(await runners.countDocuments({ pickUnplanned: { $exists: false } })).toBe(0);
+
+    await pickUnplannedMigration.up(db);
+    expect(await runners.find({}, { projection: { _id: 0 } }).sort({ agentId: 1 }).toArray()).toEqual(after);
+
+    // The backfilled runner is read like any other.
+    expect((await call('get-autoplay', { callerUserId: READER })).runners.map((r: Any) => [r.agentId, r.pickUnplanned])).toEqual([
+      [ATLAS, false],
+      [BEA, false],
+    ]);
+  });
+});
+
+describe('todo actions — pickUnplanned', () => {
+  it('[TODOAP-REQ-33] a new runner carries pickUnplanned false; set-agent-scope sets it, keeps it when left out, and every runner view and event carries it', async () => {
+    const created = await call('set-agent-slots', { agentId: ATLAS, slots: 1, callerUserId: OWNER });
+    expect(created.runner.pickUnplanned).toBe(false);
+    expect((await svc.getRunner(WS, ATLAS))!.pickUnplanned).toBe(false);
+
+    pubSub.broadcastToTopic.mockClear();
+    const on = await call('set-agent-scope', { agentId: ATLAS, scopeNodeId: null, pickUnassigned: false, pickUnplanned: true, callerUserId: WRITER });
+    expect(on.runner).toMatchObject({ agentId: ATLAS, pickUnassigned: false, pickUnplanned: true });
+    const payload = pubSub.broadcastToTopic.mock.calls.find((c) => c[1]?.type === 'todo_autoplay_changed')![1];
+    expect(payload).toMatchObject({ workspaceId: WS, agentId: ATLAS, pickUnplanned: true });
+    expect((await svc.getRunner(WS, ATLAS))!.pickUnplanned).toBe(true);
+
+    // The three-field call of TODOAP-REQ-22 keeps the stored value.
+    const kept = await call('set-agent-scope', { agentId: ATLAS, scopeNodeId: null, pickUnassigned: true, callerUserId: OWNER });
+    expect(kept.runner).toMatchObject({ pickUnassigned: true, pickUnplanned: true });
+    // So do the other runner writes.
+    expect((await call('set-agent-slots', { agentId: ATLAS, slots: 2, callerUserId: OWNER })).runner.pickUnplanned).toBe(true);
+    expect((await call('get-autoplay', { callerUserId: READER })).runners[0].pickUnplanned).toBe(true);
+
+    const off = await call('set-agent-scope', { agentId: ATLAS, scopeNodeId: null, pickUnassigned: true, pickUnplanned: false, callerUserId: OWNER });
+    expect(off.runner.pickUnplanned).toBe(false);
+
+    // A runner created by set-agent-scope itself.
+    const bea = await call('set-agent-scope', { agentId: BEA, scopeNodeId: null, pickUnassigned: false, callerUserId: OWNER });
+    expect(bea.runner.pickUnplanned).toBe(false);
+    expect((await svc.getRunner(WS, BEA))!.pickUnplanned).toBe(false);
+
+    expect(await failure('set-agent-scope', { agentId: ATLAS, scopeNodeId: null, pickUnassigned: false, pickUnplanned: 'yes', callerUserId: OWNER })).toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+    expect(await failure('set-agent-scope', { agentId: ATLAS, scopeNodeId: null, pickUnassigned: false, pickUnplanned: true, callerUserId: READER })).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('[TODOAP-REQ-33] turning pickUnplanned on for a playing runner runs the cycle', async () => {
+    await runner(ATLAS, 1, true);
+    await agentTask('t_noday', ATLAS, null);
+    await call('set-agent-scope', { agentId: ATLAS, scopeNodeId: null, pickUnassigned: false, pickUnplanned: true, callerUserId: OWNER });
+    await settle();
+    expect(await raw('t_noday')).toMatchObject({ state: 'working', plannedFor: null });
+  });
+});
+
 describe('todo actions — set-agent-scope', () => {
   it('[TODOAP-AC-31] persists a group scope and broadcasts its path; task or unknown ids fail INVALID_INPUT; null clears the path; read members are FORBIDDEN', async () => {
     await group('p', null, 'Home');
@@ -1640,40 +2154,97 @@ describe('todo actions — progress resets the re-wake count', () => {
   });
 });
 
-describe('todo actions — start-node', () => {
-  it('[TODOAP-AC-10] starts a pending agent task with play off and no planned day; the caller is billed', async () => {
-    await agentTask('t_manual', ATLAS, null);
-    const res = await call('start-node', { nodeId: 't_manual', callerUserId: WRITER });
-    expect(res.node).toMatchObject({ nodeId: 't_manual', state: 'working' });
-    expect(res.channelId).toBe(res.node.channelId);
-    expect(channelManager.createChannel.mock.calls[0][0]).toBe(WRITER);
-    expect(channelManager.saveMessage.mock.calls[0][0]).toMatchObject({ userId: WRITER, sender: SYSTEM_SENDER });
-    expect(wake.mock.calls[0][3]).toBe('autorun');
+describe('autoplay only — no manual start, a moved task waits first in the queue (APO)', () => {
+  it('[APO-AC-1] there is no start-node action', () => {
+    expect(todoCapability.actions['start-node']).toBeUndefined();
   });
 
-  it('[TODOAP-AC-10] refuses human tasks with NOT_AGENT_TASK and other states with INVALID_STATE', async () => {
-    await seed({ nodeId: 't_human', assignee: { kind: 'user', id: WRITER } });
-    expect(await failure('start-node', { nodeId: 't_human', callerUserId: OWNER })).toMatchObject({ code: 'NOT_AGENT_TASK', status: 400 });
-    await seed({ nodeId: 't_none' });
-    expect(await failure('start-node', { nodeId: 't_none', callerUserId: OWNER })).toMatchObject({ code: 'NOT_AGENT_TASK' });
-    await agentTask('t_review', ATLAS, null, { state: 'review' });
-    expect(await failure('start-node', { nodeId: 't_review', callerUserId: OWNER })).toMatchObject({ code: 'INVALID_STATE', status: 409 });
-    await agentTask('t_linked', ATLAS, null, { state: 'working', channelId: 'ch_x' });
-    expect(await failure('start-node', { nodeId: 't_linked', callerUserId: OWNER })).toMatchObject({ code: 'INVALID_STATE' });
-    // working without a conversation can be started
-    await agentTask('t_orphan', ATLAS, null, { state: 'working' });
-    expect((await call('start-node', { nodeId: 't_orphan', callerUserId: OWNER })).node.channelId).toBeTruthy();
+  it('[APO-AC-2] a person dropping an agent\'s pending task on Working leaves it pending, first in the queue, logged; the free slot starts it next', async () => {
+    await runner(ATLAS, 1, false);
+    // Ahead of it in the queue order: an overdue task and one first in today's panel.
+    await agentTask('t_overdue', ATLAS, day(-1));
+    await agentTask('t_first', ATLAS, day(0), { dayOrder: 0 });
+    // The moved task is planned for a later day: the queue order would never pick it today.
+    await agentTask('t_moved', ATLAS, day(3), { dayOrder: 5 });
+    const res = await call('set-state', { nodeId: 't_moved', state: 'working', callerUserId: WRITER });
+    expect(res.transition).toEqual({ from: 'pending', to: 'pending' });
+    expect(res.node.state).toBe('pending');
+    const node = await raw('t_moved');
+    expect(node.state).toBe('pending');
+    expect(typeof node.queueHeadAt).toBe('number');
+    expect(node.log.at(-1)).toMatchObject({
+      text: "Waits for autoplay: first in its agent's queue",
+      actor: { kind: 'user', id: WRITER },
+    });
+    expect(channelManager.createChannel).not.toHaveBeenCalled();
+
+    // Autoplay on with one free slot: the moved task is the next one started.
+    await db.collection('todo_autoplay_runners').updateOne({ workspaceId: WS, agentId: ATLAS }, { $set: { playEnabled: true } });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    const started = await raw('t_moved');
+    expect(started.state).toBe('working');
+    expect(started.channelId).toBeTruthy();
+    expect(started.queueHeadAt).toBeUndefined();
+    expect((await raw('t_overdue')).state).toBe('pending');
+    expect((await raw('t_first')).state).toBe('pending');
   });
 
-  it('[TODOAP-AC-15] start-node whose conversation cannot be created fails START_FAILED and rolls back', async () => {
-    await agentTask('t_boom', ATLAS, null);
+  it('[APO-AC-2] the most recent move goes first; any other state change takes the task off the head', async () => {
+    await agentTask('t_a', ATLAS, day(0), { dayOrder: 0 });
+    await agentTask('t_b', ATLAS, day(0), { dayOrder: 1 });
+    await call('set-state', { nodeId: 't_a', state: 'working', callerUserId: OWNER });
+    await new Promise((r) => setTimeout(r, 5));
+    await call('set-state', { nodeId: 't_b', state: 'working', callerUserId: OWNER });
+    await settle();
+    await runner(ATLAS, 1, true);
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect((await raw('t_b')).state).toBe('working');
+    expect((await raw('t_a')).state).toBe('pending');
+
+    await call('set-state', { nodeId: 't_a', state: 'planning', callerUserId: OWNER });
+    expect((await raw('t_a')).queueHeadAt).toBeUndefined();
+  });
+
+  it('[APO-AC-2] an agent moving its own task, and a person moving a person\'s task, still change the state', async () => {
+    await agentTask('t_self', ATLAS, day(0));
+    const self = await call('set-state', { nodeId: 't_self', state: 'working', callerUserId: OWNER, callerAgentId: ATLAS });
+    expect(self.transition).toEqual({ from: 'pending', to: 'working' });
+    expect((await raw('t_self')).queueHeadAt).toBeUndefined();
+    await seed({ nodeId: 't_person', assignee: { kind: 'user', id: WRITER } });
+    const person = await call('set-state', { nodeId: 't_person', state: 'working', callerUserId: WRITER });
+    expect(person.transition).toEqual({ from: 'pending', to: 'working' });
+  });
+
+  it('[APO-AC-3] with the agent\'s autoplay off the task stays first in pending; turning autoplay on starts it before any other', async () => {
+    await svc.setAgentSlots(WS, ATLAS, 1);
+    await agentTask('t_first', ATLAS, day(-1), { dayOrder: 0 });
+    await agentTask('t_unplanned', ATLAS, null);
+    await call('set-state', { nodeId: 't_unplanned', state: 'working', callerUserId: OWNER });
+    await settle();
+    expect((await raw('t_unplanned')).state).toBe('pending');
+    expect((await raw('t_first')).state).toBe('pending');
+    expect(channelManager.createChannel).not.toHaveBeenCalled();
+
+    await call('set-agent-play', { agentId: ATLAS, enabled: true, callerUserId: OWNER });
+    await settle();
+    expect((await raw('t_unplanned')).state).toBe('working');
+    expect((await raw('t_first')).state).toBe('pending');
+    expect(channelManager.createChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('[APO-AC-2] a failed start of the head task keeps it first in the queue', async () => {
+    await agentTask('t_head', ATLAS, null);
+    await call('set-state', { nodeId: 't_head', state: 'working', callerUserId: OWNER });
+    await settle();
+    const before = (await raw('t_head')).queueHeadAt;
     channelManager.createChannel.mockImplementationOnce(async () => {
       throw new Error('boom');
     });
-    expect(await failure('start-node', { nodeId: 't_boom', callerUserId: OWNER })).toMatchObject({ code: 'START_FAILED', status: 500 });
-    const node = await raw('t_boom');
+    await runner(ATLAS, 1, true);
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    const node = await raw('t_head');
     expect(node.state).toBe('pending');
-    expect(node.startFailCount).toBe(1);
+    expect(node.queueHeadAt).toBe(before);
     expect(node.log.at(-1).text).toBe(`Autoplay: start failed (attempt 1/${CAP}): boom`);
   });
 });
@@ -1682,7 +2253,7 @@ describe('todo actions — reply to a blocked task', () => {
   // No runner here: the reply wakes the agent at once (TODOAP-REQ-24's no-runner branch).
   it('[TODOAP-AC-11] posts the reply in the conversation as the caller, wakes the agent and moves the task to working', async () => {
     await db.collection('channels').insertOne({ channelId: 'ch_b', workspaceId: WS, agentId: ATLAS });
-    await agentTask('t_blocked', ATLAS, day(0), { state: 'blocked', blockedReason: 'Tax id?', channelId: 'ch_b', running: false });
+    await agentTask('t_blocked', ATLAS, day(0), { state: 'blocked', blockedReason: 'Tax id?', blockedFrom: 'working', channelId: 'ch_b', running: false });
     const res = await call('set-state', { nodeId: 't_blocked', state: 'working', reply: 'B-12345678', callerUserId: WRITER });
     expect(res.node).toMatchObject({ state: 'working', blockedReason: null });
     const saved = channelManager.saveMessage.mock.calls[0][0];
@@ -1694,7 +2265,7 @@ describe('todo actions — reply to a blocked task', () => {
   });
 
   it('without a conversation it only logs and transitions; reply outside blocked → working is refused', async () => {
-    await agentTask('t_b2', ATLAS, day(0), { state: 'blocked', blockedReason: 'q' });
+    await agentTask('t_b2', ATLAS, day(0), { state: 'blocked', blockedReason: 'q', blockedFrom: 'working' });
     await call('set-state', { nodeId: 't_b2', state: 'working', reply: 'answer' });
     expect((await raw('t_b2')).log.map((l: Any) => l.text)).toEqual(['Reply: answer', 'blocked → working']);
     expect(channelManager.saveMessage).not.toHaveBeenCalled();
@@ -1745,7 +2316,7 @@ describe('todo actions — replies and send-backs honour the runner\'s slots', (
     await agentTask('t_busy', ATLAS, day(-1), { state: 'working', channelId: 'ch_busy', running: true });
     await agentTask('t_waiting', ATLAS, day(-1), {
       state: from,
-      ...(from === 'blocked' ? { blockedReason: 'Tax id?' } : {}),
+      ...(from === 'blocked' ? { blockedReason: 'Tax id?', blockedFrom: 'working' } : {}),
       channelId: 'ch_wait',
       running: false,
       autoWakeCount: 1,
@@ -1803,7 +2374,7 @@ describe('todo actions — replies and send-backs honour the runner\'s slots', (
   it('[TODOAP-AC-35] with a playing runner and a free slot, the reply\'s cycle re-wakes the task at once (autorun), never a user_message turn', async () => {
     await runner(ATLAS, 1, true);
     await db.collection('channels').insertOne({ channelId: 'ch_free', workspaceId: WS, agentId: ATLAS });
-    await agentTask('t_free', ATLAS, day(-1), { state: 'blocked', blockedReason: 'q', channelId: 'ch_free', running: false });
+    await agentTask('t_free', ATLAS, day(-1), { state: 'blocked', blockedReason: 'q', blockedFrom: 'working', channelId: 'ch_free', running: false });
     await call('set-state', { nodeId: 't_free', state: 'working', reply: 'answer', callerUserId: WRITER });
     expect(wake).toHaveBeenCalledTimes(1);
     expect(wake).toHaveBeenCalledWith('ch_free', ATLAS, buildTodoRewakeMessage(await raw('t_free')), 'autorun');
@@ -1812,7 +2383,7 @@ describe('todo actions — replies and send-backs honour the runner\'s slots', (
   it('[TODOAP-AC-35] without a playing runner (paused or no slots) the reply wakes the agent at once with user_message', async () => {
     await runner(ATLAS, 1, false);
     await db.collection('channels').insertOne({ channelId: 'ch_np', workspaceId: WS, agentId: ATLAS });
-    await agentTask('t_np', ATLAS, day(-1), { state: 'blocked', blockedReason: 'q', channelId: 'ch_np', running: false });
+    await agentTask('t_np', ATLAS, day(-1), { state: 'blocked', blockedReason: 'q', blockedFrom: 'working', channelId: 'ch_np', running: false });
     await call('set-state', { nodeId: 't_np', state: 'working', reply: 'answer', callerUserId: WRITER });
     expect(channelManager.saveMessage).toHaveBeenCalledTimes(1);
     expect(wake).toHaveBeenCalledTimes(1);

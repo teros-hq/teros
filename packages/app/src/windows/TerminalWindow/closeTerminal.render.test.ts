@@ -37,20 +37,20 @@ describe("closeReason", () => {
     ).toBeNull()
   })
 
-  it("Claude Code at its prompt closes at once; mid-turn or asking, it asks first", () => {
-    const claude = { kind: "claude", command: "claude" }
+  it("[TOM-AC-26] any program mid-turn or asking asks first, named by its own command", () => {
+    const tool = { command: "mytool" }
     expect(
-      closeReason(s({ ...claude, agentState: { state: "done", at: "" } }), "user_me"),
-    ).toBeNull()
-    expect(
-      closeReason(s({ ...claude, agentState: { state: "working", at: "" } }), "user_me"),
+      closeReason(s({ ...tool, agentState: { state: "working", at: "" } }), "user_me"),
     ).toEqual({
       kind: "working",
-      agent: "Claude Code",
+      agent: "mytool",
     })
     expect(
-      closeReason(s({ ...claude, agentState: { state: "blocked", at: "" } }), "user_me")?.kind,
+      closeReason(s({ ...tool, agentState: { state: "blocked", at: "" } }), "user_me")?.kind,
     ).toBe("working")
+    expect(
+      closeReason(s({ ...tool, agentState: { state: "done", at: "" } }), "user_me"),
+    ).toEqual({ kind: "program", command: "mytool" })
   })
 
   it("a program in the foreground asks first", () => {

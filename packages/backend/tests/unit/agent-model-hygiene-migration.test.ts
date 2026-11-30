@@ -15,7 +15,7 @@
 
 import { describe, expect, it } from "bun:test"
 import migration from "../../src/migrations/20261017_001_agent_model_hygiene"
-import { InMemoryDb } from "./_stripe-test-helpers"
+import { InMemoryDb } from "./_in-memory-db"
 
 function terosProvider(providerId: string, defaultModelId: string) {
   return {

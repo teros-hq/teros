@@ -1,0 +1,198 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-tools.json",
+  "mcaId": "mca.penpot",
+  "tools": [
+    {
+      "name": "-health-check",
+      "description": "Internal health check. Verifies that the Penpot MCP endpoint is reachable and speaks MCP (live initialize + tools/list) and that PENPOT_MCP_TOKEN is configured. A missing token or an unreachable endpoint surfaces as a blocking issue with the user action needed to fix it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "penpot-status",
+      "description": "Check the connection to the Penpot MCP server: runs initialize + tools/list and returns { ok, endpoint, server, protocolVersion, toolCount, tools, sessionActive, serverInstructions }. Use it FIRST to confirm PENPOT_MCP_TOKEN and the endpoint work. Note: a successful status does NOT mean a design file is reachable: initialize and tools/list need no Penpot tab, but every real tool call does. The user must open the file in Penpot and run File → MCP Server → Connect.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true,
+        "summary": "Check the Penpot MCP connection and list the available tools.",
+        "group": "Connection"
+      }
+    },
+    {
+      "name": "penpot-list-tools",
+      "description": "List the tools exposed by the connected Penpot MCP server, with name, description and (optionally) the full inputSchema. The set depends on the deployment: the hosted server (design.penpot.app) exposes execute_code, high_level_overview, penpot_api_info and export_shape, while a local server (npx -y @penpot/mcp) also exposes import_image because it has filesystem access. Call this before writing a penpot-call by hand, and whenever a Penpot tool answers \"not found\" — a new server version may have added or dropped tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "includeSchema": {
+            "type": "boolean",
+            "description": "Include each tool inputSchema (JSON Schema). Defaults to false; set true before writing a penpot-call by hand."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Max tools to return (default 50)."
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true,
+        "summary": "List the tools exposed by the Penpot MCP server.",
+        "group": "Connection"
+      }
+    },
+    {
+      "name": "penpot-overview",
+      "description": "Read the Penpot high-level overview from the connected design file: how the Penpot Plugin API is organized (file → pages → shapes), which API types exist, and how to work with them. Returns the overview text. ALWAYS call this once at the start of a Penpot session — the upstream server itself instructs clients to do so, and it also tells you whether a design file is actually reachable. If it fails with PLUGIN_NOT_CONNECTED, no Penpot tab is attached to the MCP server (the user has to open the file and run File → MCP Server → Connect).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true,
+        "summary": "Read the Penpot Plugin API overview for the connected file.",
+        "group": "Design reading"
+      }
+    },
+    {
+      "name": "penpot-api-info",
+      "description": "Retrieve Penpot Plugin API documentation for one type (and optionally one of its members), e.g. type \"Board\", \"Text\", \"Fill\", \"ImageData\" or \"Penpot\". Returns the type's interface definition, properties and methods as text. Use it BEFORE writing code for penpot-execute-code so the API calls are real — the Penpot API is not the same as Figma's. The list of valid type names is printed by penpot-overview.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "API type name, exact case (e.g. \"Penpot\", \"Board\", \"Rectangle\", \"Text\", \"Fill\", \"ImageData\", \"Page\")."
+          },
+          "member": {
+            "type": "string",
+            "description": "Optional member (property or method) name to focus on, e.g. \"fills\" or \"uploadMediaUrl\"."
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true,
+        "summary": "Read the Penpot Plugin API docs for a type or member.",
+        "group": "Design reading"
+      }
+    },
+    {
+      "name": "penpot-export-shape",
+      "description": "Render a shape from the open Penpot file to a PNG or SVG image and return it as a permanent URL plus an attachment, so you can look at what the design actually looks like. `shapeId` accepts a real shape id, or the special values \"page\" (the whole current page) and \"selection\" (the shape the user has selected — handy when you do not know ids yet). `format` is \"png\" (default) or \"svg\"; `mode` is \"shape\" (the shape as drawn, default) or \"fill\" (the raw image used as the shape fill, PNG only). Only works while the user has the file open in Penpot with the MCP plugin connected — otherwise it fails with PLUGIN_NOT_CONNECTED. Note: the hosted server cannot write to a local path (no filesystem access); the asset always comes back through the object store.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shapeId": {
+            "type": "string",
+            "description": "Shape id, or the special values \"page\" (entire current page) and \"selection\" (first selected shape)."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "svg"
+            ],
+            "description": "Output format. Defaults to \"png\"."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "shape",
+              "fill"
+            ],
+            "description": "Export the shape as drawn (\"shape\", default) or its raw image fill (\"fill\", PNG only)."
+          }
+        },
+        "required": [
+          "shapeId"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true,
+        "summary": "Export a shape from the open Penpot file as PNG or SVG.",
+        "group": "Design reading"
+      }
+    },
+    {
+      "name": "penpot-execute-code",
+      "description": "DESTRUCTIVE — runs arbitrary JavaScript in the Penpot Plugin API against the design file the user currently has open, and whatever the code changes is applied for real (create, rename, move, restyle, delete shapes). This is not read-only. Before calling it, describe in one sentence what the code will change and, for anything beyond a trivial read, confirm with the user first; prefer small reversible steps over one big rewrite. The code runs as the body of a function: it can `return` any JS value (no JSON.stringify needed) and that value comes back to you. `penpot` (the Plugin API), `penpotUtils` and a persistent `storage` object are in scope — use `storage` to keep intermediate results across calls. Do not console.log what you also return (you would receive it twice). Read penpot-overview and penpot-api-info first so the API calls are correct: the Penpot API differs from Figma's.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "JavaScript to execute inside the plugin. Runs as a function body — use `return` to send a value back. `penpot`, `penpotUtils` and `storage` are available."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "summary": "Run JavaScript against the Penpot Plugin API on the open design file.",
+        "group": "Design writing",
+        "intentTemplate": "Run code in the open Penpot design file"
+      }
+    },
+    {
+      "name": "penpot-call",
+      "description": "Execute ANY tool exposed by the connected Penpot MCP server, by exact name, with a JSON arguments object. This is the escape hatch for tools that have no dedicated wrapper here, and for tools Penpot adds in future server versions. Params: `name` (exact upstream tool name, validated against the server's tools/list — use penpot-list-tools to see valid names and their inputSchema) and `arguments` (JSON object or JSON string). Returns { tool, result } where result is the upstream answer as text, parsed as JSON when it is JSON. NOT read-only: if you pass name \"execute_code\" it runs arbitrary code against the user's open design file — describe the change before doing that. Requires the user to have the Penpot file open with the MCP plugin connected, or it fails with PLUGIN_NOT_CONNECTED.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Exact upstream tool name (e.g. \"high_level_overview\", \"export_shape\", \"penpot_api_info\"). Validated against tools/list."
+          },
+          "arguments": {
+            "description": "Arguments for the upstream tool: a JSON object (e.g. {\"type\":\"Board\"}) or an equivalent JSON string. Omit for tools with no parameters."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "summary": "Call any tool exposed by the Penpot MCP server by name.",
+        "group": "Design writing",
+        "intentTemplate": "Call Penpot tool {name}"
+      }
+    }
+  ]
+}

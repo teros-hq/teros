@@ -21,8 +21,7 @@ import { Platform, Pressable, View } from "react-native"
 import { useTranslation } from "react-i18next"
 import { Dialog, Popover } from "tamagui"
 import { getTerosClient } from "../../services/terosClientSingleton"
-import { useChannelsAgentHours } from "../../hooks/useChannelAgentHours"
-import { formatAgentDuration } from "@teros/shared"
+import { useConversationMeta } from "../../cloud/ChannelExtras"
 import { getDateLocale } from "../../i18n"
 import { NewConversationModal } from "../../components/NewConversationModal"
 import { TerosLoading } from "../../components/TerosLoading"
@@ -37,6 +36,7 @@ import { MoveToWorkspaceModal } from "../../components/MoveToWorkspaceModal"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { PrePublishWarningDialog } from "../../components/chat/PrePublishWarningDialog"
 import { useScopeToggle } from "../../hooks/chat/useScopeToggle"
+import { displayChannelName } from "../../lib/channelTitle"
 import {
   Badge,
   Btn,
@@ -60,7 +60,6 @@ const ACTIVE_WINDOW_MS = 3 * 60 * 60 * 1000
 
 type TabKey = "active" | "inactive" | "archived" | "all"
 
-/** WS2: exported for the agent-hours render test (surface 2). */
 export interface Conversation {
   channelId: string
   title: string
@@ -249,7 +248,7 @@ export function ConversationsWindowContent({
             if (conv.channelId === channelId) {
               return {
                 ...conv,
-                ...(channel?.title && { title: channel.title }),
+                ...(channel?.title && { title: displayChannelName(channel.title) }),
                 ...(channel?.lastMessageAt && { lastMessageAt: channel.lastMessageAt }),
                 ...(channel?.lastMessageContent && {
                   lastMessageContent: channel.lastMessageContent,
@@ -286,7 +285,7 @@ export function ConversationsWindowContent({
     const agent = agentList.find((a: any) => a.agentId === ch.agentId)
     return {
       channelId: ch.channelId,
-      title: ch.metadata?.name || t("nav.chat"),
+      title: displayChannelName(ch.metadata?.name) || t("nav.chat"),
       agentId: ch.agentId,
       agentName: ch.agentName || agent?.name || agent?.fullName,
       agentAvatarUrl: ch.agentAvatarUrl || agent?.avatarUrl,
@@ -507,10 +506,7 @@ export function ConversationsWindowContent({
   const recentConvs = activeConvs.filter(isRecent)
   const staleConvs = activeConvs.filter((conv) => !isRecent(conv))
 
-  // WS2: agent-hours per conversation for the current billing period. ONE
-  // batch call for the whole list (never N per-row calls); the shared module
-  // cache dedupes with the chat header chip and the task surfaces.
-  const { byChannel: agentHoursByChannel } = useChannelsAgentHours(
+  const metaByChannel = useConversationMeta(
     useMemo(() => conversations.map((conv) => conv.channelId), [conversations]),
   )
 
@@ -602,11 +598,7 @@ export function ConversationsWindowContent({
       onToggleScope={handleToggleScope}
       isCreator={conv.creatorId === currentUserId}
       archived={conv.status === "closed"}
-      agentHours={
-        agentHoursByChannel[conv.channelId]
-          ? formatAgentDuration(agentHoursByChannel[conv.channelId].workMs)
-          : null
-      }
+      meta={metaByChannel[conv.channelId] ?? null}
     />
   )
 
@@ -1127,7 +1119,6 @@ function MenuItem({
 // CONVERSATION ITEM
 // ========================================
 
-/** WS2: exported for the agent-hours render test (surface 2). */
 export function ConversationItem({
   conv,
   formatDate,
@@ -1139,7 +1130,7 @@ export function ConversationItem({
   onToggleScope,
   isCreator = false,
   archived = false,
-  agentHours = null,
+  meta = null,
 }: {
   conv: Conversation
   formatDate: (date: string | null | undefined) => string
@@ -1151,8 +1142,7 @@ export function ConversationItem({
   onToggleScope?: (channelId: string, currentScope: "personal" | "shared") => void
   isCreator?: boolean
   archived?: boolean
-  /** WS2: formatted agent-hours of this conversation in the billing period. */
-  agentHours?: string | null
+  meta?: string | null
 }) {
   const { t } = useTranslation()
   const c = useColors()
@@ -1195,11 +1185,11 @@ export function ConversationItem({
         </T>
 
         {/* Agent name + preview on one line */}
-        <T step="sm" tone="text3" ellipsis style={{ marginTop: 2 }} testID={`conversation-agent-hours-${conv.channelId}`}>
+        <T step="sm" tone="text3" ellipsis style={{ marginTop: 2 }} testID={`conversation-line-${conv.channelId}`}>
           <T step="sm" tone={archived ? "text3" : "accent"}>
             {conv.agentName || t("conversation.agent")}
           </T>
-          {agentHours ? ` · ${agentHours}` : ""}
+          {meta ? ` · ${meta}` : ""}
           {conv.lastMessageContent && !archived ? ` · ${conv.lastMessageContent}` : ""}
         </T>
       </View>

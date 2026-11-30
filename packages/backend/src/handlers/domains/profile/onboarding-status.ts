@@ -10,6 +10,7 @@
 import type { WsHandlerContext } from '@teros/shared'
 import type { Db } from 'mongodb'
 import type { UserService } from '../../../auth/user-service'
+import { providerOwnerFilter } from '../../../services/instance-providers'
 
 interface OnboardingStatus {
   /** User has ≥1 active LLM provider */
@@ -40,7 +41,7 @@ export function createOnboardingStatusHandler(db: Db, userService: UserService) 
 
     const [user, providerCount, credentialCount, accessCount, messageCount] = await Promise.all([
       userService.getByUserId(ctx.userId),
-      providers.countDocuments({ userId: ctx.userId, status: 'active' }, { limit: 1 }),
+      providers.countDocuments({ ...(await providerOwnerFilter(db, ctx.userId)), status: 'active' }, { limit: 1 }),
       credentials.countDocuments({ userId: ctx.userId }, { limit: 1 }),
       // apps assigned to any agent this user owns
       ownAgentIds.length > 0

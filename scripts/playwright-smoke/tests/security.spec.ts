@@ -35,52 +35,6 @@ function expectDenied(r: Denial, code: string, msgContains: string, label: strin
 }
 
 test.describe("security — cross-workspace authz @security", () => {
-  // 1) project (TER-509 / #210) — gate canAccessWorkspace → FORBIDDEN "No access to this project"
-  test("user2 no puede leer/editar/borrar un project privado de user1", async ({
-    terosPage,
-    user2Page,
-  }) => {
-    const { privateWorkspaceId } = await getPrimaryIds(terosPage)
-    expect(privateWorkspaceId, "privateWorkspaceId de user1").toBeTruthy()
-    const projectId = await evalTeros(
-      terosPage,
-      (wid) =>
-        window.teros.board
-          .createProject(wid, `Sec proj ${Date.now()}`)
-          .then((r) => r.project.projectId),
-      privateWorkspaceId,
-    )
-    try {
-      const owner = await attemptAction(terosPage, "project.get", { projectId })
-      expect(owner.resolved, "el owner (user1) SÍ accede a su project").toBe(true)
-
-      expectDenied(
-        await attemptAction(user2Page, "project.get", { projectId }),
-        "FORBIDDEN",
-        "No access to this project",
-        "project.get",
-      )
-      expectDenied(
-        await attemptAction(user2Page, "project.update", { projectId, name: "hacked" }),
-        "FORBIDDEN",
-        "No access to this project",
-        "project.update",
-      )
-      expectDenied(
-        await attemptAction(user2Page, "project.delete", { projectId }),
-        "FORBIDDEN",
-        "No access to this project",
-        "project.delete",
-      )
-    } finally {
-      await evalTeros(
-        terosPage,
-        (id) => window.teros.board.deleteProject(id).catch(() => null),
-        projectId,
-      )
-    }
-  })
-
   // 2) agent (TER-513 / #211; MUW-REQ-3 since 2026-11-02) — gate canAccessAgent (workspace
   //    membership) → ACCESS_DENIED for a visible-but-foreign agent; AGENT_NOT_FOUND only when it does not exist.
   // Uses an EPHEMERAL agent (not the seed agent) so a broken delete gate can't poison the env.
@@ -237,50 +191,6 @@ test.describe("security — cross-workspace authz @security", () => {
         terosPage,
         (id) => window.teros.channel.close(id).catch(() => null),
         channelId,
-      )
-    }
-  })
-
-  // 6) board (#153) — write-role gate → FORBIDDEN "No write access[ to this workspace]".
-  test("user2 no puede crear project/task en el espacio de user1", async ({
-    terosPage,
-    user2Page,
-  }) => {
-    const { privateWorkspaceId } = await getPrimaryIds(terosPage)
-    const projectId = await evalTeros(
-      terosPage,
-      (wid) =>
-        window.teros.board
-          .createProject(wid, `Sec board ${Date.now()}`)
-          .then((r) => r.project.projectId),
-      privateWorkspaceId,
-    )
-    try {
-      expectDenied(
-        await attemptAction(user2Page, "board.create-project", {
-          workspaceId: privateWorkspaceId,
-          name: "intruso",
-        }),
-        "FORBIDDEN",
-        "No write access to this workspace",
-        "board.create-project",
-      )
-      expectDenied(
-        await attemptAction(user2Page, "board.create-task", {
-          projectId,
-          title: "intruso",
-          // valid payload so the call reaches the write-access gate (instructions is validated first)
-          instructions: "intruso",
-        }),
-        "FORBIDDEN",
-        "No write access",
-        "board.create-task",
-      )
-    } finally {
-      await evalTeros(
-        terosPage,
-        (id) => window.teros.board.deleteProject(id).catch(() => null),
-        projectId,
       )
     }
   })

@@ -3,7 +3,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import type { WsHandlerContext } from '@teros/shared'
+import { isCloudEdition, type WsHandlerContext } from '@teros/shared'
 import type { WorkspaceService } from '../../../services/workspace-service'
 import type { PubSubService } from '../../../services/pubsub-service'
 
@@ -26,6 +26,13 @@ export function createArchiveWorkspaceHandler(
     // future change to broadcastToWorkspace decides to skip non-active workspaces.
     // Single source of truth: workspace_members collection (not embedded array)
     const beforeArchive = await workspaceService.getWorkspace(data.workspaceId)
+    if (!isCloudEdition() && beforeArchive?.type === 'private') {
+      throw new HandlerError(
+        'PRIVATE_WORKSPACE',
+        'Your Private workspace cannot be archived. Create another workspace if you want a separate space.',
+      )
+    }
+
     let memberUserIds = new Set<string>()
     if (beforeArchive) {
       memberUserIds.add(beforeArchive.ownerId)

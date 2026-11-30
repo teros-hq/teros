@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # gitleaks necesita la historia para resolver el rango base..head
           fetch-depth: 0
@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # El diff necesita poder hacer checkout de la rama base
           fetch-depth: 0
@@ -77,7 +77,7 @@ jobs:
         run: git checkout "$GITHUB_BASE_REF"
 
       - name: Scan existing code (baseline)
-        uses: google/osv-scanner-action/osv-scanner-action@8dc09193bb540e09b23da07ad7e30bd33bf87018 # v2.3.8
+        uses: google/osv-scanner-action/osv-scanner-action@9a96bc4d2b09685b6142bcfe25a3dc17cb2d7347 # v2.3.8
         # osv-scanner sale ≠0 si hay vulns; la baseline puede tenerlas
         continue-on-error: true
         with:
@@ -91,7 +91,7 @@ jobs:
         run: git checkout -f "$GITHUB_SHA"
 
       - name: Scan new code
-        uses: google/osv-scanner-action/osv-scanner-action@8dc09193bb540e09b23da07ad7e30bd33bf87018 # v2.3.8
+        uses: google/osv-scanner-action/osv-scanner-action@9a96bc4d2b09685b6142bcfe25a3dc17cb2d7347 # v2.3.8
         continue-on-error: true
         with:
           scan-args: |-
@@ -101,7 +101,7 @@ jobs:
             ./
 
       - name: Fail on NEW vulnerabilities (osv-reporter)
-        uses: google/osv-scanner-action/osv-reporter-action@8dc09193bb540e09b23da07ad7e30bd33bf87018 # v2.3.8
+        uses: google/osv-scanner-action/osv-reporter-action@9a96bc4d2b09685b6142bcfe25a3dc17cb2d7347 # v2.3.8
         with:
           scan-args: |-
             --output=results.sarif
@@ -112,7 +112,7 @@ jobs:
 
       - name: Upload SARIF artifact
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: osv-scanner-sarif
           path: results.sarif
@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Generate SBOM
         uses: anchore/sbom-action@v0.24.0

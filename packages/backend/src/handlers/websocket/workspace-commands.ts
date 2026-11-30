@@ -8,6 +8,7 @@
 import type { ServerMessage } from '@teros/shared';
 import type { WebSocket } from 'ws';
 import type { McaService } from '../../services/mca-service';
+import { workspaceLimitWsError } from '../../services/billing-gate';
 import type { WorkspaceService } from '../../services/workspace-service';
 
 export interface WorkspaceCommandsDeps {
@@ -93,8 +94,9 @@ export function createWorkspaceCommands(deps: WorkspaceCommandsDeps) {
         console.log(`✅ Created workspace ${workspace.workspaceId} for user ${userId}`);
       } catch (error: any) {
         console.error('❌ Error creating workspace:', error);
-        if (error?.code === 'UPGRADE_REQUIRED' || error?.name === 'UpgradeRequiredError') {
-          sendError(ws, 'UPGRADE_REQUIRED', error.message || 'Workspace limit reached');
+        const refusal = workspaceLimitWsError(error);
+        if (refusal) {
+          sendError(ws, refusal.code, refusal.message);
           return;
         }
         sendError(ws, 'CREATE_WORKSPACE_ERROR', 'Failed to create workspace');

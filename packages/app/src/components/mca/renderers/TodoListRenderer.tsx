@@ -54,6 +54,7 @@ import { useTranslation } from 'react-i18next';
 import { installTodoFx } from '../../../windows/TodoWindow/ui/todoFx';
 import type { ToolCallRendererProps } from '../types';
 import { withPermissionSupport } from '../withPermissionSupport';
+import i18n from "i18next"
 
 // ============================================================================
 // 1. SHARED TYPES
@@ -161,12 +162,12 @@ function relativeTime(ts: number | undefined): string {
   const now = Date.now();
   const diff = now - ts;
   const min = Math.floor(diff / 60000);
-  if (min < 1) return 'hace un momento';
-  if (min < 60) return `hace ${min} min`;
+  if (min < 1) return i18n.t("mca.todoList.justNow");
+  if (min < 60) return i18n.t("mca.todoList.minutesAgo", { n: min });
   const hours = Math.floor(min / 60);
-  if (hours < 24) return `hace ${hours}h`;
+  if (hours < 24) return i18n.t("mca.todoList.hoursAgo", { n: hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `hace ${days}d`;
+  if (days < 30) return i18n.t("mca.todoList.daysAgo", { n: days });
   return new Date(ts).toISOString().slice(0, 10);
 }
 
@@ -361,7 +362,7 @@ function nodeSubtitle(n: TodoNode): string | undefined {
   if (n.description) parts.push(truncate(n.description, 60));
   if (typeof n.childCount === 'number' && n.childCount > 0) {
     const completed = n.completedChildren ?? 0;
-    parts.push(`${completed}/${n.childCount} completadas`);
+    parts.push(i18n.t("mca.todoList.completedOf", { done: completed, total: n.childCount }));
   }
   return parts.length ? parts.join(' · ') : undefined;
 }
@@ -447,7 +448,7 @@ function InstructionsBlock({ text }: { text: string }): React.ReactNode {
       gap={6}
     >
       <Text color={colors.violet} fontSize={9} fontFamily="$mono" textTransform="uppercase">
-        instrucciones
+        {i18n.t("mca.todoList.instructions")}
       </Text>
       <ScrollView style={{ maxHeight: 280 }} showsVerticalScrollIndicator>
         <MarkdownContent text={text} compact />
@@ -464,7 +465,7 @@ function LogList({ entries }: { entries?: LogEntry[] }): React.ReactNode {
   return (
     <YStack gap={3} marginTop={6}>
       <Text color={c.text2} fontSize={9} fontFamily="$mono" textTransform="uppercase">
-        historial ({entries.length})
+        {i18n.t("mca.todoList.history", { n: entries.length })}
       </Text>
       {recent.map((entry, i) => (
         <XStack
@@ -504,7 +505,7 @@ function GetTreeRenderer(props: ToolCallRendererProps) {
   return (
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={nodeDescription}>
       {tree.length === 0 ? (
-        <Empty message="No hay nodos todavía" />
+        <Empty message={i18n.t("mca.todoList.empty")} />
       ) : (
         <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator>
           <YStack gap={2}>
@@ -585,9 +586,9 @@ function UpdateNodeRenderer(props: ToolCallRendererProps) {
 
   const changedFields: KeyValueRow[] = [];
   if (input) {
-    if (input.text !== undefined) changedFields.push({ key: 'título', value: truncate(String(input.text), 60) });
-    if (input.description !== undefined) changedFields.push({ key: 'descripción', value: truncate(String(input.description), 60) });
-    if (input.instructions !== undefined) changedFields.push({ key: 'instrucciones', value: '(actualizadas)' });
+    if (input.text !== undefined) changedFields.push({ key: i18n.t("mca.todoList.fieldTitle"), value: truncate(String(input.text), 60) });
+    if (input.description !== undefined) changedFields.push({ key: i18n.t("mca.todoList.fieldDescription"), value: truncate(String(input.description), 60) });
+    if (input.instructions !== undefined) changedFields.push({ key: i18n.t("mca.todoList.fieldInstructions"), value: i18n.t("mca.todoList.updated") });
   }
 
   return (
@@ -655,7 +656,7 @@ function ToggleCollapseRenderer(props: ToolCallRendererProps) {
         <YStack gap={8}>
           <NodeHeader node={node} showChevron collapsed={node.collapsed} />
           <Text color={c.text2} fontSize={11}>
-            {node.collapsed ? 'Colapsado (hijos ocultos)' : 'Expandido (hijos visibles)'}
+            {node.collapsed ? i18n.t("mca.todoList.collapsed") : i18n.t("mca.todoList.expanded")}
           </Text>
         </YStack>
       )}
@@ -680,7 +681,7 @@ function MoveNodeRenderer(props: ToolCallRendererProps) {
         <YStack gap={8}>
           <NodeHeader node={node} />
           <Text color={c.text2} fontSize={11}>
-            Nodo movido
+            {i18n.t("mca.todoList.moved")}
           </Text>
         </YStack>
       )}
@@ -714,7 +715,7 @@ function DeleteNodeRenderer(props: ToolCallRendererProps) {
                 numberOfLines={2}
                 style={{ textDecorationLine: 'line-through' }}
               >
-                {deletedNode?.text ?? 'Nodo eliminado'}
+                {deletedNode?.text ?? i18n.t("mca.todoList.deleted")}
               </Text>
               {deletedNode?.description && (
                 <Text
@@ -752,7 +753,7 @@ function SearchNodesRenderer(props: ToolCallRendererProps) {
   return (
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={nodeDescription}>
       {results.length === 0 ? (
-        <Empty message="No se encontraron nodos que coincidan" />
+        <Empty message={i18n.t("mca.todoList.noMatches")} />
       ) : (
         <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator>
           <YStack gap={2}>

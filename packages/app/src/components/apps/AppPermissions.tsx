@@ -31,6 +31,7 @@ import {
   type Theme,
 } from '../mca/primitives/colors';
 import { useColors } from '../mca/primitives/useColors';
+import i18n from "i18next"
 
 export type ToolPermission = 'allow' | 'ask' | 'forbid';
 
@@ -100,9 +101,9 @@ const permissionConfig: Record<
     shortLabel: string;
   }
 > = {
-  allow: { icon: Check, label: 'Permitir', shortLabel: 'Permitir' },
-  ask: { icon: HelpCircle, label: 'Preguntar', shortLabel: 'Preguntar' },
-  forbid: { icon: Ban, label: 'Prohibir', shortLabel: 'Prohibir' },
+  allow: { icon: Check, get label() { return i18n.t("apps.perm.allow") }, get shortLabel() { return i18n.t("apps.perm.allow") } },
+  ask: { icon: HelpCircle, get label() { return i18n.t("apps.perm.askShort") }, get shortLabel() { return i18n.t("apps.perm.askShort") } },
+  forbid: { icon: Ban, get label() { return i18n.t("apps.perm.forbid") }, get shortLabel() { return i18n.t("apps.perm.forbid") } },
 };
 
 function PermissionButton({
@@ -272,7 +273,7 @@ export function AppPermissions({
       >
         <AppSpinner size="sm" variant="default" />
         <Text color={c.text3} marginTop={8} fontSize={13} fontFamily="$body">
-          Cargando permisos...
+          {i18n.t("apps.perm.loading")}
         </Text>
       </View>
     );
@@ -312,7 +313,7 @@ export function AppPermissions({
           </View>
           <YStack>
             <Text fontSize={14} fontWeight="600" color={c.text} fontFamily="$body">
-              Permisos de Tools
+              {i18n.t("apps.perm.toolsTitle")}
             </Text>
             <PermissionsSummary summary={data.summary} />
           </YStack>
@@ -334,7 +335,7 @@ export function AppPermissions({
           {/* Quick actions */}
           <XStack padding={12} gap={8} backgroundColor={c.bgInner} justifyContent="center">
             <Text fontSize={12} color={c.text3} marginRight={8} fontFamily="$body">
-              Aplicar a todos:
+              {i18n.t("apps.perm.applyAll")}
             </Text>
             {(['allow', 'ask', 'forbid'] as ToolPermission[]).map((perm) => (
               <PermissionButton
@@ -357,10 +358,10 @@ export function AppPermissions({
           >
             <YStack>
               <Text fontSize={13} fontWeight="500" color={c.text} fontFamily="$body">
-                Permiso por defecto
+                {i18n.t("apps.perm.defaultTitle")}
               </Text>
               <Text fontSize={11} color={c.text3} fontFamily="$body">
-                Para tools nuevas no configuradas
+                {i18n.t("apps.perm.defaultHint")}
               </Text>
             </YStack>
             <XStack gap={4}>
@@ -398,9 +399,9 @@ export function AppPermissions({
             borderTopColor={c.border}
           >
             <Text fontSize={11} color={c.text3} fontFamily="$body">
-              💡 <Text color={c.text2} fontFamily="$body">Permitir</Text> = ejecutar sin preguntar ·
+              💡 <Text color={c.text2} fontFamily="$body">{i18n.t("apps.perm.allow")}</Text> {i18n.t("apps.perm.legendAllow")} ·
               <Text color={c.text2} fontFamily="$body"> Ask</Text> = request confirmation ·
-              <Text color={c.text2} fontFamily="$body"> Prohibir</Text> = bloquear siempre
+              <Text color={c.text2} fontFamily="$body"> {i18n.t("apps.perm.forbid")}</Text> {i18n.t("apps.perm.legendForbid")}
             </Text>
           </XStack>
         </YStack>

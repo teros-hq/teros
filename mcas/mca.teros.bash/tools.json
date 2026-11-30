@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "bash",
-      "description": "Execute a bash command with real-time streaming output.",
+      "description": "Background shell, not the terminal: if the user's message says \"terminal\" (\"en el terminal\", \"abre un terminal\") or they want to watch, do not use this tool: use terminal-create and terminal-run (the Terminal app) if you have them. Bash is for quick commands; a terminal is for interactive or long programs, steps the person does, and things the person watches. Both share the workspace files and home, and system packages installed in one show up in the other on first use. Commands run as root, so do not use sudo; when a command or an install script fails with `sudo: command not found`, run it again without sudo, or run the script's steps yourself. When the user names a program to do the work (a coding agent CLI or any tool), that program does it: install it (look up an unknown package with `npm search <name>` or `apt-cache search <name>`), run it, and never do its work yourself instead; if you cannot get it running, say so and ask. The user does not see it. Always use a terminal for a program that will ask the person for a password or passphrase (ssh-keygen, a login): run it in a terminal so they type it there. Never skip, blank or make up a secret the user asked for. Never delete, overwrite or stop what you did not create in this conversation without asking first.",
       "inputSchema": {
         "type": "object",
         "properties": {

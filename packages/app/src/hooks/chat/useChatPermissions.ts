@@ -15,6 +15,7 @@ import type { Message } from "../../store/chatStore"
 import { extractPendingFromMessages } from "./pending-extraction"
 import type { PermissionContextValue } from "../../components/mca"
 import { usePermissionSound } from "../usePermissionSound"
+import i18n from "i18next"
 
 // ============================================
 // HOOK
@@ -215,7 +216,7 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
               // mejor que 'error' que se pinta en rojo (semánticamente incorrecto para una
               // acción pendiente que NO es un fallo).
               type: "system_notice" as any,
-              userMessage: `El sub-agente necesita aprobación para "${toolName}". Abre el panel de aprobaciones para revisar.`,
+              userMessage: i18n.t("permission.subAgentNeedsApproval", { tool: toolName }),
               technicalMessage: `Observed permission request from channel ${observedChannelId} — toolCallId ${toolCallId}`,
             } as any,
             sender: "system",
@@ -248,7 +249,7 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
             content: {
               type: "error",
               errorType: "unknown",
-              userMessage: `Permiso auto-DENEGADO para "${toolName}" — el agente puede reintentar (bug: falta contexto)`,
+              userMessage: i18n.t("permission.autoDenied", { tool: toolName }),
               technicalMessage: `tool_permission_request sin messageId/toolCallId. requestId: ${requestId}, appId: ${appId}, irreversible: ${data.irreversible ?? 'unknown'}`,
             },
             sender: "system",
@@ -298,7 +299,7 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
     (requestId: string) => {
       console.log("🔐 Permission denied:", requestId)
       client.respondToToolPermission(requestId, false)
-      resolvePendingLocally(requestId, { status: 'failed', error: 'Permiso denegado por el usuario' })
+      resolvePendingLocally(requestId, { status: 'failed', error: i18n.t("permission.deniedByUser") })
     },
     [client, resolvePendingLocally],
   )
@@ -307,7 +308,7 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
     async (requestId: string, appId: string, toolName: string) => {
       console.log("🔐 Permission denied always:", requestId, appId, toolName)
       client.respondToToolPermission(requestId, false)
-      resolvePendingLocally(requestId, { status: 'failed', error: 'Permiso denegado permanentemente' })
+      resolvePendingLocally(requestId, { status: 'failed', error: i18n.t("permission.deniedForever") })
 
       try {
         await client.app.updateToolPermission(appId, toolName, "forbid")

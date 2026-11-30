@@ -6,6 +6,8 @@
  */
 
 import type { Transport } from './transport/types'
+import type { CloudDirectoryUser } from '../cloud/DirectoryExtras'
+import type { CloudUserFields, CloudUserListQuery, CloudUsersSummary } from '../cloud/AdminTypes'
 
 // ============================================================================
 // Shared types
@@ -13,14 +15,6 @@ import type { Transport } from './transport/types'
 
 export type UserRole = 'user' | 'admin' | 'super'
 export type UserStatus = 'active' | 'suspended' | 'pending_verification'
-
-/**
- * Cuota (usage) filter for the users list — maps to the backend's
- * agent-hours situation buckets (PR1). `near` = ≥80% of the limit, `exhausted`
- * = at/over the limit, `has_boost` = an active boost grant, `unmetered` = an
- * unlimited plan, `no_sub` = no active subscription.
- */
-export type UsageFilter = 'near' | 'exhausted' | 'has_boost' | 'unmetered' | 'no_sub'
 
 export interface UserProvider {
   providerType: string
@@ -44,52 +38,8 @@ export interface ActivityDay {
   count: number
 }
 
-/**
- * The billing fields the collapsed list row carries — just enough for the
- * header plan badge. The rest of BillingInfo is filled lazily by
- * admin.get-user-detail when the card is expanded, so those fields are optional.
- */
-export interface BillingInfo {
-  planId: string
-  planName: string
-  status: 'active' | 'paused' | 'cancelled' | 'past_due'
-  teamId: string | null
-  teamName: string | null
-  // ── List-row quota fields (PR1) ────────────────────────────────────────────
-  /** agentHoursUsed / effectiveLimit as a fraction (0..1+), or null when unmetered/no-limit. */
-  pct?: number | null
-  /** Active boost hours granted this period (0 = none). */
-  boostHours?: number
-  /** True for an unlimited plan (no agent-hours cap). */
-  unmetered?: boolean
-  // ── Lazy (expanded card only) ──────────────────────────────────────────────
-  effectivePrice?: number | null
-  effectiveLimit?: number | null
-  agentHoursUsed?: number
-  overageHours?: number
-  // Derived from the latest invoice (read-only); Stripe will own it in FASE 4.
-  billingStatus?: 'pending' | 'invoiced' | 'paid' | 'waived' | 'overdue'
-  billingNotes?: string
-  customPrice?: number | null
-  customPriceNote?: string | null
-  customAgentHoursLimit?: number | null
-  terosProviderConfigId?: string | null
-  currentPeriodStart?: string
-  currentPeriodEnd?: string
-  invoices?: Array<{
-    _id?: string
-    periodStart?: string
-    periodEnd?: string
-    amount?: number
-    status?: string
-    paymentMethod?: string
-    invoiceNumber?: string
-    notes?: string
-  }>
-}
-
 /** Expensive per-user enrichment loaded on demand (admin.get-user-detail). */
-export interface UserDetailEnrichment {
+export interface UserDetailEnrichment extends CloudUserFields {
   userId: string
   stats: {
     agents: number
@@ -97,28 +47,6 @@ export interface UserDetailEnrichment {
     totalCost: number
     totalTokens: number
   }
-  billing: BillingInfo | null
-}
-
-export interface BillingTeam {
-  _id: string
-  name: string
-  slug: string
-  planId: string
-  planName: string
-  seatPrice: number
-  /** Manual per-seat price override (decision E); null = plan price. */
-  customSeatPrice?: number | null
-  seatCount: number
-  maxSeats: number
-  status: 'active' | 'paused' | 'cancelled'
-  paymentMethod: 'stripe' | 'manual' | 'transfer'
-  billingEmail: string
-  memberCount: number
-  memberIds: string[]
-  ownerId: string
-  createdAt?: string
-  updatedAt?: string
 }
 
 export type TerosUpstream = 'fireworks' | 'together' | 'helmcode'
@@ -201,185 +129,7 @@ export interface TerosSizeTestResult {
   }
 }
 
-/**
- * A plan row from admin.list-plans — the FULL catalogue (incl. hidden internal
- * tiers, isPublic:false, that billing.list-plans filters out). `isPublic`
- * lets the admin picker mark the hidden ones.
- */
-export interface AdminPlanOption {
-  planId: string
-  name: string
-  displayName: string
-  price: number
-  currency: string
-  agentHoursLimit: number
-  terosModel: boolean
-  isPublic: boolean
-  contactSales: boolean
-}
-
-// ============================================================================
-// Team members (admin.get-team-members) — resolves a team's roster + usage
-// ============================================================================
-
-export interface TeamMember {
-  userId: string
-  userName: string | null
-  userEmail: string | null
-  role: string | null
-  isOwner: boolean
-  planId: string | null
-  planName: string | null
-  agentHoursUsed: number | null
-  /** Effective limit incl. active boosts. */
-  agentHoursLimit: number | null
-  usagePct: number | null
-  subscriptionStatus: string | null
-}
-
-export interface TeamMembersView {
-  team: {
-    _id: string
-    name: string
-    slug: string
-    planId: string
-    planName: string
-    seatPrice: number
-    customSeatPrice: number | null
-    seatCount: number
-    maxSeats: number
-    status: 'active' | 'paused' | 'cancelled'
-    paymentMethod: 'stripe' | 'manual' | 'transfer'
-    billingEmail: string
-    ownerId: string
-  }
-  /** The future "company admin" — resolved even when not a member. */
-  owner: { userId: string; userName: string | null; userEmail: string | null } | null
-  members: TeamMember[]
-}
-
-// ============================================================================
-// Billing audit (admin.get-billing-audit) — explains how agentHoursUsed formed
-// ============================================================================
-
-export interface BillingAuditSubscription {
-  _id: string
-  userId: string
-  userName: string | null
-  userEmail: string | null
-  planId: string
-  planName: string | null
-  status: string
-  agentHoursUsed: number
-  /** Effective limit incl. active boosts. */
-  agentHoursLimit: number
-  boostHours: number
-  overageHours: number
-  currentPeriodStart: string | null
-  currentPeriodEnd: string | null
-  lastBilledHourBucket: string | null
-}
-
-export interface BillingAuditBoost {
-  _id: string
-  hours: number
-  periodStart: string
-  periodEnd: string
-  grantedBy: string
-  /** Set for an admin grant; null for a self-serve purchase. */
-  accessRequestId: string | null
-  /** Set for a self-serve purchase (its _id IS the purchaseId); null for a grant. */
-  purchaseId: string | null
-  /** Origin of the boost — drives the period card's origin badge. */
-  source: 'access_request' | 'purchase' | 'admin_grant'
-  /** Free-text reason captured on grant; null when none. */
-  note: string | null
-  createdAt: string
-}
-
-// ── Temporary period hour boost (admin.grant-hour-boost / revoke-hour-boost) ──
-
-/** Params for `admin.grant-hour-boost`. `idempotencyKey` is a client nonce so a
- *  retry with the same key never double-grants (1-128 chars of [A-Za-z0-9_-]). */
-export interface GrantHourBoostParams {
-  targetUserId: string
-  /** Integer in [1, 10000]. */
-  hours: number
-  note?: string
-  idempotencyKey: string
-}
-
-export interface GrantHourBoostResult {
-  targetUserId: string
-  boostId: string
-  hours: number
-  /** True when the idempotencyKey matched an existing grant (no new hours added). */
-  deduped: boolean
-  periodEnd: string
-}
-
-export interface RevokeHourBoostParams {
-  targetUserId: string
-  boostId: string
-}
-
-export interface RevokeHourBoostResult {
-  targetUserId: string
-  boostId: string
-  status: 'revoked'
-  hours: number
-}
-
-/** Live recompute of expected (rollups in period) vs actual (agentHoursUsed). */
-export interface BillingAuditConsumption {
-  expectedHours: number
-  actualHours: number
-  driftHours: number
-}
-
-export interface BillingAuditLedgerEntry {
-  hourBucket: string
-  fromHourBucket: string | null
-  hoursAdded: number
-  cumulative: number
-  rollupCount: number
-  trackerRunId: string
-  createdAt: string
-}
-
-export interface BillingAuditSnapshot {
-  periodStart: string
-  periodEnd: string
-  agentHoursUsed: number
-  agentHoursLimit: number
-  overageHours: number
-  invoiceId: string | null
-  createdAt: string
-}
-
-export interface BillingAuditInvoice {
-  _id: string
-  periodStart: string
-  periodEnd: string
-  amount: number
-  currency: string
-  status: string
-  paymentMethod: string
-  createdAt: string
-}
-
-export interface BillingAuditView {
-  subscription: BillingAuditSubscription
-  activeBoosts: BillingAuditBoost[]
-  consumption: BillingAuditConsumption
-  ledgerEntries: BillingAuditLedgerEntry[]
-  ledgerTotalCount: number
-  ledgerTruncated: boolean
-  snapshots: BillingAuditSnapshot[]
-  invoices: BillingAuditInvoice[]
-}
-
-export interface UserSummary {
+export interface UserSummary extends CloudUserFields {
   userId: string
   profile: {
     displayName?: string
@@ -398,7 +148,6 @@ export interface UserSummary {
   providers: UserProvider[]
   stats: UserStats
   activity: ActivityDay[]
-  billing: BillingInfo | null
 }
 
 export interface UserDetail {
@@ -873,25 +622,19 @@ export class AdminApi {
   /** List all users with stats (admin only) */
   /**
    * One page of lightweight user rows. `search` matches name/email,
-   * `status`/`role` filter, `page` is 0-based. The expensive per-user data
-   * (agents/workspaces/cost, full billing) is loaded via getUserDetail on expand.
    */
   listUsers(params?: {
     search?: string
     status?: UserStatus
     role?: UserRole
-    /** Filter by plan id (from the plan catalogue / distinct plans seen in the list). */
-    plan?: string
-    /** Filter by agent-hours situation bucket (PR1). */
-    usage?: UsageFilter
     page?: number
     pageSize?: number
-  }): Promise<{
+  } & CloudUserListQuery): Promise<{
     users: UserSummary[]
     total: number
     page: number
     pageSize: number
-    summary: { total: number; active: number; admins: number; nearLimit: number; exhausted: number }
+    summary: { total: number; active: number; admins: number } & CloudUsersSummary
   }> {
     return this.transport.request('admin.list-users', (params ?? {}) as Record<string, unknown>)
   }
@@ -1000,113 +743,6 @@ export class AdminApi {
     return this.transport.request('admin.stop-impersonation')
   }
 
-  // --------------------------------------------------------------------------
-  // Billing subscription management (admin only)
-  // --------------------------------------------------------------------------
-
-  /** Update a user's billing subscription (admin only) */
-  updateBillingSubscription(params: {
-    targetUserId: string
-    planId?: string
-    customPrice?: number | null
-    customPriceNote?: string | null
-    customAgentHoursLimit?: number | null
-    billingNotes?: string
-    status?: 'active' | 'paused' | 'cancelled' | 'past_due'
-    terosProviderConfigId?: string | null
-    teamId?: string | null
-  }): Promise<{
-    userId: string
-    subscription: BillingInfo
-  }> {
-    return this.transport.request('admin.update-billing-subscription', params as unknown as Record<string, unknown>)
-  }
-
-  /**
-   * Billing audit for one user: explains how agentHoursUsed formed (live recompute
-   * + the period ledger), plus the subscription, active boosts, recent snapshots
-   * and invoices. Resolve by userId (active sub) or an explicit subscriptionId.
-   */
-  getBillingAudit(params: {
-    userId?: string
-    subscriptionId?: string
-    limit?: number
-  }): Promise<BillingAuditView> {
-    return this.transport.request('admin.get-billing-audit', params as unknown as Record<string, unknown>)
-  }
-
-  /**
-   * Grant a user extra agent-hours for the CURRENT period only (they expire at
-   * renewal and do NOT change the permanent `customAgentHoursLimit`). The
-   * `idempotencyKey` is a client nonce — a retry with the same key never
-   * double-grants. Refuses unmetered plans (GRANT_NOT_APPLICABLE).
-   */
-  grantHourBoost(params: GrantHourBoostParams): Promise<GrantHourBoostResult> {
-    return this.transport.request('admin.grant-hour-boost', params as unknown as Record<string, unknown>)
-  }
-
-  /** Revoke an active period hour boost — the effective limit drops by its hours. */
-  revokeHourBoost(params: RevokeHourBoostParams): Promise<RevokeHourBoostResult> {
-    return this.transport.request('admin.revoke-hour-boost', params as unknown as Record<string, unknown>)
-  }
-
-  // --------------------------------------------------------------------------
-  // Billing team management (admin only)
-  // --------------------------------------------------------------------------
-
-  /**
-   * Full plan catalogue incl. hidden internal tiers (admin only). The admin plan
-   * picker needs any hidden tier (isPublic:false) that the user-facing
-   * billing.list-plans filters out by isPublic.
-   */
-  listPlans(): Promise<{ plans: AdminPlanOption[] }> {
-    return this.transport.request('admin.list-plans')
-  }
-
-  /** List all billing teams (admin only) */
-  listBillingTeams(): Promise<{ teams: BillingTeam[] }> {
-    return this.transport.request('admin.list-billing-teams')
-  }
-
-  /** Resolve a team's members with their plan + live usage (admin only) */
-  getTeamMembers(teamId: string): Promise<TeamMembersView> {
-    return this.transport.request('admin.get-team-members', { teamId })
-  }
-
-  /** Create a billing team (admin only) */
-  createBillingTeam(params: {
-    name: string
-    slug: string
-    planId: string
-    maxSeats: number
-    memberIds?: string[]
-    billingEmail?: string
-    paymentMethod?: 'stripe' | 'manual' | 'transfer'
-    customSeatPrice?: number | null
-  }): Promise<{ team: BillingTeam }> {
-    return this.transport.request('admin.create-billing-team', params as unknown as Record<string, unknown>)
-  }
-
-  /** Update a billing team (admin only) */
-  updateBillingTeam(params: {
-    teamId: string
-    name?: string
-    planId?: string
-    maxSeats?: number
-    addMemberIds?: string[]
-    removeMemberIds?: string[]
-    status?: 'active' | 'paused' | 'cancelled'
-    billingEmail?: string
-    paymentMethod?: 'stripe' | 'manual' | 'transfer'
-    customSeatPrice?: number | null
-  }): Promise<{ team: BillingTeam }> {
-    return this.transport.request('admin.update-billing-team', params as unknown as Record<string, unknown>)
-  }
-
-  /** Delete a billing team (admin only) */
-  deleteBillingTeam(teamId: string): Promise<{ deleted: boolean; teamId: string }> {
-    return this.transport.request('admin.delete-billing-team', { teamId })
-  }
 
   // --------------------------------------------------------------------------
   // Teros provider config management (admin only)
@@ -1291,9 +927,7 @@ export class AdminApi {
     agentId?: string
     workspaceId?: string
   }): Promise<{
-    // agentHoursLimit: each user's real plan limit for the usage dashboard quota
-    // (TER-628); 0 = unmetered / no active sub.
-    users: Array<{ userId: string; name: string; agentHoursLimit: number }>
+    users: Array<{ userId: string; name: string } & CloudDirectoryUser>
     agents: Array<{ agentId: string; name: string }>
     workspaces: Array<{ workspaceId: string; name: string }>
   }> {

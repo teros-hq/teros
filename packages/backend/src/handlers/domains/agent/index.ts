@@ -57,7 +57,7 @@ export function register(router: WsRouter, deps: AgentDomainDeps): void {
     'agent.create',
     createCreateAgentHandler(provisioningService, workspaceService, pubSubService),
   )
-  router.register('agent.update', createUpdateAgentHandler(db, pubSubService))
+  router.register('agent.update', createUpdateAgentHandler(db, pubSubService, mcaService))
   router.register('agent.delete', createDeleteAgentHandler(db, pubSubService))
   router.register('agent.generate-profile', createGenerateProfileHandler(db, providerService))
   router.register('agent.list-cores', createListCoresHandler(db, modelService))

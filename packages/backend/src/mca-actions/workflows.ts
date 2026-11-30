@@ -100,7 +100,7 @@ async function withEngineErrors<T>(fn: () => Promise<T>): Promise<T> {
 function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
   const parsed = schema.safeParse(input ?? {});
   if (!parsed.success) {
-    const issue = parsed.error.errors[0];
+    const issue = parsed.error.issues[0];
     const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
     return fail(
       'INVALID_INPUT',
@@ -131,7 +131,7 @@ const NodeSchema = z.object({
   inputs: z.array(GateSchema).default([]),
   outputs: z.array(GateSchema).default([]),
   position: z.object({ x: z.number(), y: z.number() }).default({ x: 0, y: 0 }),
-  data: z.record(z.unknown()).nullish(),
+  data: z.record(z.string(), z.unknown()).nullish(),
   projectId: z.string().optional(),
 });
 
@@ -148,7 +148,7 @@ const EdgeSchema = z.object({
 const TriggerSchema = z.object({
   triggerId: z.string().optional(),
   type: z.enum(['manual', 'schedule', 'webhook', 'event']),
-  config: z.record(z.unknown()).default({}),
+  config: z.record(z.string(), z.unknown()).default({}),
 });
 
 const SaveFlowSchema = z.object({
@@ -205,7 +205,7 @@ const ArtifactPropertySchema: z.ZodType<unknown> = z.object({
   type: z.enum(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']),
   required: z.boolean().optional(),
   enum: z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
-  properties: z.record(z.lazy(() => ArtifactPropertySchema)).optional(),
+  properties: z.record(z.string(), z.lazy(() => ArtifactPropertySchema)).optional(),
   items: z.lazy(() => ArtifactPropertySchema).optional(),
   description: z.string().optional(),
   strict: z.boolean().optional(),
@@ -221,7 +221,7 @@ const ArtifactSchemaField = z.object({
   name: z.string(),
   title: z.string(),
   type: z.string().default('object'),
-  properties: z.record(ArtifactPropertySchema),
+  properties: z.record(z.string(), ArtifactPropertySchema),
   strict: z.boolean().optional(),
   isArray: z.boolean().optional(),
 });

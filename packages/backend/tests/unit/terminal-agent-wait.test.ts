@@ -11,8 +11,10 @@
  */
 
 import { describe, expect, it } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { type AgentState, PtyManager, parseAgentState } from "../../src/services/pty-manager"
-import { detectMenu } from "../../src/services/terminal/agent-heuristics"
+import { detectBlocked, detectMenu, nextHeuristicState } from "../../src/services/terminal/agent-heuristics"
 import { makeWaitCheck } from "../../src/services/terminal/agent-wait"
 
 function makePubSub() {
@@ -244,19 +246,19 @@ describe("terminal.wait — other conditions", () => {
     expect(await wait).toEqual({ reason: "ready" })
   })
 
-  it("ready: a login screen ends the wait as needs-login", async () => {
+  it("[TOM-AC-26] ready: a program's sign-in screen is no state of its own, it is a screen like any other", async () => {
     const { manager, host } = await setup()
-    manager.write("t1", "claude\r")
+    manager.write("t1", "mytool\r")
     const mark = manager.lastWriteMark("t1")!
-    const s = (manager as any).sessions.get("t1")
+    host.screenLines = ["Select login method:", "", " ❯ 1. Account in the browser", "   2. API key"]
     const wait = manager.waitUntil("t1", makeWaitCheck({ until: "ready", mark }), {
-      timeoutMs: 3000,
+      timeoutMs: 4000,
     })
     await sleep(30)
-    command(host, "claude")
-    s.needsAuth = "claude"
-    host.emit("Select login method")
-    expect(await wait).toEqual({ reason: "needs-login" })
+    command(host, "mytool")
+    host.emit("Select login method:")
+    expect(await wait).toEqual({ reason: "blocked", message: "(selected: 1. Account in the browser)" })
+    expect((manager.describe("t1") as Record<string, unknown>).needsAuth).toBeUndefined()
   })
 
 
@@ -300,6 +302,17 @@ describe("terminal.wait — other conditions", () => {
     )
     expect(out).toEqual({ reason: "quiet" })
     expect(Date.now() - started).toBeGreaterThanOrEqual(250)
+  })
+
+  it("[TOM-AC-29] quiet: a wait started long after the last write still watches the screen for quietMs before settling", async () => {
+    let clock = 60_000
+    const check = makeWaitCheck({ until: "quiet", mark: { at: 0, stateSeq: 0, cursor: 0 } as any, quietMs: 1500, now: () => clock })
+    const view = { ended: false, agentState: null, stateSeq: 0, command: "gh", lastOutputAt: 1000, outputSeq: 1, screen: async () => null } as any
+    expect(await check(view)).toBeNull()
+    clock += 1000
+    expect(await check(view)).toBeNull()
+    clock += 600
+    expect(await check(view)).toEqual({ reason: "quiet" })
   })
 
   it("text: matches the rendered screen once it shows the text", async () => {
@@ -497,5 +510,79 @@ describe("driver-abort wrapper (terminal.wait handler semantics)", () => {
     expect(readyOutcome).not.toEqual({ reason: "driver" })
     // turn: driver change aborts with reason "driver"
     expect(await turnCheck(view)).toEqual({ reason: "driver" })
+  })
+})
+
+describe("any program is watched the same way, the terminal names none", () => {
+  it("[TOM-AC-26] a program the terminal never heard of is working while it draws and blocked on a question", async () => {
+    const { manager, host } = await setup()
+    command(host, "mytool")
+    host.screenLines = ["mytool v1", "reading the repo…"]
+    host.emit("reading the repo…")
+    await (manager as any)._heuristicTick()
+    expect(manager.describe("t1")?.agentState?.state).toBe("working")
+    host.screenLines = ["mytool v1", "Overwrite config.json? [y/N]"]
+    host.emit("Overwrite config.json? [y/N]")
+    await (manager as any)._heuristicTick()
+    expect(manager.describe("t1")?.agentState).toMatchObject({
+      state: "blocked",
+      message: "Overwrite config.json? [y/N]",
+    })
+  })
+
+  it("[TOM-AC-26] quiet after working is done only for a program that reads input; a server going quiet is idle", () => {
+    const now = 100_000
+    const base = { now, lastOutputAt: now - 10_000, lastHumanInputAt: null, previous: "working" as const, blocked: null }
+    expect(nextHeuristicState({ ...base, readsInput: true })).toBe("done")
+    expect(nextHeuristicState({ ...base, readsInput: false })).toBe("idle")
+  })
+
+  it("[TOM-AC-26] turn: any program leaving back to the shell ends the turn as exited", async () => {
+    const { manager, host } = await setup()
+    command(host, "mytool")
+    manager.write("t1", "q\r")
+    const mark = manager.lastWriteMark("t1")!
+    const wait = manager.waitUntil("t1", makeWaitCheck({ until: "turn", mark }), { timeoutMs: 3000 })
+    await sleep(30)
+    command(host, "bash")
+    expect((await wait)?.reason).toBe("exited")
+  })
+
+  it("[TOM-AC-26] a question is found by its shape, not by which program asks", () => {
+    expect(detectBlocked(["Do you want to proceed? (y/n)"])).toBe("Do you want to proceed? (y/n)")
+    expect(detectBlocked(["Permission required", "  Edit hello.py"])).toBe("Permission required · Edit hello.py")
+    expect(detectBlocked(["Building…", "done in 2s"])).toBeNull()
+  })
+
+  it("[TOM-AC-26] the terminal's state code names no program", () => {
+    const names = /\b(claude|codex|opencode|aider|gemini|goose|crush|cursor-agent|qwen|droid|kimi)\b|"pi"/i
+    for (const file of [
+      "src/services/terminal/agent-heuristics.ts",
+      "src/services/terminal/agent-wait.ts",
+      "src/services/pty-manager.ts",
+    ]) {
+      const code = readFileSync(join(import.meta.dir, "..", "..", file), "utf8")
+        .split("\n")
+        .filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l))
+        .map((l) => l.replace(/\/\/.*$/, ""))
+        .join("\n")
+      expect(code.match(names), file).toBeNull()
+    }
+  })
+})
+
+describe("an agent waiting is a watcher, not a driver (specs/013-runner-terminal-wait)", () => {
+  it("[CCR-AC-6] the runner's wait registering as a watcher (on and off) changes the watchers only; the wheel stays where it was", async () => {
+    const { manager, changes } = await setup()
+    const runner = { kind: "agent" as const, id: "ag_runner", name: "Claude Runner" }
+    manager.noteInput("t1", runner)
+    const before = JSON.stringify(manager.driver("t1"))
+    changes.length = 0
+    for (let i = 0; i < 3; i++) {
+      manager.agentWatching("t1", runner, true)
+      manager.agentWatching("t1", runner, false)
+    }
+    expect(JSON.stringify(manager.driver("t1"))).toBe(before)
+    expect(new Set(changes.map((c) => c.reason))).toEqual(new Set(["watchers"]))
   })
 })

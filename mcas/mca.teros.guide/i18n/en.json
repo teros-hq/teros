@@ -28,6 +28,12 @@
   "description": "Platform self-knowledge for agents. Lets an agent look up how Teros works on demand (agents, apps, boards, providers, workspaces, files…) so it can walk the user through the real steps. Two read-only tools: list-guide-topics and get-guide-section.",
   "changelog": [
     {
+      "notes": "terminal-claude-code: agents drive any program that asks things (sign-ins, wizards, installers, menus) like a person at the keyboard and hand over only where a person has to act (a secret, or a step outside the terminal), with links as clickable links, codes as copyable text and the session card's Open button; no more \"stop at the login screen\" nor pushing an Anthropic provider (mentioned at most once). With terminal-* tools Terminal and Bash are installed: never offer to install them. A person's session with Agent off is listed as closed, by its tab's title. Never end a session the agent did not open in this conversation without asking."
+    },
+    {
+      "notes": "terminal-claude-code says there is one terminal machine per workspace (Debian, one home, every session of the workspace in it), that the agent is root there (no sudo needed, apt install persists), and that a request to open a terminal or to run, install or check something on a machine is done by opening one; it no longer speaks of personal or shared terminals."
+    },
+    {
       "notes": "terminal-claude-code explains the two spaces of a terminal: Personal (the person's own machine, home and logins; \"Let the workspace watch\" is view only) and Shared (the workspace's machine and home, for every member with write access; a person can open one only where the workspace's Bash app is shared). The sessions an agent opens are always shared."
     },
     {

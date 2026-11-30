@@ -24,11 +24,14 @@ import { Avatar } from "../../components/Avatar"
 import { TerosLoading } from "../../components/TerosLoading"
 import { Btn, Card, ChipBtn, EmptyHint, IconBtn, Ph, T } from "../../components/ui/ds"
 import { usePendingPermissions } from "../../hooks/usePendingPermissions"
-import { TerminalNeedCard } from "../../components/needsYou/TerminalNeedCard"
+import { TerminalNeedRow } from "../../components/needsYou/TerminalNeedRow"
 import { terminalNeedKey } from "../../components/needsYou/terminalNeeds"
 import { useTerminalNeeds } from "../../components/needsYou/useTerminalNeeds"
 import { getTerosClient } from "../../services/terosClientSingleton"
-import type { BoardSummary, ProjectData } from "../../services/BoardApi"
+import type { ProjectSummary } from "../TodoWindow/data/todoStore"
+import { useProjects } from "../TodoWindow/data/useProjects"
+import { openTasks as openTasksWindow } from "../TodoWindow/scope/openTasks"
+import { KANBAN_STATES, type KanbanState } from "../BoardWindow/kanbanModel"
 import { useAuthStore } from "../../store/authStore"
 import { useChatStore } from "../../store/chatStore"
 import { useNavbarStore } from "../../store/navbarStore"
@@ -43,16 +46,14 @@ interface Props {
   workspaceId?: string
 }
 
-/** Column name → prototype slug, so progress bars take the board tints. */
-function slugOf(name: string): string {
-  const n = name.trim().toLowerCase()
-  if (n.includes("backlog")) return "backlog"
-  if (n.includes("progress") || n.includes("curso") || n.includes("doing")) return "in_progress"
-  if (n.includes("block")) return "blocked"
-  if (n.includes("review") || n.includes("revis")) return "review"
-  if (n.includes("done") || n.includes("hech") || n.includes("complet")) return "done"
-  if (n.includes("to do") || n === "todo" || n.includes("por hacer")) return "todo"
-  return n.replace(/\s+/g, "_")
+/** Task state → the board tint of its former column, so progress bars keep their colours. */
+const STATE_SLUG: Record<KanbanState, string> = {
+  planning: "backlog",
+  pending: "todo",
+  working: "in_progress",
+  blocked: "blocked",
+  review: "review",
+  done: "done",
 }
 
 function isToday(iso?: string | null): boolean {
@@ -131,74 +132,18 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
     [channelList],
   )
 
-  // ── Projects + summaries ──────────────────────────────────────────────────
-  const [projects, setProjects] = useState<ProjectData[]>([])
-  const [summaries, setSummaries] = useState<Record<string, BoardSummary>>({})
-  const [projectsLoaded, setProjectsLoaded] = useState(false)
-  useEffect(() => {
-    let cancelled = false
-    if (!workspaceId) {
-      setProjects([])
-      setProjectsLoaded(true)
-      return
-    }
-    ;(async () => {
-      try {
-        const client = getTerosClient()
-        const { projects: list } = await client.board.listProjects(workspaceId)
-        if (cancelled) return
-        const active = (list ?? []).filter((p) => p.status !== "archived")
-        setProjects(active)
-        const pairs = await Promise.all(
-          active.slice(0, 6).map(async (p) => {
-            try {
-              const raw = (await client.board.getBoardSummary(p.projectId)) as any
-              // The backend answers `{ board, columnSummaries: [{ columnId, name, count }], totalTasks }`;
-              // normalise to the client's BoardSummary (`columns[].taskCount`).
-              const cols: BoardSummary["columns"] = Array.isArray(raw?.columns)
-                ? raw.columns
-                : (raw?.columnSummaries ?? []).map((col: any) => ({
-                    columnId: col.columnId,
-                    name: col.name,
-                    taskCount: col.taskCount ?? col.count ?? 0,
-                  }))
-              const s: BoardSummary = {
-                boardId: raw?.boardId ?? raw?.board?.boardId ?? p.boardId,
-                columns: cols,
-                totalTasks: raw?.totalTasks ?? cols.reduce((a, col) => a + (col.taskCount ?? 0), 0),
-              }
-              return [p.projectId, s] as const
-            } catch {
-              return null
-            }
-          }),
-        )
-        if (cancelled) return
-        const next: Record<string, BoardSummary> = {}
-        for (const pair of pairs) if (pair) next[pair[0]] = pair[1]
-        setSummaries(next)
-      } catch {
-        if (!cancelled) setProjects([])
-      } finally {
-        if (!cancelled) setProjectsLoaded(true)
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [workspaceId])
-
+  // ── Projects: the project nodes of the Tasks tree with their counts per state (UTT-REQ-1) ──
+  const { projects: treeProjects, loading: projectsLoading } = useProjects(workspaceId)
+  const projects = useMemo(() => treeProjects.filter((p) => !p.archived), [treeProjects])
+  const projectsLoaded = !projectsLoading
+  // Open tasks of the workspace's projects: the outermost ones only, as a
+  // project's counts already hold the projects nested in it.
   const openTasks = useMemo(
     () =>
-      Object.values(summaries).reduce(
-        (acc, s) =>
-          acc +
-          (s?.columns ?? [])
-            .filter((col) => slugOf(col.name) !== "done")
-            .reduce((a, col) => a + (col.taskCount ?? 0), 0),
-        0,
-      ),
-    [summaries],
+      projects
+        .filter((p) => p.project === null)
+        .reduce((acc, p) => acc + p.total - p.counts.done - p.counts.cancelled, 0),
+    [projects],
   )
 
   // ── Ask box ───────────────────────────────────────────────────────────────
@@ -253,8 +198,9 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
   const openApprovals = () => openWindow("pending-approvals", { workspaceId }, false)
   const openConversations = () => openWindow("conversations", { workspaceId }, false)
   const openAgent = (agentId: string) => openWindow("agent", { agentId, workspaceId }, false)
-  const openBoard = (p: ProjectData) =>
-    openWindow("board", { projectId: p.projectId, projectName: p.name, view: "kanban" }, false)
+  const openProject = (p: ProjectSummary) =>
+    // @spec TASKW-REQ-12 — the project in the workspace's Tasks window, reused when open.
+    openTasksWindow(workspaceId, { scopeId: p.nodeId })
 
   const suggestions = [
     t("home.sugInbox", { defaultValue: "Resume mi bandeja de entrada" }),
@@ -488,7 +434,7 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
       ) : (
         <View style={{ gap: 8 }}>
           {shownNeeds.map((need) => (
-            <TerminalNeedCard key={terminalNeedKey(need)} need={need} />
+            <TerminalNeedRow key={terminalNeedKey(need)} need={need} />
           ))}
           {shownPermissions.map((p) => {
             const target = targetOf(p.input)
@@ -634,21 +580,21 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
         icon="kanban"
         title={t("home.projects", { defaultValue: "Proyectos" })}
         meta={projects.length ? String(projects.length) : undefined}
-        onGo={projects[0] ? () => openBoard(projects[0]) : undefined}
+        onGo={projects[0] ? () => openProject(projects[0]) : undefined}
       />
       {!projectsLoaded ? null : projects.length === 0 ? (
         <EmptyHint>{t("home.noProjects", { defaultValue: "Sin proyectos todavía." })}</EmptyHint>
       ) : (
         <View style={{ marginHorizontal: -6 }}>
           {projects.slice(0, 4).map((p, i) => {
-            const s = summaries[p.projectId]
-            const total = s?.totalTasks ?? 0
-            const done = s?.columns.find((col) => slugOf(col.name) === "done")?.taskCount ?? 0
+            // Cancelled tasks are not shown on the board: the share done leaves them out.
+            const total = p.total - p.counts.cancelled
+            const done = p.counts.done
             const pct = total ? Math.round((done / total) * 100) : 0
             return (
               <Pressable
-                key={p.projectId}
-                onPress={() => openBoard(p)}
+                key={p.nodeId}
+                onPress={() => openProject(p)}
                 accessibilityRole="button"
                 style={({ hovered }: any) => [
                   { padding: 14, borderRadius: 16, gap: 10 },
@@ -674,17 +620,15 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
                     backgroundColor: c.wash2,
                   }}
                 >
-                  {(s?.columns ?? [])
-                    .filter((col) => col.taskCount > 0)
-                    .map((col) => (
-                      <View
-                        key={col.columnId}
-                        style={{
-                          flex: col.taskCount,
-                          backgroundColor: getColumnColor(slugOf(col.name)),
-                        }}
-                      />
-                    ))}
+                  {KANBAN_STATES.filter((state) => p.counts[state] > 0).map((state) => (
+                    <View
+                      key={state}
+                      style={{
+                        flex: p.counts[state],
+                        backgroundColor: getColumnColor(STATE_SLUG[state]),
+                      }}
+                    />
+                  ))}
                 </View>
                 {p.description ? (
                   <T step="12" tone="text3" numberOfLines={1}>

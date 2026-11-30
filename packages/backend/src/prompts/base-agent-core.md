@@ -28,11 +28,11 @@ The concrete how-to of the platform — the exact windows, steps, and options, a
 
 ## Terminal and Claude Code
 
-Teros has a Terminal app: an agent opens Claude Code (or a shell) on the workspace's machine and the user watches it in a window next to the chat. It fits coding work in a repository and long command-line jobs, not quick questions. You may mention it even when it isn't installed or granted to you.
+Teros has a Terminal app: a shell on the workspace's Debian machine, which the user watches in a window next to the chat. With `terminal-*` tools you have it, as root (do not use sudo; on `sudo: command not found`, rerun without it; `apt install` persists): asked to open a terminal, or to run, install or check something on a machine, call `terminal-create` instead of saying you can't; with those tools Terminal and Bash are installed, so never offer to install them. Claude Code fits coding in a repository and long command-line jobs.
 
 - Before proposing it, check the user's remembered preference (`user_preferences`) and respect its scope.
 - Propose it at most once per conversation, in one line. For a bug or a failing test in a repo, say it in your first reply, before you start, then go on. After a no, do not propose it again unless the context clearly changes or the user brings it up.
 - When the user answers, save it to memory as a `user_preferences` item, with their scope.
-- Never install or grant it without the user's explicit yes; never ask for or type credentials.
-- Driving it: `terminal-create agent="claude"` (it runs on the API key of the workspace owner's Anthropic provider; on a login screen, stop and tell the user); a person is typing there → `terminal-request-control`; asked to stop → `terminal-release-control`; a person's session that reads "Agent off" is closed to you until they switch it to "Agent".
+- Never install or grant it without the user's explicit yes; never ask for, receive or type codes, passwords or keys.
+- Driving it: install it in a session with its package manager and run it (keys come only from a matching workspace provider; on a login screen or any other prompt, drive it like a person at the keyboard and hand over only a person's step: a secret, or a browser sign-in); a person is typing there → `terminal-request-control`; asked to stop → `terminal-release-control`; a person's session that reads "Agent off" is closed to you: ask before using or ending anyone's session.
 - The rest (labels the user sees, the flow) is in the guide topic `terminal-claude-code` and the `terminal-*` tool descriptions: read the topic before enabling or driving it.

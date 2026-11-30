@@ -1,20 +1,3 @@
-/**
- * Users Window Content
- *
- * Admin Users panel in the OS prototype vocabulary (design-testing, Oct 2026):
- * - `Page` + `PageHead` (eyebrow · serif title · lead) → a `Stats` row of KPI
- *   tiles (the quota ones are clickable and jump to the Cuota filter) → a
- *   filter row (search `Field`, `ChipBtn` groups for Estado / Rol, `Select`
- *   pickers for Plan / Cuota) → the users as `LGroup`/`LRow` rows with a
- *   codenote header → numbered pill pagination.
- * - A per-user DETAIL drill-in (`UserDetailView`).
- * - Server-side search + filters + pagination, so the panel scales past the old
- *   100-user cap.
- *
- * Layer separation: the backend returns DATA (ids + resolved names + a `pct`);
- * this file composes the UI. All colours come from `useColors()`.
- */
-
 import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { ActivityIndicator, View } from "react-native"
@@ -23,7 +6,6 @@ import { useColors } from "../../components/mca/primitives/useColors"
 import {
   Badge,
   Btn,
-  Card,
   ChipBtn,
   EmptyState,
   Field,
@@ -36,36 +18,26 @@ import {
   Stats,
   T,
 } from "../../components/ui/ds"
-import type { UsageFilter, UserRole, UserStatus, UserSummary } from "../../services/AdminApi"
+import type { UserRole, UserStatus, UserSummary } from "../../services/AdminApi"
+import { useUsersCloudExtras } from "../../cloud/UsersExtras"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { UserDetailView } from "./detail/UserDetailView"
 import { Select } from "./Select"
+import { CreateAccountPanel } from "./CreateAccountPanel"
 import { UsersHeader } from "./UsersHeader"
-import {
-  formatRelative,
-  hoursTone,
-  hoursUsage,
-  planBadge,
-  planTone,
-  roleTone,
-  USAGE_FILTER_OPTIONS,
-  userStatusMeta,
-  userStatusTone,
-} from "./usersModel"
+import { FilterGroup } from "./listParts"
+import { formatRelative, roleTone, userStatusMeta, userStatusTone } from "./usersModel"
 
 const PAGE_SIZE = 50
 
 type StatusFilter = UserStatus | "all"
 type RoleFilter = UserRole | "all"
-type UsageFilterAll = UsageFilter | "all"
 type ViewMode = { mode: "list" } | { mode: "detail"; userId: string }
 
 interface Summary {
   total: number
   active: number
   admins: number
-  nearLimit: number
-  exhausted: number
 }
 
 const STATUS_KEYS: StatusFilter[] = ["all", "active", "suspended", "pending_verification"]
@@ -75,13 +47,9 @@ export interface UsersWindowContentProps {
   windowId: string
 }
 
-// Column widths of the list (the user column takes the rest).
-const COL = { role: 84, plan: 110, hours: 150, last: 84, caret: 16 }
+const COL = { role: 84, last: 84, caret: 16 }
 const ROW_GAP = 14
-// Below these measured list widths the lower-priority columns are dropped
-// (whatever they show is still on the detail view).
 const HIDE_LAST_BELOW = 640
-const HIDE_PLAN_BELOW = 520
 
 export function UsersWindowContent(_props: UsersWindowContentProps) {
   const client = getTerosClient()
@@ -97,28 +65,27 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [forbidden, setForbidden] = useState(false)
-  // Distinct plans seen across loads (planId → planName) → the Plan dropdown.
-  const [planOptions, setPlanOptions] = useState<Map<string, string>>(new Map())
 
   // Query params (server-side).
   const [searchInput, setSearchInput] = useState("")
   const [search, setSearch] = useState("") // debounced
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
-  const [planFilter, setPlanFilter] = useState<string>("all")
-  const [usageFilter, setUsageFilter] = useState<UsageFilterAll>("all")
   const [page, setPage] = useState(0)
+  const extras = useUsersCloudExtras(setPage)
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   // Debounce the search box; reset to the first page whenever the term changes.
   useEffect(() => {
+    const term = searchInput.trim()
+    if (term === search) return
     const id = setTimeout(() => {
-      setSearch(searchInput.trim())
+      setSearch(term)
       setPage(0)
     }, 300)
     return () => clearTimeout(id)
-  }, [searchInput])
+  }, [searchInput, search])
 
   const loadUsers = useCallback(async () => {
     setLoading(true)
@@ -127,8 +94,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
         search: search || undefined,
         status: statusFilter === "all" ? undefined : statusFilter,
         role: roleFilter === "all" ? undefined : roleFilter,
-        plan: planFilter === "all" ? undefined : planFilter,
-        usage: usageFilter === "all" ? undefined : usageFilter,
+        ...extras.query,
         page,
         pageSize: PAGE_SIZE,
       })
@@ -137,13 +103,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
       setTotal(result.total)
       setError(null)
       setForbidden(false)
-      setPlanOptions((prev) => {
-        const next = new Map(prev)
-        for (const u of result.users) {
-          if (u.billing?.planId) next.set(u.billing.planId, u.billing.planName ?? u.billing.planId)
-        }
-        return next
-      })
+      extras.observe(result.users)
     } catch (err: any) {
       if (err?.code === "FORBIDDEN") {
         setForbidden(true)
@@ -153,7 +113,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
     } finally {
       setLoading(false)
     }
-  }, [client, search, statusFilter, roleFilter, planFilter, usageFilter, page, t])
+  }, [client, search, statusFilter, roleFilter, extras.queryKey, page, t])
 
   useEffect(() => {
     if (client.isConnected()) {
@@ -170,10 +130,9 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
     setSearch("")
     setStatusFilter("all")
     setRoleFilter("all")
-    setPlanFilter("all")
-    setUsageFilter("all")
+    extras.reset()
     setPage(0)
-  }, [])
+  }, [extras.reset])
 
   const changeStatus = (k: StatusFilter) => {
     setStatusFilter(k)
@@ -181,14 +140,6 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
   }
   const changeRole = (k: RoleFilter) => {
     setRoleFilter(k)
-    setPage(0)
-  }
-  const changePlan = (k: string) => {
-    setPlanFilter(k)
-    setPage(0)
-  }
-  const changeUsage = (k: UsageFilterAll) => {
-    setUsageFilter(k)
     setPage(0)
   }
 
@@ -205,10 +156,9 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
     setUsers((prev) => prev.map((u) => (u.userId === userId ? { ...u, ...patch } : u)))
   }, [])
 
-  // Measured width of the list → responsive column set (never a horizontal scrollbar).
   const [listWidth, setListWidth] = useState(0)
   const showLast = listWidth === 0 || listWidth >= HIDE_LAST_BELOW
-  const showPlan = listWidth === 0 || listWidth >= HIDE_PLAN_BELOW
+  const showExtras = extras.columnsVisible(listWidth)
 
   // ── FORBIDDEN: keep the full-window block (admin/super only) ──────────────────
   if (forbidden) {
@@ -256,14 +206,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
     !!search ||
     statusFilter !== "all" ||
     roleFilter !== "all" ||
-    planFilter !== "all" ||
-    usageFilter !== "all"
-
-  const planSelectOptions = [
-    { key: "all", label: t("windows.usersPanel.plan.all") },
-    ...[...planOptions.entries()].map(([planId, planName]) => ({ key: planId, label: planName })),
-  ]
-  const usageSelectOptions = USAGE_FILTER_OPTIONS.map((o) => ({ key: o.key, label: t(o.labelKey) }))
+    extras.active
 
   const activeChips: { key: string; label: string; onRemove: () => void }[] = []
   if (search) {
@@ -291,20 +234,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
       onRemove: () => changeRole("all"),
     })
   }
-  if (planFilter !== "all") {
-    activeChips.push({
-      key: "plan",
-      label: planOptions.get(planFilter) ?? planFilter,
-      onRemove: () => changePlan("all"),
-    })
-  }
-  if (usageFilter !== "all") {
-    activeChips.push({
-      key: "usage",
-      label: usageSelectOptions.find((o) => o.key === usageFilter)?.label ?? usageFilter,
-      onRemove: () => changeUsage("all"),
-    })
-  }
+  activeChips.push(...extras.chips)
 
   return (
     <Page>
@@ -315,8 +245,10 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
         }
       />
 
+      <CreateAccountPanel onCreated={() => void loadUsers()} />
+
       {summary ? (
-        <Stats cols={5}>
+        <Stats cols={3 + extras.kpiCount}>
           <Stat v={summary.total} label={t("windows.usersPanel.kpi.total")} />
           <Stat
             v={summary.active}
@@ -327,24 +259,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
             })}
           />
           <Stat v={summary.admins} label={t("windows.usersPanel.kpi.admins")} />
-          <KpiStat
-            testID="kpi-near"
-            active={usageFilter === "near"}
-            onPress={() => changeUsage("near")}
-            v={summary.nearLimit}
-            label={t("windows.usersPanel.kpi.nearLimit")}
-            sub={t("users.kpi.filterHint", { defaultValue: "pulsa para filtrar" })}
-            tone={summary.nearLimit > 0 ? "a" : undefined}
-          />
-          <KpiStat
-            testID="kpi-exhausted"
-            active={usageFilter === "exhausted"}
-            onPress={() => changeUsage("exhausted")}
-            v={summary.exhausted}
-            label={t("windows.usersPanel.kpi.exhausted")}
-            sub={t("users.kpi.filterHint", { defaultValue: "pulsa para filtrar" })}
-            tone={summary.exhausted > 0 ? "r" : undefined}
-          />
+          {extras.renderKpis(summary)}
         </Stats>
       ) : null}
 
@@ -388,24 +303,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
               </ChipBtn>
             ))}
           </FilterGroup>
-          <FilterGroup label={t("windows.usersPanel.filters.plan")}>
-            <Select
-              testID="filter-plan"
-              value={planFilter}
-              options={planSelectOptions}
-              onChange={changePlan}
-              ariaLabel={t("windows.usersPanel.filters.plan")}
-            />
-          </FilterGroup>
-          <FilterGroup label={t("windows.usersPanel.filters.usage")}>
-            <Select
-              testID="filter-usage"
-              value={usageFilter}
-              options={usageSelectOptions}
-              onChange={(k) => changeUsage(k as UsageFilterAll)}
-              ariaLabel={t("windows.usersPanel.filters.usage")}
-            />
-          </FilterGroup>
+          {extras.renderFilters()}
         </View>
 
         {activeChips.length > 0 ? (
@@ -482,14 +380,14 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
           />
         ) : (
           <View onLayout={(e) => setListWidth(e.nativeEvent.layout.width)} style={{ minWidth: 0 }}>
-            <ListHeader showPlan={showPlan} showLast={showLast} />
+            <ListHeader showLast={showLast} extraCells={extras.renderHeaderCells(showExtras)} />
             <LGroup>
               {users.map((u) => (
                 <UserRow
                   key={u.userId}
                   user={u}
-                  showPlan={showPlan}
                   showLast={showLast}
+                  extraCells={extras.renderRowCells(u, showExtras)}
                   onPress={() => openDetail(u)}
                 />
               ))}
@@ -513,7 +411,7 @@ export function UsersWindowContent(_props: UsersWindowContentProps) {
 
 // ─── List rows ──────────────────────────────────────────────────────────────────
 
-function ListHeader({ showPlan, showLast }: { showPlan: boolean; showLast: boolean }) {
+function ListHeader({ showLast, extraCells }: { showLast: boolean; extraCells: ReactNode }) {
   const { t } = useTranslation()
   return (
     <View
@@ -535,18 +433,7 @@ function ListHeader({ showPlan, showLast }: { showPlan: boolean; showLast: boole
           {t("windows.usersPanel.columns.role")}
         </T>
       </View>
-      {showPlan ? (
-        <View style={{ width: COL.plan }}>
-          <T step="codenote" tone="text3">
-            {t("windows.usersPanel.columns.plan")}
-          </T>
-        </View>
-      ) : null}
-      <View style={{ width: COL.hours }}>
-        <T step="codenote" tone="text3">
-          {t("windows.usersPanel.columns.hours")}
-        </T>
-      </View>
+      {extraCells}
       {showLast ? (
         <View style={{ width: COL.last, alignItems: "flex-end" }}>
           <T step="codenote" tone="text3" numberOfLines={1}>
@@ -561,20 +448,19 @@ function ListHeader({ showPlan, showLast }: { showPlan: boolean; showLast: boole
 
 function UserRow({
   user: u,
-  showPlan,
   showLast,
+  extraCells,
   onPress,
 }: {
   user: UserSummary
-  showPlan: boolean
   showLast: boolean
+  extraCells: ReactNode
   onPress: () => void
 }) {
   const { t } = useTranslation()
   const c = useColors()
   const name = u.profile.displayName ?? u.profile.email ?? "—"
   const status = userStatusMeta(u.status)
-  const pb = u.billing ? planBadge(u.billing.planId, u.billing.planName) : null
 
   return (
     <LRow onPress={onPress} gap={ROW_GAP} accessibilityRole="button">
@@ -601,22 +487,7 @@ function UserRow({
       <View style={{ width: COL.role }}>
         <Badge tone={roleTone(u.role)}>{t(`windows.usersPanel.role.${u.role}`)}</Badge>
       </View>
-      {showPlan ? (
-        <View style={{ width: COL.plan }}>
-          {pb ? (
-            <Badge tone={planTone(u.billing!.planId, u.billing!.planName)} pill>
-              {pb.label}
-            </Badge>
-          ) : (
-            <T step="code" tone="text3">
-              —
-            </T>
-          )}
-        </View>
-      ) : null}
-      <View style={{ width: COL.hours }}>
-        <HoursBar billing={u.billing} />
-      </View>
+      {extraCells}
       {showLast ? (
         <View style={{ width: COL.last, alignItems: "flex-end" }}>
           <T step="code" tone="text3">
@@ -631,102 +502,7 @@ function UserRow({
   )
 }
 
-/** Thin violet usage bar + mono percentage (amber from 80%, red at the limit). */
-function HoursBar({ billing }: { billing: UserSummary["billing"] }) {
-  const c = useColors()
-  const h = hoursUsage(billing)
-  const tone = hoursTone(h.pct, h.unmetered)
-  if (tone === "neutral") {
-    return (
-      <T step="code" tone="text3">
-        {h.label}
-      </T>
-    )
-  }
-  const pct = Math.max(0, Math.min(h.pct ?? 0, 1))
-  const fill = tone === "i" ? c.accent : c.tint[tone].tx
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <View
-        style={{
-          flex: 1,
-          height: 6,
-          borderRadius: 3,
-          backgroundColor: c.wash2,
-          overflow: "hidden",
-        }}
-        accessibilityLabel={h.label}
-      >
-        <View
-          style={{ width: `${pct * 100}%`, height: "100%", borderRadius: 3, backgroundColor: fill }}
-        />
-      </View>
-      <T
-        step="code"
-        color={tone === "i" ? c.text3 : fill}
-        style={{ width: 40, textAlign: "right" }}
-      >
-        {`${Math.round((h.pct ?? 0) * 100)} %`}
-      </T>
-    </View>
-  )
-}
-
 // ─── Local UI helpers ───────────────────────────────────────────────────────────
-
-function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View style={{ gap: 6, minWidth: 0 }}>
-      <T step="codenote" tone="text3">
-        {label}
-      </T>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{children}</View>
-    </View>
-  )
-}
-
-/** A clickable `Stat` tile (same content), used by the quota KPIs that jump to a filter. */
-function KpiStat({
-  testID,
-  active,
-  onPress,
-  v,
-  label,
-  sub,
-  tone,
-}: {
-  testID: string
-  active: boolean
-  onPress: () => void
-  v: number
-  label: string
-  sub: string
-  tone?: "a" | "r"
-}) {
-  const c = useColors()
-  const valueColor = active ? c.accent : tone ? c.tint[tone].tx : c.text
-  return (
-    <Card
-      pad={20}
-      hov
-      accent
-      onPress={onPress}
-      testID={testID}
-      style={{ minHeight: 100, borderColor: active ? c.borderAccentStrong : "transparent" }}
-      {...({ role: "button", "aria-pressed": active } as Record<string, unknown>)}
-    >
-      <T step="sm" tone="text2">
-        {label}
-      </T>
-      <T step="2xl" color={valueColor} style={{ marginTop: 10, marginBottom: 6 }}>
-        {String(v)}
-      </T>
-      <T step="sm" color={active ? c.accent : c.text3}>
-        {sub}
-      </T>
-    </Card>
-  )
-}
 
 function FilterChip({
   label,

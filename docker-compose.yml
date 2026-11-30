@@ -1,7 +1,7 @@
 services:
   # Qdrant Vector Database
   qdrant:
-    image: qdrant/qdrant:latest@sha256:057ee3a8da769fe7310dd3537b4dc7583bf87a95ce8ac43c0af5a46bc580d1fc
+    image: qdrant/qdrant:latest@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10
     restart: unless-stopped
     # Same file-descriptor ceiling as mongodb. Qdrant keeps several files open
     # per collection (segments, WAL); with ~1000 collections (agent_*_{type})
@@ -12,7 +12,7 @@ services:
         soft: 65536
         hard: 65536
     ports:
-      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:${TEROS_QDRANT_PORT:-6333}:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     networks:
@@ -27,7 +27,7 @@ services:
         soft: 65536
         hard: 65536
     ports:
-      - "127.0.0.1:27017:27017"
+      - "127.0.0.1:${TEROS_MONGODB_PORT:-27017}:27017"
     environment:
       MONGO_INITDB_DATABASE: teros
     volumes:
@@ -54,21 +54,29 @@ services:
     build:
       context: .
       dockerfile: packages/backend/Dockerfile
+    container_name: ${TEROS_INSTALL:-teros}-backend
+    labels:
+      ai.teros.install: ${TEROS_INSTALL:-teros}
     restart: unless-stopped
     ports:
-      - "127.0.0.1:10001:3000"
+      - "127.0.0.1:${TEROS_BACKEND_PORT:-10001}:3000"
     volumes:
       # Same-path bind mounts: the container-agent does `docker run -v <path>` on the
       # HOST daemon, so mcas/ and volumes/ must live at the SAME absolute path inside
       # the container and on the host or the mount is denied. ${PWD} = the repo dir.
       - ${PWD}/mcas:${PWD}/mcas
       - ${PWD}/data/volumes:${PWD}/data/volumes
+      - ./data/backend/static-uploads:/app/packages/backend/static/uploads
+      - ./data/backend/uploads:/app/packages/backend/uploads
+      - ./data/backend/objects:/data/agent-apps-objects
       - ./.secrets:/app/.secrets:ro
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "999"
     environment:
       PORT: 3000
+      TEROS_INSTALL: ${TEROS_INSTALL:-teros}
+      MCA_CALLBACK_HOST: ${TEROS_INSTALL:-teros}-backend
       NODE_ENV: production
       MCA_BASE_PATH: ${PWD}/mcas
       VOLUMES_BASE_PATH: ${PWD}/data/volumes
@@ -76,15 +84,23 @@ services:
       MONGODB_DATABASE: teros
       # Invalid writes to schema'd collections: warn (default) | error
       DB_SCHEMA_WRITES: ${DB_SCHEMA_WRITES:-warn}
-      STATIC_BASE_URL: http://localhost:10001/static
+      SERVER_BASE_URL: ${SERVER_BASE_URL:-${EXPO_PUBLIC_BACKEND_URL:-http://localhost:${TEROS_BACKEND_PORT:-10001}}}
+      STATIC_BASE_URL: ${SERVER_BASE_URL:-${EXPO_PUBLIC_BACKEND_URL:-http://localhost:${TEROS_BACKEND_PORT:-10001}}}/static
       # Where the web app lives: OAuth redirects and, through it, the CORS
       # allowlist (CORSAPP-REQ-4). Extra origins go in CORS_ALLOWED_ORIGINS.
-      APP_URL: ${APP_URL:-http://localhost:10002}
+      APP_URL: ${APP_URL:-http://localhost:${TEROS_APP_PORT:-10002}}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      FEEDBACK_NOTIFY_EMAIL: ${FEEDBACK_NOTIFY_EMAIL:-}
       # Sign in as this user with no form. Only honoured while APP_URL is a
       # localhost address: anyone who can open it gets in (ALOGIN-REQ-6).
       TEROS_AUTOLOGIN: ${TEROS_AUTOLOGIN:-}
       TEROS_AUTOLOGIN_USER: ${TEROS_AUTOLOGIN_USER:-}
+      # One report a day to Teros, with no content or names (README > Telemetry). Off with
+      # TEROS_TELEMETRY=false or DO_NOT_TRACK=1; unset, the switch in Setup decides.
+      TEROS_TELEMETRY: ${TEROS_TELEMETRY:-}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-}
+      TEROS_TELEMETRY_URL: ${TEROS_TELEMETRY_URL:-https://telemetry.teros.ai}
+      TEROS_IMAGE_TAG: ${TEROS_IMAGE_TAG:-latest}
       # All container operations go to the container-agent over HTTP (the backend
       # keeps its own docker.sock only for the terminal window's docker exec).
       CONTAINER_AGENT_URL: http://container-agent:10011
@@ -111,9 +127,9 @@ services:
   container-agent:
     # Same image as the backend, different entrypoint.
     image: ghcr.io/teros-hq/teros-backend:${TEROS_IMAGE_TAG:-latest}
-    build:
-      context: .
-      dockerfile: packages/backend/Dockerfile
+    container_name: ${TEROS_INSTALL:-teros}-container-agent
+    labels:
+      ai.teros.install: ${TEROS_INSTALL:-teros}
     restart: unless-stopped
     # Override the backend image's default CMD (`yarn start` -> index.ts + sync);
     # the agent must not run the DB sync, just its own entrypoint.
@@ -130,13 +146,13 @@ services:
     environment:
       NODE_ENV: production
       CONTAINER_AGENT_TOKEN: ${CONTAINER_AGENT_TOKEN:?CONTAINER_AGENT_TOKEN is required (openssl rand -hex 32; shared with the backend)}
-      # Listen on all interfaces INSIDE the compose network (no host port is
-      # published, so this is not exposed to the host).
-      CONTAINER_AGENT_HOST: 0.0.0.0
+      CONTAINER_AGENT_HOST: container-agent
       CONTAINER_AGENT_PORT: 10011
-      # Core port MCAs use for callback URLs (host.docker.internal:<port>): the
-      # host-published backend port, not the in-container 3000.
-      BACKEND_PORT: 10001
+      BACKEND_PORT: 3000
+      TEROS_INSTALL: ${TEROS_INSTALL:-teros}
+      MCA_CALLBACK_HOST: ${TEROS_INSTALL:-teros}-backend
+      BACKEND_CONTAINER_NAME: ${TEROS_INSTALL:-teros}-backend
+      CONTAINER_AGENT_CONTAINER_NAME: ${TEROS_INSTALL:-teros}-container-agent
       MCA_BASE_PATH: ${PWD}/mcas
       VOLUMES_BASE_PATH: ${PWD}/data/volumes
       # Makes the agent add `--add-host=host.docker.internal:host-gateway` to each
@@ -146,23 +162,33 @@ services:
       - "host.docker.internal:host-gateway"
     networks:
       - teros-network
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://container-agent:10011/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # Frontend Web App
   # The image is built once with no backend URL inside (WEBCFG-REQ-9/10): the
   # URLs are container environment, written to /config.js at start by
   # packages/app/docker/20-runtime-config.sh. They take the values of the same
-  # .env variables as before; with neither set, the web talks to its own origin.
+  # .env variables as before; unset, they point at the backend's host port
+  # (TEROS_BACKEND_PORT); set to empty, the web talks to its own origin.
   frontend:
     image: ghcr.io/teros-hq/teros-frontend:${TEROS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: packages/app/Dockerfile
+    labels:
+      ai.teros.install: ${TEROS_INSTALL:-teros}
     restart: unless-stopped
     environment:
-      TEROS_BACKEND_URL: ${EXPO_PUBLIC_BACKEND_URL:-}
-      TEROS_WS_URL: ${EXPO_PUBLIC_WS_URL:-}
+      TEROS_BACKEND_URL: ${EXPO_PUBLIC_BACKEND_URL-http://localhost:${TEROS_BACKEND_PORT:-10001}}
+      TEROS_WS_URL: ${EXPO_PUBLIC_WS_URL-ws://localhost:${TEROS_BACKEND_PORT:-10001}/ws}
+      TEROS_EDITION: self-hosted
     ports:
-      - "127.0.0.1:10002:80"
+      - "127.0.0.1:${TEROS_APP_PORT:-10002}:80"
     depends_on:
       - backend
     networks:
@@ -180,7 +206,7 @@ networks:
     # `--network teros_teros-network` (hardcoded TEROS_INTERNAL_NETWORK in
     # services/mca-network-policy.ts), so the compose network MUST resolve to that
     # exact name regardless of the project/directory name.
-    name: teros_teros-network
+    name: ${TEROS_INSTALL:-teros}_teros-network
     driver: bridge
 
 volumes:

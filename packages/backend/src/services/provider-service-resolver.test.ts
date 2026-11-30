@@ -21,6 +21,7 @@
 import { describe, expect, it, mock, beforeEach } from "bun:test"
 import type { Db, Collection } from "mongodb"
 import { ProviderService } from "./provider-service"
+import { perPersonProviders } from "../../tests/unit/_per-person-providers"
 
 // ─── Mock helpers ─────────────────────────────────────────────────────────────
 
@@ -168,6 +169,7 @@ const baseDocs = (agentOverrides: Record<string, any> = {}) => ({
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 describe("resolveProviderForAgent — 2-level model (pin → user default)", () => {
+  perPersonProviders()
   beforeEach(() => {
     mock.restore()
   })

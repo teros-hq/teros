@@ -1,42 +1,42 @@
 # mca.teros.memory
 
-System-level MCA that unifies memory and vector database operations.
+System-level MCA that gives agents conversation memory and a knowledge base.
 
 ## Description
 
-This MCA provides both conversation memory management and Qdrant vector database operations in a single interface. It's a system-level MCA (not user-specific) that handles:
+Thin client; the backend stores conversations and knowledge in Qdrant with
+isolated per-agent collections. The MCA is a system-level app (not user-specific)
+and handles:
 
 - Conversation history storage and retrieval
 - Knowledge base management
 - Importance scoring for conversations
-- Vector search and collection management via Qdrant
+- Semantic search over past conversations and saved knowledge
 
-## Tools (15 total)
+## Tools (10)
 
-### Memory Tools (7)
-- `memory_search_conversations` - Search conversation history
-- `memory_save_conversation` - Save conversations with importance scoring
-- `memory_save_knowledge` - Add knowledge to the knowledge base
-- `memory_search_knowledge` - Search the knowledge base
-- `memory_get_knowledge_by_category` - Get knowledge by category
-- `memory_calculate_importance` - Calculate conversation importance
-- `memory_get_context_for_query` - Get relevant context for prompts
-
-### Qdrant Tools (8)
-- `qdrant_list_collections` - List all collections
-- `qdrant_create_collection` - Create a new collection
-- `qdrant_delete_collection` - Delete a collection
-- `qdrant_get_collection_info` - Get collection details
-- `qdrant_upsert_points` - Insert/update vectors
-- `qdrant_search` - Search for similar vectors
-- `qdrant_scroll_points` - Retrieve points with pagination
-- `qdrant_delete_points` - Delete points by ID or filter
+- `memory-health-check` - Report the memory backend status
+- `memory-search-conversations` - Search conversation history
+- `memory-get-recent-conversations` - List the most recent conversations
+- `memory-save-conversation` - Save conversations with importance scoring
+- `memory-save-knowledge` - Add knowledge to the knowledge base
+- `memory-search-knowledge` - Search the knowledge base
+- `memory-get-knowledge-by-category` - Get knowledge by category
+- `memory-calculate-importance` - Calculate conversation importance
+- `memory-get-context-for-query` - Get relevant context for prompts
+- `memory-stats` - Show per-agent memory usage
 
 ## Configuration
 
-### Required Environment Variables
-- `QDRANT_URL` - Qdrant server URL (default: http://localhost:6333)
-- `QDRANT_API_KEY` - Qdrant API key
+The keys live in `.secrets/mcas/mca.teros.memory/credentials.json` (see
+`credentials.example.json`):
+
+- `openaiApiKey` - OpenAI embeddings key
+- `embeddingsBaseUrl` - Embeddings endpoint (use a local Ollama URL to run without an OpenAI key)
+- `embeddingsModel` - Embeddings model (default `text-embedding-3-small`)
+- `vectorSize` - Vector size, fixed when an agent's collections are first created
+- `qdrantUrl` - Qdrant server URL (default `http://qdrant:6333`)
+- `qdrantApiKey` - Optional Qdrant API key
 
 ## Type
 
@@ -44,6 +44,6 @@ System MCA - shared infrastructure, not user-specific.
 
 ## Dependencies
 
-- Core memory system (`memory/` directory)
+- The backend memory library
 - Qdrant vector database
-- OpenAI embeddings (via memory system)
+- An embeddings endpoint (OpenAI or a local Ollama)

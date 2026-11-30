@@ -5,7 +5,13 @@
  * (both stdio and HTTP transports).
  */
 
-import { McaToolAnnotationsSchema, REMOTE_MCA_ID, type RemoteToolResultPayload } from '@teros/shared';
+import {
+  type AppNotConfiguredResult,
+  McaToolAnnotationsSchema,
+  REMOTE_MCA_ID,
+  type RemoteToolResultPayload,
+} from '@teros/shared';
+import { getSetupService, type SetupService } from './setup/setup-service';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { Db } from 'mongodb';
@@ -97,7 +103,7 @@ export function loadStaticTools(ctx: ToolsContext, mcaId: string): StaticToolDef
       if (!result.success) {
         const err = new Error(
           `[McaManager] Invalid annotations in ${toolsPath} for tool "${tool.name}": ` +
-            result.error.errors.map((e) => `${e.path.join('.')} ${e.message}`).join(', '),
+            result.error.issues.map((e) => `${e.path.join('.')} ${e.message}`).join(', '),
         );
         log.error({ err, mcaId, toolName: tool.name }, err.message);
         captureException(err, {
@@ -212,6 +218,27 @@ export function getCachedHealthIfNotReady(ctx: ToolsContext, appId: string): Hea
 // Tool execution
 // ---------------------------------------------------------------------------
 
+export async function appSetupGap(
+  ctx: Pick<ToolsContext, 'config'>,
+  managed: Pick<ManagedMca, 'appId' | 'mcaId' | 'appName'>,
+  userId: string | undefined,
+  setupService: Pick<SetupService, 'appGate'> | null = getSetupService(),
+): Promise<AppNotConfiguredResult | null> {
+  if (!setupService) return null;
+  try {
+    return await setupService.appGate({
+      mcaId: managed.mcaId,
+      appId: managed.appId,
+      appName: managed.appName,
+      userAuth: async () =>
+        userId && ctx.config.authManager ? ctx.config.authManager.get(userId, managed.appId) : undefined,
+    });
+  } catch (error: any) {
+    log.warn({ appId: managed.appId, err: error?.message }, 'App setup check failed; running the tool');
+    return null;
+  }
+}
+
 export async function executeTool(
   ctx: ToolsContext,
   toolName: string,
@@ -306,6 +333,12 @@ export async function executeTool(
   // instrumentation above are untouched; the app stays in 'standby' here.
   if (managed.mcaId === REMOTE_MCA_ID) {
     return executeToolViaRemote(ctx, managed, toolName, input, context);
+  }
+
+  const setupGap = await appSetupGap(ctx, managed, context?.userId);
+  if (setupGap) {
+    log.info({ appId: managed.appId, mcaId: managed.mcaId, toolName }, 'APP_NOT_CONFIGURED');
+    return { output: JSON.stringify(setupGap), isError: true, mcaId: managed.mcaId };
   }
 
   // Cached not-ready health only blocks execution when the MCA is actually

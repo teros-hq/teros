@@ -387,9 +387,6 @@ export function registerAllMcas(): void {
     ToolCallRenderer: RunnToolCallRenderer,
   });
 
-  // Register Sancho MCA (SanchoCMO/Growth4U via MCP: client context, tasks,
-  // Brand Brain documents, semantic recall + mcp-call escape hatch).
-  // 12 dedicated sub-renderers + mcp-call on FallbackBody by design.
   McaRegistry.register({
     mcaId: 'mca.sancho',
     name: 'Sancho',

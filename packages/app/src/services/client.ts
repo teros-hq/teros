@@ -14,19 +14,19 @@ import { AdminApi } from './AdminApi'
 import { AgentApi } from './AgentApi'
 import { AppApi } from './AppApi'
 import { AutomateApi } from './AutomateApi'
-import { BillingApi } from './BillingApi'
+import { CLOUD_FORWARD_EVENTS, installCloudApis } from '../cloud/ClientExtras'
 import { UserApi } from './UserApi'
-import { BoardApi } from './BoardApi'
 import { ChannelApi } from './ChannelApi'
 import { DesktopStateApi } from './DesktopStateApi'
 import { FeatureFlagApi } from './FeatureFlagApi'
+import { SetupApi } from './SetupApi'
 import { FeedbackApi } from './FeedbackApi'
 import { FeedbackAdminApi } from './FeedbackAdminApi'
 import { FileBrowserApi } from './FileBrowserApi'
 import { FileShareApi } from './FileShareApi'
 import { FileWatcherApi } from './FileWatcherApi'
+import { FlowApi } from './FlowApi'
 import { ProfileApi } from './ProfileApi'
-import { ProjectApi } from './ProjectApi'
 import { ProviderApi } from './ProviderApi'
 import { WorkspaceApi } from './WorkspaceApi'
 import { NavbarApi } from './NavbarApi'
@@ -46,17 +46,17 @@ export class TerosClient {
   readonly channel: ChannelApi
   readonly app: AppApi
   readonly automate: AutomateApi
-  readonly board: BoardApi
-  readonly project: ProjectApi
+  /** Live view of a workflow execution (flow.subscribe / flow.unsubscribe). */
+  readonly flow: FlowApi
   readonly admin: AdminApi
   readonly fileWatcher: FileWatcherApi
   readonly fileShare: FileShareApi
   readonly fileBrowser: FileBrowserApi
   readonly desktopState: DesktopStateApi
   readonly featureFlags: FeatureFlagApi
+  readonly setup: SetupApi
   readonly feedback: FeedbackApi
   readonly feedbackAdmin: FeedbackAdminApi
-  readonly billing: BillingApi
   readonly user: UserApi
 
   // ── Internal ───────────────────────────────────────────────────────────────
@@ -72,8 +72,7 @@ export class TerosClient {
     this.channel      = new ChannelApi(transport, this.eventBus)
     this.app          = new AppApi(transport)
     this.automate     = new AutomateApi(transport)
-    this.board        = new BoardApi(transport)
-    this.project      = new ProjectApi(transport)
+    this.flow         = new FlowApi(transport)
     this.admin        = new AdminApi(transport)
     this.fileWatcher  = new FileWatcherApi(transport)
     this.fileShare    = new FileShareApi(
@@ -87,9 +86,10 @@ export class TerosClient {
     )
     this.desktopState = new DesktopStateApi(transport)
     this.featureFlags = new FeatureFlagApi(transport)
+    this.setup = new SetupApi(transport)
     this.feedback     = new FeedbackApi(transport)
     this.feedbackAdmin = new FeedbackAdminApi(transport)
-    this.billing      = new BillingApi(transport)
+    installCloudApis(this, transport)
     this.user         = new UserApi(transport)
 
     // Forward transport events → eventBus (backward compat)
@@ -484,7 +484,7 @@ export class TerosClient {
       'auth_error', 'email_verification_required', 'password_reset_required', 'connection_ack', 'connection_error', 'connection_dead',
       'pong', 'message', 'typing', 'system_event', 'message_sent',
       'message_chunk', 'message_ack', 'message_retry', 'message_failed',
-      'queue_state', 'agent_phase',
+      'queue_state', 'agent_phase', 'notice',
       'token_budget', 'history', 'messages_history',
       'channel_list_status', 'channel_status', 'channel_private_updated',
       // MUW live push (channel topic): message redaction. Missing from this
@@ -498,7 +498,6 @@ export class TerosClient {
       // backend pushes to this user's sessions (ui_cmds topic) + state-change
       // notices for future watchers (ui:{workspaceId}).
       'ui_command', 'ui_state_changed',
-      'board_task_created', 'board_tasks_batch_created', 'board_task_updated', 'board_task_deleted',
       'flow_step_updated', 'flow_execution_updated',
       // Todo realtime events — emitted by execute-tool.ts and agent-loop.ts
       'todo_node_changed',
@@ -509,18 +508,13 @@ export class TerosClient {
       'workspace.created', 'workspace.updated', 'workspace.archived',
       // Membership realtime (MUW-REQ-20..23): panels refresh, removed/left users drop the workspace
       'workspace.members_changed', 'workspace.membership_removed',
-      'project.created', 'project.updated', 'project.deleted',
       'app.installed', 'app.updated', 'app.uninstalled',
       // Navbar pins (NAV-REQ-17): a zone changed, reload the active workspace's pins
       'navbar.pins_changed',
       'featureFlags.changed',
       'conversation.message.feedback.created',
       'conversation.message.action.executed',
-      'billing.usage-warning', 'billing.access-requested', 'billing.access-granted', 'billing.access-denied',
-      // First refusal of the user's day by the Automate daily execution quota (toast + banner + window strip)
-      'automate.quota-exhausted',
-      // After every run of one of the user's starters: fresh quota + the run (window strip, stats, history)
-      'automate.quota-updated',
+      ...CLOUD_FORWARD_EVENTS,
       // Admin/deploy "restart all browsers" signal (admin-api.system-refresh-clients /
       // POST /admin/refresh-clients): _layout.tsx reloads the tab with random jitter.
       'client.refresh',

@@ -23,6 +23,12 @@
  *   - every server-side node write is broadcast as `todo_node_changed` to
  *     every member of the workspace (`todo:${userId}`).
  *
+ * Review rounds (APO-REQ-6): a task entering review with an agent reviewer
+ * waits in that reviewer's queue (`reviewPending`); the reviewer's cycle
+ * starts the task's review conversation (`reviewChannelId`) at a free slot,
+ * after stuck and orphaned work and before new tasks, and wakes the same
+ * conversation on every later round. A running review turn holds a slot.
+ *
  * Runner scope (TODOAP-REQ-22): a runner with `pickUnassigned` also picks up
  * unassigned eligible tasks under its scope group (the whole tree when
  * `scopeNodeId` is null), after its own tasks, claiming each one atomically.
@@ -56,11 +62,15 @@
  * input/output and log (the task is re-picked by the normal flow). A candidate
  * whose turn is running is never a candidate (it holds a slot), and a task
  * whose channel is gone keeps its `channelId` (the next start reuses it).
- * The periodic cycle also sweeps idle working tasks (TODOAP-REQ-29): a task
+ * The periodic cycle also sweeps idle working tasks (TODOAP-REQ-38): a task
  * `working` with no live turn whose node was last updated more than
- * `idleTimeoutMs` ago goes back to `pending` — the "agent never came back"
- * case (autoplay paused, agent reassigned) that pickup-time demotion alone
- * cannot fix.
+ * `idleTimeoutMs` ago (default 5 min) goes back to `pending` — `working`
+ * means someone is on it right now, and a task nobody is on is `pending`
+ * whatever its progress.
+ *
+ * Archived tasks are outside the autoplay (TODOAP-REQ-37): a task that is
+ * archived, or sits under an archived group or project, is never started,
+ * re-woken, reviewed, demoted or swept.
  *
  * Global play/pause (Pablo, 2026-10-30 — TODOAP-REQ-30): two levels, kept
  * apart on purpose. The workspace's autoplay is globally `playing` (default,
@@ -81,6 +91,7 @@ import type { Db, Document } from 'mongodb';
 import '../mca-actions';
 import { McaActionError } from '../mca-actions/errors';
 import {
+  TASK_KINDS_FILTER,
   nodeSummary,
   startableTasks,
   writeNode,
@@ -97,10 +108,16 @@ import { getMcaActionDeps } from '../mca-actions';
 import { COLLECTIONS, collection, ensureIndexesFor } from '../db';
 import { buildAvatarUrl } from '../lib/avatar-url';
 import type { AgentUsageTriggerKind, TodoAutoplayState } from '../types/database';
-import { SYSTEM_SENDER } from './board-service';
 import type { ChannelManager } from './channel-manager';
 import { getChannelWorkerRegistry } from './channel-worker-host';
 import type { PubSubService } from './pubsub-service';
+
+/**
+ * Unified system sender for the platform-generated message that starts a task
+ * (autoplay). The `role` stays 'user' (the LLM protocol
+ * role); `sender` is the display identity.
+ */
+export const SYSTEM_SENDER = { type: 'system' as const, id: 'teros', name: 'Teros' };
 
 /**
  * Callback to send a message to an agent and trigger a response (the
@@ -123,6 +140,13 @@ export interface TodoAutoplayRunner {
   scopeNodeId?: string | null;
   /** Pick up unassigned eligible tasks under the scope; absent = false (TODOAP-REQ-22). */
   pickUnassigned?: boolean;
+  /**
+   * Also pick up tasks with no planned day. Required: written on every new
+   * runner and backfilled on the older ones by migration
+   * 20261126_003_runner_pick_unplanned.
+   * @spec TODOAP-REQ-33
+   */
+  pickUnplanned: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -143,6 +167,8 @@ export interface TodoRunnerView {
   pickUnassigned: boolean;
   /** @spec TODOAP-REQ-22 — the scope group no longer exists (deleted or turned into a task). */
   scopeMissing: boolean;
+  /** @spec TODOAP-REQ-33 — the runner also picks up tasks with no planned day. */
+  pickUnplanned: boolean;
 }
 
 /** Path separator of `scopePath` (TODOAP-REQ-22). */
@@ -158,12 +184,18 @@ const TOOL = 'todo-list_';
 /** What the kick-off message needs beyond the node: its ancestors' titles, root first. */
 export interface TodoInitialMessageContext {
   path: string[];
+  /**
+   * The task's project, when the kick-off itself must carry the project's
+   * context: the Claude Code runner has no conversation prompt to receive it
+   * (UTT-REQ-5). A conversation gets it in its system prompt instead.
+   */
+  project?: { name: string; context: string } | null;
   /** Tool name prefix in the message (default `todo-list_`; the Claude Code runner passes its MCP prefix, CCR-REQ-2). */
   toolPrefix?: string;
 }
 
-function describeInput(input: NodeIO | null | undefined): string[] {
-  if (!input) return ['This task has no input.'];
+function describeInput(input: NodeIO | null | undefined, slot: 'input' | 'output' = 'input'): string[] {
+  if (!input) return [`This task has no ${slot}.`];
   if (input.format === 'markdown') return [input.markdown];
   if (input.format === 'form') {
     return [
@@ -175,7 +207,7 @@ function describeInput(input: NodeIO | null | undefined): string[] {
   }
   return [
     `A file: **${input.name}** (${input.mime}, ${input.size} bytes).`,
-    `Fetch it through \`${TOOL}get-node\`: the node's \`input\` carries its \`url\`.`,
+    `Fetch it through \`${TOOL}get-node\`: the node's \`${slot}\` carries its \`url\`.`,
   ];
 }
 
@@ -271,6 +303,9 @@ export function buildTodoInitialMessage(node: TodoNode, ctx: TodoInitialMessageC
     `## Description`,
     node.description?.trim() || 'No description provided.',
     ``,
+    ...(ctx.project && ctx.project.context.trim() !== ''
+      ? [`## Project: ${ctx.project.name}`, ctx.project.context.trim(), ``]
+      : []),
     `## Instructions`,
     node.instructions?.trim() || 'No instructions provided.',
     ``,
@@ -302,6 +337,59 @@ export function buildTodoRewakeMessage(node: Pick<TodoNode, 'text'>): string {
   return `Task "${node.text}" is still in progress. Continue where you left off. The operator appreciates being kept informed of progress — update the percentage with set-progress after each significant step. If you are blocked or need help, set the state to blocked with your question. If something you need is missing (a denied permission, access, a decision), set the state to blocked with the exact need as the reason — never send to review what you could not finish. If you hit the execution limit, add a progress note summarising what is done and what remains — this resets your execution counter so you can continue.`;
 }
 
+/**
+ * The first message of a review conversation: the task, its instructions, its
+ * delivered output and what to do — accept it, or send it back with a note.
+ * Every tool it names exists in the todo-list tools.json.
+ * @spec APO-REQ-6
+ */
+export function buildTodoReviewMessage(node: TodoNode, ctx: Pick<TodoInitialMessageContext, 'path'>): string {
+  return [
+    `You are the reviewer of a task. Review the output it delivered.`,
+    ``,
+    `## Task: ${node.text}`,
+    `**Id:** \`${node.nodeId}\``,
+    `**Path:** ${ctx.path.length > 0 ? ctx.path.join(' › ') : '(root)'}`,
+    ``,
+    `## Description`,
+    node.description?.trim() || 'No description provided.',
+    ``,
+    `## Instructions`,
+    node.instructions?.trim() || 'No instructions provided.',
+    ``,
+    `## Output`,
+    ...describeInput(node.output, 'output'),
+    ``,
+    ...reviewSteps(node),
+  ].join('\n');
+}
+
+/**
+ * The message that wakes an existing review conversation when the task comes
+ * back to review after being sent back: the new round and its output.
+ * @spec APO-REQ-6
+ */
+export function buildTodoReviewRoundMessage(node: TodoNode): string {
+  return [
+    `Task "${node.text}" is back in review after being sent back. Review the new output.`,
+    ``,
+    `## Output`,
+    ...describeInput(node.output, 'output'),
+    ``,
+    ...reviewSteps(node),
+  ].join('\n');
+}
+
+/** What a reviewer does: read, then accept or send back with a note (APO-REQ-6). */
+function reviewSteps(node: TodoNode): string[] {
+  return [
+    `## What to do`,
+    `- Read the task at any time with \`${TOOL}get-node\` (nodeId \`${node.nodeId}\`): it carries the output and the log.`,
+    `- Accept it: set the state to \`done\` with \`${TOOL}set-state\`.`,
+    `- Or send it back: set the state to \`working\` with \`${TOOL}set-state\` and a \`reply\` saying what is missing or wrong.`,
+  ];
+}
+
 /** The reason a task is blocked with when it reaches the auto-wake cap (TODOAP-REQ-7). */
 export function exhaustedReason(cap: number): string {
   return `Stopped after ${cap} automatic wake-ups without finishing. Reply to continue.`;
@@ -310,6 +398,15 @@ export function exhaustedReason(cap: number): string {
 /** The reason a task is blocked with when its start failed `cap` times in a row (TODOAP-REQ-32). */
 export function startFailedReason(cap: number, error: string): string {
   return `Autoplay start failed ${cap} times: ${error}. Unblock the task to retry.`;
+}
+
+/**
+ * The reason a task in review is blocked with when its review conversation
+ * failed to start `cap` times in a row (APO-REQ-8, TODOAP-REQ-32).
+ * @spec APO-REQ-8
+ */
+export function reviewStartFailedReason(reviewerName: string): string {
+  return `The review could not be started with ${reviewerName}`;
 }
 
 /** The text of a start failure for the log: the error's message, one line, bounded. */
@@ -353,14 +450,51 @@ function byQueueOrder(a: TodoNode, b: TodoNode): number {
   return a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0;
 }
 
+/**
+ * Tree order among tasks with no planned day: `position` asc, then `nodeId`
+ * asc as a stable tie-break. The day panel order plays no part.
+ * @spec TODOAP-REQ-33
+ */
+function byTreeOrder(a: TodoNode, b: TodoNode): number {
+  const qa = typeof a.position === 'number' ? a.position : Number.POSITIVE_INFINITY;
+  const qb = typeof b.position === 'number' ? b.position : Number.POSITIVE_INFINITY;
+  if (qa !== qb) return qa < qb ? -1 : 1;
+  return a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0;
+}
+
+/**
+ * Order among the tasks waiting at the head of the queue: the most recent
+ * move first, then the queue order.
+ * @spec APO-REQ-2
+ */
+function byQueueHead(a: TodoNode, b: TodoNode): number {
+  const ha = a.queueHeadAt as number;
+  const hb = b.queueHeadAt as number;
+  if (ha !== hb) return hb - ha;
+  return byQueueOrder(a, b);
+}
+
+/** The `plannedFor` filter of a task planned for today or earlier (TODOAP-REQ-3). */
+function plannedUpTo(today: string): Document {
+  return { plannedFor: { $gt: '', $lte: today } };
+}
+
+/** The `plannedFor` filter of a task with no planned day: absent, null or empty (TODOAP-REQ-33). */
+const UNPLANNED: Document = { plannedFor: { $in: [null, ''] } };
+
 /** Filter of the unassigned tasks of a workspace (assignee absent or null). */
 function unassignedTasks(workspaceId: string): Document {
-  return { workspaceId, kind: { $ne: 'group' }, assignee: null };
+  return { workspaceId, kind: TASK_KINDS_FILTER, assignee: null };
 }
 
 /** Filter of the tasks assigned to an agent in a workspace. */
 function agentTasks(workspaceId: string, agentId: string): Document {
-  return { workspaceId, kind: { $ne: 'group' }, 'assignee.kind': 'agent', 'assignee.id': agentId };
+  return { workspaceId, kind: TASK_KINDS_FILTER, 'assignee.kind': 'agent', 'assignee.id': agentId };
+}
+
+/** Filter of the tasks an agent reviews in a workspace (APO-REQ-6). */
+function reviewedBy(workspaceId: string, agentId: string): Document {
+  return { workspaceId, kind: TASK_KINDS_FILTER, 'reviewer.kind': 'agent', 'reviewer.id': agentId };
 }
 
 // ============================================================================
@@ -374,7 +508,7 @@ export class TodoAutoplayService {
   private channelManager: ChannelManager;
   private wakeUpCallback: TodoWakeUpCallback | null = null;
   private readonly autoWakeCap: number;
-  /** How long a `working` task with no live turn may stay idle before the sweep demotes it (TODOAP-REQ-29). */
+  /** How long a `working` task with no live turn may stay idle before the sweep demotes it (TODOAP-REQ-38). */
   private readonly idleTimeoutMs: number;
   /** Consecutive failed starts before a task is blocked instead of rolled back (TODOAP-REQ-32). */
   private readonly startFailCap: number;
@@ -387,7 +521,7 @@ export class TodoAutoplayService {
     pubSubService: PubSubService,
     channelManager: ChannelManager,
     autoWakeCap = 5,
-    idleTimeoutMs = 4 * 60 * 60 * 1000,
+    idleTimeoutMs = 5 * 60 * 1000,
     startFailCap = 2,
   ) {
     this.db = db;
@@ -500,7 +634,7 @@ export class TodoAutoplayService {
     await this.setGlobalPlay(workspaceId, false);
     const running = await this.nodes()
       .find(
-        { workspaceId, kind: { $ne: 'group' }, running: true, channelId: { $type: 'string', $ne: '' } },
+        { workspaceId, kind: TASK_KINDS_FILTER, running: true, channelId: { $type: 'string', $ne: '' } },
         { projection: { _id: 0, channelId: 1 } },
       )
       .toArray();
@@ -525,7 +659,7 @@ export class TodoAutoplayService {
    * @spec TODOAP-REQ-31
    */
   async runningCount(workspaceId: string): Promise<number> {
-    return this.nodes().countDocuments({ workspaceId, kind: { $ne: 'group' }, running: true });
+    return this.nodes().countDocuments({ workspaceId, kind: TASK_KINDS_FILTER, running: true });
   }
 
   // ==========================================================================
@@ -566,6 +700,56 @@ export class TodoAutoplayService {
   }
 
   // ==========================================================================
+  // ARCHIVED TASKS (TODOAP-REQ-37)
+  // ==========================================================================
+
+  /**
+   * The given tasks of one workspace minus the archived ones: a task is
+   * archived when it or any of its ancestors (group or project) has
+   * `archived` true — a project archives as a whole and what is below it does
+   * not carry the flag. The ancestors are read level by level (one query per
+   * level of the tree, whatever the number of tasks).
+   * @spec TODOAP-REQ-37
+   */
+  private async _withoutArchived<N extends Pick<TodoNode, 'nodeId' | 'parentId' | 'archived'>>(
+    workspaceId: string,
+    found: N[],
+  ): Promise<N[]> {
+    const live = found.filter((n) => n.archived !== true);
+    if (live.length === 0) return live;
+    // nodeId → the ancestor's own parent and archived flag (null: no such node).
+    const seen = new Map<string, { parentId: string | null; archived: boolean } | null>();
+    let level = new Set(live.map((n) => n.parentId).filter((id): id is string => typeof id === 'string'));
+    while (level.size > 0) {
+      const ids = [...level].filter((id) => !seen.has(id));
+      if (ids.length === 0) break;
+      const rows = await this.nodes()
+        .find({ workspaceId, nodeId: { $in: ids } })
+        .project<Pick<TodoNode, 'nodeId' | 'parentId' | 'archived'>>({ _id: 0, nodeId: 1, parentId: 1, archived: 1 })
+        .toArray();
+      for (const id of ids) seen.set(id, null);
+      level = new Set();
+      for (const row of rows) {
+        seen.set(row.nodeId, { parentId: row.parentId ?? null, archived: row.archived === true });
+        // An archived ancestor settles the answer: nothing above it matters.
+        if (row.archived !== true && typeof row.parentId === 'string') level.add(row.parentId);
+      }
+    }
+    return live.filter((n) => {
+      const walked = new Set<string>();
+      let id = n.parentId ?? null;
+      while (typeof id === 'string' && !walked.has(id)) {
+        walked.add(id);
+        const ancestor = seen.get(id);
+        if (!ancestor) return true;
+        if (ancestor.archived) return false;
+        id = ancestor.parentId;
+      }
+      return true;
+    });
+  }
+
+  // ==========================================================================
   // RUNNERS (TODOAP-REQ-1, TODOAP-REQ-2)
   // ==========================================================================
 
@@ -576,12 +760,14 @@ export class TodoAutoplayService {
   private async upsertRunner(
     workspaceId: string,
     agentId: string,
-    update: Partial<Pick<TodoAutoplayRunner, 'slots' | 'playEnabled' | 'scopeNodeId' | 'pickUnassigned'>>,
+    update: Partial<Pick<TodoAutoplayRunner, 'slots' | 'playEnabled' | 'scopeNodeId' | 'pickUnassigned' | 'pickUnplanned'>>,
   ): Promise<TodoAutoplayRunner> {
     const now = new Date();
     const onInsert: Document = { createdAt: now };
     if (update.slots === undefined) onInsert.slots = 0;
     if (update.playEnabled === undefined) onInsert.playEnabled = false;
+    // A new runner always carries the field (TODOAP-REQ-33, default false).
+    if (update.pickUnplanned === undefined) onInsert.pickUnplanned = false;
     const result = await this.runners().findOneAndUpdate(
       { workspaceId, agentId },
       { $set: { ...update, updatedAt: now }, $setOnInsert: onInsert },
@@ -590,9 +776,42 @@ export class TodoAutoplayService {
     return result ?? ((await this.getRunner(workspaceId, agentId)) as TodoAutoplayRunner);
   }
 
-  /** Count of the agent's tasks in the workspace with `running = true`. */
+  /**
+   * Count of the agent's tasks in the workspace with `running = true`, plus
+   * the review conversations of the tasks it reviews with a turn running
+   * (APO-REQ-6: a review turn holds a slot like a task turn).
+   * @spec APO-REQ-6
+   */
   async countActive(workspaceId: string, agentId: string): Promise<number> {
-    return this.nodes().countDocuments({ ...agentTasks(workspaceId, agentId), running: true });
+    const running =
+      (await this.nodes().countDocuments({ ...agentTasks(workspaceId, agentId), running: true })) +
+      (await this.countReviewing(workspaceId, agentId));
+    const runner = this.claudeCodeRunner;
+    if (!runner) return running;
+    const between = await this.nodes()
+      .find({ ...agentTasks(workspaceId, agentId), state: 'working', running: { $ne: true } })
+      .project<{ nodeId: string }>({ _id: 0, nodeId: 1 })
+      .toArray();
+    return running + between.filter((n) => runner.holds(workspaceId, n.nodeId)).length;
+  }
+
+  /**
+   * The review conversations of the agent's reviewed tasks with a turn
+   * running — looked up on the conversations themselves (`channels.running`),
+   * since the task's own `running` flag follows its work conversation.
+   * @spec APO-REQ-6
+   */
+  private async countReviewing(workspaceId: string, agentId: string): Promise<number> {
+    const reviewed = await this.nodes()
+      .find({ ...reviewedBy(workspaceId, agentId), reviewChannelId: { $type: 'string' } })
+      .project<{ reviewChannelId: string }>({ _id: 0, reviewChannelId: 1 })
+      .toArray();
+    if (reviewed.length === 0) return 0;
+    return collection(this.db, COLLECTIONS.channels).countDocuments({
+      channelId: { $in: reviewed.map((n) => n.reviewChannelId) },
+      agentId,
+      running: true,
+    });
   }
 
   private async toView(rel: TodoAutoplayRunner): Promise<TodoRunnerView> {
@@ -617,6 +836,7 @@ export class TodoAutoplayService {
       playEnabled: rel.playEnabled,
       activeSlots: await this.countActive(rel.workspaceId, rel.agentId),
       ...(await this.scopeOf(rel)),
+      pickUnplanned: rel.pickUnplanned,
     };
   }
 
@@ -661,6 +881,7 @@ export class TodoAutoplayService {
       scopePath: view.scopePath,
       pickUnassigned: view.pickUnassigned,
       scopeMissing: view.scopeMissing,
+      pickUnplanned: view.pickUnplanned,
       ...(removed ? { removed: true } : {}),
     });
   }
@@ -710,14 +931,17 @@ export class TodoAutoplayService {
   /**
    * Set a runner's scope (creating it): `scopeNodeId` must be a group of the
    * workspace (else INVALID_INPUT) or null for the whole tree. Broadcasts the
-   * change; a playing runner runs the cycle.
+   * change; a playing runner runs the cycle. `pickUnplanned` (TODOAP-REQ-33)
+   * is written when given; left out, the runner keeps the value it has.
    * @spec TODOAP-REQ-22
+   * @spec TODOAP-REQ-33
    */
   async setAgentScope(
     workspaceId: string,
     agentId: string,
     scopeNodeId: string | null,
     pickUnassigned: boolean,
+    pickUnplanned?: boolean,
   ): Promise<TodoRunnerView> {
     if (scopeNodeId !== null && !(await this.scopeGroup(workspaceId, scopeNodeId))) {
       throw new McaActionError(
@@ -727,7 +951,11 @@ export class TodoAutoplayService {
         'Use the nodeId of a group, or null for the whole tree.',
       );
     }
-    const rel = await this.upsertRunner(workspaceId, agentId, { scopeNodeId, pickUnassigned });
+    const rel = await this.upsertRunner(workspaceId, agentId, {
+      scopeNodeId,
+      pickUnassigned,
+      ...(pickUnplanned === undefined ? {} : { pickUnplanned }),
+    });
     const view = await this.toView(rel);
     await this.emitRunnerChanged(workspaceId, view);
     if (rel.playEnabled && rel.slots > 0) void this.scheduleAgentTasks(workspaceId, agentId);
@@ -769,6 +997,7 @@ export class TodoAutoplayService {
         scopePath: null,
         pickUnassigned: false,
         scopeMissing: false,
+        pickUnplanned: false,
       },
       true,
     );
@@ -784,17 +1013,101 @@ export class TodoAutoplayService {
    * logged, never propagated.
    */
   async scheduleAgentTasks(workspaceId: string, agentId: string): Promise<void> {
+    const cycle = this._enterCycle(workspaceId, agentId);
     try {
-      await this._scheduleAgentTasksInternal(workspaceId, agentId);
+      if (cycle.ahead) await cycle.ahead;
+      await this._scheduleAgentTasksInternal(workspaceId, agentId, cycle, cycle.others());
     } catch (err) {
       console.error(
         `[TodoAutoplayService] scheduleAgentTasks error for agent ${agentId} in workspace ${workspaceId}:`,
         err,
       );
+    } finally {
+      cycle.leave();
     }
   }
 
-  private async _scheduleAgentTasksInternal(workspaceId: string, agentId: string): Promise<void> {
+  private readonly cycleTurns = new Map<string, Promise<void>>();
+  private readonly cyclePicks = new Map<string, Set<{ ids: string[]; anon: number }>>();
+
+  private _enterCycle(workspaceId: string, agentId: string) {
+    const key = `${workspaceId}\u0000${agentId}`;
+    const ahead = this.cycleTurns.get(key);
+    let open = () => {};
+    const turn = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const chain = ahead ? ahead.then(() => turn) : turn;
+    this.cycleTurns.set(key, chain);
+    const mine = { ids: [] as string[], anon: 0 };
+    const release = () => {
+      open();
+      if (this.cycleTurns.get(key) === chain) this.cycleTurns.delete(key);
+    };
+    return {
+      ahead,
+      others: () => {
+        const ids = new Set<string>();
+        let anon = 0;
+        for (const p of this.cyclePicks.get(key) ?? []) {
+          for (const id of p.ids) ids.add(id);
+          anon += p.anon;
+        }
+        return { ids, anon };
+      },
+      decided: (ids: string[], anon: number) => {
+        mine.ids = ids;
+        mine.anon = anon;
+        this.cyclePicks.set(key, (this.cyclePicks.get(key) ?? new Set()).add(mine));
+        release();
+      },
+      leave: () => {
+        release();
+        const picks = this.cyclePicks.get(key);
+        picks?.delete(mine);
+        if (picks?.size === 0) this.cyclePicks.delete(key);
+      },
+    };
+  }
+
+  private async _countActiveWith(
+    workspaceId: string,
+    agentId: string,
+    others: { ids: Set<string>; anon: number },
+  ): Promise<number> {
+    if (others.ids.size === 0) return (await this.countActive(workspaceId, agentId)) + others.anon;
+    const busy = new Set(others.ids);
+    const found = await this.nodes()
+      .find({ ...agentTasks(workspaceId, agentId), $or: [{ running: true }, { state: 'working' }] })
+      .project<{ nodeId: string; running?: boolean }>({ _id: 0, nodeId: 1, running: 1 })
+      .toArray();
+    for (const n of found) {
+      if (n.running === true || this.claudeCodeRunner?.holds(workspaceId, n.nodeId)) busy.add(n.nodeId);
+    }
+    for (const nodeId of await this._reviewingNodeIds(workspaceId, agentId)) busy.add(nodeId);
+    return busy.size + others.anon;
+  }
+
+  private async _reviewingNodeIds(workspaceId: string, agentId: string): Promise<string[]> {
+    const reviewed = await this.nodes()
+      .find({ ...reviewedBy(workspaceId, agentId), reviewChannelId: { $type: 'string' } })
+      .project<{ nodeId: string; reviewChannelId: string }>({ _id: 0, nodeId: 1, reviewChannelId: 1 })
+      .toArray();
+    if (reviewed.length === 0) return [];
+    const running = await collection(this.db, COLLECTIONS.channels)
+      .find({ channelId: { $in: reviewed.map((n) => n.reviewChannelId) }, agentId, running: true })
+      .project<{ channelId: string }>({ _id: 0, channelId: 1 })
+      .toArray();
+    const live = new Set(running.map((c) => c.channelId));
+    return reviewed.filter((n) => live.has(n.reviewChannelId)).map((n) => n.nodeId);
+  }
+
+  private async _scheduleAgentTasksInternal(
+    workspaceId: string,
+    agentId: string,
+    cycle: ReturnType<TodoAutoplayService['_enterCycle']>,
+    others: { ids: Set<string>; anon: number },
+  ): Promise<void> {
     // 0. Global play/pause (TODOAP-REQ-30): paused stops every runner.
     if (!(await this.getGlobalPlay(workspaceId))) return;
 
@@ -803,13 +1116,16 @@ export class TodoAutoplayService {
     if (!rel || !rel.playEnabled || rel.slots <= 0) return;
 
     // 2–3. Available slots
-    const activeSlots = await this.countActive(workspaceId, agentId);
+    const activeSlots = await this._countActiveWith(workspaceId, agentId, others);
     const availableSlots = rel.slots - activeSlots;
 
     // 4. Stuck tasks (re-wake): working, with a conversation, no turn running.
+    // Archived tasks are left out of every group of candidates (TODOAP-REQ-37).
     const stuck = await this.nodes()
       .find({ ...agentTasks(workspaceId, agentId), state: 'working', channelId: { $type: 'string' }, running: false })
-      .toArray();
+      .toArray()
+      .then((found) => this._withoutArchived(workspaceId, found))
+      .then((found) => found.filter((n) => !others.ids.has(n.nodeId)));
     stuck.sort(byQueueOrder); // TODOAP-REQ-25: never the database's natural order
 
     // 5. Orphaned working tasks (start, TODOAP-REQ-27): working, assigned to the
@@ -823,7 +1139,11 @@ export class TodoAutoplayService {
         channelId: { $not: { $type: 'string' } },
         running: { $ne: true },
       })
-      .toArray();
+      .toArray()
+      .then((found) => this._withoutArchived(workspaceId, found))
+      .then((found) =>
+        found.filter((n) => !this.claudeCodeRunner?.holds(workspaceId, n.nodeId) && !others.ids.has(n.nodeId)),
+      );
     orphaned.sort(byQueueOrder);
 
     // One-working-per-runner (TODOAP-REQ-28) — the pickup-time demotion. A
@@ -851,35 +1171,68 @@ export class TodoAutoplayService {
     // 6. Eligible tasks: pending, planned for today or earlier, and — TODODEP
     // — with every dependency resolved (a blocker not done/cancelled keeps
     // the task waiting; the reason is logged, never a silent skip).
+    // With `pickUnplanned` (TODOAP-REQ-33) the pending tasks with no planned
+    // day are eligible too, after every planned one, in tree order.
+    // A task a person moved to working by hand (APO-REQ-2, `queueHeadAt`) is
+    // eligible whatever its planned day and goes first, the most recent first.
     const today = todoToday();
-    const eligibleRaw = await this.nodes()
-      .find({ ...agentTasks(workspaceId, agentId), state: 'pending', plannedFor: { $gt: '', $lte: today } })
-      .toArray();
-    const { startable: eligible, waiting } = await startableTasks(this.db, workspaceId, eligibleRaw);
+    const own = { ...agentTasks(workspaceId, agentId), state: 'pending' as const };
+    const notPicked = <N extends { nodeId: string }>(found: N[]) => found.filter((n) => !others.ids.has(n.nodeId));
+    const headRaw = notPicked(await this.nodes().find({ ...own, queueHeadAt: { $exists: true } } as Document).toArray());
+    const atHead = new Set(headRaw.map((n) => n.nodeId));
+    const notHead = { ...own, queueHeadAt: { $exists: false } };
+    const eligibleRaw = notPicked(await this.nodes().find({ ...notHead, ...plannedUpTo(today) }).toArray());
+    const unplannedRaw = rel.pickUnplanned ? notPicked(await this.nodes().find({ ...notHead, ...UNPLANNED }).toArray()) : [];
+    const ownRaw = await this._withoutArchived(workspaceId, [...headRaw, ...eligibleRaw, ...unplannedRaw]);
+    const { startable, waiting } = await startableTasks(this.db, workspaceId, ownRaw);
     for (const w of waiting) {
       console.log(
         `[TodoAutoplayService] Task ${w.node.nodeId} ("${w.node.text}") not started — ${w.reason}`,
       );
     }
-    eligible.sort(byQueueOrder);
+    const rest = startable.filter((n) => !atHead.has(n.nodeId));
+    const eligible = [
+      ...startable.filter((n) => atHead.has(n.nodeId)).sort(byQueueHead),
+      ...rest.filter((n) => !!n.plannedFor).sort(byQueueOrder),
+      ...rest.filter((n) => !n.plannedFor).sort(byTreeOrder),
+    ];
+
+    // Review rounds (APO-REQ-6): tasks in review whose reviewer is this agent
+    // and whose current round has not reached its review conversation yet.
+    const reviews = notPicked(
+      await this._withoutArchived(
+        workspaceId,
+        await this.nodes()
+          .find({ ...reviewedBy(workspaceId, agentId), state: 'review', reviewPending: true })
+          .toArray(),
+      ),
+    );
+    reviews.sort(byQueueOrder);
 
     // Stuck tasks first (re-wake), then orphaned working ones (start), then
-    // eligible tasks (start new).
-    const toProcess: Array<{ node: TodoNode; isRewake: boolean }> = [
-      ...stuck.map((node) => ({ node, isRewake: true })),
-      ...orphaned.map((node) => ({ node, isRewake: false })),
-      ...eligible.map((node) => ({ node, isRewake: false })),
+    // review rounds (others' finished work waits on them), then eligible
+    // tasks (start new).
+    const toProcess: Array<{ node: TodoNode; kind: 'rewake' | 'start' | 'review' }> = [
+      ...stuck.map((node) => ({ node, kind: 'rewake' as const })),
+      ...orphaned.map((node) => ({ node, kind: 'start' as const })),
+      ...reviews.map((node) => ({ node, kind: 'review' as const })),
+      ...eligible.map((node) => ({ node, kind: 'start' as const })),
     ].slice(0, availableSlots);
+    cycle.decided(
+      toProcess.map(({ node }) => node.nodeId),
+      rel.pickUnassigned === true ? availableSlots - toProcess.length : 0,
+    );
 
-    for (const { node, isRewake } of toProcess) {
-      if (isRewake) await this._rewakeTask(workspaceId, node, agentId);
+    for (const { node, kind } of toProcess) {
+      if (kind === 'rewake') await this._rewakeTask(workspaceId, node, agentId);
+      else if (kind === 'review') await this._reviewForRunner(workspaceId, node, agentId);
       else await this._startForRunner(workspaceId, node);
     }
 
     // 7. Unassigned tasks under the scope (TODOAP-REQ-22), after the own ones.
     const left = availableSlots - toProcess.length;
     if (left > 0 && rel.pickUnassigned === true) {
-      const unassigned = await this._unassignedEligible(workspaceId, rel.scopeNodeId ?? null, today);
+      const unassigned = await this._unassignedEligible(workspaceId, rel.scopeNodeId ?? null, today, rel.pickUnplanned);
       let started = 0;
       for (const node of unassigned) {
         if (started >= left) break;
@@ -892,16 +1245,25 @@ export class TodoAutoplayService {
    * The unassigned eligible tasks under a scope group (any depth; the whole
    * tree when null), in queue order. Empty when the scope group no longer
    * exists (the pickup is suspended). One query for the candidates, plus
-   * the scope check and one read of the workspace's tree when scoped.
+   * the scope check and one read of the workspace's tree when scoped. With
+   * `pickUnplanned`, the tasks with no planned day follow the planned ones,
+   * in tree order.
    * @spec TODOAP-REQ-22
+   * @spec TODOAP-REQ-33
+   * @spec TODOAP-REQ-37
    */
-  private async _unassignedEligible(workspaceId: string, scopeNodeId: string | null, today: string): Promise<TodoNode[]> {
+  private async _unassignedEligible(
+    workspaceId: string,
+    scopeNodeId: string | null,
+    today: string,
+    pickUnplanned: boolean,
+  ): Promise<TodoNode[]> {
     if (scopeNodeId !== null && !(await this.scopeGroup(workspaceId, scopeNodeId))) return [];
-    let candidatesRaw = await this.nodes()
-      .find({ ...unassignedTasks(workspaceId), state: 'pending', plannedFor: { $gt: '', $lte: today } })
-      .toArray();
+    const free = { ...unassignedTasks(workspaceId), state: 'pending' as const };
+    const candidatesRaw = await this.nodes().find({ ...free, ...plannedUpTo(today) }).toArray();
+    if (pickUnplanned) candidatesRaw.push(...(await this.nodes().find({ ...free, ...UNPLANNED }).toArray()));
     // TODODEP gate: unresolved dependencies keep the task waiting (reason logged).
-    const gated = await startableTasks(this.db, workspaceId, candidatesRaw);
+    const gated = await startableTasks(this.db, workspaceId, await this._withoutArchived(workspaceId, candidatesRaw));
     for (const w of gated.waiting) {
       console.log(
         `[TodoAutoplayService] Unassigned task ${w.node.nodeId} ("${w.node.text}") not picked up — ${w.reason}`,
@@ -929,7 +1291,10 @@ export class TodoAutoplayService {
       }
       candidates = candidates.filter((n) => inside.has(n.nodeId));
     }
-    return candidates.sort(byQueueOrder);
+    return [
+      ...candidates.filter((n) => !!n.plannedFor).sort(byQueueOrder),
+      ...candidates.filter((n) => !n.plannedFor).sort(byTreeOrder),
+    ];
   }
 
   // ==========================================================================
@@ -994,7 +1359,7 @@ export class TodoAutoplayService {
    * earlier, so leaving it unplanned would park it in `pending` forever (a
    * regression of the REQ-27 intent: never leave a working task behind).
    * The optimistic guard is the shape the cycle selected it by (`working`, no
-   * live turn), so a task that changed under us (a manual start, a state
+   * live turn), so a task that changed under us (another start, a state
    * change) is left alone. The `todo.task_state_changed` event fires with the
    * reason, and the node is broadcast like every server-side write.
    * @spec TODOAP-REQ-28
@@ -1046,11 +1411,7 @@ export class TodoAutoplayService {
    * Returns whether the task was started.
    */
   private async _startForRunner(workspaceId: string, node: TodoNode, claimFor?: string): Promise<boolean> {
-    const ws = await collection(this.db, COLLECTIONS.workspaces).findOne(
-      { workspaceId },
-      { projection: { ownerId: 1 } },
-    );
-    const ownerUserId = typeof ws?.ownerId === 'string' && ws.ownerId !== '' ? ws.ownerId : null;
+    const ownerUserId = await this._ownerOf(workspaceId);
     if (!ownerUserId) {
       console.error(
         `[TodoAutoplayService] Cannot start task ${node.nodeId}: workspace ${workspaceId} has no ownerId — skipping to avoid unattributed billing`,
@@ -1063,6 +1424,167 @@ export class TodoAutoplayService {
       if (!toStart) return false;
     }
     return (await this.startTask(workspaceId, toStart, ownerUserId)) !== null;
+  }
+
+  /** The workspace owner (the billing user of scheduler work), or null. */
+  private async _ownerOf(workspaceId: string): Promise<string | null> {
+    const ws = await collection(this.db, COLLECTIONS.workspaces).findOne(
+      { workspaceId },
+      { projection: { ownerId: 1 } },
+    );
+    return typeof ws?.ownerId === 'string' && ws.ownerId !== '' ? ws.ownerId : null;
+  }
+
+  /**
+   * Scheduler review round: the workspace owner is the billing user; without
+   * one, the round is left waiting.
+   * @spec APO-REQ-6
+   */
+  private async _reviewForRunner(workspaceId: string, node: TodoNode, agentId: string): Promise<void> {
+    const ownerUserId = await this._ownerOf(workspaceId);
+    if (!ownerUserId) {
+      console.error(
+        `[TodoAutoplayService] Cannot review task ${node.nodeId}: workspace ${workspaceId} has no ownerId — skipping to avoid unattributed billing`,
+      );
+      return;
+    }
+    await this.startReviewRound(workspaceId, node, agentId, ownerUserId);
+  }
+
+  /**
+   * Deliver a task's review round to its agent reviewer (APO-REQ-6):
+   *   - claim the round (`reviewPending` true → false, conditioned on the task
+   *     still being in review with this reviewer and the same review
+   *     conversation), so two cycles never deliver it twice;
+   *   - first round (or a reviewer other than the one of the stored review
+   *     conversation): create a headless conversation of the reviewer owned
+   *     by the billing user, named "Review: <task>", and store it in
+   *     `reviewChannelId` ("Linked review conversation"); later rounds reuse it;
+   *   - save the review message (the task, its instructions, its output and
+   *     what to do; on a later round, the new round) from the Teros sender and
+   *     wake the reviewer with it ('autorun');
+   *   - broadcast the node.
+   * A failed conversation creation gives the round back (logged with the
+   * error's text) for the next cycle, up to the start-failure cap
+   * (TODOAP-REQ-32): the cap-th failure is logged too and blocks the task
+   * with the reason "The review could not be started with <reviewer>"
+   * (APO-REQ-8); unblocking it returns it to review with a new round.
+   * Single-flight per task. Returns the updated task, or null.
+   * @spec APO-REQ-6
+   * @spec APO-REQ-8
+   */
+  async startReviewRound(
+    workspaceId: string,
+    node: TodoNode,
+    agentId: string,
+    billingUserId: string,
+  ): Promise<TodoNode | null> {
+    const key = `${workspaceId}:${node.nodeId}:review`;
+    if (this.starting.has(key)) return null;
+    this.starting.add(key);
+    try {
+      return await this.startReviewRoundOnce(workspaceId, node, agentId, billingUserId);
+    } finally {
+      this.starting.delete(key);
+    }
+  }
+
+  private async startReviewRoundOnce(
+    workspaceId: string,
+    node: TodoNode,
+    agentId: string,
+    billingUserId: string,
+  ): Promise<TodoNode | null> {
+    const agent = await collection(this.db, COLLECTIONS.agents).findOne(
+      { agentId },
+      { projection: { name: 1, fullName: 1 } },
+    );
+    const agentName = (agent?.name as string) || (agent?.fullName as string) || agentId;
+    // The review conversation is the reviewer's: a task whose reviewer changed
+    // since its last round gets a new one for the current reviewer.
+    const previous = typeof node.reviewChannelId === 'string' ? node.reviewChannelId : null;
+    const ownChannel =
+      previous !== null &&
+      (await collection(this.db, COLLECTIONS.channels).countDocuments({ channelId: previous, agentId })) > 0;
+    const firstRound = !ownChannel;
+    const claimed = await writeNode(this.db, workspaceId, node.nodeId, {
+      $set: { reviewPending: false },
+      guard: {
+        state: 'review',
+        reviewPending: true,
+        'reviewer.kind': 'agent',
+        'reviewer.id': agentId,
+        reviewChannelId: previous,
+      },
+      log: {
+        text: firstRound ? `Autoplay: review started by ${agentName}` : `Autoplay: review round sent to ${agentName}`,
+        actor: SYSTEM_ACTOR,
+      },
+    });
+    if (!claimed) return null; // delivered or changed under us
+
+    let linked: TodoNode = claimed;
+    if (firstRound) {
+      try {
+        const channel = await this.channelManager.createChannel(
+          billingUserId,
+          agentId,
+          { name: `Review: ${node.text}` },
+          { workspaceId, headless: true },
+        );
+        const written = await writeNode(this.db, workspaceId, node.nodeId, {
+          $set: { reviewChannelId: channel.channelId },
+          guard: { reviewChannelId: previous },
+          log: { text: 'Linked review conversation', actor: SYSTEM_ACTOR },
+        });
+        if (!written) throw new Error(`task ${node.nodeId} changed while linking its review conversation`);
+        linked = written;
+      } catch (err) {
+        console.error(`[TodoAutoplayService] Autoplay: review start failed for task ${node.nodeId}:`, err);
+        const attempt = (typeof node.startFailCount === 'number' ? node.startFailCount : 0) + 1;
+        const error = startErrorText(err);
+        const again = attempt < this.startFailCap;
+        const back = await writeNode(this.db, workspaceId, node.nodeId, {
+          $set: { startFailCount: attempt, ...(again ? { reviewPending: true } : {}) },
+          guard: { state: 'review', reviewChannelId: previous },
+          log: {
+            text: `Autoplay: review start failed (attempt ${attempt}/${this.startFailCap}): ${error}`,
+            actor: SYSTEM_ACTOR,
+          },
+        });
+        if (!back) return null; // changed under us — leave it alone
+        // APO-REQ-8: the cap-th failure blocks the task instead of leaving it
+        // in review with no round; unblocking returns it to review.
+        if (again) await this.broadcastNodeChanged(workspaceId, back, 'review-start');
+        else await this._blockReviewStartFailedTask(workspaceId, back, agentName);
+        return null;
+      }
+    }
+    const channelId = linked.reviewChannelId as string;
+    const message = firstRound
+      ? buildTodoReviewMessage(linked, { path: await this.pathOf(workspaceId, linked) })
+      : buildTodoReviewRoundMessage(linked);
+    await this.channelManager.saveMessage({
+      messageId: this.channelManager.createMessageId(),
+      channelId,
+      role: 'user' as const,
+      userId: billingUserId,
+      sender: SYSTEM_SENDER,
+      content: { type: 'text' as const, text: message },
+      timestamp: new Date().toISOString(),
+    } as Parameters<ChannelManager['saveMessage']>[0]);
+    if (this.wakeUpCallback) {
+      this.wakeUpCallback(channelId, agentId, message, 'autorun').catch((err) => {
+        console.error(`[TodoAutoplayService] review wakeUpCallback error for task ${node.nodeId}:`, err);
+      });
+    } else {
+      console.warn(`[TodoAutoplayService] wakeUpCallback not set — review of ${node.nodeId} saved but reviewer not notified`);
+    }
+    await this.broadcastNodeChanged(workspaceId, linked, 'review-start');
+    console.log(
+      `[TodoAutoplayService] ${firstRound ? 'Started review' : 'Sent review round'} of task ${node.nodeId} to ${agentId} via channel ${channelId}`,
+    );
+    return linked;
   }
 
   /**
@@ -1103,6 +1625,20 @@ export class TodoAutoplayService {
    * @spec TODOAP-NFR-2
    */
   async startTask(workspaceId: string, node: TodoNode, billingUserId: string): Promise<TodoNode | null> {
+    const key = `${workspaceId}:${node.nodeId}`;
+    if (this.claudeCodeRunner?.holds(workspaceId, node.nodeId)) return node;
+    if (this.starting.has(key)) return null;
+    this.starting.add(key);
+    try {
+      return await this.startTaskOnce(workspaceId, node, billingUserId);
+    } finally {
+      this.starting.delete(key);
+    }
+  }
+
+  private readonly starting = new Set<string>();
+
+  private async startTaskOnce(workspaceId: string, node: TodoNode, billingUserId: string): Promise<TodoNode | null> {
     const agentId = node.assignee?.kind === 'agent' ? node.assignee.id : null;
     if (!agentId) return null;
     const agent = await collection(this.db, COLLECTIONS.agents).findOne(
@@ -1114,7 +1650,7 @@ export class TodoAutoplayService {
 
     // (b) the state write. Both branches guard on `channelId` being unset when
     // the task was already `working` (an orphaned start, TODOAP-REQ-27), so a
-    // race between two cycles — or a cycle and a manual start-node — loses
+    // race between two cycles loses
     // cleanly instead of opening a second conversation.
     const startLog = `Autoplay: started by ${agentName}`;
     const working =
@@ -1157,6 +1693,8 @@ export class TodoAutoplayService {
             ? {}
             : { state: previousState, completed: previousState === 'done', blockedReason: null }),
           startFailCount: attempt,
+          // A task waiting at the head of its queue keeps its place (APO-REQ-2).
+          ...(typeof node.queueHeadAt === 'number' && previousState === 'pending' ? { queueHeadAt: node.queueHeadAt } : {}),
         },
         guard: { state: 'working', channelId: { $not: { $type: 'string' } } },
         log: {
@@ -1255,8 +1793,9 @@ export class TodoAutoplayService {
    * with the error as the reason — visible in the panel, in the log and to
    * every `todo.task_blocked` subscriber — instead of re-queueing a start
    * that just failed. The transition write resets the counters; the retry is
-   * manual (unblock, start-node, a reply), never the cycle.
+   * manual (unblock or a reply), never the cycle.
    * @spec TODOAP-REQ-32
+   * @spec APO-REQ-7
    */
   private async _blockStartFailedTask(workspaceId: string, node: TodoNode, error: string): Promise<void> {
     const reason = startFailedReason(this.startFailCap, error);
@@ -1274,6 +1813,37 @@ export class TodoAutoplayService {
       if (svc) {
         try {
           emitTaskBlocked(svc, workspaceId, updated, 'working', reason, actorFromLogActor(SYSTEM_ACTOR));
+        } catch (err) {
+          console.error(`[TodoAutoplayService] task_blocked emission failed for ${node.nodeId}:`, err);
+        }
+      }
+    }
+  }
+
+  /**
+   * Review start-failure cap reached (TODOAP-REQ-32): the task moves from
+   * `review` to `blocked` with the reason "The review could not be started
+   * with <reviewer>", broadcast and told to every `todo.task_blocked`
+   * subscriber. The transition remembers it was blocked from review, so
+   * unblocking it returns it there with a new round (APO-REQ-8).
+   * @spec APO-REQ-8
+   */
+  private async _blockReviewStartFailedTask(workspaceId: string, node: TodoNode, reviewerName: string): Promise<void> {
+    const reason = reviewStartFailedReason(reviewerName);
+    const updated = await writeStateTransition(this.db, workspaceId, node, 'blocked', {
+      reason,
+      actor: SYSTEM_ACTOR,
+    });
+    if (!updated) return; // raced with a concurrent change — leave it alone
+    console.error(
+      `[TodoAutoplayService] Blocked task ${node.nodeId} after ${this.startFailCap} failed review starts with ${reviewerName}`,
+    );
+    await this.broadcastNodeChanged(workspaceId, updated, 'set-state');
+    {
+      const svc = getMcaActionDeps().todoSubscriptions;
+      if (svc) {
+        try {
+          emitTaskBlocked(svc, workspaceId, updated, 'review', reason, actorFromLogActor(SYSTEM_ACTOR));
         } catch (err) {
           console.error(`[TodoAutoplayService] task_blocked emission failed for ${node.nodeId}:`, err);
         }
@@ -1300,7 +1870,7 @@ export class TodoAutoplayService {
   }
 
   // ==========================================================================
-  // REPLY TO A BLOCKED TASK (TODOAP-REQ-10)
+  // REPLY TO A BLOCKED TASK (TODOAP-REQ-36)
   // ==========================================================================
 
   /**
@@ -1312,7 +1882,7 @@ export class TodoAutoplayService {
    * `autoWakeCount` 0 from the transition) and that runner's cycle runs at
    * once, re-waking it only if a slot is free. Otherwise the conversation's
    * agent is woken at once with the message ('user_message').
-   * @spec TODOAP-REQ-10
+   * @spec TODOAP-REQ-36
    * @spec TODOAP-REQ-21
    * @spec TODOAP-REQ-24
    */
@@ -1393,11 +1963,13 @@ export class TodoAutoplayService {
   private async _runPeriodicSchedule(): Promise<void> {
     // Zombie running flags first: they hold slots no turn is using.
     await this._cleanupZombieTasks();
+    // Same for review turns (TODOAP-REQ-39).
+    await this._cleanupZombieReviews();
 
-    // Idle working sweep (TODOAP-REQ-29) — BEFORE the active-runner check and
-    // regardless of it: the "agent never came back" case is exactly a runner
-    // that is NOT playing (or an agent with no runner at all), so gating the
-    // sweep on active runners would skip the very cases it exists for.
+    // Idle working sweep (TODOAP-REQ-38) — BEFORE the active-runner check and
+    // the global play/pause, and regardless of both: a task nobody is on is
+    // `pending` whether or not its runner is playing, so gating the sweep on
+    // active runners would skip the very cases it exists for.
     await this._sweepIdleWorkingTasks();
 
     const active = await this.runners().find({ playEnabled: true, slots: { $gt: 0 } }).toArray();
@@ -1416,16 +1988,16 @@ export class TodoAutoplayService {
   }
 
   // ==========================================================================
-  // IDLE WORKING SWEEP (TODOAP-REQ-29)
+  // IDLE WORKING SWEEP (TODOAP-REQ-38)
   // ==========================================================================
 
   /**
    * Demote to `pending` every AGENT task in `working` with no live turn whose
-   * node was last updated more than `idleTimeoutMs` ago (default 4 h). This
-   * is the safety net for the agent that never comes back: with play paused
-   * or the agent gone, no scheduling cycle of that agent runs, so the
-   * pickup-time demotion (TODOAP-REQ-28) never fires and the task would stay
-   * `working` forever, lying about who is on it.
+   * node was last updated more than `idleTimeoutMs` ago (default 5 min):
+   * `working` means someone is on the task right now, so a task whose turn
+   * ended and was not resumed — autoplay paused, no free slot, agent gone —
+   * goes back to the queue with its progress instead of lying about who is
+   * on it.
    *
    * Scope, deliberately narrow:
    *   - AGENT tasks only — a human's `working` means "they took it and we all
@@ -1434,34 +2006,52 @@ export class TodoAutoplayService {
    *     one exists) is not running either — the zombie clean-up has already
    *     reset stale `running` flags by the time this runs, so a task still
    *     marked running with a live channel is a real live turn and is left
-   *     alone.
+   *     alone. A task the Claude Code runner holds (a session it follows
+   *     between turns) is someone on it too.
+   *   - Not archived (TODOAP-REQ-37): an archived task keeps its state and
+   *     its planned day.
    *   - `updatedAt` older than the timeout: any write to the node (progress,
    *     log, output, state) refreshes it, so activity anywhere on the task
    *     keeps it `working`.
    * The write is the same as the pickup-time demotion (`_demoteToPending`),
    * with the idle reason in the log, so the task keeps its day, position,
    * conversation, input/output and log and is re-picked by the normal flow.
-   * @spec TODOAP-REQ-29
+   * @spec TODOAP-REQ-38
+   * @spec TODOAP-REQ-37
    */
   private async _sweepIdleWorkingTasks(): Promise<void> {
     try {
       const cutoff = Date.now() - this.idleTimeoutMs;
-      const candidates = await this.nodes()
+      const idle = await this.nodes()
         .find({
-          kind: { $ne: 'group' },
+          kind: TASK_KINDS_FILTER,
           state: 'working',
           'assignee.kind': 'agent',
           running: { $ne: true },
           updatedAt: { $lt: cutoff },
         })
-        .project<Pick<TodoNode, 'nodeId' | 'workspaceId' | 'channelId' | 'plannedFor'>>({
+        .project<Pick<TodoNode, 'nodeId' | 'workspaceId' | 'channelId' | 'plannedFor' | 'parentId' | 'archived'>>({
           _id: 0,
           nodeId: 1,
           workspaceId: 1,
           channelId: 1,
           plannedFor: 1,
+          parentId: 1,
+          archived: 1,
         })
         .toArray();
+      if (idle.length === 0) return;
+
+      // Archived tasks stay as they are (TODOAP-REQ-37) — checked per
+      // workspace, the ancestors of one workspace's tasks at a time.
+      const byWorkspace = new Map<string, typeof idle>();
+      for (const node of idle) {
+        byWorkspace.set(node.workspaceId, [...(byWorkspace.get(node.workspaceId) ?? []), node]);
+      }
+      const candidates: typeof idle = [];
+      for (const [workspaceId, tasks] of byWorkspace) {
+        candidates.push(...(await this._withoutArchived(workspaceId, tasks)));
+      }
       if (candidates.length === 0) return;
 
       // A candidate whose linked conversation is still running has a live
@@ -1478,6 +2068,7 @@ export class TodoAutoplayService {
 
       for (const node of candidates) {
         if (typeof node.channelId === 'string' && liveChannels.has(node.channelId)) continue;
+        if (this.claudeCodeRunner?.holds(node.workspaceId, node.nodeId)) continue;
         const guard: Document = {
           state: 'working',
           running: { $ne: true },
@@ -1575,6 +2166,43 @@ export class TodoAutoplayService {
       }
     } catch (err) {
       console.error('[TodoAutoplayService] Zombie task cleanup error:', err);
+    }
+  }
+
+  /**
+   * Reset `reviewRunning` on tasks whose review conversation is not running
+   * (the turn's finally never ran: crash, restart mid-turn), and broadcast
+   * each one.
+   * @spec TODOAP-REQ-39
+   */
+  private async _cleanupZombieReviews(): Promise<void> {
+    try {
+      const candidates = await this.nodes()
+        .find({ reviewRunning: true })
+        .project<Pick<TodoNode, 'nodeId' | 'workspaceId' | 'reviewChannelId'>>({
+          _id: 0,
+          nodeId: 1,
+          workspaceId: 1,
+          reviewChannelId: 1,
+        })
+        .toArray();
+      if (candidates.length === 0) return;
+      const withChannel = candidates.filter((c) => typeof c.reviewChannelId === 'string');
+      const runningChannels = await collection(this.db, COLLECTIONS.channels)
+        .find({ channelId: { $in: withChannel.map((c) => c.reviewChannelId) }, running: true })
+        .project<{ channelId: string }>({ channelId: 1 })
+        .toArray();
+      const live = new Set(runningChannels.map((c) => c.channelId));
+      for (const zombie of candidates) {
+        if (typeof zombie.reviewChannelId === 'string' && live.has(zombie.reviewChannelId)) continue;
+        const updated = await writeNode(this.db, zombie.workspaceId, zombie.nodeId, {
+          $set: { reviewRunning: false },
+          guard: { reviewRunning: true },
+        });
+        if (updated) await this.broadcastNodeChanged(zombie.workspaceId, updated, 'set-running');
+      }
+    } catch (err) {
+      console.error('[TodoAutoplayService] Zombie review cleanup error:', err);
     }
   }
 

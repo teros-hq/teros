@@ -11,6 +11,7 @@
  * .secrets/system/*.json and is accessed via SecretsManager at runtime.
  */
 
+import { isCloudEdition } from "@teros/shared"
 import { config as dotenvConfig } from "dotenv"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
@@ -49,6 +50,11 @@ function parsePositivePrice(raw: string | undefined): number | null {
   if (raw === undefined || raw.trim() === "") return null
   const n = Number(raw)
   return Number.isFinite(n) && n > 0 ? n : null
+}
+
+export function defaultCorsAllowedOrigins(env: Record<string, string | undefined> = process.env, cloud: boolean = isCloudEdition()): string[] {
+  const selfHostedInstall = env.NODE_ENV === "production" && !cloud
+  return selfHostedInstall ? [] : ["https://os.teros.ai", "http://localhost:8081", "http://localhost:19006"]
 }
 
 /**
@@ -103,8 +109,9 @@ export const config = {
     containerProvider: (optionalEnv("CONTAINER_PROVIDER") || "remote") as
       | "remote"
       | "kubernetes",
-    // Kubernetes namespace for MCA pods (only used when containerProvider='kubernetes')
-    kubernetesNamespace: optionalEnv("KUBERNETES_NAMESPACE") || "dev",
+    // Kubernetes namespace for MCA pods (only used when containerProvider='kubernetes';
+    // required there, validated by requireKubernetesNamespace)
+    kubernetesNamespace: optionalEnv("KUBERNETES_NAMESPACE"),
     // MCA runtime image (only used when containerProvider='kubernetes')
     kubernetesImage: optionalEnv("MCA_RUNTIME_IMAGE") || "teros/mca-runtime:latest",
   },
@@ -160,11 +167,7 @@ export const config = {
     // The origin of APP_URL is always allowed on top (CORSAPP-REQ-1): a compose
     // install serves the web on another port and must not need CORS config.
     corsAllowedOrigins: withAppOrigin(
-      parseList(optionalEnv("CORS_ALLOWED_ORIGINS"), [
-        "https://os.teros.ai",
-        "http://localhost:8081",
-        "http://localhost:19006",
-      ]),
+      parseList(optionalEnv("CORS_ALLOWED_ORIGINS"), defaultCorsAllowedOrigins()),
       optionalEnv("APP_URL"),
     ),
     // /metrics IP allowlist (exact IPs + IPv4 CIDR). Defense-in-depth behind the
@@ -258,9 +261,9 @@ export const config = {
     autoWakeCap: parseInt(optionalEnv("AUTOPLAY_AUTO_WAKE_CAP") || "5", 10),
     // How long (ms) a To Do task may stay `working` with no live turn and no
     // node activity before the periodic sweep demotes it to `pending`
-    // (TODOAP-REQ-29 — the "agent never came back" case: autoplay paused,
-    // agent reassigned or gone). Default 4 h.
-    todoIdleTimeoutMs: parseInt(optionalEnv("TODO_AUTOPLAY_IDLE_TIMEOUT_MS") || String(4 * 60 * 60 * 1000), 10),
+    // (TODOAP-REQ-38 — `working` means someone is on the task right now).
+    // Default 5 min.
+    todoIdleTimeoutMs: parseInt(optionalEnv("TODO_AUTOPLAY_IDLE_TIMEOUT_MS") || String(5 * 60 * 1000), 10),
     // Max consecutive FAILED starts of a To Do task before it is moved to
     // `blocked` with the error as the reason (TODOAP-REQ-32 — the silent
     // retry loop of the 2026-10-31 CCR incident: 100+ failed starts over 2 h,

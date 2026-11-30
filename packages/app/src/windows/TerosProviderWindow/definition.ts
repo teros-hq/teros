@@ -21,6 +21,7 @@ export interface TerosProviderWindowProps {
 export const terosProviderWindowDefinition: WindowTypeDefinition<TerosProviderWindowProps> = {
   type: "teros-provider",
   audience: "admin",
+  edition: "cloud",
   displayName: "Teros provider",
   icon: Cpu,
   phIcon: "cpu",

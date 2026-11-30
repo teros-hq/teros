@@ -6,9 +6,9 @@
  * one prose paragraph with live system facts (emphasis + links), divider,
  * and three starter prompts that respond to the facts above.
  *
- * Data: assembled client-side from BoardApi (no backend changes needed).
- * Degrades gracefully — if board queries fail or return nothing, the
- * letter falls back to the static intro and the layout doesn't change.
+ * Data: the conversation's letter (channel.letter). Degrades gracefully —
+ * if the query fails or returns nothing, the letter falls back to the
+ * static intro and the layout doesn't change.
  *
  * Links: facts with a navigable destination (agent / board) render as
  * dotted-underline links that call openWindow() — same pattern as Navbar.
@@ -23,6 +23,7 @@ import { FONT_SERIF, FONT_MONO } from "../mca/primitives/fonts"
 import { Ph } from "../ui/ds"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useTilingStore } from "../../store/tilingStore"
+import { openTasks } from "../../windows/TodoWindow/scope/openTasks"
 import { Avatar } from "../Avatar"
 
 // ============================================================================
@@ -32,7 +33,7 @@ import { Avatar } from "../Avatar"
 /** A navigable destination inside the app, opened via openWindow(). */
 export type LetterTarget =
   | { kind: "agent"; agentId: string }
-  | { kind: "board"; projectId: string; projectName?: string; view?: string }
+  | { kind: "board"; projectId: string; projectName?: string }
   | { kind: "channel"; channelId: string }
 
 /** One segment of the letter's prose paragraph. */
@@ -142,7 +143,6 @@ function fetchBackendLetter(
                   kind: "board",
                   projectId: s.target.id,
                   projectName: s.target.name,
-                  view: "kanban",
                 },
               }
             }
@@ -286,16 +286,8 @@ export function LetterEmptyState({
       // Resume the thread — opens the conversation it references
       openWindow("chat", { channelId: target.channelId }, false)
     } else {
-      openWindow(
-        "board",
-        {
-          workspaceId,
-          projectId: target.projectId,
-          projectName: target.projectName,
-          view: target.view ?? "kanban",
-        },
-        false,
-      )
+      // @spec TASKW-REQ-12 — a project link opens the project in the workspace's Tasks window, reused when open.
+      openTasks(workspaceId, { scopeId: target.projectId })
     }
   }
 

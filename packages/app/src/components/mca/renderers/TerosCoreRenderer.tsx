@@ -63,6 +63,7 @@ import { FONT_SANS } from '../primitives/fonts';
 import type { ToolCallRendererProps } from '../types';
 import { withPermissionSupport } from '../withPermissionSupport';
 import { backendUrl } from '../../../config/runtime';
+import { localizeAuthMessage } from '../../../lib/authMessage';
 
 // ============================================================================
 // 1. SHARED TYPES (shape del output de las tools del MCA Core)
@@ -2000,7 +2001,7 @@ function ShowAppAuthRenderer(props: ToolCallRendererProps) {
           />
           {auth?.message && (
             <Text color={c.text2} fontSize={10}>
-              {auth.message}
+              {localizeAuthMessage(auth.message)}
             </Text>
           )}
           {needsAction && isOAuth && (
@@ -2133,7 +2134,7 @@ function CheckAppAuthRenderer(props: ToolCallRendererProps) {
           />
           {auth?.message && (
             <Text color={c.text2} fontSize={10}>
-              {auth.message}
+              {localizeAuthMessage(auth.message)}
             </Text>
           )}
         </YStack>

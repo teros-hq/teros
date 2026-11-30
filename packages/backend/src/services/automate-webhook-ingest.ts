@@ -65,7 +65,7 @@ export async function ingestWebhookPayload(
     const label = opts.noteLabel ?? 'payload'
     const noteText = `Webhook ${label} received at ${now}\n\n${JSON.stringify(payload, null, 2)}`
     const agentId = (starter.action as { agentId?: string }).agentId ?? 'system'
-    updatedExisting = await runner.appendPayloadNote(existingTaskId, noteText, agentId)
+    updatedExisting = await runner.appendPayloadNote(starter.workspaceId, existingTaskId, noteText, agentId)
   }
 
   if (updatedExisting) {

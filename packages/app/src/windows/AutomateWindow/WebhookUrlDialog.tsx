@@ -12,23 +12,12 @@ import { Platform, View } from 'react-native'
 import { XStack, YStack } from 'tamagui'
 import { useColors } from '../../components/mca/primitives/useColors'
 import { Btn, Ph, T } from '../../components/ui/ds'
+import { copyToClipboard } from '../../lib/clipboard'
 import { useScrimColor, useSheetWeb } from '../UsersWindow/detail/ConfirmDialog'
 
 export interface WebhookUrlDialogProps {
   url: string | null
   onClose: () => void
-}
-
-async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // fall through
-  }
-  return false
 }
 
 export function WebhookUrlDialog({ url, onClose }: WebhookUrlDialogProps) {

@@ -30,6 +30,29 @@ interface ModelStepProps {
 
 type Phase = "form" | "probing" | "connected"
 
+export function discoveryErrorText(
+  error: string,
+  t: (key: string, params?: Record<string, unknown>) => string,
+  address?: string,
+): string {
+  const late = /^(\S+) did not answer within \d+ seconds$/.exec(error)
+  if (late) return t("onboarding.endpointModels.discovery.timeout", { url: late[1] })
+  if (address && /^No models discovered/.test(error)) return t("onboarding.endpointModels.discovery.ollamaEmpty", { url: address })
+  const ollama = /^Cannot connect to Ollama at (\S+): (.*)$/s.exec(error)
+  const found = ollama ?? /could not discover models at (\S+) .*Last error: (.*)$/s.exec(error)
+  if (!found) return error
+  const url = found[1].replace(/\/models$/, "")
+  const last = found[2]
+  const status = /HTTP (\d{3})/.exec(last)?.[1]
+  if ((status === "401" || status === "403") && !ollama) return t("onboarding.endpointModels.discovery.auth", { url, status })
+  if (status === "404" && !ollama) return t("onboarding.endpointModels.discovery.notFound", { url })
+  if (status) return t("onboarding.endpointModels.discovery.httpError", { url, status })
+  if (/returned no entries/.test(last)) return t("onboarding.endpointModels.discovery.empty", { url })
+  if (/timeout/i.test(last)) return t("onboarding.endpointModels.discovery.timeout", { url })
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|Unable to connect/i.test(last)) return t("onboarding.endpointModels.discovery.unreachable", { url })
+  return error
+}
+
 export function ModelStep({
   agentName,
   agentAvatarUrl,
@@ -48,6 +71,7 @@ export function ModelStep({
   const [error, setError] = useState<string | null>(null)
   const [reply, setReply] = useState("")
   const [providerName, setProviderName] = useState("")
+  const [modelNote, setModelNote] = useState("")
 
   useEffect(() => {
     setFooterConfig({
@@ -73,7 +97,21 @@ export function ModelStep({
       setError(null)
       try {
         const res = await client.provider.test(providerId, { probe: true })
-        if (!res.ok) throw new Error(res.error || t("onboarding.modelStep.noAnswer"))
+        if (!res.ok) {
+          throw new Error(
+            res.errorCode === "model_rejected" && res.testedModel
+              ? t("onboarding.endpointModels.rejected", { models: res.testedModel, error: res.error ?? "" })
+              : res.error
+                ? discoveryErrorText(res.error, t)
+                : t("onboarding.modelStep.noAnswer"),
+          )
+        }
+        const chatModels = (res.models ?? []).filter((m: { gone?: boolean }) => !m.gone)
+        setModelNote(
+          res.testedModel && chatModels.length > 0
+            ? t("onboarding.endpointModels.connected", { count: chatModels.length, model: res.testedModel })
+            : "",
+        )
         await client.provider.update(providerId, { isDefault: true })
         // ONB-REQ-8: a probe answered with a tool call has no text to show.
         setReply(res.reply || t("onboarding.modelStep.readyNoReply", { agentName }))
@@ -100,7 +138,7 @@ export function ModelStep({
       })
       await probe(provider.providerId, name)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(discoveryErrorText(err instanceof Error ? err.message : String(err), t, config?.baseUrl))
     } finally {
       setAdding(false)
     }
@@ -157,28 +195,41 @@ export function ModelStep({
             <T step="sm" testID="model-step-reply">
               {reply}
             </T>
+            {modelNote ? (
+              <T step="12" tone="text3" testID="model-step-model-note">
+                {modelNote}
+              </T>
+            ) : null}
           </View>
         </View>
-      ) : phase === "probing" ? (
-        <T step="sm" tone="text2" testID="model-step-probing">
-          {t("onboarding.modelStep.probing", { agentName })}
-        </T>
       ) : (
-        <AddProviderForm
-          embedded
-          onAdd={handleAdd}
-          onStartOAuth={handleStartOAuth}
-          onCompleteOAuth={handleCompleteOAuth}
-          onCancel={() => {
-            setOauthState(null)
-            setError(null)
-          }}
-          adding={adding}
-          completing={completing}
-          oauthState={oauthState}
-          error={error}
-        />
+        <>
+          {phase === "probing" ? (
+            <T step="sm" tone="text2" testID="model-step-probing">
+              {t("onboarding.modelStep.probing", { agentName })}
+            </T>
+          ) : null}
+          <AddProviderForm
+            embedded
+            onAdd={handleAdd}
+            onStartOAuth={handleStartOAuth}
+            onCompleteOAuth={handleCompleteOAuth}
+            onCancel={() => {
+              setOauthState(null)
+              setError(null)
+            }}
+            adding={adding}
+            completing={completing}
+            oauthState={oauthState}
+            error={error}
+          />
+        </>
       )}
+      {phase === "form" ? (
+        <T step="12" tone="text3" testID="model-step-continue-hint">
+          {t("onboarding.modelStep.continueHint")}
+        </T>
+      ) : null}
     </View>
   )
 }

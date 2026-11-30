@@ -45,7 +45,7 @@ export interface DriverLeaseOptions {
 }
 
 /** What a change touched (terminal_sessions reasons). */
-export type LeaseChange = "driver" | "conflict" | "watchers" | "request" | "control" | "watchable"
+export type LeaseChange = "driver" | "conflict" | "watchers" | "request" | "control"
 
 /** What survives a backend restart and a sleep (tmux option / SleepRecord). */
 export interface LeaseSnapshot {
@@ -53,7 +53,6 @@ export interface LeaseSnapshot {
   priorAgent: CrewIdentity | null
   handedBack: (TerminalHandedBack & { to: string | null }) | null
   agentControl?: boolean
-  watchable?: boolean
 }
 
 /** Refusal of an agent write: who holds the wheel. */
@@ -88,7 +87,6 @@ export class DriverLease {
   handedBack: LeaseSnapshot["handedBack"] = null
   conflict: TerminalConflict | null = null
   agentControl = false
-  watchable = false
   private pending: TerminalWheelRequest | null = null
   /** Last time each person typed. */
   private readonly typing = new Map<string, { at: number; who: CrewIdentity }>()
@@ -220,12 +218,6 @@ export class DriverLease {
       changes.push("request")
     }
     return [...changes, ...this.takeWheel(who)]
-  }
-
-  setWatchable(watchable: boolean): LeaseChange[] {
-    if (this.watchable === watchable) return []
-    this.watchable = watchable
-    return ["watchable"]
   }
 
   askWheel(agent: CrewIdentity, reason: string | null, openerAnswers = false): LeaseChange[] {
@@ -426,7 +418,6 @@ export class DriverLease {
       priorAgent: this.priorAgent,
       handedBack: this.handedBack,
       agentControl: this.agentControl,
-      watchable: this.watchable,
     }
   }
 
@@ -439,7 +430,6 @@ export class DriverLease {
     this.handedBack = s.handedBack ?? null
     if (typeof s.agentControl === "boolean") this.agentControl = s.agentControl
     else if (this.driver.kind === "agent") this.agentControl = true
-    if (typeof s.watchable === "boolean") this.watchable = s.watchable
   }
 }
 

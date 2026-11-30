@@ -4,6 +4,7 @@ import { Sheet } from "tamagui"
 import { useTranslation } from "react-i18next"
 import { getTerosClient } from "../services/terosClientSingleton"
 import type { MessageFeedbackReason } from "../services/FeedbackApi"
+import { useEdition } from "../config/edition"
 import { useToast } from "./Toast"
 import { useColors } from "./mca/primitives/useColors"
 import { AppSpinner } from "./ui/AppSpinner"
@@ -43,6 +44,7 @@ function MessageFeedbackInner({
   onToggleRedaction,
 }: MessageFeedbackProps): React.ReactElement {
   const { t } = useTranslation()
+  const cloudEdition = useEdition() === "cloud"
   const c = useColors()
   const toast = useToast()
   const [selectedRating, setSelectedRating] = useState<"up" | "down" | undefined>(currentRating)
@@ -205,14 +207,16 @@ function MessageFeedbackInner({
               title={t("feedback.copy")}
               aria-label={t("feedback.copy")}
             />
-            <IconBtn
-              icon="flag"
-              plain
-              sm
-              onPress={() => setReportModalOpen(true)}
-              title={t("feedback.report")}
-              aria-label={t("feedback.report")}
-            />
+            {cloudEdition && (
+              <IconBtn
+                icon="flag"
+                plain
+                sm
+                onPress={() => setReportModalOpen(true)}
+                title={t("feedback.report")}
+                aria-label={t("feedback.report")}
+              />
+            )}
             {isChannelOwner && onToggleRedaction && (
               <IconBtn
                 icon="shield"

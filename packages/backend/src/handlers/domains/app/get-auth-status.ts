@@ -4,6 +4,7 @@
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import { assertAppVisible, assertAppManageable } from './app-visibility'
+import { credentialUserOf } from '../../../auth/credential-owner'
 import type { WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
 import type { McaOAuth } from '../../../auth/mca-oauth'
@@ -35,7 +36,8 @@ export function createGetAuthStatusHandler(mcaService: McaService, mcaOAuth: Mca
       throw new HandlerError('MCA_NOT_FOUND', `MCA ${app.mcaId} not found`)
     }
 
-    const auth = await mcaOAuth.getAuthStatus(ctx.userId, appId, mca)
+    // MUW-REQ-29: the status of the app is that of its installer's credentials.
+    const auth = await mcaOAuth.getAuthStatus(credentialUserOf(app) ?? '', appId, mca)
 
     console.log(`[app.get-auth-status] Auth status for ${appId}: ${auth.status}`)
 

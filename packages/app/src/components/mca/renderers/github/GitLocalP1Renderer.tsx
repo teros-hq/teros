@@ -26,6 +26,7 @@ import {
 } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { GITHUB_PALETTE, GitHubToolShell, actionLabel, scrollStyle, noun, detailText } from './shared';
+import i18n from "i18next"
 
 // =============================================================================
 // git-diff
@@ -312,7 +313,7 @@ export function GitBatchCommitRenderer({ toolName, status, output, error, durati
     : [];
 
   return (
-    <GitHubToolShell toolName={toolName} status={status} duration={duration} description={data ? actionLabel(toolName, status, data.branch, `${data.changedFiles.length} archivos`) : actionLabel(toolName, status, 'batch commit')}>
+    <GitHubToolShell toolName={toolName} status={status} duration={duration} description={data ? actionLabel(toolName, status, data.branch, i18n.t("mca.github.files", { n: data.changedFiles.length })) : actionLabel(toolName, status, 'batch commit')}>
       {error && <ErrorBlock error={error} />}
       {!error && data && (
         <ResourceCard

@@ -15,6 +15,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { describe, expect, it } from "bun:test"
+import { perPersonProviders } from "./_per-person-providers"
 import { createProviderOAuthRoutes } from "../../src/routes/provider-oauth-routes"
 import type { SessionManager } from "../../src/services/session-manager"
 
@@ -75,6 +76,7 @@ function makeRes(): ResState {
 // ---------------------------------------------------------------------------
 
 describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
+  perPersonProviders()
   const sessionManager = makeMockSessionManager()
   const handler = createProviderOAuthRoutes({
     db: {} as never,

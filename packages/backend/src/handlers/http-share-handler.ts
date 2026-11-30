@@ -65,13 +65,35 @@ function extToMime(filePath: string): string {
 }
 
 // 404 page for expired or deleted share links
-function notFoundPage(): string {
+const NOT_FOUND_COPY = {
+  es: {
+    title: 'Enlace no disponible',
+    heading: 'Este enlace ya no está disponible',
+    body: 'El archivo puede haber sido despublicado o el enlace está roto.<br>Pídele al autor que te lo vuelva a compartir.',
+  },
+  en: {
+    title: 'Link not available',
+    heading: 'This link is no longer available',
+    body: 'The file may have been unpublished or the link is broken.<br>Ask the author to share it with you again.',
+  },
+} as const;
+
+export type SharePageLang = keyof typeof NOT_FOUND_COPY;
+
+export function sharePageLang(acceptLanguage: string | string[] | undefined): SharePageLang {
+  const header = Array.isArray(acceptLanguage) ? acceptLanguage.join(',') : acceptLanguage ?? '';
+  const first = header.split(',')[0]?.trim().toLowerCase() ?? '';
+  return first.startsWith('es') ? 'es' : 'en';
+}
+
+export function notFoundPage(lang: SharePageLang = 'es'): string {
+  const copy = NOT_FOUND_COPY[lang];
   return `<!DOCTYPE html>
-<html lang="es">
+<html lang="${lang}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Enlace no disponible</title>
+  <title>${copy.title}</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -131,9 +153,9 @@ function notFoundPage(): string {
 <body>
   <div class="card">
     <div class="icon">🔗</div>
-    <h1>Este enlace ya no está disponible</h1>
+    <h1>${copy.heading}</h1>
     <div class="divider"></div>
-    <p>El archivo puede haber sido despublicado o el enlace está roto.<br>Pídele al autor que te lo vuelva a compartir.</p>
+    <p>${copy.body}</p>
     <div class="divider"></div>
     <span class="badge">404 · Not Found</span>
   </div>
@@ -271,19 +293,19 @@ export class HttpShareHandler {
   private async handleServe(req: IncomingMessage, res: ServerResponse, shareId: string): Promise<boolean> {
     if (!shareId) {
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      res.end(notFoundPage());
+      res.end(notFoundPage(sharePageLang(req.headers['accept-language'])));
       return true;
     }
 
     const share = await this.shareService.getShare(shareId);
     if (!share) {
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      res.end(notFoundPage());
+      res.end(notFoundPage(sharePageLang(req.headers['accept-language'])));
       return true;
     }
 
     if (share.source) {
-      return this.serveTodoIo(res, share);
+      return this.serveTodoIo(res, share, sharePageLang(req.headers['accept-language']));
     }
 
     // Resolve host path
@@ -304,7 +326,7 @@ export class HttpShareHandler {
     } catch (err: any) {
       console.error('[HttpShareHandler] File read error:', err.message, '| path:', hostPath);
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      res.end(notFoundPage());
+      res.end(notFoundPage(sharePageLang(req.headers['accept-language'])));
       return true;
     }
 
@@ -374,11 +396,11 @@ export class HttpShareHandler {
    * @spec TODOOV-REQ-4
    * @spec TODOOV-NFR-1
    */
-  private async serveTodoIo(res: ServerResponse, share: TodoIoShare): Promise<boolean> {
+  private async serveTodoIo(res: ServerResponse, share: TodoIoShare, lang: SharePageLang): Promise<boolean> {
     const content = await resolveIoShareContent(this.db, share);
     if (!content) {
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      res.end(notFoundPage());
+      res.end(notFoundPage(lang));
       return true;
     }
     if (content.kind === 'file') {

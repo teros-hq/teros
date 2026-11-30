@@ -6,7 +6,7 @@ Full Telegram integration for Teros via **MTProto** using [teleproto](https://ww
 
 - **Runtime**: generic `teros/mca-runtime:latest` image (no custom Dockerfile). `teleproto` is declared in `package.json` and included in the union deps baked into the image (`scripts/gen-mca-union-deps.mjs`).
 - **Server**: `McaServer` from `@teros/mca-sdk`, HTTP transport, port 3000.
-- **Session persistence**: the MTProto `StringSession` is stored in `/app-data/telegram-session` (the per-app volume mounted via `appDataMount: true`). Sessions survive container restarts.
+- **Session persistence**: the MTProto `StringSession` is stored in `/app-data/session.txt` (the per-app volume mounted via `appDataMount: true`). Sessions survive container restarts.
 - **Auth state**: the pending `phoneCodeHash` from `auth-send-code` is kept in `/app-data/auth-state.json` so the two-step flow works across calls.
 - **Secrets**: `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` come from the system secret `.secrets/mcas/mca.telegram/credentials.json`, interpolated via `${SECRET_MCA_TELEGRAM_API_ID}` / `${SECRET_MCA_TELEGRAM_API_HASH}` in `manifest.json → runtime.systemEnvironment`.
 
@@ -46,7 +46,7 @@ Full Telegram integration for Teros via **MTProto** using [teleproto](https://ww
 | `search-messages` | Global or per-chat text search (+ author filter) |
 | `send-message` | Text to any chat, reply, silent, link previews |
 | `send-media` | Files/images from URL, path or base64 (voice/doc modes) |
-| `download-media` | Save a message's media to `/app-data/downloads` |
+| `download-media` | Save a message's media to `/workspace` (default `/workspace/telegram-media/`) |
 | `edit-message` | Edit own messages |
 | `delete-messages` | Delete up to 100 messages (revoke for everyone or self) |
 | `create-group` | Create group / supergroup / channel (+ initial members) |
@@ -66,7 +66,7 @@ Message payloads: `messageId`, `chatId`, `chatTitle`, `chatType` (user|group|sup
 
 ## Rate limits
 
-Telegram enforces FloodWait on aggressive usage. The client lib raises `FloodWaitError` with a `seconds` field; tool handlers surface it as `error: 'FLOOD_WAIT_X'` with the wait time. Heavy loops (bulk invites, mass history reads) should be paced by the caller.
+Telegram enforces FloodWait on aggressive usage. The client lib raises `FloodWaitError` with a `seconds` field; tool handlers surface it as an error message with `retryAfterSeconds`. Heavy loops (bulk invites, mass history reads) should be paced by the caller.
 
 ## Development
 

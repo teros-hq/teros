@@ -38,7 +38,7 @@ export type StreamScope = z.infer<typeof StreamScopeSchema>
 
 const streamId = z.string().min(1).max(STREAM_ID_MAX_LEN)
 const streamKind = z.string().min(1).max(STREAM_KIND_MAX_LEN)
-const jsonObject = z.record(z.unknown())
+const jsonObject = z.record(z.string(), z.unknown())
 
 // ── MCA → backend (MCS-REQ-2) ────────────────────────────────────────────────
 

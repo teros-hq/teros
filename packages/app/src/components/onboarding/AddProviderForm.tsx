@@ -76,6 +76,8 @@ export interface ProviderTypeInfo {
   hidden?: boolean
   /** Only offered on the self-hosted edition (TER-EDITION). */
   selfHostedOnly?: boolean
+  cloudOnly?: boolean
+  cloudDescription?: string
 }
 
 export const PROVIDER_TYPES: ProviderTypeInfo[] = [
@@ -189,7 +191,8 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
   {
     id: 'cloudflare',
     name: 'Cloudflare Workers AI',
-    description: 'Your own Cloudflare account — Kimi K2.5 & K2.6 (user secret)',
+    description: 'Your own Cloudflare account — Kimi K2.5 & K2.6',
+    cloudDescription: 'Your own Cloudflare account — Kimi K2.5 & K2.6 (user secret)',
     color: '#F48120',
     placeholder: 'your-cloudflare-api-token',
     authType: 'apiKey' as const,
@@ -197,7 +200,8 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
   {
     id: 'fireworks',
     name: 'Fireworks AI',
-    description: 'Kimi K2.6 via Fireworks AI — Zero Data Retention by default (user secret)',
+    description: 'Kimi K2.6 via Fireworks AI — Zero Data Retention by default',
+    cloudDescription: 'Kimi K2.6 via Fireworks AI — Zero Data Retention by default (user secret)',
     color: '#E11D48',
     placeholder: 'fw_...',
     authType: 'apiKey' as const,
@@ -205,7 +209,8 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
   {
     id: 'together',
     name: 'Together AI',
-    description: 'Kimi K2.6, DeepSeek V4 Pro, Qwen 3.5 & more open models (user secret)',
+    description: 'Kimi K2.6, DeepSeek V4 Pro, Qwen 3.5 & more open models',
+    cloudDescription: 'Kimi K2.6, DeepSeek V4 Pro, Qwen 3.5 & more open models (user secret)',
     color: '#0F6FFF',
     placeholder: 'tgp_v1_...',
     authType: 'apiKey' as const,
@@ -213,9 +218,10 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
   {
     id: 'helmcode',
     name: 'Helmcode',
-    description: 'Inferencia privada en la UE — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4 (BYOK)',
+    description: 'Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4',
     color: '#4934E1',
-    placeholder: 'tu-api-key-de-helmcode',
+    placeholder: 'your-helmcode-api-key',
+    cloudDescription: 'Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4 (BYOK)',
     authType: 'apiKey' as const,
   },
   {
@@ -225,6 +231,7 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
     color: '#22C55E',
     placeholder: '',
     authType: 'none' as const,
+    cloudOnly: true,
   },
   {
     id: 'openai-compatible',
@@ -500,6 +507,7 @@ export function AddProviderForm({
   const [baseUrl, setBaseUrl] = useState('')
   const [customModel, setCustomModel] = useState('')
   const [customEndpointModel, setCustomEndpointModel] = useState('')
+  const [showExactModel, setShowExactModel] = useState(false)
   const [customHeaders, setCustomHeaders] = useState<{ key: string; value: string }[]>([])
   const [accountId, setAccountId] = useState('')
   const [showApiKey, setShowApiKey] = useState(false)
@@ -521,11 +529,9 @@ export function AddProviderForm({
         if (h.key.trim() && h.value.trim()) acc[h.key.trim()] = h.value.trim()
         return acc
       }, {})
-      const pinnedModel = customEndpointModel.trim()
+      const pinnedModel = showExactModel || edition === 'cloud' ? customEndpointModel.trim() : ''
       onAdd(selectedType, displayName, apiKey || '', {
         baseUrl: baseUrl.trim(),
-        // Model is optional — backend auto-discovers from /v1/models. When
-        // pinned, it overrides discovery (for endpoints that don't expose /models).
         ...(pinnedModel ? { model: pinnedModel } : {}),
         ...(Object.keys(headers).length ? { customHeaders: headers } : {}),
       })
@@ -585,7 +591,7 @@ export function AddProviderForm({
           <Text fontSize="$2" color={c.text2}>{t('onboarding.selectProviderType')}</Text>
           {/* hidden:true entries (subscription OAuth, ToS-driven) are excluded —
               existing connections keep working, new ones cannot be started */}
-          {PROVIDER_TYPES.filter((type) => !type.hidden && !(type.selfHostedOnly && edition === 'cloud')).map((type) => (
+          {PROVIDER_TYPES.filter((type) => !type.hidden && !(type.selfHostedOnly && edition === 'cloud') && !(type.cloudOnly && edition !== 'cloud')).map((type) => (
             <XStack
               key={type.id}
               padding="$3"
@@ -612,7 +618,7 @@ export function AddProviderForm({
               </YStack>
               <YStack flex={1}>
                 <Text fontSize="$3" fontWeight="500" color={c.text}>{type.name}</Text>
-                <Text fontSize="$2" color={c.text2}>{type.description}</Text>
+                <Text fontSize="$2" color={c.text2}>{edition === 'cloud' && type.cloudDescription ? t(`onboarding.providerTypes.${type.id}.cloudDescription`, { defaultValue: type.cloudDescription }) : t(`onboarding.providerTypes.${type.id}.description`, { defaultValue: type.description })}</Text>
               </YStack>
               {type.authType === 'oauth' && (
                 <Text fontSize="$1" color={c.text2} opacity={0.7}>OAuth</Text>
@@ -740,25 +746,27 @@ export function AddProviderForm({
                     />
                   </YStack>
 
-                  <YStack gap="$1">
-                    <XStack alignItems="center" gap="$2">
-                      <Text fontSize="$2" color={c.text2}>{t('onboarding.model')}</Text>
-                      <Text fontSize="$1" color={c.text3}>({t('common.optional')})</Text>
-                    </XStack>
-                    <Input
-                      size="$3"
-                      backgroundColor={c.bgInner}
-                      borderColor={c.borderStrong}
-                      placeholder={t('onboarding.autoDiscoverPlaceholder')}
-                      value={customEndpointModel}
-                      onChangeText={setCustomEndpointModel}
-                      fontFamily="$mono"
-                      autoCapitalize="none"
-                    />
-                    <Text fontSize="$1" color={c.text3}>
-                      {t('onboarding.leaveEmptyAutoDiscover')}
-                    </Text>
-                  </YStack>
+                  {edition === 'cloud' ? (
+                    <YStack gap="$1">
+                      <XStack alignItems="center" gap="$2">
+                        <Text fontSize="$2" color={c.text2}>{t('onboarding.model')}</Text>
+                        <Text fontSize="$1" color={c.text3}>({t('common.optional')})</Text>
+                      </XStack>
+                      <Input
+                        size="$3"
+                        backgroundColor={c.bgInner}
+                        borderColor={c.borderStrong}
+                        placeholder={t('onboarding.autoDiscoverPlaceholder')}
+                        value={customEndpointModel}
+                        onChangeText={setCustomEndpointModel}
+                        fontFamily="$mono"
+                        autoCapitalize="none"
+                      />
+                      <Text fontSize="$1" color={c.text3}>
+                        {t('onboarding.leaveEmptyAutoDiscover')}
+                      </Text>
+                    </YStack>
+                  ) : null}
 
                   <YStack gap="$1">
                     <XStack alignItems="center" gap="$2">
@@ -849,6 +857,38 @@ export function AddProviderForm({
                       </Text>
                     )}
                   </YStack>
+
+                  {edition === 'cloud' ? null : <YStack gap="$1">
+                    <Button
+                      size="$1"
+                      alignSelf="flex-start"
+                      backgroundColor="transparent"
+                      paddingHorizontal={0}
+                      onPress={() => setShowExactModel(!showExactModel)}
+                      icon={<ChevronDown size={12} color={c.text3} rotate={showExactModel ? '0deg' : '-90deg'} />}
+                      testID="endpoint-exact-model-toggle"
+                    >
+                      <Text fontSize="$1" color={c.text2}>{t('onboarding.endpointModels.exactToggle')}</Text>
+                    </Button>
+                    {showExactModel ? (
+                      <YStack gap="$1">
+                        <Input
+                          size="$3"
+                          backgroundColor={c.bgInner}
+                          borderColor={c.borderStrong}
+                          placeholder={t('onboarding.endpointModels.exactPlaceholder')}
+                          value={customEndpointModel}
+                          onChangeText={setCustomEndpointModel}
+                          fontFamily="$mono"
+                          autoCapitalize="none"
+                          testID="endpoint-exact-model"
+                        />
+                        <Text fontSize="$1" color={c.text3}>{t('onboarding.endpointModels.exactHint')}</Text>
+                      </YStack>
+                    ) : (
+                      <Text fontSize="$1" color={c.text3}>{t('onboarding.endpointModels.autoHint')}</Text>
+                    )}
+                  </YStack>}
                 </>
               ) : isUrl ? (
                 <YStack gap="$1">
@@ -857,7 +897,7 @@ export function AddProviderForm({
                     size="$3"
                     backgroundColor={c.bgInner}
                     borderColor={c.borderStrong}
-                    placeholder={typeInfo?.placeholder}
+                    placeholder={typeInfo ? t(`onboarding.providerTypes.${typeInfo.id}.placeholder`, { defaultValue: typeInfo.placeholder }) : undefined}
                     value={baseUrl}
                     onChangeText={setBaseUrl}
                     fontFamily="$mono"
@@ -876,7 +916,7 @@ export function AddProviderForm({
                       size="$3"
                       backgroundColor={c.bgInner}
                       borderColor={c.borderStrong}
-                      placeholder={typeInfo?.placeholder}
+                      placeholder={typeInfo ? t(`onboarding.providerTypes.${typeInfo.id}.placeholder`, { defaultValue: typeInfo.placeholder }) : undefined}
                       value={apiKey}
                       onChangeText={setApiKey}
                       secureTextEntry={!showApiKey}

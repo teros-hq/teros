@@ -20,6 +20,7 @@ const SessionTraceWindowContent = lazyWithRetry(() =>
 export const sessionTraceWindowDefinition: WindowTypeDefinition<SessionTraceWindowProps> = {
   type: "session-trace",
   audience: "admin",
+  edition: "cloud",
   displayName: "Session Trace",
   icon: ListTree,
   phIcon: "tree-structure",

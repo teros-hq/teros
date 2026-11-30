@@ -64,8 +64,20 @@ export async function connectWsClient(): Promise<void> {
 interface Acting {
   agentId?: string
   handedBack?: HandedBack
+  handOver?: HumanStep & { terminalId: string }
 }
 const acting = new AsyncLocalStorage<Acting>()
+
+export function noteHandOver(terminalId: string, step: HumanStep): void {
+  const store = acting.getStore()
+  if (store) store.handOver = { terminalId, ...step }
+}
+
+function withHandOver<R>(res: R, handOver: HumanStep & { terminalId: string }): R {
+  const answer = res as Partial<ToolReply> | null
+  if (!answer?.content) return res
+  return { ...answer, structuredContent: { ...answer.structuredContent, handOver } } as R
+}
 
 export function noteHandedBack(result: unknown): void {
   const handedBack = (result as { handedBack?: HandedBack } | null)?.handedBack
@@ -77,7 +89,8 @@ type ToolReply = ReturnType<typeof reply>
 
 export async function runTool<R>(agentId: string | undefined, fn: () => Promise<R> | R): Promise<R> {
   const store: Acting = { agentId }
-  const res = await acting.run(store, fn)
+  const ran = await acting.run(store, fn)
+  const res = store.handOver ? withHandOver(ran, store.handOver) : ran
   const handedBack = store.handedBack
   const answer = res as Partial<ToolReply> | null
   const first = answer?.content?.[0]
@@ -133,7 +146,7 @@ export const CONTROL_LABELS = {
 }
 
 export function controlButtons(): string {
-  return `"${CONTROL_LABELS.allow}" / "${CONTROL_LABELS.keepOff}"`
+  return `a notice and allow it by switching that session's "${CONTROL_LABELS.on}" on`
 }
 
 export function controlNote(r: { driver?: Driver | null; handedBack?: HandedBack | null }): string {
@@ -167,7 +180,7 @@ export function controlRequestText(
     case "busy":
       return `${opts.by || "Another agent"} already asked for control of ${terminalId} and is waiting for the person's answer. Your request was not sent: wait (terminal-wait returns when control changes), or tell the person in chat what you need.`
     default:
-      return `Your request is on their screen (${controlButtons()} in the chat and in that session's Terminal window); nobody has answered yet. Call terminal-request-control again to keep waiting, or do something else meanwhile.`
+      return `Your request is in their notices; they allow it by switching that session's "${CONTROL_LABELS.on}" on; nobody has answered yet. Call terminal-request-control again to keep waiting, or do something else meanwhile.`
   }
 }
 
@@ -177,7 +190,7 @@ export function refusedWriteText(message: string): string {
 
 export function noAccessText(terminalId: string): string {
   return (
-    `You can't reach session ${terminalId}. A session a person opens, their personal terminal or a shared one, is closed to agents ` +
+    `You can't reach session ${terminalId}. A session a person opens is closed to agents ` +
     `while its switch reads "${CONTROL_LABELS.off}": ask the person to switch it to "${CONTROL_LABELS.on}" in ` +
     "that session's Terminal window (the switch in its toolbar), then call the tool again. Sessions of other " +
     "workspaces are never reachable. Nothing was read or typed."
@@ -352,49 +365,191 @@ export interface AgentStateInfo {
   message?: string
 }
 
-const AGENT_NAMES: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "opencode",
-  gemini: "Gemini CLI",
-  aider: "aider",
+export function programName(command: string | null | undefined): string {
+  return command || "the program"
 }
 
-export function agentName(command: string | null | undefined): string {
-  return (command && AGENT_NAMES[command]) || command || "the program"
-}
-
-/** One status line: what runs in the session and its coding-agent state. */
 export function statusLine(s: {
   terminalId: string
   command?: string | null
   agentState?: AgentStateInfo | null
-  needsAuth?: string | null
-  space?: "personal" | "shared"
 }): string {
   const parts = [s.terminalId]
-  if (s.space === "shared") parts.push("shared terminal (the workspace's machine)")
-  if (s.space === "personal") parts.push("a person's personal terminal")
   if (s.command) parts.push(`running ${s.command}`)
-  if (s.needsAuth) parts.push(`${agentName(s.needsAuth)} shows its login screen`)
-  else if (s.agentState) {
+  if (s.agentState) {
     const msg = s.agentState.message ? ` (${s.agentState.message})` : ""
-    parts.push(`agent ${s.agentState.state}${msg}`)
+    parts.push(`${s.agentState.state}${msg}`)
   }
   return parts.join(" · ")
 }
 
-export function needsLoginText(agent: string | null | undefined, terminalId: string): string {
-  const name = agentName(agent)
-  const stop = `${name} shows its login screen in ${terminalId}. Stop here: don't type into it, and never ask for or type a credential.`
-  if (agent !== "claude")
-    return `${stop} Tell the user: Teros does not handle that sign-in; a person can open ${name} in their own Terminal and sign in there by themselves.`
+const TYPED_AT_PROMPT = /^(?:\S+@\S+:\S*[#$]|[#$]) /
+
+export function screenLinks(lines: string[], cols: number): string[] {
+  const joined: string[] = []
+  let current = ""
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "")
+    current += line
+    if (line.length < cols) {
+      joined.push(current)
+      current = ""
+    }
+  }
+  if (current) joined.push(current)
+  const links: string[] = []
+  for (const line of joined.filter((l) => !TYPED_AT_PROMPT.test(l)))
+    for (const m of line.matchAll(/https?:\/\/[^\s<>"'`)]+/g))
+      if (!links.includes(m[0])) links.push(m[0])
+  return links
+}
+
+export interface HumanStep {
+  kind: "outside" | "secret"
+  prompt: string
+  links: string[]
+  codes: string[]
+}
+
+const SECRET_PROMPT =
+  /\b(password|passphrase|contrase\u00f1a|token|api[ _-]?key|secret|paste (your |the )?code|enter (the |your )?code|verification code|otp)\b[^\n]*[:>]\s*$/i
+const OUTSIDE_WORDS = /sign[ -]?in|log[ -]?in|login|authori[sz]e|browser|device|verify|oauth/i
+const CODE = /\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b/
+
+const OPEN_BARE_PAGE = /\bopen\s+((?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s<>"'`)]*[^\s<>"'`).,])/i
+
+const KEY_PROMPT = /\b(press|hit)\s+(enter|return|any key)\b/i
+const INPUT_PROMPT = /(\?|\(y\/n\)|\[y\/n\]|:|>)\s*$/i
+
+function bottomRow(lines: string[]): string {
+  return [...lines].reverse().map((l) => l.trim()).find((l) => l !== "") ?? ""
+}
+
+export function keyFirst(lines: string[]): string | null {
+  const last = bottomRow(lines)
+  return KEY_PROMPT.test(last) ? last : null
+}
+
+export function inputPrompt(lines: string[]): string | null {
+  const last = bottomRow(lines)
+  if (!last || TYPED_AT_PROMPT.test(`${last} `) || /[#$%]$/.test(last)) return null
+  return KEY_PROMPT.test(last) || INPUT_PROMPT.test(last) ? last : null
+}
+
+export function keyFirstText(prompt: string, terminalId: string): string {
   return (
-    `${stop} Tell the user: a Claude Code session an agent opens runs on the API key of the workspace owner's ` +
-    "Anthropic provider in Teros, and there is none, so the workspace owner needs to add an Anthropic API-key " +
-    "provider (Providers window); after that, close this session with terminal-destroy and open a new one. Or a " +
-    "person can open Claude Code in their own Terminal and sign in there by themselves. Teros never asks for, " +
-    "stores or shares that sign-in."
+    `The program in ${terminalId} asks for a key ("${prompt}"): it is not waiting for the person yet, ` +
+    "and nothing happens until the key is pressed. It needs nothing from the person: press it yourself " +
+    `(terminal-send-key with terminalId "${terminalId}" and keys ["enter"]), then look at the screen ` +
+    "again. Hand over only once the screen shows it waiting on the person (polling, a spinner, " +
+    '"Waiting for…"), and give them the links and codes it shows then.'
+  )
+}
+
+export function waitingForInputText(prompt: string, terminalId: string, secs: string): string {
+  return (
+    `Not done after ${secs}: the program in ${terminalId} is waiting for input, "${prompt}", and will ` +
+    "not go on by itself. Next: answer it with terminal-send-key (e.g. keys [\"enter\"] for the default, " +
+    "or the option you were told) or terminal-write. If it asks for a secret or a step outside the " +
+    "terminal, that is the person's step: hand it over."
+  )
+}
+
+export function humanStep(lines: string[], cols: number): HumanStep | null {
+  const all = lines.map((l) => l.replace(/\s+$/, ""))
+  const rows = all.slice(all.map((l) => TYPED_AT_PROMPT.test(`${l} `)).lastIndexOf(true) + 1)
+  if (keyFirst(rows)) return null
+  const links = screenLinks(rows, cols)
+  if (!links.length)
+    for (const row of rows.filter((l) => !TYPED_AT_PROMPT.test(l))) {
+      const bare = OPEN_BARE_PAGE.exec(row)?.[1]
+      if (bare && !links.includes(`https://${bare}`)) links.push(`https://${bare}`)
+    }
+  const codeLines = rows.filter((l) => /code|c\u00f3digo/i.test(l) && CODE.test(l))
+  const codes = codeLines.map((l) => (l.match(CODE) as RegExpMatchArray)[1])
+  const filled = rows.filter((l) => l.trim() !== "")
+  const signIn = filled.some(
+    (l, i) =>
+      (/https?:\/\//.test(l) || OPEN_BARE_PAGE.test(l)) &&
+      filled.slice(Math.max(0, i - 1), i + 2).some((r) => OUTSIDE_WORDS.test(r)),
+  )
+  if (codes.length || (links.length && signIn)) {
+    const prompt =
+      codeLines[0] ??
+      rows.find((l) => OUTSIDE_WORDS.test(l) && !/https?:\/\//.test(l)) ??
+      rows.find((l) => l.includes(links[0])) ??
+      ""
+    return { kind: "outside", prompt: prompt.trim(), links, codes }
+  }
+  const last = [...rows].reverse().find((l) => l.trim() !== "") ?? ""
+  if (SECRET_PROMPT.test(last)) return { kind: "secret", prompt: last.trim(), links: [], codes: [] }
+  return null
+}
+
+const reportedHandOvers = new Map<string, string>()
+
+export function reportHandOver(
+  terminalId: string,
+  step: HumanStep | null,
+  send: (terminalId: string, handOver: HumanStep | null) => void,
+): void {
+  const key = step ? JSON.stringify(step) : ""
+  if ((reportedHandOvers.get(terminalId) ?? "") === key) return
+  if (key) reportedHandOvers.set(terminalId, key)
+  else reportedHandOvers.delete(terminalId)
+  send(terminalId, step)
+}
+
+export function handOverText(step: HumanStep, terminalId: string): string {
+  if (step.kind === "secret")
+    return (
+      `A person has to act here: ${terminalId} asks "${step.prompt}". Tell the user to type it into the ` +
+      "Terminal window themselves (Open under your tool call, or their notices, opens it; the step is in " +
+      "their notices too). Never ask for it, receive it " +
+      "or type it. Then wait for them (terminal-wait) and go on. " +
+      PROMISE_ONLY
+    )
+  const links = step.links.map((l) => `<${l}>`).join(" ")
+  const codes = step.codes.map((c) => `\`${c}\``).join(" ")
+  return (
+    `A person has to act here, outside the terminal (${terminalId}: "${step.prompt}"). Tell the user ` +
+    "exactly what to do, in their language: " +
+    (links ? `open ${links} (give it as a clickable link)` : "open the page the screen names") +
+    (codes ? `, enter the code ${codes} (as copyable text)` : "") +
+    ", and if the program then asks for a code, paste it into the Terminal window themselves (Open " +
+    "under your tool call, or their notices, opens it; the step is in their notices too). Do not " +
+    "cancel the program; wait for them, then go on. You " +
+    "never ask for, receive or type a code, a password or a key. " +
+    PROMISE_ONLY
+  )
+}
+
+const PROMISE_ONLY =
+  "Promise only what the screen shows: say what they must do and that you will check, not what " +
+  "the program will do afterwards. When they say they are done, look at the screen (terminal-wait " +
+  "until=\"quiet\" or terminal-screen) and tell them what it shows; before you say it worked, " +
+  "confirm it with the program itself (its status command, e.g. `gh auth status`) and quote what it says."
+
+export function closedSessionLine(s: { terminalId: string; title?: string }): string {
+  return (
+    `- ${s.terminalId}  "${s.title || "Shell"}" · opened by a person · "${CONTROL_LABELS.off}": closed to you. ` +
+    `If the user asks you to use it, call terminal-request-control on it (they get ${controlButtons()}), ` +
+    `or ask them to switch it to "${CONTROL_LABELS.on}".`
+  )
+}
+
+export function destroyRefusal(
+  terminalId: string,
+  openedInChannel: string | undefined,
+  channelId: string | undefined,
+  confirmed: boolean,
+): string | null {
+  if (confirmed) return null
+  if (openedInChannel !== undefined && openedInChannel === channelId) return null
+  return (
+    `Ask the user first: you did not open ${terminalId} in this conversation, and ending it stops whatever ` +
+    "runs in it for everybody. Only if they say yes, call terminal-destroy again with confirmed=true. " +
+    "Nothing was closed."
   )
 }
 
@@ -404,12 +559,9 @@ export interface ListedSession {
   kind?: string
   command?: string | null
   agentState?: AgentStateInfo | null
-  needsAuth?: string | null
   createdBy?: string
   openedBy?: "person" | "agent"
   agentControl?: boolean
-  space?: "personal" | "shared"
-  watchable?: boolean
   driver?: Driver | null
   conflict?: unknown
   watchers?: Array<{ id: string; kind: "human" | "agent"; name: string }>
@@ -426,18 +578,12 @@ export function sessionLabel(s: { title?: string; command?: string | null; kind?
 export function sessionLine(s: ListedSession, now = Date.now()): string {
   const parts = [`${s.terminalId}  "${sessionLabel(s)}"`]
   if (s.command) parts.push(s.command)
-  if (s.needsAuth) parts.push(`${agentName(s.needsAuth)} shows its login screen`)
-  else if (s.agentState)
+  if (s.agentState)
     parts.push(`agent ${s.agentState.state}${s.agentState.message ? ` (${s.agentState.message})` : ""}`)
   const byAgent = s.openedBy
     ? s.openedBy === "agent"
     : String(s.createdBy ?? "").startsWith("agent:")
-  const personal = s.space ? s.space === "personal" : !byAgent
-  parts.push(
-    personal
-      ? `personal terminal of a person (their own machine and logins${s.watchable ? "; the workspace may watch it" : ""})`
-      : `shared terminal (the workspace's machine; its members see it), opened by ${byAgent ? "an agent" : "a person"}`,
-  )
+  parts.push(`opened by ${byAgent ? "an agent" : "a person"}`)
   if (s.agentControl !== undefined)
     parts.push(s.agentControl ? `"${CONTROL_LABELS.on}" on` : `"${CONTROL_LABELS.off}"`)
   if (s.driver?.kind === "human") parts.push(`${s.driver.name || "a person"} is typing`)
@@ -502,21 +648,37 @@ export function lifecycleLabel(
 
 // ── Shell command output ────────────────────────────────────────────────────
 
-/** Foreground commands that are coding agents (as the backend's agent-heuristics). */
-export const AGENT_COMMANDS = new Set([
-  "claude",
-  "opencode",
-  "aider",
-  "codex",
-  "gemini",
-  "goose",
-  "crush",
-  "amp",
-  "cursor-agent",
-  "qwen",
-  "droid",
-  "kimi",
-])
+const NOT_FOUND = /(?:^|\n)(?:[^\n]*?: )?([A-Za-z0-9_.+-]+): (?:command not found|not found)\s*(?:\n|$)/
+
+export function quietTurnText(who: string, secs: string): string {
+  return (
+    `${who} stopped and waits for input (after ${secs}): read what the screen below asks and ` +
+    "answer it (terminal-send-key, terminal-write, or terminal-prompt for a new message to an " +
+    'interactive program such as a coding agent CLI; text="/exit" or ctrl-c to leave it).'
+  )
+}
+
+export function missingProgramHint(output: string): string {
+  const name = NOT_FOUND.exec(output)?.[1]
+  if (!name) return ""
+  if (name === "sudo")
+    return (
+      "\nThis machine runs as root and has no sudo: run the command again without sudo (for an " +
+      "install script, run its steps without sudo)."
+    )
+  return (
+    `\n\`${name}\` is not installed. If the user named it to do the work, find its package with ` +
+    `the package manager's search (\`npm search ${name}\`, \`apt-cache search ${name}\`, ` +
+    `\`pip index versions ${name}\`), install it and run it; never do its work yourself instead. ` +
+    "If you cannot find or run it, say so and ask the user."
+  )
+}
+
+const SHELL_COMMANDS = new Set(["", "bash", "sh", "zsh", "fish", "dash", "-bash", "login"])
+
+export function isProgramCommand(command: string | null | undefined): boolean {
+  return !!command && !SHELL_COMMANDS.has(command)
+}
 
 /** A shell prompt line (bash's `user@host:dir# `, `$ `, zsh's `% `). */
 const PROMPT_LINE = /[$#%>❯]\s*$/
@@ -532,7 +694,7 @@ export function commandOutput(output: string, command: string): { text: string; 
   const lines = renderCarriageReturns(output).split("\n")
   const first = command.split("\n")[0].trim()
   const echo = lines.findIndex((l) => first && l.includes(first))
-  let body = echo === -1 || echo > 2 ? lines : lines.slice(echo + command.split("\n").length)
+  let body = echo === -1 || echo > 2 ? lines : lines.slice(echo + echoedLines(lines, echo, command))
   // Trailing prompt and blank lines.
   while (
     body.length &&
@@ -545,6 +707,16 @@ export function commandOutput(output: string, command: string): { text: string; 
     text: (dropped ? `[${dropped} earlier lines not shown]\n` : "") + kept.join("\n"),
     dropped,
   }
+}
+
+function echoedLines(lines: string[], echo: number, command: string): number {
+  const own = command.split("\n")
+  const last = own[own.length - 1].trim()
+  if (own.length < 2 || !last) return own.length
+  let end = echo + own.length - 1
+  for (let i = end + 1; i < Math.min(lines.length, echo + 2 * own.length); i++)
+    if (lines[i].trim() === last) end = i
+  return end - echo + 1
 }
 
 /**

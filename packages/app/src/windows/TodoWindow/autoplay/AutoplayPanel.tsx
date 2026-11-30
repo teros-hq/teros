@@ -1,12 +1,14 @@
 /**
- * To Do autoplay (TODOAP-REQ-12): the "Autoplay · n" chip of the window header
+ * To Do autoplay (TODOAP-REQ-34): the "Autoplay · n" chip of the window header
  * and the runner panel it opens — the board's AutoplayPanel structure
  * (BoardWindow/AutoplayPanel.tsx) drawn with the To Do kit: one card per
  * runner (avatar, name, Working / Waiting for tasks / Paused, active/slots in
  * progress, −/+ slots, the play disc, remove), "Add runner" listing the
  * workspace agents that are not runners yet, and the footer. Each card also
  * carries the runner's scope control (TODOAP-REQ-22): *Also picks up:* and one
- * menu chip (Nothing / planned for today in any branch / in one group). The panel is a
+ * menu chip (Nothing / planned for today in any branch / in one group), and
+ * under it the same kind of chip for tasks with no planned day
+ * (TODOAP-REQ-33): *No planned day:* Skipped / Picked up too. The panel is a
  * 320-wide overlay at the right edge of the window, below the header row,
  * over either view; the chip toggles it, Esc or × closes it.
  */
@@ -32,6 +34,7 @@ import {
   setRunnerPlay,
   setRunnerScope,
   setRunnerSlots,
+  setRunnerUnplanned,
   stopAutoplay,
   useAutoplaySlice,
   useAutoplayStore,
@@ -72,7 +75,7 @@ export function scopeGroups(nodes: TreeNode[]): ScopeGroup[] {
 
 // ─── Chip ───────────────────────────────────────────────────────────────────
 
-/** @spec TODOAP-REQ-12 The window header's "Autoplay · n" chip (n = runners with play on); toggles the panel. */
+/** @spec TODOAP-REQ-34 The window header's "Autoplay · n" chip (n = runners with play on); toggles the panel. */
 export function AutoplayChip({
   appId,
   workspaceId,
@@ -140,7 +143,7 @@ export function AutoplayChip({
 
 // ─── Panel host (state + data) ──────────────────────────────────────────────
 
-/** @spec TODOAP-REQ-12 Mounts the runner panel of a To Do window while its chip is on. */
+/** @spec TODOAP-REQ-34 Mounts the runner panel of a To Do window while its chip is on. */
 export function AutoplayPanelHost({
   appId,
   workspaceId,
@@ -195,6 +198,7 @@ export function AutoplayPanelHost({
       onStopAutoplay={() => stopAutoplay(appId).catch(fail)}
       groups={groups}
       onSetScope={(agentId, scopeNodeId, pickUnassigned) => setRunnerScope(appId, agentId, scopeNodeId, pickUnassigned).catch(fail)}
+      onSetUnplanned={(agentId, pickUnplanned) => setRunnerUnplanned(appId, agentId, pickUnplanned).catch(fail)}
       onAdd={(p) => addRunner(appId, { agentId: p.id, name: p.name, avatarUrl: p.avatarUrl }).catch(fail)}
       onRemove={(agentId) => removeRunner(appId, agentId).catch(fail)}
       onClose={close}
@@ -222,6 +226,8 @@ export interface AutoplayPanelProps {
   /** The tree's groups, for the scope menu (TODOAP-REQ-22). */
   groups?: ScopeGroup[]
   onSetScope?: (agentId: string, scopeNodeId: string | null, pickUnassigned: boolean) => void
+  /** Whether the runner also picks up tasks with no planned day (TODOAP-REQ-33). */
+  onSetUnplanned?: (agentId: string, pickUnplanned: boolean) => void
   onAdd: (agent: Person) => void
   onRemove: (agentId: string) => void
   onClose: () => void
@@ -229,7 +235,7 @@ export interface AutoplayPanelProps {
   top?: number
 }
 
-/** @spec TODOAP-REQ-12, TODOAP-REQ-30, TODOAP-REQ-31 The runner panel: the transport row (play/pause/stop), the runner config section, Add runner and the footer. */
+/** @spec TODOAP-REQ-34, TODOAP-REQ-30, TODOAP-REQ-31 The runner panel: the transport row (play/pause/stop), the runner config section, Add runner and the footer. */
 export function AutoplayPanel({
   runners,
   globalPlaying,
@@ -241,6 +247,7 @@ export function AutoplayPanel({
   onStopAutoplay,
   groups = [],
   onSetScope = () => {},
+  onSetUnplanned = () => {},
   onAdd,
   onRemove,
   onClose,
@@ -249,7 +256,7 @@ export function AutoplayPanel({
   const td = useTd()
   const { t } = useTranslation()
   const [adding, setAdding] = useState(false)
-  /** The runner whose scope menu is open. */
+  /** The open menu of a runner card: its agent id (scope menu) or `<agent id>:unplanned`. */
   const [scopeMenu, setScopeMenu] = useState<string | null>(null)
   const addRef = useRef<View>(null)
   useDismiss(adding, () => setAdding(false), addRef)
@@ -343,6 +350,9 @@ export function AutoplayPanel({
               menuOpen={scopeMenu === r.agentId}
               onMenu={(open) => setScopeMenu(open ? r.agentId : null)}
               onSetScope={onSetScope}
+              unplannedOpen={scopeMenu === `${r.agentId}:unplanned`}
+              onUnplannedMenu={(open) => setScopeMenu(open ? `${r.agentId}:unplanned` : null)}
+              onSetUnplanned={onSetUnplanned}
               onSetSlots={onSetSlots}
               onSetPlay={onSetPlay}
               onRemove={onRemove}
@@ -519,6 +529,9 @@ function RunnerCard({
   menuOpen,
   onMenu,
   onSetScope,
+  unplannedOpen,
+  onUnplannedMenu,
+  onSetUnplanned,
   onSetSlots,
   onSetPlay,
   onRemove,
@@ -530,6 +543,9 @@ function RunnerCard({
   menuOpen: boolean
   onMenu: (open: boolean) => void
   onSetScope: (agentId: string, scopeNodeId: string | null, pickUnassigned: boolean) => void
+  unplannedOpen: boolean
+  onUnplannedMenu: (open: boolean) => void
+  onSetUnplanned: (agentId: string, pickUnplanned: boolean) => void
   onSetSlots: (agentId: string, slots: number) => void
   onSetPlay: (agentId: string, enabled: boolean) => void
   onRemove: (agentId: string) => void
@@ -546,7 +562,7 @@ function RunnerCard({
       testID={`todo-autoplay-runner-${r.agentId}`}
       style={[
         // The open scope menu overlaps the cards below.
-        { flexDirection: "row", gap: 10, borderRadius: 16, backgroundColor: td.card, paddingTop: 12, paddingBottom: 10, paddingLeft: 12, paddingRight: 8, zIndex: menuOpen ? 20 : 0 },
+        { flexDirection: "row", gap: 10, borderRadius: 16, backgroundColor: td.card, paddingTop: 12, paddingBottom: 10, paddingLeft: 12, paddingRight: 8, zIndex: menuOpen || unplannedOpen ? 20 : 0 },
         web({ boxShadow: td.cardShadow }) as ViewStyle,
       ]}
     >
@@ -584,6 +600,7 @@ function RunnerCard({
           </View>
         </View>
         <ScopeLine runner={r} groups={groups} open={menuOpen} onOpen={onMenu} onSetScope={onSetScope} />
+        <UnplannedLine runner={r} open={unplannedOpen} onOpen={onUnplannedMenu} onSetUnplanned={onSetUnplanned} />
         {/* In progress · slots · play · remove */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Tx f="mono" s={10} lh={14} c={td.txs} lines={1} style={{ flex: 1, minWidth: 0 }}>
@@ -720,6 +737,54 @@ function ScopeLine({
               />
             ))}
           </ScrollView>
+        </MenuBox>
+      ) : null}
+    </View>
+  )
+}
+
+/**
+ * @spec TODOAP-REQ-33 The runner's setting for tasks with no planned day,
+ * next to *Also picks up*: the same label + menu chip. The chip reads
+ * Skipped / Picked up too; the menu's two items write `set-agent-scope`
+ * with `pickUnplanned`.
+ */
+function UnplannedLine({
+  runner: r,
+  open,
+  onOpen,
+  onSetUnplanned,
+}: {
+  runner: Runner
+  open: boolean
+  onOpen: (open: boolean) => void
+  onSetUnplanned: (agentId: string, pickUnplanned: boolean) => void
+}) {
+  const td = useTd()
+  const { t } = useTranslation()
+  const boxRef = useRef<View>(null)
+  useDismiss(open, () => onOpen(false), boxRef)
+  const choose = (pickUnplanned: boolean) => {
+    onOpen(false)
+    if (pickUnplanned !== r.pickUnplanned) onSetUnplanned(r.agentId, pickUnplanned)
+  }
+
+  return (
+    <View ref={boxRef} testID={`todo-autoplay-unplanned-${r.agentId}`} style={{ position: "relative", flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0, zIndex: open ? 10 : 0 }}>
+      <Tx f="mono" s={9.5} lh={14} c={td.txs} lines={1} style={{ flexShrink: 0 }}>
+        {t("todo.autoplay.unplanned.label")}
+      </Tx>
+      <Btn sm tone="out" label={t("todo.autoplay.unplanned.choose", { name: r.name })} onPress={() => onOpen(!open)} style={{ flexShrink: 1, minWidth: 0, maxWidth: "100%", paddingLeft: 8, paddingRight: 4, gap: 3 }}>
+        <Tx testID={`todo-autoplay-unplanned-label-${r.agentId}`} s={11} lh={14} c={td.text} lines={1} style={{ flexShrink: 1, minWidth: 0 }}>
+          {r.pickUnplanned ? t("todo.autoplay.unplanned.on") : t("todo.autoplay.unplanned.off")}
+        </Tx>
+        <Ph name="caret-down" size={9} color={td.text3} />
+      </Btn>
+      {open ? (
+        // Anchored like the scope menu: under the card's avatar column, the card's width.
+        <MenuBox minWidth={0} label={t("todo.autoplay.unplanned.label")} style={{ left: -38, width: 276 }}>
+          <ScopeItem label={t("todo.autoplay.unplanned.offItem")} ancestors={[]} checked={!r.pickUnplanned} onPress={() => choose(false)} />
+          <ScopeItem label={t("todo.autoplay.unplanned.onItem")} ancestors={[]} checked={r.pickUnplanned} onPress={() => choose(true)} />
         </MenuBox>
       ) : null}
     </View>

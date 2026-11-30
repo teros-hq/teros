@@ -102,7 +102,7 @@
     },
     {
       "name": "list-executions",
-      "description": "Execution history of an automation, newest first: what fired it (schedule / once / webhook / event), whether it succeeded, the task or flow run it produced, the error if any. Rows with skipped:true never ran: a guard refused them. error starting with \"quota-automate_daily_limit\" means the user had used up their plan's Automate runs for that UTC day (see get-quota: explain the limit, the reset at 00:00 UTC, and the ways out — space the schedule out, disable a noisy automation, or upgrade the plan); error starting with \"billing-\" means their agent-hours or payment blocked it.",
+      "description": "Execution history of an automation, newest first: what fired it (schedule / once / webhook / event), whether it succeeded, the task or flow run it produced, the error if any. Rows with skipped:true never ran: a guard refused them.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -122,20 +122,6 @@
         "required": [
           "automationId"
         ]
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "idempotentHint": true,
-        "version": "1.0.0",
-        "stability": "stable"
-      }
-    },
-    {
-      "name": "get-quota",
-      "description": "The user's daily Automate budget: how many runs their plan allows per UTC day (all automations and trigger kinds together — schedules, reminders, webhooks and events), how many ran today, how many are left, when it resets (00:00 UTC) and which automations ran most. Use it before creating a frequent schedule, and whenever an automation \"did not fire\": if used >= limit the runs are being skipped until the reset. Ways out: space the schedule out, disable a noisy automation, or upgrade the plan (Profile → Plan). limit 0 means unlimited.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {}
       },
       "annotations": {
         "readOnlyHint": true,

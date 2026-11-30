@@ -297,6 +297,21 @@ export function buildWebCss(c: ReturnType<typeof useColors>, isDark: boolean): s
 }
 
 // ─── Web typography from the SAME spec (single source of truth) ──────────────
+/**
+ * The tag styles RenderHtml receives. `cursor` and `boxShadow` exist only for
+ * the web CSS layer (buildWebTypography turns them into CSS); RenderHtml's CSS
+ * processor does not support them and logs a warning for every render, so they
+ * are left out here. RenderHtml ignored them anyway: nothing changes on screen.
+ */
+export function renderHtmlTagsStyles(tags: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {}
+  for (const [tag, style] of Object.entries(tags)) {
+    const { cursor: _cursor, boxShadow: _boxShadow, ...rest } = style
+    out[tag] = rest
+  }
+  return out
+}
+
 // RenderHtml applies tagsStyles on native + streaming; the web static path
 // injects the segment html raw, so the DS typography must reach it as CSS.
 // (5c66d7e78 shipped without this: on web, links/quotes/tables/hr/lists/headings

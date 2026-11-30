@@ -5,6 +5,7 @@ import { useColors } from "../mca/primitives/useColors"
 import { Badge, type BadgeTone } from "../ui/ds/Badge"
 import { ChipBtn } from "../ui/ds/Buttons"
 import { T } from "../ui/ds/Text"
+import i18n from "i18next"
 
 /** The monitoring surfaces. `hub` has no chip (it's the breadcrumb root). */
 export type MonitoringView = "hub" | "activity" | "models" | "trace"
@@ -75,7 +76,7 @@ export function MonitoringHeader({
       <View style={{ gap: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <T step="xs" tone="accent">
-            Monitorización
+            {i18n.t("monitoring.eyebrow")}
           </T>
           <Badge tone={s.tone} dot icon={s.icon} pill>
             {statusText ?? s.text}

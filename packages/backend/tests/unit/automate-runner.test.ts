@@ -26,7 +26,6 @@ const DB_NAME = `teros_automate_runner_test_${Date.now()}`
 
 const WS = 'work_runner_test'
 const PROJECT = 'proj_runner_test'
-const BOARD = 'board_runner_test'
 const AGENT = 'agent_runner_test'
 const CHANNEL = 'ch_runner_test'
 const FLOW = 'flow_runner_test'
@@ -37,8 +36,6 @@ let model: AutomateModel
 let runner: AutomateRunner
 
 // Spies
-let createdTasks: Array<{ boardId: string; agentId: string; input: Record<string, unknown> }> = []
-let broadcasts: Array<{ topic: string; event: Record<string, unknown> }> = []
 let injectedEvents: Array<Record<string, unknown>> = []
 let flowExecutions: Array<{ flowId: string; triggeredBy: string; input: unknown }> = []
 
@@ -49,29 +46,16 @@ beforeAll(async () => {
   model = new AutomateModel(db)
   await model.ensureIndexes()
 
-  await db.collection('boards').insertOne({
-    boardId: BOARD,
-    projectId: PROJECT,
-    columns: [{ columnId: 'col_todo', slug: 'todo', name: 'To Do', position: 0 }],
+  // The project is a project node of the workspace's Tasks tree (UTTX-REQ-2).
+  await db.collection('todo_nodes').insertOne({
+    nodeId: PROJECT, parentId: null, workspaceId: WS, text: 'Project', description: '', instructions: '',
+    completed: false, collapsed: false, position: 0, log: [], createdAt: 1, updatedAt: 1, kind: 'project',
+    context: '', input: null, unarchivedAt: null,
   })
 
   runner = new AutomateRunner({
     db,
     model,
-    boardService: {
-      getBoardByProject: async () => ({ boardId: BOARD }),
-      createTask: async (boardId: string, agentId: string, input: Record<string, unknown>) => {
-        createdTasks.push({ boardId, agentId, input })
-        return { taskId: `task_${createdTasks.length}` }
-      },
-      getTask: async () => null,
-      addProgressNote: async () => {},
-    } as any,
-    pubSubService: {
-      broadcastToTopic: (topic: string, event: Record<string, unknown>) => {
-        broadcasts.push({ topic, event })
-      },
-    },
     handleScheduledEvent: async (event) => {
       injectedEvents.push(event as unknown as Record<string, unknown>)
       return { success: true }
@@ -93,12 +77,16 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  createdTasks = []
-  broadcasts = []
   injectedEvents = []
   flowExecutions = []
   await db.collection('automate_starters').deleteMany({})
+  await db.collection('todo_nodes').deleteMany({ kind: 'task' })
 })
+
+/** The task nodes the runner created, oldest first. */
+async function createdTasks(): Promise<Array<Record<string, any>>> {
+  return db.collection('todo_nodes').find({ workspaceId: WS, kind: 'task' }).sort({ position: 1 }).toArray()
+}
 
 // ===========================================================================
 // Helpers puros
@@ -152,7 +140,7 @@ describe('action create-task', () => {
         type: 'create-task',
         projectId: PROJECT,
         agentId: AGENT,
-        targetColumnId: 'col_todo',
+        targetColumnId: 'pending',
         titleTemplate: 'Issue #{{payload.number}}: {{payload.title}}',
         instructionsTemplate: 'Triage issue #{{payload.number}}',
         descriptionTemplate: '{{payload.title}}',
@@ -166,17 +154,39 @@ describe('action create-task', () => {
 
     expect(result.ok).toBe(true)
     expect(result.taskId).toBeDefined()
-    expect(createdTasks).toHaveLength(1)
-    expect(createdTasks[0].boardId).toBe(BOARD)
-    expect(createdTasks[0].input.title).toBe('Issue #7: Bug grave')
-    expect(createdTasks[0].input.assignedAgentId).toBe(AGENT)
-    expect(createdTasks[0].input.columnId).toBe('col_todo')
-    // Board windows subscribed to the board topic get the new task in real time
-    expect(broadcasts).toHaveLength(1)
-    expect(broadcasts[0].topic).toBe(`board:${BOARD}`)
-    expect(broadcasts[0].event.type).toBe('board_task_created')
-    expect(broadcasts[0].event.boardId).toBe(BOARD)
-    expect((broadcasts[0].event.task as { taskId: string }).taskId).toBe(result.taskId)
+    // The task is a node of the tree, under the project node, in the column's state.
+    const tasks = await createdTasks()
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0].nodeId).toBe(result.taskId)
+    expect(tasks[0].parentId).toBe(PROJECT)
+    expect(tasks[0].workspaceId).toBe(WS)
+    expect(tasks[0].text).toBe('Issue #7: Bug grave')
+    expect(tasks[0].description).toBe('Bug grave')
+    expect(tasks[0].assignee).toEqual({ kind: 'agent', id: AGENT })
+    expect(tasks[0].state).toBe('pending')
+    expect(tasks[0].tags).toEqual(['automate:webhook'])
+    expect(tasks[0].log[0].text).toBe('Created by automation "GH issues"')
+    // A task created by a starter carries no planned day.
+    expect(tasks[0].plannedFor).toBeUndefined()
+    expect(await db.collection('tasks').countDocuments({})).toBe(0)
+  })
+
+  it('a default column slug names its state; a board column id names none and the execution fails', async () => {
+    const make = (targetColumnId: string, hash: string) => model.createStarter({
+      name: `Col ${targetColumnId}`,
+      createdBy: 'u1',
+      workspaceId: WS,
+      trigger: { type: 'webhook', tokenHash: hash.repeat(64), callCount: 0 },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId, titleTemplate: 'T', instructionsTemplate: 'I' },
+    })
+    const ok = await runner.executeAction(await make('backlog', 'c'), { source: 'webhook', payload: {} })
+    expect(ok.ok).toBe(true)
+    expect((await createdTasks())[0].state).toBe('planning')
+
+    const bad = await runner.executeAction(await make('col_todo', 'd'), { source: 'webhook', payload: {} })
+    expect(bad.ok).toBe(false)
+    expect(bad.error).toContain('is not a state a task can be created in')
+    expect(await createdTasks()).toHaveLength(1)
   })
 
   it('an empty title render is an execution error, never a fallback', async () => {
@@ -185,13 +195,13 @@ describe('action create-task', () => {
       createdBy: 'u1',
       workspaceId: WS,
       trigger: { type: 'webhook', tokenHash: 'b'.repeat(64), callCount: 0 },
-      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'col_todo', titleTemplate: '{{payload.title}}', instructionsTemplate: 'x' },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'pending', titleTemplate: '{{payload.title}}', instructionsTemplate: 'x' },
     })
 
     const result = await runner.executeAction(starter, { source: 'webhook', payload: { number: 1 } })
     expect(result.ok).toBe(false)
     expect(result.error).toContain('EMPTY_TITLE')
-    expect(createdTasks).toHaveLength(0)
+    expect(await createdTasks()).toHaveLength(0)
   })
 
   it('the payload becomes the task input artifact (untyped for webhooks)', async () => {
@@ -200,12 +210,14 @@ describe('action create-task', () => {
       createdBy: 'u1',
       workspaceId: WS,
       trigger: { type: 'webhook', tokenHash: 'e'.repeat(64), callCount: 0 },
-      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'col_todo', titleTemplate: '{{title}}', instructionsTemplate: 'Procesa {{payload}}' },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'pending', titleTemplate: '{{title}}', instructionsTemplate: 'Procesa {{payload}}' },
     })
     await runner.executeAction(starter, { source: 'webhook', payload: { title: 'Lead', email: 'a@b.c' } })
-    expect(createdTasks[0].input.input).toEqual({ schemaId: null, data: { title: 'Lead', email: 'a@b.c' } })
-    expect(createdTasks[0].input.description).toBeUndefined()
-    expect(createdTasks[0].input.instructions).toBe('Procesa {"title":"Lead","email":"a@b.c"}')
+    const [task] = await createdTasks()
+    // An untyped payload is kept whole, as a JSON block in the node's markdown input.
+    expect(task.input).toEqual({ format: 'markdown', markdown: '```json\n{\n  "title": "Lead",\n  "email": "a@b.c"\n}\n```' })
+    expect(task.description).toBe('')
+    expect(task.instructions).toBe('Procesa {"title":"Lead","email":"a@b.c"}')
   })
 })
 
@@ -314,12 +326,12 @@ describe('trigger scheduler (tick)', () => {
         nextRunAt: new Date(Date.now() - 60_000).toISOString(),
         totalExecutions: 0,
       },
-      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'col_todo', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'pending', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
     })
 
     await runner.runTick()
 
-    expect(createdTasks).toHaveLength(1)
+    expect(await createdTasks()).toHaveLength(1)
     const updated = await model.getStarterById(starter.starterId)
     expect(updated!.trigger).toMatchObject({ totalExecutions: 1 })
     expect((updated!.trigger as any).nextRunAt).toBeDefined()
@@ -337,11 +349,11 @@ describe('trigger scheduler (tick)', () => {
         cronExpression: '0 0 1 1 *',
         nextRunAt: new Date(Date.now() + 86_400_000).toISOString(),
       },
-      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'col_todo', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'pending', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
     })
 
     await runner.runTick()
-    expect(createdTasks).toHaveLength(0)
+    expect(await createdTasks()).toHaveLength(0)
   })
 
   it('starter sin nextRunAt → se programa en el primer tick, NO dispara', async () => {
@@ -350,12 +362,12 @@ describe('trigger scheduler (tick)', () => {
       createdBy: 'u1',
       workspaceId: WS,
       trigger: { type: 'scheduler', cronExpression: '* * * * *' },
-      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'col_todo', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'pending', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
     })
 
     await runner.runTick()
 
-    expect(createdTasks).toHaveLength(0)
+    expect(await createdTasks()).toHaveLength(0)
     const updated = await model.getStarterById(starter.starterId)
     const next = (updated!.trigger as any).nextRunAt as string
     expect(next).toBeDefined()
@@ -369,14 +381,14 @@ describe('trigger scheduler (tick)', () => {
       createdBy: 'u1',
       workspaceId: WS,
       trigger: { type: 'scheduler', cronExpression: '0 25 * * *' },
-      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'col_todo', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
+      action: { type: 'create-task', projectId: PROJECT, agentId: AGENT, targetColumnId: 'pending', titleTemplate: 'Tarea {{payload.title || "sin titulo"}}', instructionsTemplate: 'Haz la tarea' },
     })
 
     await runner.runTick()
 
     const updated = await model.getStarterById(starter.starterId)
     expect(updated!.enabled).toBe(false)
-    expect(createdTasks).toHaveLength(0)
+    expect(await createdTasks()).toHaveLength(0)
   })
 })
 
@@ -532,7 +544,7 @@ describe('guards', () => {
       createdBy: 'u1',
       workspaceId: WS,
       trigger: { type: 'event', eventPattern: 'x.y' },
-      // Proyecto sin board → create-task falla de forma controlada en cada ejecución.
+      // Proyecto inexistente → create-task falla de forma controlada en cada ejecución.
       action: { type: 'create-task', projectId: 'proj_sin_board', agentId: AGENT, targetColumnId: '', titleTemplate: 'x', instructionsTemplate: 'y' },
     })
     // A refused gate counts as a failed execution.

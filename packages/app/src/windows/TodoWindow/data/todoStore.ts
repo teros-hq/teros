@@ -4,6 +4,11 @@
  *   - the whole tree (get-tree, flattened + indexed);
  *   - node details (get-node) and days (get-day) that some mounted window
  *     WATCHES — a refresh reloads exactly those;
+ *   - the workspace's projects (list-projects), for the surfaces that list
+ *     without the whole tree: the Tasks window's Projects view, the navbar
+ *     and Home (TASKW-REQ-6, UTTV-REQ-4);
+ *   - the recent activity and daily statistics of projects some mounted
+ *     Mission view WATCHES (get-project-activity, UTTV-REQ-10);
  *   - cross-window UI signals: the node last opened in a detail window (the
  *     tree highlights it) and focus-mode requests from the detail's eye.
  *
@@ -14,12 +19,81 @@
 import { create } from "zustand"
 import { getTerosClient } from "../../../services/terosClientSingleton"
 import { buildIndex, type TreeIndex } from "../model/tree"
-import type { DayData, NodeDetail, TreeNode } from "../model/types"
+import type { DayData, NodeDetail, NodeState, ProjectRef, TreeNode } from "../model/types"
 import { callTodo } from "./todoApi"
 
 type Status = "loading" | "ready" | "error" | "missing"
 
+/**
+ * A project as list-projects returns it: its name, description and context,
+ * where it sits, and how many tasks it holds per state (archived ones left out).
+ * @spec TASKW-REQ-6
+ */
+export interface ProjectSummary {
+  nodeId: string
+  parentId: string | null
+  name: string
+  description: string
+  context: string
+  /** The project this one is inside of, if any. */
+  project: ProjectRef | null
+  archived: boolean
+  archivedAt: number | null
+  counts: Record<NodeState, number>
+  total: number
+  createdAt: number
+  updatedAt: number
+}
+
+/**
+ * An event recorded for a task of a project (board_events), as
+ * get-project-activity returns it. `details` is absent on events that carry
+ * none; board-era moves name columns (fromColumn/toColumn), tree-era ones
+ * states (fromStatus/toStatus).
+ * @spec UTTV-REQ-10
+ */
+export interface ProjectEvent {
+  eventId: string
+  projectId: string | null
+  taskId: string | null
+  taskTitle: string | null
+  eventType: string
+  /** agentId, userId or 'system' (or 'system:…'). */
+  actor: string
+  /** ISO 8601. */
+  timestamp: string
+  details?: Record<string, unknown>
+}
+
+/** The statistics of one UTC day of a project and the projects nested in it. @spec UTTV-REQ-10 */
+export interface ProjectDay {
+  date: string
+  tasksCreated: number
+  tasksMoved: number
+  tasksCompleted: number
+  tasksBlocked: number
+  tasksArchived: number
+  tasksStarted: number
+  progressNotesPosted: number
+  dependenciesAdded: number
+  dependenciesRemoved: number
+  assignmentsMade: number
+  unassignmentsMade: number
+}
+
+/** get-project-activity. @spec UTTV-REQ-10 */
+export interface ProjectActivity {
+  project: ProjectRef
+  /** Newest first. */
+  events: ProjectEvent[]
+  /** The last days, oldest first, today last. */
+  daily: ProjectDay[]
+}
+
 export interface AppSlice {
+  /** Every project of the workspace, archived ones included, in tree order. */
+  projects: ProjectSummary[]
+  projectsStatus: Status
   nodes: TreeNode[]
   index: TreeIndex
   treeStatus: Status
@@ -27,6 +101,9 @@ export interface AppSlice {
   details: Record<string, NodeDetail>
   detailStatus: Record<string, Status>
   days: Record<string, DayData>
+  /** Activity of the projects a Mission view watches, by project node id. */
+  activity: Record<string, ProjectActivity>
+  activityStatus: Record<string, Status>
   /** Node shown by the most recently focused detail window. */
   lastOpened: string | null
   /** Focus-mode request from a detail window (`n` bumps on every request). */
@@ -38,6 +115,8 @@ export interface AppSlice {
 }
 
 const emptySlice = (): AppSlice => ({
+  projects: [],
+  projectsStatus: "loading",
   nodes: [],
   index: buildIndex([]),
   treeStatus: "loading",
@@ -45,6 +124,8 @@ const emptySlice = (): AppSlice => ({
   details: {},
   detailStatus: {},
   days: {},
+  activity: {},
+  activityStatus: {},
   lastOpened: null,
   focusRequest: { id: null, n: 0 },
   editTitleFor: null,
@@ -98,7 +179,6 @@ export async function loadTree(appId: string): Promise<void> {
     if (treeSig.get(appId) === sig && getSlice(appId).treeStatus === "ready") return
     treeSig.set(appId, sig)
     useTodoStore.getState().patch(appId, () => ({ nodes, index: buildIndex(nodes), treeStatus: "ready", treeError: null }))
-    scheduleAutoArchive(appId)
   } catch (err) {
     useTodoStore.getState().patch(appId, (s) => ({
       treeStatus: s.treeStatus === "ready" ? "ready" : "error",
@@ -122,6 +202,42 @@ export async function loadNode(appId: string, nodeId: string): Promise<void> {
   }
 }
 
+/** @spec TASKW-REQ-6 Load the workspace's projects (archived included; the views set them apart). */
+export async function loadProjects(appId: string): Promise<void> {
+  try {
+    const res = await callTodo<{ projects: ProjectSummary[] }>(appId, "list-projects", { includeArchived: true })
+    useTodoStore.getState().patch(appId, () => ({ projects: res.projects ?? [], projectsStatus: "ready" }))
+  } catch {
+    useTodoStore.getState().patch(appId, (s) => ({ projectsStatus: s.projectsStatus === "ready" ? "ready" : "error" }))
+  }
+}
+
+/** @spec UTTV-REQ-10 Load the recent activity and daily statistics of a project. */
+export async function loadActivity(appId: string, projectId: string): Promise<void> {
+  try {
+    const res = await callTodo<ProjectActivity>(appId, "get-project-activity", { projectId })
+    useTodoStore.getState().patch(appId, (s) => ({
+      activity: { ...s.activity, [projectId]: res },
+      activityStatus: { ...s.activityStatus, [projectId]: "ready" },
+    }))
+  } catch (err) {
+    const missing = (err as { code?: string }).code === "NOT_FOUND"
+    useTodoStore.getState().patch(appId, (s) => ({
+      activityStatus: { ...s.activityStatus, [projectId]: missing ? "missing" : s.activity[projectId] ? "ready" : "error" },
+    }))
+  }
+}
+
+/**
+ * Load the project list again if its last load failed (and nothing loaded it
+ * since); nothing otherwise. The navbar calls it when its projects section
+ * is opened; a restored connection reloads it through the refresh.
+ * @spec UTTV-REQ-9
+ */
+export function reloadProjectsIfFailed(appId: string): void {
+  if (getSlice(appId).projectsStatus === "error") void loadProjects(appId)
+}
+
 export async function loadDay(appId: string, day: string, today: string): Promise<void> {
   try {
     const res = await callTodo<DayData>(appId, "get-day", { day, today })
@@ -134,6 +250,7 @@ export async function loadDay(appId: string, day: string, today: string): Promis
 // ─── Watching + refresh ─────────────────────────────────────────────────────
 
 const watchedNodes = new Map<string, Map<string, number>>()
+const watchedActivity = new Map<string, Map<string, number>>()
 const watchedDays = new Map<string, Map<string, { n: number; today: string }>>()
 
 export function watchNode(appId: string, nodeId: string): () => void {
@@ -145,6 +262,24 @@ export function watchNode(appId: string, nodeId: string): () => void {
     const c = (m.get(nodeId) ?? 1) - 1
     if (c <= 0) m.delete(nodeId)
     else m.set(nodeId, c)
+  }
+}
+
+/**
+ * Keep a project's activity loaded while some Mission view shows it
+ * (refcounted); every refresh of the app reloads it.
+ * @spec UTTV-REQ-10
+ */
+export function watchActivity(appId: string, projectId: string): () => void {
+  wire()
+  const m = watchedActivity.get(appId) ?? new Map<string, number>()
+  watchedActivity.set(appId, m)
+  m.set(projectId, (m.get(projectId) ?? 0) + 1)
+  void loadActivity(appId, projectId)
+  return () => {
+    const c = (m.get(projectId) ?? 1) - 1
+    if (c <= 0) m.delete(projectId)
+    else m.set(projectId, c)
   }
 }
 
@@ -172,9 +307,11 @@ export function scheduleRefresh(appId: string, delay = 120): void {
     appId,
     setTimeout(() => {
       timers.delete(appId)
-      void loadTree(appId)
+      if (subscribedApps.has(appId)) void loadTree(appId)
+      if (projectApps.has(appId)) void loadProjects(appId)
       for (const id of watchedNodes.get(appId)?.keys() ?? []) void loadNode(appId, id)
       for (const [day, w] of watchedDays.get(appId) ?? []) void loadDay(appId, day, w.today)
+      for (const id of watchedActivity.get(appId)?.keys() ?? []) void loadActivity(appId, id)
     }, delay),
   )
 }
@@ -182,6 +319,10 @@ export function scheduleRefresh(appId: string, delay = 120): void {
 // ─── Realtime ───────────────────────────────────────────────────────────────
 
 const subscribedApps = new Map<string, number>()
+/** Apps whose project list some mounted surface shows (refcounted). */
+const projectApps = new Map<string, number>()
+const liveApps = (): Set<string> =>
+  new Set([...subscribedApps.keys(), ...projectApps.keys(), ...[...watchedActivity].filter(([, m]) => m.size > 0).map(([appId]) => appId)])
 let wired = false
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -192,12 +333,13 @@ function wire(): void {
   const subscribe = () => client.app.subscribeTodo().catch(() => {})
   subscribe()
   client.on("todo_node_changed", () => {
-    for (const appId of subscribedApps.keys()) scheduleRefresh(appId)
+    for (const appId of liveApps()) scheduleRefresh(appId)
   })
   client.on("connected", () => {
-    if (subscribedApps.size === 0) return
+    const apps = liveApps()
+    if (apps.size === 0) return
     subscribe()
-    for (const appId of subscribedApps.keys()) scheduleRefresh(appId, 0)
+    for (const appId of apps) scheduleRefresh(appId, 0)
   })
   pollTimer = setInterval(() => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return
@@ -218,6 +360,23 @@ export function subscribeApp(appId: string): () => void {
   }
 }
 
+/**
+ * Keep the app's project list live while mounted (refcounted): loaded once,
+ * reloaded on every `todo_node_changed` and after every write of this client.
+ * @spec UTTV-REQ-4
+ */
+export function subscribeProjects(appId: string): () => void {
+  wire()
+  const n = projectApps.get(appId) ?? 0
+  projectApps.set(appId, n + 1)
+  if (n === 0) void loadProjects(appId)
+  return () => {
+    const c = (projectApps.get(appId) ?? 1) - 1
+    if (c <= 0) projectApps.delete(appId)
+    else projectApps.set(appId, c)
+  }
+}
+
 void pollTimer
 
 // ─── Writes ─────────────────────────────────────────────────────────────────
@@ -229,6 +388,19 @@ export async function mutate<T = any>(appId: string, tool: string, input: Record
   } finally {
     scheduleRefresh(appId, 0)
   }
+}
+
+/**
+ * Create a project node at the root of the tree.
+ * @spec UTTV-REQ-4
+ */
+export async function createProject(appId: string, name: string, description?: string): Promise<{ nodeId: string; name: string }> {
+  const res = await mutate<{ node: { nodeId: string; text: string } }>(appId, "add-node", {
+    kind: "project",
+    text: name,
+    ...(description ? { description } : {}),
+  })
+  return { nodeId: res.node.nodeId, name: res.node.text }
 }
 
 /** Optimistic local patch of a tree node (replaced by the next refresh). */
@@ -261,56 +433,4 @@ export function pingNode(appId: string, id: string): void {
 
 export function requestFocus(appId: string, nodeId: string | null): void {
   useTodoStore.getState().patch(appId, (s) => ({ focusRequest: { id: nodeId, n: s.focusRequest.n + 1 } }))
-}
-
-// ─── Auto-archive (tree settings zone) ──────────────────────────────────────
-
-/** Per-app auto-archive horizon in days (0/absent = off), set by the tree settings. */
-const autoArchiveDays = new Map<string, number>()
-const autoArchiveTimers = new Map<string, ReturnType<typeof setTimeout>>()
-
-/**
- * Set the auto-archive horizon of an app (0 = off) and schedule a run. The
- * setting itself lives in localStorage (TreeView); this only arms the run.
- */
-export function setAutoArchiveDays(appId: string, days: number): void {
-  if (days > 0) autoArchiveDays.set(appId, days)
-  else autoArchiveDays.delete(appId)
-  scheduleAutoArchive(appId, 400)
-}
-
-/** Debounced: bursts of refreshes collapse into one archive-finished call. */
-function scheduleAutoArchive(appId: string, delay = 1500): void {
-  if (!autoArchiveDays.get(appId)) return
-  const t = autoArchiveTimers.get(appId)
-  if (t) clearTimeout(t)
-  autoArchiveTimers.set(
-    appId,
-    setTimeout(() => {
-      autoArchiveTimers.delete(appId)
-      void runAutoArchive(appId)
-    }, delay),
-  )
-}
-
-/**
- * Silently archive finished tasks older than the horizon. Idempotent backend
- * call; the cheap client-side guard skips it entirely when nothing is due
- * (a finished, unarchived task with a completedAt past the cutoff).
- */
-async function runAutoArchive(appId: string): Promise<void> {
-  const days = autoArchiveDays.get(appId)
-  if (!days) return
-  const { nodes } = getSlice(appId)
-  if (nodes.length === 0) return
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
-  const due = nodes.some(
-    (n) => !n.archived && (n.state === "done" || n.state === "cancelled") && n.completedAt != null && n.completedAt <= cutoff,
-  )
-  if (!due) return
-  try {
-    await callTodo(appId, "archive-finished", { olderThanDays: days })
-  } catch {
-    /* silent: the next successful refresh retries */
-  }
 }

@@ -3,6 +3,7 @@ import React from "react"
 import { View } from "react-native"
 import { type Message, useChatStore } from "../store/chatStore"
 import { MessageBubble } from "./MessageBubble"
+import { MessageNotDisplayedNotice, RenderBoundary } from "./RenderBoundary"
 import { useFeatureFlag } from "../hooks/useFeatureFlag"
 import { OverheardRow } from "./voice/OverheardRow"
 import { THREAD_MAX_WIDTH, threadPadH, useChatPane } from "./chat/bubbles"
@@ -226,21 +227,29 @@ export const MessageItem = React.memo(
           paddingTop,
         }}
       >
-        <MessageBubble
-          message={message}
-          showTimestamp={showTimestamp}
-          showAuthor={showAuthor}
-          channelAgentId={channelAgentId}
-          channelAgentName={channelAgentName}
-          channelAgentAvatarUrl={channelAgentAvatarUrl}
-          channelScope={channelScope}
-          isChannelOwner={isChannelOwner}
-          channelOwnerName={channelOwnerName}
-          onToggleRedaction={onToggleRedaction}
-          isLastMessage={!nextMessage}
-          turnDone={turnDone}
-          onRetry={onRetry}
-        />
+        {/* A message that throws is replaced alone, and tried again when its
+            content changes (RISO-REQ-5, RISO-REQ-6). */}
+        <RenderBoundary
+          kind="message"
+          resetKey={message.content}
+          fallback={() => <MessageNotDisplayedNotice />}
+        >
+          <MessageBubble
+            message={message}
+            showTimestamp={showTimestamp}
+            showAuthor={showAuthor}
+            channelAgentId={channelAgentId}
+            channelAgentName={channelAgentName}
+            channelAgentAvatarUrl={channelAgentAvatarUrl}
+            channelScope={channelScope}
+            isChannelOwner={isChannelOwner}
+            channelOwnerName={channelOwnerName}
+            onToggleRedaction={onToggleRedaction}
+            isLastMessage={!nextMessage}
+            turnDone={turnDone}
+            onRetry={onRetry}
+          />
+        </RenderBoundary>
       </View>
     )
   },

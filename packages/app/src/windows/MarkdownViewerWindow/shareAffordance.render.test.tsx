@@ -65,8 +65,8 @@ const TODO = { workspaceId: "ws1", appId: "app1", nodeId: "n1", io: "output" as 
 
 function task(): NodeDetail {
   return {
-    nodeId: "n1", parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", state: "review",
-    blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
+    nodeId: "n1", parentId: null, text: "Landing de precios", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "review",
+    blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null,
     output: { format: "markdown", markdown: "# Pricing page" }, hasInput: false, hasOutput: true, plannedFor: null, dayOrder: null,
     plannedTime: null, assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0,
     log: [], createdAt: 0, updatedAt: 0,

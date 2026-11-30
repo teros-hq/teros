@@ -9,7 +9,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { Db } from 'mongodb'
 import { AutomateRunner } from './automate-runner'
-import type { BoardService } from './board-service'
 import type { AutomateModel } from '../models/automate'
 import type { AutomateStarter } from '../types/database-automate'
 
@@ -32,7 +31,7 @@ function makeStarter(overrides: Partial<AutomateStarter> = {}): AutomateStarter 
     action: {
       type: 'create-task',
       projectId: 'proj_1',
-      targetColumnId: 'col_1',
+      targetColumnId: 'pending',
       agentId: 'agent_1',
       titleTemplate: '📬 Procesar inbox — ciclo ({{now.date}} {{now.time}})',
       instructionsTemplate: 'Process the inbox. Run started at {{now.time}} ({{now.weekday}}).',
@@ -44,19 +43,22 @@ function makeStarter(overrides: Partial<AutomateStarter> = {}): AutomateStarter 
 
 function makeRunner() {
   const created: CreatedTask[] = []
+  // The task is a node of the Tasks tree under the project node: a stand-in
+  // for `todo_nodes` that has the project and records what is inserted.
+  const todoNodes = {
+    findOne: async () => ({ nodeId: 'proj_1', workspaceId: 'ws_1', kind: 'project', text: 'Project' }),
+    countDocuments: async () => 0,
+    insertOne: async (node: { text: string; instructions: string; description: string }) => {
+      created.push({ title: node.text, instructions: node.instructions, description: node.description })
+      return {}
+    },
+  }
   const runner = new AutomateRunner({
-    db: {} as Db,
+    db: { collection: () => todoNodes } as unknown as Db,
     model: {
       recordExecution: async () => ({}),
       recordExecutionOutcome: async () => 0,
     } as unknown as AutomateModel,
-    boardService: {
-      getBoardByProject: async () => ({ boardId: 'board_1' }),
-      createTask: async (_boardId: string, _agentId: string | undefined, data: { title: string; instructions: string; description?: string }) => {
-        created.push({ title: data.title, instructions: data.instructions, description: data.description })
-        return { taskId: 'task_1', title: data.title }
-      },
-    } as unknown as BoardService,
     handleScheduledEvent: async () => ({ success: true }),
     actionBridgeManager: null,
   })

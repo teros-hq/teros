@@ -39,9 +39,16 @@
     "auth": {
       "type": "api-key",
       "systemSecrets": [
-        "QDRANT_URL",
-        "QDRANT_API_KEY",
-        "OPENAI_API_KEY"
+        "openaiApiKey",
+        "embeddingsBaseUrl"
+      ],
+      "systemSecretsAny": [
+        [
+          "openaiApiKey"
+        ],
+        [
+          "embeddingsBaseUrl"
+        ]
       ]
     },
     "agent": false

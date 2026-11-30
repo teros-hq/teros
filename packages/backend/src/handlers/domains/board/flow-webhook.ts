@@ -36,7 +36,7 @@ export function createRegisterWebhookHandler(flowWebhookService: FlowWebhookServ
 
     const parsed = RegisterWebhookSchema.safeParse(raw ?? {});
     if (!parsed.success) {
-      const issue = parsed.error.errors[0];
+      const issue = parsed.error.issues[0];
       const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
       throw new HandlerError('INVALID_INPUT', `Invalid input at "${path}": ${issue.message}`);
     }
@@ -78,7 +78,7 @@ export function createCancelWebhookHandler(flowWebhookService: FlowWebhookServic
 
     const parsed = CancelWebhookSchema.safeParse(raw ?? {});
     if (!parsed.success) {
-      const issue = parsed.error.errors[0];
+      const issue = parsed.error.issues[0];
       const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
       throw new HandlerError('INVALID_INPUT', `Invalid input at "${path}": ${issue.message}`);
     }
@@ -105,7 +105,7 @@ export function createGetWebhookUrlHandler(flowWebhookService: FlowWebhookServic
   return async (ctx: WsHandlerContext, raw: unknown) => {
     const parsed = GetWebhookUrlSchema.safeParse(raw ?? {});
     if (!parsed.success) {
-      const issue = parsed.error.errors[0];
+      const issue = parsed.error.issues[0];
       const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
       throw new HandlerError('INVALID_INPUT', `Invalid input at "${path}": ${issue.message}`);
     }

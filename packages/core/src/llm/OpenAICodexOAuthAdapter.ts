@@ -145,18 +145,7 @@ export class OpenAICodexOAuthAdapter implements ILLMClient {
       );
       let processedImages: Map<string, ProcessedImage> = new Map();
       if (imageParts.length > 0) {
-        if (!this.imagePipeline.supportsVision(this.defaultModel)) {
-          log.warn(
-            MODULE,
-            `Model ${this.defaultModel} does not support vision — skipping ${imageParts.length} image(s)`,
-          );
-        } else {
-          try {
-            processedImages = await this.imagePipeline.processImages(imageParts, 'openai');
-          } catch (error: any) {
-            log.error(MODULE, 'Failed to process images for message', undefined, { reason: error.message });
-          }
-        }
+        processedImages = (await this.imagePipeline.prepareImages(this.defaultModel, imageParts, 'openai', 'user message')).images
       }
 
       // Extract text + embedded images from non-image documents (PPTX/DOCX/XLSX/ODT/PDF/RTF/plain text)
@@ -180,10 +169,7 @@ export class OpenAICodexOAuthAdapter implements ILLMClient {
               if (processed) documentEmbeddedImages.push(processed);
             }
           } else if (flat.length > 0) {
-            log.warn(
-              MODULE,
-              `Model ${this.defaultModel} not vision-capable — skipping ${flat.length} embedded image(s) from document(s)`,
-            );
+            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images');
           }
         } catch (error: any) {
           log.error(MODULE, 'Failed to extract documents for message', undefined, { reason: error.message });

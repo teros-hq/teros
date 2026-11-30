@@ -16,14 +16,13 @@ import type { McaOAuth } from "../auth/mca-oauth"
 import { captureException, runWithRequestContext } from "../lib/sentry"
 import { getWsLogger, jsonBytes } from "../lib/ws-logger"
 import { createLogger } from "../lib/logger"
-import { parseCookies, SESSION_COOKIE_NAME } from "../lib/session-cookie"
-import type { SecretsManager } from "../secrets/secrets-manager"
-import type { BoardService } from "../services/board-service"
-import type { BoardSubscriptionService } from "../services/board-subscription-service"
-import type { AutoplayService } from "../services/autoplay-service"
-import { ActionBridgeManager } from "../services/workflow-action-bridge"
+import { upgradeCookieToken } from "../lib/session-cookie"
+import { config } from "../config"
+import { type SecretsManager, secrets as defaultSecrets } from "../secrets/secrets-manager"
+import { bootSetupService } from "../services/setup/boot"
+import { bootCommunityTelemetry, getCommunityTelemetry } from "../services/telemetry/boot"
+import { register as registerSetupDomain } from "./domains/setup"
 import type { DesktopStateService } from "../services/desktop-state-service"
-import type { ProjectService } from "../services/project-service"
 import type { SkillService } from "../services/skill-service"
 import type { ChannelManager } from "../services/channel-manager"
 import { FeedbackService } from "../services/feedback-service"
@@ -46,7 +45,10 @@ import { register as registerAdminApiDomain } from "./domains/admin-api"
 import { register as registerBillingDomain } from "./domains/billing"
 import { register as registerAgentDomain } from "./domains/agent"
 import { register as registerAppDomain } from "./domains/app"
-import { register as registerBoardDomain } from "./domains/board"
+import { createSubscribeFlowHandler } from "./domains/board/subscribe-flow"
+import { createUnsubscribeFlowHandler } from "./domains/board/unsubscribe-flow"
+import { createRegisterWebhookHandler, createCancelWebhookHandler, createGetWebhookUrlHandler } from "./domains/board/flow-webhook"
+import { createRegisterEventHandler, createCancelEventHandler, createListEventTriggersHandler } from "./domains/board/flow-event"
 import { register as registerChannelDomain } from "./domains/channel"
 import { LetterService } from "../services/letter-service"
 import { InternalLLMService } from "../services/internal-llm-service"
@@ -105,10 +107,7 @@ export interface WebSocketHandlerOptions {
   /** Navbar pins (NAV spec) — registered only when wired (needs workspaceService). */
   navbarPinsService?: import('../services/navbar-pins-service').NavbarPinsService | null
   volumeService?: VolumeService | null
-  boardService?: BoardService | null
   automateRunner?: AutomateRunner | null
-  boardSubscriptionService?: BoardSubscriptionService | null
-  autoplayService?: AutoplayService | null
 
   eventHandler?: EventHandler | null
   pubSubService?: PubSubService | null
@@ -130,11 +129,10 @@ export interface WebSocketHandlerOptions {
   mcaService?: McaService | null
   shareService?: ShareService | null
   skillService?: SkillService | null
-  projectService?: ProjectService | null
   desktopStateService?: DesktopStateService | null
   featureFlagService?: import("../services/feature-flag-service").FeatureFlagService | null
   feedbackService?: FeedbackService | null
-  stripePaymentService?: import("../services/stripe-payment-service").StripePaymentService | null
+  stripePaymentService?: import("./domains/admin/billing-admin").BillingAdminDeps["stripePaymentService"]
 
   // Agent-usage instrumentation services (forwarded to MessageHandler via setters)
   agentUsageSessionService?: import("../services/agent-usage-session-service").AgentUsageSessionService | null
@@ -191,6 +189,16 @@ export class WebSocketHandler {
   // token, so a same-origin script can never learn the 30-day token from us.
   private wsToCookieToken: WeakMap<WebSocket, string | null> = new WeakMap()
 
+  /**
+   * Handshake diagnostics for unauthenticated sockets: the type of the first
+   * frame the client sent (null = it never sent anything at all) and the total
+   * frame count so far. This is what separates the two shapes of the auth-timeout
+   * loop: a socket whose firstFrame is null is a tab reconnecting without a token
+   * (revoked/expired session), while one whose firstFrame is "ping" is a keepalive
+   * loop that never attempts auth. Both burn a connection every 30 s. TER-564.
+   */
+  private wsHandshake: WeakMap<WebSocket, { firstFrame: string | null; frames: number }> = new WeakMap()
+
   // UserService for access control checks
   private userService: UserService
 
@@ -237,9 +245,9 @@ export class WebSocketHandler {
       options?.clock, // Clock inyectable — determinista en modo test (TER-563)
     )
 
-    // Wire board service + event handler for automatic task running detection
-    if (options?.boardService && options?.eventHandler) {
-      this.messageHandler.setTaskServices(options.boardService, options.eventHandler)
+    // Wire the event handler (scheduled events into conversations)
+    if (options?.eventHandler) {
+      this.messageHandler.setEventHandler(options.eventHandler)
     }
 
     // Wire PubSubService for persistent channel-to-channel subscriptions
@@ -296,9 +304,19 @@ export class WebSocketHandler {
     // Initialize WsRouter with middleware and domain handlers
     this.wsRouter = new WsRouter()
     this.wsRouter.use(loggingMiddleware)
+    const setupService = bootSetupService(db, options?.secretsManager ?? defaultSecrets, this.providerService)
     registerProfileDomain(this.wsRouter, {
       db,
       userService: options?.userService ?? null,
+      capabilities: (userId: string) =>
+        setupService.edition() === "cloud" ? undefined : setupService.capabilitiesWithBackground(userId),
+    })
+    bootCommunityTelemetry(db, options?.secretsManager ?? defaultSecrets)
+    registerSetupDomain(this.wsRouter, {
+      db,
+      setupService,
+      userService: options?.userService ?? null,
+      telemetry: getCommunityTelemetry,
     })
     registerAgentDomain(this.wsRouter, {
       db,
@@ -351,26 +369,24 @@ export class WebSocketHandler {
       // and active conversations pick up the change without a backend restart.
       mcaService: this.mcaService,
     })
-    if (options?.boardService && options?.workspaceService && options?.autoplayService && this.pubSubService) {
-      // Workflow Action Bridge — connects board task completion to workflow
-      // engine advancement. Lazily creates per-project engines on first use.
-      const actionBridgeManager = new ActionBridgeManager(db, options.boardService, this.pubSubService, options.toolExecutor)
-
-      registerBoardDomain(this.wsRouter, {
-        boardService: options.boardService,
-        boardSubscriptionService: options.boardSubscriptionService ?? undefined,
-        workspaceService: options.workspaceService,
-        sessionManager: this.sessionManager,
-        pubSubService: this.pubSubService,
-        channelManager: this.channelManager,
-        messageHandler: this.messageHandler,
-        eventHandler: options.eventHandler ?? undefined,
-        autoplayService: options.autoplayService,
-        db,
-        actionBridgeManager,
-        flowWebhookService: options.flowWebhookService ?? undefined,
-        flowEventService: options.flowEventService ?? undefined,
-      })
+    // flow.* actions. They were registered by the board domain, which is gone
+    // (UTT-REQ-1); their handlers keep their files under domains/board/.
+    if (this.pubSubService) {
+      this.wsRouter.register('flow.subscribe', createSubscribeFlowHandler(this.pubSubService))
+      this.wsRouter.register('flow.unsubscribe', createUnsubscribeFlowHandler(this.pubSubService))
+      // Flow schedule triggers live in Automate (automate.sync-flow-triggers).
+      const flowWebhookService = options?.flowWebhookService
+      if (flowWebhookService) {
+        this.wsRouter.register('flow.register-webhook', createRegisterWebhookHandler(flowWebhookService, db))
+        this.wsRouter.register('flow.cancel-webhook', createCancelWebhookHandler(flowWebhookService, db))
+        this.wsRouter.register('flow.get-webhook-url', createGetWebhookUrlHandler(flowWebhookService, db))
+      }
+      const flowEventService = options?.flowEventService
+      if (flowEventService) {
+        this.wsRouter.register('flow.register-event', createRegisterEventHandler(flowEventService, db))
+        this.wsRouter.register('flow.cancel-event', createCancelEventHandler(flowEventService, db))
+        this.wsRouter.register('flow.list-event-triggers', createListEventTriggersHandler(flowEventService, db))
+      }
     }
     registerAdminDomain(this.wsRouter, {
       db,
@@ -431,11 +447,8 @@ export class WebSocketHandler {
       skillService: options?.skillService ?? null,
     })
 
-    // project domain: project.* (always available)
-    registerProjectDomain(this.wsRouter, {
-      db,
-      projectService: options?.projectService ?? null,
-    })
+    // project domain: project.set-channel-project (always available)
+    registerProjectDomain(this.wsRouter, { db })
 
     // desktop-state domain: desktop-state.get / desktop-state.save (always available)
     registerDesktopStateDomain(this.wsRouter, {
@@ -590,6 +603,29 @@ export class WebSocketHandler {
   }
 
   /**
+   * Collect the handshake fingerprint of a socket: client IP and User-Agent,
+   * the upgrade path, whether it carried a session cookie, and — once the
+   * connection has been given up on — what the client actually did (type of its
+   * first frame and total frame count). An auth-timeout storm used to be
+   * unattributable: nginx sees every client as the internal proxy and the
+   * backend logged only the IP. With this a storm can be pinned to a specific
+   * browser/version and to the shape of the bug — `firstFrame: null` is a tab
+   * reconnecting without a token (revoked or expired session), `firstFrame:
+   * "ping"` is a keepalive loop that never attempts auth. TER-564.
+   */
+  private handshakeMeta(ws: WebSocket, ip: string, path: string) {
+    const handshake = this.wsHandshake.get(ws)
+    return {
+      ip,
+      userAgent: this.wsToUserAgent.get(ws) ?? null,
+      path,
+      hasCookie: this.wsToCookieToken.get(ws) !== null,
+      firstFrame: handshake?.firstFrame ?? null,
+      frames: handshake?.frames ?? 0,
+    }
+  }
+
+  /**
    * Parse and route a single inbound WebSocket frame. Runs inside the per-message
    * isolation scope set by the `ws.on("message")` listener, so any error captured
    * here already carries the connection's user identity.
@@ -603,6 +639,17 @@ export class WebSocketHandler {
       message = JSON.parse(rawData)
       if (message.type !== "ping") {
         log.debug({ preview: JSON.stringify(message).substring(0, 200) }, "Message received")
+      }
+
+      // TER-564: record the first frame of an unauthenticated socket. This is the
+      // fingerprint that tells a token-less reconnect (firstFrame null at timeout)
+      // apart from a keepalive loop that never attempts auth (firstFrame "ping").
+      const handshake = this.wsHandshake.get(ws)
+      if (handshake) {
+        handshake.frames += 1
+        if (handshake.firstFrame === null && typeof message?.type === "string") {
+          handshake.firstFrame = message.type
+        }
       }
 
       if (!isClientMessage(message)) {
@@ -649,13 +696,17 @@ export class WebSocketHandler {
     // Capture the httpOnly session cookie at handshake (F2): a web client
     // reloading the page has no in-memory token and authenticates with
     // method "cookie". Null when absent — native/raw clients never use it.
-    this.wsToCookieToken.set(ws, parseCookies(request)[SESSION_COOKIE_NAME] ?? null)
-    log.info({ ip }, "New WebSocket connection")
+    this.wsToCookieToken.set(ws, upgradeCookieToken(request, config.security.corsAllowedOrigins))
+    this.wsHandshake.set(ws, { firstFrame: null, frames: 0 })
+    // The upgrade path tells apart the main app socket (/ws) from the terminal
+    // and remote sockets, which have their own reconnect behaviour.
+    const upgradePath = (request.url ?? "").split("?")[0]
+    log.info(this.handshakeMeta(ws, ip, upgradePath), "New WebSocket connection")
 
     // Connection must authenticate within 30 seconds
     const authTimeout = setTimeout(() => {
       if (!this.wsToSession.has(ws)) {
-        log.warn("Authentication timeout - closing connection")
+        log.warn(this.handshakeMeta(ws, ip, upgradePath), "Authentication timeout - closing connection")
         this.sendMessage(ws, {
           type: "auth_error",
           error: "Authentication timeout",
@@ -777,9 +828,10 @@ export class WebSocketHandler {
     const logger = getWsLogger()
     const start = Date.now()
     const inputBytes = jsonBytes(message)
+    // Hoisted out of the try so the catch block can also stamp the audit row.
+    const rawUa = this.wsToUserAgent.get(ws)
 
     try {
-      const rawUa = this.wsToUserAgent.get(ws)
       // F2 cookie auth: the frame carries no token — resolve it from the
       // teros_session cookie captured at the WS upgrade request. Same
       // validation path as method "token" (AuthHandler → session-service).
@@ -808,6 +860,7 @@ export class WebSocketHandler {
           ip,
           userId: "anon",
           sessionId: "anon",
+          userAgent: rawUa ?? null,
           action: "auth:oauth-init",
           inputBytes,
           outputBytes: 0,
@@ -830,6 +883,7 @@ export class WebSocketHandler {
           ip,
           userId: "anon",
           sessionId: "anon",
+          userAgent: rawUa ?? null,
           action: "auth",
           inputBytes,
           outputBytes: 0,
@@ -899,6 +953,7 @@ export class WebSocketHandler {
         ip,
         userId: result.userId!,
         sessionId: session.sessionId,
+        userAgent: rawUa ?? null,
         action: "auth",
         inputBytes,
         outputBytes: 0,
@@ -915,6 +970,7 @@ export class WebSocketHandler {
         ip,
         userId: "anon",
         sessionId: "anon",
+        userAgent: rawUa ?? null,
         action: "auth",
         inputBytes,
         outputBytes: 0,

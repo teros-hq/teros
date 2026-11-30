@@ -15,7 +15,11 @@
 
 import React, { useEffect, useRef, useState } from "react"
 import { Platform, Pressable, View } from "react-native"
+import { useEdition } from "../../config/edition"
+import { useAuthStore } from "../../store/authStore"
+import { isAdminRole } from "../../services/windowRegistry"
 import { getTerosClient } from "../../services/terosClientSingleton"
+import type { ModelSettingInput } from "../../services/ProviderApi"
 import { FullscreenLoader } from "../../components/ui"
 import { useTranslation } from "react-i18next"
 import {
@@ -23,7 +27,9 @@ import {
   PROVIDER_TYPES,
   type OAuthState,
 } from "../../components/onboarding/AddProviderForm"
+import { discoveryErrorText } from "../../components/onboarding/steps/ModelStep"
 import { hasProviderIcon, ProviderIcon } from "../../components/providers/ProviderIcons"
+import { matchesModelQuery, ModelOptionRow, ModelSearchField } from "../../components/providers/ModelOptions"
 import { resolveRetention } from "@teros/shared"
 import {
   RetentionBadge,
@@ -37,6 +43,8 @@ import {
   Btn,
   Card,
   EmptyState,
+  Field,
+  FieldHelp,
   FieldLabel,
   IconBtn,
   LGroup,
@@ -91,7 +99,12 @@ interface UserProvider {
       tools: boolean
       vision: boolean
     }
+    kind?: string
+    gone?: boolean
+    context?: { maxTokens: number; maxOutputTokens: number }
+    detected?: { tools?: boolean; vision?: boolean; context?: boolean }
   }>
+  otherModels?: Array<{ modelId: string; modelString: string; kind?: string }>
   defaultModelId?: string
   isDefault: boolean
   priority: number
@@ -99,6 +112,22 @@ interface UserProvider {
   lastTestedAt?: string
   errorMessage?: string
   createdAt: string
+}
+
+export function runsOnOwnMachine(baseUrl: unknown): boolean {
+  let host: string
+  try {
+    host = new URL(String(baseUrl)).hostname.replace(/^\[|\]$/g, "").toLowerCase()
+  } catch {
+    return false
+  }
+  if (!host.includes(".") && !host.includes(":")) return true
+  if (host === "host.docker.internal" || /\.(localhost|local|lan|home\.arpa)$/.test(host)) return true
+  if (host === "::1" || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) return true
+  const v4 = host.split(".").map(Number)
+  if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false
+  const [a, b] = v4
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
 }
 
 // ── StatusBadge ───────────────────────────────────────────────────────────────
@@ -114,6 +143,77 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+function ModelSettingsEditor({
+  model,
+  modelString,
+  setting,
+  onSave,
+  onClose,
+}: {
+  model?: UserProvider["models"][number]
+  modelString: string
+  setting?: ModelSettingInput
+  onSave: (setting: ModelSettingInput) => Promise<void>
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const [temperature, setTemperature] = useState(setting?.temperature?.toString() ?? "")
+  const [contextWindow, setContextWindow] = useState(setting?.contextWindow?.toString() ?? "")
+  const [maxOutput, setMaxOutput] = useState(setting?.maxOutputTokens?.toString() ?? "")
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const num = (v: string) => (v.trim() ? Number(v.trim()) : null)
+  const save = async () => {
+    setSaving(true)
+    setFailure(null)
+    try {
+      await onSave({
+        model: modelString,
+        temperature: num(temperature),
+        contextWindow: num(contextWindow),
+        maxOutputTokens: num(maxOutput),
+      })
+      onClose()
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Card nested pad={12} style={{ marginTop: 8, gap: 8 }} testID="provider-model-settings">
+      <T step="sm">{t("onboarding.endpointModels.settingsFor", { model: modelString })}</T>
+      <FieldLabel>{t("onboarding.endpointModels.temperature")}</FieldLabel>
+      <Field value={temperature} onChangeText={setTemperature} keyboardType="decimal-pad" testID="provider-model-temperature" />
+      <FieldHelp style={{ marginTop: 0 }}>{t("onboarding.endpointModels.temperatureHint")}</FieldHelp>
+      <FieldLabel>{t("onboarding.endpointModels.contextWindow")}</FieldLabel>
+      <Field value={contextWindow} onChangeText={setContextWindow} keyboardType="number-pad" testID="provider-model-context" />
+      <FieldLabel>{t("onboarding.endpointModels.maxOutput")}</FieldLabel>
+      <Field value={maxOutput} onChangeText={setMaxOutput} keyboardType="number-pad" testID="provider-model-output" />
+      {model?.context ? (
+        <FieldHelp style={{ marginTop: 0 }}>
+          {t("onboarding.endpointModels.limitHint", {
+            context: model.context.maxTokens.toLocaleString(),
+            output: model.context.maxOutputTokens.toLocaleString(),
+            source: model.detected?.context
+              ? t("onboarding.endpointModels.fromEndpoint")
+              : t("onboarding.endpointModels.assumed"),
+          })}
+        </FieldHelp>
+      ) : null}
+      {failure ? <FieldHelp error>{failure}</FieldHelp> : null}
+      <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
+        <Btn variant="ghost" size="sm" onPress={onClose}>
+          {t("onboarding.endpointModels.close")}
+        </Btn>
+        <Btn variant="sec" size="sm" onPress={save} loading={saving} disabled={saving} testID="provider-model-save">
+          {saving ? t("onboarding.endpointModels.saving") : t("onboarding.endpointModels.save")}
+        </Btn>
+      </View>
+    </Card>
+  )
+}
+
 // ── ProviderCard ──────────────────────────────────────────────────────────────
 
 export function ProviderCard({
@@ -122,25 +222,44 @@ export function ProviderCard({
   onDelete,
   onSetDefault,
   onSetDefaultModel,
+  onSaveModelSetting,
   testing,
   settingDefault,
+  readOnly = false,
 }: {
   provider: UserProvider
   onTest: () => void
   onDelete: () => void
   onSetDefault: () => void
   onSetDefaultModel: (modelId: string | null) => void
+  onSaveModelSetting?: (setting: ModelSettingInput) => Promise<void>
   testing: boolean
   settingDefault: boolean
+  readOnly?: boolean
 }) {
   const { t } = useTranslation()
   const c = useColors()
   const [expanded, setExpanded] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [hover, setHover] = useState(false)
+  const [modelQuery, setModelQuery] = useState("")
+  const [editingModel, setEditingModel] = useState<string | null>(null)
   const { guard, modalProps } = useRetentionGuard()
+  const selfHosted = useEdition() === "self-hosted"
+  const discovered = selfHosted && provider.providerType === "openai-compatible"
+  const query = modelQuery.trim().toLowerCase()
+  const listedModels = provider.models.filter((m) => matchesModelQuery(m, query))
+  const otherModels = provider.otherModels ?? []
+  const otherKinds = Array.from(new Set(otherModels.map((m) => m.kind ?? "other")))
+    .map((k) => t(`onboarding.endpointModels.kinds.${k}`))
+    .join(", ")
   const typeInfo = PROVIDER_TYPES.find((pt) => pt.id === provider.providerType)
-  const retention = resolveRetention(provider.providerType, provider.config)
+  const answered = provider.models.length > 0 && !!provider.lastTestedAt
+  const silent = selfHosted && !answered && provider.status === "active"
+  const retention =
+    provider.providerType === "ollama" && !(answered && runsOnOwnMachine(provider.config?.baseUrl))
+      ? resolveRetention("")
+      : resolveRetention(provider.providerType, provider.config)
 
   // Auto-test on access: re-run the provider test each time the card is expanded
   // (every access) so status/models stay fresh without a manual button. The ref
@@ -151,7 +270,7 @@ export function ProviderCard({
   onTestRef.current = onTest
   const autoTestedRef = useRef(false)
   useEffect(() => {
-    if (expanded) {
+    if (expanded && !readOnly) {
       if (!autoTestedRef.current) {
         autoTestedRef.current = true
         onTestRef.current()
@@ -159,12 +278,14 @@ export function ProviderCard({
     } else {
       autoTestedRef.current = false
     }
-  }, [expanded])
+  }, [expanded, readOnly])
 
   const meta = [
     typeInfo?.name || provider.providerType,
     t("providers.modelCount", { count: provider.models.length }),
-    provider.defaultModelId || null,
+    (discovered
+      ? provider.models.find((m) => m.modelId === provider.defaultModelId)?.modelString
+      : provider.defaultModelId) || null,
   ]
     .filter(Boolean)
     .join(" · ")
@@ -200,7 +321,7 @@ export function ProviderCard({
             <T step="base" ellipsis style={{ flexShrink: 1 }}>
               {provider.displayName}
             </T>
-            <StatusBadge status={provider.status} />
+            <StatusBadge status={silent ? "unverified" : provider.status} />
             <RetentionBadge info={retention} compact />
             {provider.isDefault && (
               <Badge tone="i" icon="lightning" cap>
@@ -274,26 +395,76 @@ export function ProviderCard({
           {provider.models.length > 0 && (
             <View>
               <FieldLabel>{t("providers.defaultModel")}</FieldLabel>
+              <ModelSearchField
+                count={provider.models.length}
+                value={modelQuery}
+                onChangeText={setModelQuery}
+                containerStyle={{ marginBottom: 8 }}
+                testID="provider-model-search"
+              />
               <Card nested pad={4}>
                 <OptionRow
                   on={!provider.defaultModelId}
+                  disabled={readOnly}
                   title={t("providers.noDefaultModel")}
                   onPress={() => onSetDefaultModel(null)}
                 />
-                {provider.models.map((model) => (
-                  <OptionRow
+                {listedModels.map((model) => (
+                  <ModelOptionRow
                     key={model.modelId}
+                    model={model}
+                    discovered={discovered}
                     on={provider.defaultModelId === model.modelId}
-                    title={model.modelId}
-                    sub={model.modelString !== model.modelId ? model.modelString : undefined}
+                    catalogTitle={model.modelId}
+                    catalogSub={model.modelString !== model.modelId ? model.modelString : undefined}
+                    discoveredSub={model.kind ? undefined : t("onboarding.endpointModels.notDeclared")}
+                    disabled={readOnly || (model.gone && provider.defaultModelId !== model.modelId)}
+                    testID={`provider-model-${model.modelString}`}
+                    right={
+                      discovered && onSaveModelSetting && !model.gone ? (
+                        <IconBtn
+                          icon="sliders-horizontal"
+                          sm
+                          plain
+                          on={editingModel === model.modelString}
+                          title={t("onboarding.endpointModels.editSettings")}
+                          testID={`provider-model-settings-${model.modelString}`}
+                          onPress={() =>
+                            setEditingModel(editingModel === model.modelString ? null : model.modelString)
+                          }
+                        />
+                      ) : undefined
+                    }
                     onPress={() =>
-                      guard(retention, model.modelId, model.modelId, () =>
+                      guard(retention, model.modelId, discovered ? model.modelString : model.modelId, () =>
                         onSetDefaultModel(model.modelId),
                       )
                     }
                   />
                 ))}
+                {query && listedModels.length === 0 ? (
+                  <FieldHelp style={{ marginHorizontal: 12, marginBottom: 8 }}>
+                    {t("onboarding.endpointModels.noMatch", { query: modelQuery })}
+                  </FieldHelp>
+                ) : null}
               </Card>
+              {editingModel && onSaveModelSetting ? (
+                <ModelSettingsEditor
+                  key={editingModel}
+                  model={provider.models.find((m) => m.modelString === editingModel)}
+                  setting={(Array.isArray(provider.config?.modelSettings) ? (provider.config!.modelSettings as ModelSettingInput[]) : []).find(
+                    (s) => s.model === editingModel,
+                  )}
+                  modelString={editingModel}
+                  onSave={onSaveModelSetting}
+                  onClose={() => setEditingModel(null)}
+                />
+              ) : null}
+              {selfHosted && otherModels.length > 0 ? (
+                <FieldHelp>
+                  {t("onboarding.endpointModels.others", { count: otherModels.length, kinds: otherKinds })}
+                </FieldHelp>
+              ) : null}
             </View>
           )}
           {testing ? (
@@ -327,13 +498,25 @@ export function ProviderCard({
               </>
             ) : (
               <>
-                {!provider.isDefault && provider.status === "active" && (
+                {discovered && (
+                  <Btn
+                    variant="ghost"
+                    size="sm"
+                    icon="arrows-clockwise"
+                    onPress={onTest}
+                    disabled={readOnly || testing}
+                    testID="provider-refresh-models"
+                  >
+                    {testing ? t("onboarding.endpointModels.refreshing") : t("onboarding.endpointModels.refresh")}
+                  </Btn>
+                )}
+                {!provider.isDefault && provider.status === "active" && !silent && (
                   <Btn
                     variant="sec"
                     size="sm"
                     icon="lightning"
                     onPress={onSetDefault}
-                    disabled={settingDefault}
+                    disabled={readOnly || settingDefault}
                     loading={settingDefault}
                   >
                     {t("providers.setAsDefault")}
@@ -343,6 +526,7 @@ export function ProviderCard({
                   variant="dangerSoft"
                   size="sm"
                   icon="trash"
+                  disabled={readOnly}
                   onPress={() => setConfirmDelete(true)}
                 >
                   {t("common.delete")}
@@ -367,6 +551,8 @@ export function ProvidersWindowContent({ windowId }: ProvidersWindowContentProps
   const { t } = useTranslation()
   const c = useColors()
   const client = getTerosClient()
+  const edition = useEdition()
+  const readOnly = useAuthStore((s) => edition === "self-hosted" && !isAdminRole(s.user?.role))
 
   const [providers, setProviders] = useState<UserProvider[]>([])
   const [loading, setLoading] = useState(true)
@@ -412,31 +598,52 @@ export function ProvidersWindowContent({ windowId }: ProvidersWindowContentProps
     }
   }, [client])
 
+  const keepOnlyIfAnswers = async (providerId: string) => {
+    const res = await client.provider
+      .test(providerId, { probe: true })
+      .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e), errorCode: undefined, testedModel: undefined }))
+    if (!res.ok) {
+      await client.provider.delete(providerId).catch(() => undefined)
+      throw new Error(
+        res.errorCode === "model_rejected" && res.testedModel
+          ? t("onboarding.endpointModels.rejected", { models: res.testedModel, error: res.error ?? "" })
+          : res.error || t("onboarding.modelStep.noAnswer"),
+      )
+    }
+  }
+
   const handleAddProvider = async (
     type: string,
     name: string,
     apiKey: string,
     config?: Record<string, any>,
   ) => {
+    const selfHosted = edition === "self-hosted"
     try {
       setAdding(true)
+      if (selfHosted) setError(null)
       const { provider: newProvider } = await client.provider.add({
         providerType: type,
         displayName: name,
         config,
         auth: apiKey ? { apiKey } : undefined,
       })
-      setShowAddForm(false)
-      // Auto-test to populate models — non-fatal if it fails
-      try {
-        await client.provider.test(newProvider.providerId)
-      } catch (testErr) {
-        console.warn("[ProvidersWindowContent] Auto-test failed:", testErr)
+      if (selfHosted) {
+        await keepOnlyIfAnswers(newProvider.providerId)
+        setShowAddForm(false)
+      } else {
+        setShowAddForm(false)
+        try {
+          await client.provider.test(newProvider.providerId)
+        } catch (testErr) {
+          console.warn("[ProvidersWindowContent] Auto-test failed:", testErr)
+        }
       }
       await loadProviders()
     } catch (err) {
       console.error("Failed to add provider:", err)
-      setError(err instanceof Error ? err.message : t("errors.providers.addFailed"))
+      const message = err instanceof Error ? err.message : t("errors.providers.addFailed")
+      setError(selfHosted ? discoveryErrorText(message, t, config?.baseUrl) : message)
     } finally {
       setAdding(false)
     }
@@ -517,20 +724,28 @@ export function ProvidersWindowContent({ windowId }: ProvidersWindowContentProps
   }
 
   const handleCompleteOAuth = async (verifier: string, callbackUrl?: string) => {
+    const selfHosted = edition === "self-hosted"
     try {
       setCompleting(true)
+      if (selfHosted) setError(null)
       const { providerId } = await client.provider.completeOAuth(verifier, callbackUrl)
-      try {
-        await client.provider.test(providerId)
-      } catch (testErr) {
-        console.warn("[ProvidersWindowContent] Auto-test failed:", testErr)
+      if (selfHosted) {
+        setOauthState(null)
+        await keepOnlyIfAnswers(providerId)
+      } else {
+        try {
+          await client.provider.test(providerId)
+        } catch (testErr) {
+          console.warn("[ProvidersWindowContent] Auto-test failed:", testErr)
+        }
       }
       setShowAddForm(false)
       setOauthState(null)
       await loadProviders()
     } catch (err) {
       console.error("Failed to complete OAuth:", err)
-      setError(err instanceof Error ? err.message : t("errors.providers.oauthCompleteFailed"))
+      const message = err instanceof Error ? err.message : t("errors.providers.oauthCompleteFailed")
+      setError(selfHosted ? discoveryErrorText(message, t) : message)
     } finally {
       setCompleting(false)
     }
@@ -553,7 +768,13 @@ export function ProvidersWindowContent({ windowId }: ProvidersWindowContentProps
         lead={t("windows.myProvidersSub")}
         actions={
           !showAddForm ? (
-            <Btn variant="primary" icon="plus" onPress={() => setShowAddForm(true)}>
+            <Btn
+              variant="primary"
+              icon="plus"
+              disabledReason={readOnly ? t("providers.adminOnly") : undefined}
+              testID="providers-add"
+              onPress={() => setShowAddForm(true)}
+            >
               {t("providers.add")}
             </Btn>
           ) : undefined
@@ -624,6 +845,11 @@ export function ProvidersWindowContent({ windowId }: ProvidersWindowContentProps
                 onSetDefaultModel={(modelId) =>
                   handleSetDefaultModel(provider.providerId, modelId ?? null)
                 }
+                readOnly={readOnly}
+                onSaveModelSetting={readOnly || edition !== "self-hosted" ? undefined : async (setting) => {
+                  await client.provider.update(provider.providerId, { modelSetting: setting })
+                  await loadProviders({ silent: true })
+                }}
                 testing={testingId === provider.providerId}
                 settingDefault={settingDefaultId === provider.providerId}
               />
@@ -638,7 +864,7 @@ export function ProvidersWindowContent({ windowId }: ProvidersWindowContentProps
               title={t("providers.empty")}
               text={t("windows.myProvidersSub")}
               action={
-                <Btn variant="primary" icon="plus" onPress={() => setShowAddForm(true)}>
+                <Btn variant="primary" icon="plus" disabled={readOnly} onPress={() => setShowAddForm(true)}>
                   {t("providers.addProvider")}
                 </Btn>
               }

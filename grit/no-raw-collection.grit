@@ -1,0 +1,8 @@
+language js
+
+or {
+  `$x.collection($y)`,
+  `$x.collection<$t>($y)`
+} where {
+  register_diagnostic(span = $x, message = "raw .collection( outside the data layer — use COLLECTIONS + collection<T>() from src/db (GOV-1, plan step 26)")
+}

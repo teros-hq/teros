@@ -1,5 +1,4 @@
 export { createConversation } from './create-conversation';
-export { delegateTask } from './delegate-task';
 export { getChannelMessages } from './get-channel-messages';
 export { getChannelSummary } from './get-channel-summary';
 export { importAttachment } from './import-attachment';

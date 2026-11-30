@@ -58,7 +58,6 @@ export class WorkflowEngine {
   private store: WorkflowStore;
   private bridge: BoardBridge;
   private projectId: string | undefined;
-  private defaultPriority: 'urgent' | 'high' | 'medium' | 'low';
   private resolveSchema?: (schemaId: string) => Promise<ArtifactSchema | null>;
   private toolExecutor?: import('../handlers/tool-executor').ToolExecutor;
   private availableTools?: string[];
@@ -70,7 +69,6 @@ export class WorkflowEngine {
     this.store = config.store;
     this.bridge = config.bridge;
     this.projectId = config.projectId;
-    this.defaultPriority = config.defaultPriority ?? 'medium';
     this.resolveSchema = config.resolveSchema;
     this.toolExecutor = config.toolExecutor;
     this.availableTools = config.availableTools;
@@ -342,7 +340,7 @@ export class WorkflowEngine {
     if (!validationResult.valid) {
       // Validation failed — keep step as running and execution as paused
       // so the agent can revise the output and retry. The ActionBridge
-      // will reject the task (move it back to in_progress/blocked) and
+      // will reject the task (move it back to working/blocked) and
       // add a progress note with the validation errors. When the task is
       // completed again, advanceExecution will re-validate the new output.
       //
@@ -498,7 +496,6 @@ export class WorkflowEngine {
       store: this.store,
       bridge: this.bridge,
       projectId: node.projectId ?? flow.projectId ?? this.projectId ?? '',
-      defaultPriority: this.defaultPriority,
       schemaMap,
       toolExecutor: this.toolExecutor,
       availableTools: this.availableTools,
@@ -698,7 +695,6 @@ export class WorkflowEngine {
               store: this.store,
               bridge: this.bridge,
               projectId: nextNode.projectId ?? flow.projectId ?? this.projectId ?? '',
-              defaultPriority: this.defaultPriority,
               schemaMap,
               toolExecutor: this.toolExecutor,
               availableTools: this.availableTools,
@@ -940,7 +936,6 @@ export class WorkflowEngine {
           store: this.store,
           bridge: this.bridge,
           projectId: nextNode.projectId ?? flow.projectId ?? this.projectId ?? '',
-          defaultPriority: this.defaultPriority,
           schemaMap,
           toolExecutor: this.toolExecutor,
           availableTools: this.availableTools,

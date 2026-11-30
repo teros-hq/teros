@@ -1,0 +1,13 @@
+{
+  "name": "mca.penpot",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@teros/mca-sdk": "0.1.0",
+    "@types/node": "^22.10.1"
+  }
+}

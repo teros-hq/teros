@@ -19,34 +19,56 @@
  * provider catalog and the add-handler validation are sync paths). An env var
  * is the natural carrier — one value per deployment, set in the environment of
  * the backend (and at build time for the app via EXPO_PUBLIC_TEROS_EDITION).
- *
- * Default is `self-hosted`: an OSS user who never hears about this variable
- * gets the full experience (local Ollama included). Cloud deployments opt in
- * explicitly with TEROS_EDITION=cloud.
  */
+
+import { DEFAULT_TEROS_EDITION } from './edition-default';
+
+export { DEFAULT_TEROS_EDITION };
 
 export type TerosEdition = 'self-hosted' | 'cloud';
 
 /** Provider types that only make sense when the backend runs on the user's own machine. */
 export const SELF_HOSTED_ONLY_PROVIDER_TYPES = ['ollama'] as const;
 
-/**
- * Read the edition from the environment. Invalid values fall back to
- * `self-hosted` with a console warning (fail-open for OSS, never crashes a
- * deployment over a typo).
- */
+/** The edition a set value names, or `undefined` when it names none. @spec EDN-REQ-2 */
+function editionOfValue(value: string): TerosEdition | undefined {
+  if (value === 'self-hosted' || value === 'selfhosted' || value === 'oss') return 'self-hosted';
+  if (value === 'cloud') return 'cloud';
+  return undefined;
+}
+
 export function resolveTerosEdition(raw?: string): TerosEdition {
   const value = (raw ?? '').trim().toLowerCase();
-  if (value === '' || value === 'self-hosted' || value === 'selfhosted' || value === 'oss') {
-    return 'self-hosted';
-  }
-  if (value === 'cloud') return 'cloud';
-  // Unknown value — warn loudly and fall back to the OSS-safe default.
+  if (value === '') return DEFAULT_TEROS_EDITION;
+  const edition = editionOfValue(value);
+  if (edition) return edition;
   console.warn(
-    `[teros-edition] Unknown TEROS_EDITION value "${raw}" — falling back to 'self-hosted'. ` +
+    `[teros-edition] Unknown TEROS_EDITION value "${raw}" — falling back to '${DEFAULT_TEROS_EDITION}'. ` +
       `Valid values: 'cloud' | 'self-hosted'.`,
   );
-  return 'self-hosted';
+  return DEFAULT_TEROS_EDITION;
+}
+
+/**
+ * What the backend does with `TEROS_EDITION` when it starts: refuse a value that names no
+ * edition, or log the resolved edition once with where it came from.
+ * @spec EDN-REQ-4 @spec EDN-NFR-2
+ */
+export function editionAtStart(
+  raw?: string,
+): { ok: false; problem: string } | { ok: true; line: string } {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (value === '') {
+    return { ok: true, line: `Edition: ${DEFAULT_TEROS_EDITION} (default of this tree, TEROS_EDITION is not set)` };
+  }
+  const edition = editionOfValue(value);
+  if (!edition) {
+    return {
+      ok: false,
+      problem: `TEROS_EDITION="${raw}" names no edition. Accepted values: cloud, self-hosted.`,
+    };
+  }
+  return { ok: true, line: `Edition: ${edition} (from TEROS_EDITION)` };
 }
 
 /**
@@ -80,4 +102,16 @@ export function isSelfHostedOnlyProviderType(providerType: string): boolean {
 export function isProviderTypeAllowedInEdition(providerType: string): boolean {
   if (!isSelfHostedOnlyProviderType(providerType)) return true;
   return !isCloudEdition();
+}
+
+export type EditionAvailability = 'cloud' | 'self-hosted' | 'all';
+
+export const NOT_AVAILABLE_IN_EDITION = 'NOT_AVAILABLE_IN_EDITION';
+
+export function isAvailableInEdition(
+  availability: EditionAvailability | undefined,
+  edition: TerosEdition | string | null | undefined,
+): boolean {
+  if (availability === undefined || availability === 'all') return true;
+  return edition === availability;
 }

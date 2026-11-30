@@ -12,7 +12,8 @@
 
 import { describe, expect, test } from 'bun:test';
 import type { OAuthTokenResponse } from '@teros/core';
-import { OAUTH_PROVIDERS } from './mca-oauth';
+import { isCloudEdition } from '@teros/shared';
+import { OAUTH_PROVIDERS, adminSetupMessage, missingUserSecretsMessage, sharedKeyMessage } from './mca-oauth';
 
 describe('OAUTH_PROVIDERS registry', () => {
   test('all entries declare a kind discriminator', () => {
@@ -296,5 +297,103 @@ describe('OAUTH_PROVIDERS.microsoft (admin-consent friendly)', () => {
 
   test('does not declare slack-style extraCredentials', () => {
     expect(microsoft.extraCredentials).toBeUndefined();
+  });
+});
+
+describe('OAUTH_PROVIDERS.atlassian', () => {
+  const atlassian = OAUTH_PROVIDERS.atlassian;
+  if (!atlassian || atlassian.kind !== 'url-based') {
+    throw new Error('test setup: atlassian provider must be url-based');
+  }
+
+  test('is url-based against api.atlassian.com/me', () => {
+    expect(atlassian.userInfoUrl).toBe('https://api.atlassian.com/me');
+    expect(atlassian.userInfoFields.email).toBe('email');
+  });
+
+  test('sets audience=api.atlassian.com (Atlassian rejects the authorize call without it)', () => {
+    const params = new URLSearchParams({ client_id: 'cid', scope: 'read:jira-work' });
+
+    atlassian.customizeAuthorizeParams?.(params);
+
+    expect(params.get('audience')).toBe('api.atlassian.com');
+    expect(params.getAll('audience')).toEqual(['api.atlassian.com']);
+  });
+
+  test('forces the consent screen so a reconnect re-grants scopes', () => {
+    const params = new URLSearchParams();
+
+    atlassian.customizeAuthorizeParams?.(params);
+
+    expect(params.get('prompt')).toBe('consent');
+    expect(params.getAll('prompt')).toEqual(['consent']);
+  });
+
+  test('overwrites a pre-existing prompt value instead of appending a duplicate', () => {
+    const params = new URLSearchParams({ prompt: 'none' });
+
+    atlassian.customizeAuthorizeParams?.(params);
+
+    expect(params.getAll('prompt')).toEqual(['consent']);
+  });
+
+  test('does not request Google-style refresh params (offline_access is a scope here)', () => {
+    expect(atlassian.requestRefreshToken).toBe(false);
+  });
+
+  test('does not use Basic auth for the token endpoint', () => {
+    expect(atlassian.basicAuth).toBeUndefined();
+  });
+});
+
+describe('OAUTH_PROVIDERS.bitbucket', () => {
+  const bitbucket = OAUTH_PROVIDERS.bitbucket;
+  if (!bitbucket || bitbucket.kind !== 'url-based') {
+    throw new Error('test setup: bitbucket provider must be url-based');
+  }
+
+  test('is url-based against the API root /2.0/user (no Atlassian cloudId layer)', () => {
+    expect(bitbucket.userInfoUrl).toBe('https://api.bitbucket.org/2.0/user');
+  });
+
+  test('authenticates the token endpoint with Basic auth', () => {
+    expect(bitbucket.basicAuth).toBe(true);
+  });
+
+  test('does not send Google-style offline params (Bitbucket rejects unknown authorize params)', () => {
+    expect(bitbucket.requestRefreshToken).toBe(false);
+  });
+
+  test('does not move the scope param (Bitbucket takes scopes from the consumer config)', () => {
+    expect(bitbucket.customizeAuthorizeParams).toBeUndefined();
+  });
+});
+
+describe('adminSetupMessage', () => {
+  const mca = { name: 'Gmail', mcaId: 'mca.google.gmail' };
+
+  test('self-hosted points to Setup, the cloud keeps the text of origin/dev', () => {
+    const text = adminSetupMessage(mca, ['CLIENT_ID', 'CLIENT_SECRET']);
+    if (isCloudEdition()) {
+      expect(text).toBe('Requiere configuracion de admin: CLIENT_ID, CLIENT_SECRET');
+    } else {
+      expect(text).toContain('Setup');
+      expect(text).toContain('CLIENT_ID, CLIENT_SECRET');
+      expect(text).not.toContain('.secrets');
+    }
+  });
+});
+
+describe('statuses a person reads', () => {
+  test('self-hosted wording is English, the cloud keeps its Spanish lines', () => {
+    const a = sharedKeyMessage();
+    const b = missingUserSecretsMessage(['API_KEY']);
+    if (isCloudEdition()) {
+      expect(a).toContain('credencial compartida');
+      expect(b).toBe('Faltan secrets del usuario: API_KEY');
+    } else {
+      expect(a).toBe('Works with the key the admin saved. Add your own API key to use your own account.');
+      expect(b).toBe('Missing keys for this app: API_KEY.');
+    }
   });
 });

@@ -14,6 +14,7 @@ import { isProviderTypeAllowedInEdition } from '@teros/shared'
 import type { Db } from 'mongodb'
 import { canAccessAgent } from '../../../auth/workspace-access'
 import type { UserProviderRecord } from '../../../services/provider-service'
+import { providerOwnerFilter } from '../../../services/instance-providers'
 
 interface ListProvidersData {
   agentId: string
@@ -47,7 +48,7 @@ export function createListProvidersHandler(db: Db) {
     const records = (
       await db
         .collection<UserProviderRecord>('user_providers')
-        .find({ userId: agent.ownerId })
+        .find(await providerOwnerFilter(db, agent.ownerId))
         .toArray()
     ).filter(
       (p) =>
@@ -62,7 +63,7 @@ export function createListProvidersHandler(db: Db) {
       status: p.status,
       isDefault: p.isDefault ?? false,
       defaultModelId: p.defaultModelId ?? null,
-      models: p.models,
+      models: (p.models ?? []).filter((m) => !m.kind || m.kind === 'chat'),
     }))
 
     // Resolved pair — mirrors the runtime resolver (provider-service):

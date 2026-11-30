@@ -28,7 +28,7 @@ vi.mock("../../contexts/VoiceSessionContext", () => ({
 import { __resetResizeGuardForTest } from "../../lib/resizeGuard"
 import { type WindowTypeDefinition, windowRegistry } from "../../services/windowRegistry"
 import { useTilingStore } from "../../store/tilingStore"
-import { TAB_FADE, TAB_SNAP_LEAD, tabStripReveal } from "./tabStrip"
+import { TAB_FADE, tabStripReveal } from "./tabStrip"
 import { TilingLayout } from "./TilingLayout"
 
 const TYPE = "strip-probe"
@@ -157,7 +157,7 @@ describe("the tab strip's new-tab button is always in view", () => {
       tab(2)
     })
     expect(scrollArea(container).querySelector('[data-testid="strip-fade-right"]')).not.toBeNull()
-    Object.defineProperty(scroller, "scrollLeft", { value: 900, configurable: true })
+    Object.defineProperty(scroller, "scrollLeft", { get: () => 900, set: () => {}, configurable: true })
     act(() => {
       tab(3)
     })
@@ -165,21 +165,38 @@ describe("the tab strip's new-tab button is always in view", () => {
     expect(scrollArea(container).contains(q(container, NEW_TAB))).toBe(false)
   })
 
-  it("[TW-AC-25] the strip's rest position for a tab shows it whole and clear of the fade: null when it already is, the tab's own start when it is to the left, the earliest tab start that fits it when it is to the right", () => {
-    const starts = [0, 204, 408, 612, 816, 1020, 1224, 1428]
+  it("[TW-AC-25] the strip scrolls freely: no snap and no end padding, so it stays where the person left it", () => {
+    tab(1)
+    const { container } = mount()
+    const scroller = overflowBy(container, 900)
+    act(() => {
+      tab(2)
+    })
+    expect(scroller.style.scrollSnapType).toBe("")
+    expect(getComputedStyle(scroller.firstElementChild as HTMLElement).paddingRight).toBe("8px")
+    for (const tabEl of Array.from(container.querySelectorAll<HTMLElement>("[data-tab]"))) {
+      expect(tabEl.style.scrollSnapAlign).toBe("")
+      expect(tabEl.style.scrollMarginLeft).toBe("")
+    }
+  })
+
+  it("[TW-AC-25] a tab that is not fully visible is brought in by the least scroll: null when it is clear of the fades, its start clear of the left fade when it is to the left, its end clear of the right fade when it is to the right, and no further than the strip's end", () => {
     const view = 600
-    expect(tabStripReveal(starts, 204, 404, view, 0)).toBeNull()
-    expect(tabStripReveal(starts, 408, 608, view, 0)).toBe(204 - TAB_SNAP_LEAD)
-    expect(tabStripReveal(starts, 1428, 1628, view, 0)).toBe(1224 - TAB_SNAP_LEAD)
-    expect(tabStripReveal(starts, 204, 404, view, 1204)).toBe(204 - TAB_SNAP_LEAD)
-    expect(tabStripReveal(starts, 0, 200, view, 388)).toBe(0)
-    expect(tabStripReveal(starts, 1428, 1628, 150, 0)).toBe(1428 - TAB_SNAP_LEAD)
-    for (let index = 0; index < starts.length; index++) {
-      for (const from of [0, 184, 592, 1204, 1408]) {
-        const end = starts[index] + 200
-        const at = tabStripReveal(starts, starts[index], end, view, from) ?? from
-        expect(starts[index]).toBeGreaterThanOrEqual(at)
-        expect(end + TAB_FADE).toBeLessThanOrEqual(at + view)
+    const max = 1036
+    expect(tabStripReveal(204, 404, view, 0, max)).toBeNull()
+    expect(tabStripReveal(408, 608, view, 0, max)).toBe(608 + TAB_FADE - view)
+    expect(tabStripReveal(1428, 1628, view, 0, max)).toBe(max)
+    expect(tabStripReveal(204, 404, view, 1036, max)).toBe(204 - TAB_FADE)
+    expect(tabStripReveal(0, 200, view, 388, max)).toBe(0)
+    expect(tabStripReveal(500, 700, view, 400, max)).toBeNull()
+    expect(tabStripReveal(1400, 1600, view, max, max)).toBeNull()
+    expect(tabStripReveal(300, 500, view, 300, max)).toBe(300 - TAB_FADE)
+    for (const from of [0, 184, 592, 1036]) {
+      for (let start = 0; start < 1600; start += 204) {
+        const end = start + 200
+        const at = Math.min(tabStripReveal(start, end, view, from, max) ?? from, max)
+        expect(start).toBeGreaterThanOrEqual(at + (at > 4 ? TAB_FADE : 0))
+        expect(end).toBeLessThanOrEqual(at + view - (at >= max - 4 ? 0 : TAB_FADE))
       }
     }
   })
@@ -237,7 +254,8 @@ describe("the last tab's close button next to the new-tab button", () => {
   const inView = (c: HTMLElement, el: HTMLElement) => {
     const rect = el.getBoundingClientRect()
     const scroller = scrollArea(c).firstElementChild as HTMLElement
-    return rect.left >= 0 && rect.right + TAB_FADE <= scroller.clientWidth
+    const atEnd = scrollLeft >= scroller.scrollWidth - scroller.clientWidth - 4
+    return rect.left >= 0 && rect.right + (atEnd ? 0 : TAB_FADE) <= scroller.clientWidth
   }
 
   beforeEach(() => {
@@ -282,8 +300,8 @@ describe("the last tab's close button next to the new-tab button", () => {
     const last = tabs[tabs.length - 1]
     const opened = Object.values(s().windows).find((w) => w.type === "launcher")!
     expect(last.getAttribute("data-window-id")).toBe(opened.id)
-    expect(moved).toHaveBeenLastCalledWith(1224 - TAB_SNAP_LEAD)
-    expect(scrollLeft).toBe(1224 - TAB_SNAP_LEAD)
+    expect(moved).toHaveBeenLastCalledWith(8 * (TAB + GAP) - GAP + 8 - VIEW)
+    expect(scrollLeft).toBe(8 * (TAB + GAP) - GAP + 8 - VIEW)
     expect(inView(container, last)).toBe(true)
     const close = closeOf(last)
     expect(scrollArea(container).contains(close)).toBe(true)

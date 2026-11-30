@@ -77,7 +77,7 @@
     },
     {
       "topic": "todo.task_started",
-      "description": "A task entered the working state (autoplay start, start-node, or manual set-state).",
+      "description": "A task entered the working state (autoplay start or set-state).",
       "payload": {
         "workspaceId": "string",
         "nodeId": "string (task node ID)",

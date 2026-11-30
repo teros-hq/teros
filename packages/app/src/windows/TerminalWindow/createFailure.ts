@@ -32,15 +32,6 @@ export function createFailureReason(failure: Pick<CreateFailure, "code">, t: TFu
     return t("terminal.window.failedRole", {
       defaultValue: "You need write access to this workspace to open a terminal.",
     })
-  if (failure.code === "PERSONAL_APP")
-    return t("terminal.window.failedPersonalBash", {
-      defaultValue: "Bash is personal here, so it cannot run a shared terminal.",
-    })
-  if (failure.code === "FORBIDDEN_APP")
-    return t("terminal.window.failedOthersBash", {
-      defaultValue:
-        "Bash here is another member's personal app. Ask them to share it with the workspace.",
-    })
   return t("terminal.window.failedUnknown", {
     defaultValue: "Something went wrong while starting it. Try again.",
   })

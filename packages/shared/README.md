@@ -34,7 +34,8 @@ if (message.type === 'send_message') {
 
 ## Protocol
 
-See `src/protocol.ts` for complete protocol specification.
+See `src/protocol.ts` for complete protocol specification. This is the legacy
+message protocol; most traffic now uses typed actions (`domain.action`).
 
 ### Client -> Server Messages
 
@@ -65,9 +66,9 @@ See `src/protocol.ts` for complete protocol specification.
 ## Building
 
 ```bash
-bun run build
+yarn workspace @teros/shared build
 ```
 
 ## License
 
-MIT
+See the repository LICENSE.md.

@@ -46,12 +46,19 @@ export function needsModelStep(params: {
   edition: Edition
   providers: ProviderSnapshot[]
   defaultTestOk?: boolean
+  isAdmin?: boolean
 }): boolean {
   if (params.edition === "cloud") return false
+  if (params.isAdmin === false) return false
   const def = params.providers.find((p) => p.isDefault)
   if (!def) return true
   if (def.status !== "active") return true
   return params.defaultTestOk !== true
+}
+
+export function instanceModelMissing(params: { edition: Edition; providers: ProviderSnapshot[]; isAdmin: boolean }): boolean {
+  if (params.edition === "cloud" || params.isAdmin) return false
+  return !params.providers.some((p) => p.isDefault && p.status === "active")
 }
 
 /** ONB-REQ-5: the steps of this run, in order. */

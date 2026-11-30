@@ -16,6 +16,9 @@ import type { WsRouter } from '../../../ws-framework/WsRouter'
 import type { ProviderService } from '../../../services/provider-service'
 import type { ModelService } from '../../../services/model-service'
 import type { Db } from 'mongodb'
+import type { WsHandler } from '@teros/shared'
+import { assertCanManageProviders, instanceEdition } from '../../../services/instance-providers'
+import { selfHostedOnlyHandler } from '../edition-gate'
 
 import { createListProvidersHandler } from './list'
 import { createAddProviderHandler } from './add'
@@ -25,6 +28,7 @@ import { createDeleteProviderHandler } from './delete'
 import { createStartOAuthHandler } from './start-oauth'
 import { createCompleteOAuthHandler } from './complete-oauth'
 import { createListModelsHandler } from './list-models'
+import { createDiscoverModelsHandler } from './discover'
 
 export interface ProviderDomainDeps {
   db: Db
@@ -35,12 +39,25 @@ export interface ProviderDomainDeps {
 export function register(router: WsRouter, deps: ProviderDomainDeps): void {
   const { db, providerService } = deps
 
-  router.register('provider.list', createListProvidersHandler(providerService))
-  router.register('provider.add', createAddProviderHandler(providerService))
-  router.register('provider.test', createTestProviderHandler(providerService))
-  router.register('provider.update', createUpdateProviderHandler(db, providerService))
-  router.register('provider.delete', createDeleteProviderHandler(db, providerService))
-  router.register('provider.start-oauth', createStartOAuthHandler())
-  router.register('provider.complete-oauth', createCompleteOAuthHandler(providerService))
+  const adminOnly =
+    (handler: WsHandler<any, any>): WsHandler<any, any> =>
+    async (ctx, data) => {
+      await assertCanManageProviders(db, ctx.userId)
+      return handler(ctx, data)
+    }
+
+  router.register('provider.list', createListProvidersHandler(providerService, db))
+  router.register('provider.add', adminOnly(createAddProviderHandler(providerService, db)))
+  router.register('provider.test', adminOnly(createTestProviderHandler(providerService)))
+  router.register('provider.update', adminOnly(createUpdateProviderHandler(db, providerService)))
+  router.register('provider.delete', adminOnly(createDeleteProviderHandler(db, providerService)))
+  router.register('provider.start-oauth', adminOnly(createStartOAuthHandler()))
+  router.register('provider.complete-oauth', adminOnly(createCompleteOAuthHandler(providerService)))
+  router.register(
+    'provider.discover',
+    selfHostedOnlyHandler('provider.discover', adminOnly(createDiscoverModelsHandler(providerService)), () =>
+      instanceEdition.isCloud(),
+    ),
+  )
   router.register('provider.list-models', createListModelsHandler(db, deps.modelService ?? undefined))
 }

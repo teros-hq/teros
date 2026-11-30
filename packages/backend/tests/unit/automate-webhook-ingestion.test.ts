@@ -16,8 +16,6 @@ import { type Db, MongoClient } from 'mongodb'
 import { createAutomateRoutes } from '../../src/routes/automate-routes'
 import { AutomateModel } from '../../src/models/automate'
 import { AutomateRunner } from '../../src/services/automate-runner'
-import { AUTOMATE_QUOTA_REASON } from '../../src/services/automate-quota'
-import { BoardService } from '../../src/services/board-service'
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017'
 const DB_NAME = `teros_automate_ingestion_test_${Date.now()}`
@@ -25,7 +23,6 @@ const DB_NAME = `teros_automate_ingestion_test_${Date.now()}`
 const USER_ALICE = 'user_ingestion_test'
 const WORKSPACE_A = 'work_ingestion_test'
 const PROJECT_A = 'proj_ingestion_test'
-const BOARD_A = 'board_ingestion_test'
 const AGENT_A = 'agent_ingestion_test'
 
 let client: MongoClient
@@ -61,22 +58,8 @@ beforeAll(async () => {
     status: 'active',
     members: [{ userId: USER_ALICE, role: 'owner' }],
   })
-  await db.collection('projects').insertOne({
-    projectId: PROJECT_A,
-    workspaceId: WORKSPACE_A,
-    name: 'Ingestion Project',
-    status: 'active',
-    boardId: BOARD_A,
-  })
-  await db.collection('boards').insertOne({
-    boardId: BOARD_A,
-    projectId: PROJECT_A,
-    columns: [
-      { columnId: 'col_backlog', slug: 'backlog', name: 'Backlog', position: 0 },
-      { columnId: 'col_todo', slug: 'todo', name: 'To Do', position: 1 },
-      { columnId: 'col_done', slug: 'done', name: 'Done', position: 2 },
-    ],
-  })
+  // The project is a project node of the workspace's Tasks tree (UTTX-REQ-2).
+  await db.collection('todo_nodes').insertOne({ nodeId: PROJECT_A, parentId: null, workspaceId: WORKSPACE_A, text: 'Ingestion Project', description: '', instructions: '', completed: false, collapsed: false, position: 0, log: [], createdAt: 1, updatedAt: 1, kind: 'project', context: '', input: null, unarchivedAt: null })
   await db.collection('agents').insertOne({
     agentId: AGENT_A,
     name: 'Ingestion Agent',
@@ -87,11 +70,9 @@ beforeAll(async () => {
   model = new AutomateModel(db)
   await model.ensureIndexes()
 
-  const boardService = new BoardService(db)
   runner = new AutomateRunner({
     db,
     model,
-    boardService,
     handleScheduledEvent: async () => ({ success: true }),
     actionBridgeManager: null,
   })
@@ -132,7 +113,7 @@ async function createEnabledWebhook(name: string, token: string) {
       type: 'create-task',
       projectId: PROJECT_A,
       agentId: AGENT_A,
-      targetColumnId: 'col_todo',
+      targetColumnId: 'pending',
       titleTemplate: '{{title || "Webhook"}}',
       instructionsTemplate: `Automate trigger: ${name}\n\nPayload:\n{{payload}}`,
     },
@@ -156,11 +137,13 @@ describe('POST /api/v1/webhooks/:token (E2E ingesta)', () => {
     expect(json.createdTask).toBe(true)
     expect(json.taskId).toBeDefined()
 
-    // La tarea existe, en la columna correcta, con instructions (requerido por dev)
-    const task = await db.collection('tasks').findOne({ taskId: json.taskId })
+    // La tarea es un nodo del árbol, bajo el proyecto, en el estado de la columna, con instructions
+    const task = await db.collection('todo_nodes').findOne({ workspaceId: WORKSPACE_A, nodeId: json.taskId })
     expect(task).not.toBeNull()
-    expect(task!.title).toBe('Incidencia desde GitHub')
-    expect(task!.columnId).toBe('col_todo')
+    expect(task!.text).toBe('Incidencia desde GitHub')
+    expect(task!.parentId).toBe(PROJECT_A)
+    expect(task!.state).toBe('pending')
+    expect(await db.collection('tasks').countDocuments({})).toBe(0)
     expect(task!.instructions).toContain('E2E webhook')
     expect(task!.instructions).toContain('gh-123')
     expect(task!.tags).toContain('automate:webhook')
@@ -189,9 +172,12 @@ describe('POST /api/v1/webhooks/:token (E2E ingesta)', () => {
     expect(second.json.createdTask).toBe(false)
     expect(second.json.taskId).toBe(first.json.taskId)
 
-    const task = await db.collection('tasks').findOne({ taskId: first.json.taskId })
-    const notes = (task?.progressNotes ?? []) as Array<{ text: string }>
-    expect(notes.some((n) => n.text.includes('Webhook payload received'))).toBe(true)
+    // The repeated payload is a log entry of the task node, written by the starter's agent.
+    const task = await db.collection('todo_nodes').findOne({ workspaceId: WORKSPACE_A, nodeId: first.json.taskId })
+    const notes = task!.log as Array<{ text: string; actor: { kind: string; id?: string } }>
+    const note = notes.find((n) => n.text.includes('Webhook payload received'))
+    expect(note).toBeDefined()
+    expect(note!.actor).toEqual({ kind: 'agent', id: AGENT_A })
   })
 
   it('token desconocido → 404', async () => {
@@ -222,44 +208,5 @@ describe('POST /api/v1/webhooks/:token (E2E ingesta)', () => {
   it('GET no coincide (solo POST) → la ruta devuelve false y el servidor responde 404', async () => {
     const res = await fetch(`${baseUrl}/api/v1/webhooks/whatever`, { method: 'GET' })
     expect(res.status).toBe(404)
-  })
-})
-
-describe('POST /api/v1/webhooks/:token — cuota diaria agotada', () => {
-  it('responde 429 QUOTA_EXCEEDED con el motivo, no crea tarea y registra la llamada como rechazada', async () => {
-    const token = crypto.randomBytes(32).toString('hex')
-    const starter = await createEnabledWebhook('Webhook sin cuota', token)
-    runner.setCanExecute(async () => ({
-      allowed: false,
-      countsAsFailure: false,
-      reason: `${AUTOMATE_QUOTA_REASON}: 5/5 Automate executions used today (Seed plan, resets at 00:00 UTC).`,
-    }))
-    try {
-      const { status, json } = await post(`/api/v1/webhooks/${token}`, { title: 'x' })
-      expect(status).toBe(429)
-      expect(json.error).toBe('QUOTA_EXCEEDED')
-      expect(json.message).toStartWith(AUTOMATE_QUOTA_REASON)
-      expect(json.starterId).toBe(starter.starterId)
-      const exec = await db.collection('automate_executions').findOne({ starterId: starter.starterId })
-      expect(exec!.refused).toBe(true)
-      expect(exec!.ok).toBe(false)
-      const s = await model.getStarterById(starter.starterId)
-      expect(s!.consecutiveFailures ?? 0).toBe(0)
-    } finally {
-      runner.setCanExecute(undefined)
-    }
-  })
-
-  it('un rechazo de billing sigue siendo 500 EXECUTION_ERROR', async () => {
-    const token = crypto.randomBytes(32).toString('hex')
-    await createEnabledWebhook('Webhook sin horas', token)
-    runner.setCanExecute(async () => ({ allowed: false, reason: 'billing-hours_exhausted' }))
-    try {
-      const { status, json } = await post(`/api/v1/webhooks/${token}`, { title: 'x' })
-      expect(status).toBe(500)
-      expect(json.error).toBe('EXECUTION_ERROR')
-    } finally {
-      runner.setCanExecute(undefined)
-    }
   })
 })

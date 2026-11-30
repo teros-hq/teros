@@ -1,5 +1,5 @@
 import type { MemberRole } from "@teros/shared"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { type ToastAction, useToast } from "../../components/Toast"
 import { useAuthStore } from "../../store/authStore"
@@ -13,13 +13,13 @@ import {
   isBlockedOn,
   markFinished,
   mayUse,
+  personsOwn,
   sessionStatus,
   useSessionMarks,
 } from "./sessionStatus"
 import { agentDisplayName } from "./sessionText"
 import {
   floatTerminalSession,
-  onSessionRevealed,
   sessionLabel,
   showTerminalSession,
   type TerminalSession,
@@ -41,8 +41,9 @@ function onScreen(terminalId: string): boolean {
   )
 }
 
-function stateKey(s: TerminalSession): string {
-  return s.agentState ? `${s.agentState.state}@${s.agentState.at}` : ""
+function stateKey(s: TerminalSession, me: string | undefined, role: MemberRole): string {
+  if (!s.agentState) return ""
+  return `${s.agentState.state}@${s.agentState.at}${isBlockedOn(s, me, role) ? "@you" : ""}`
 }
 
 function requestKey(s: TerminalSession): string {
@@ -60,9 +61,9 @@ function callOf(
   if (!prev) return null
   const request = requestKey(s)
   if (request && request !== prev.request && isAskedToUse(s, me, role)) return "request"
-  if (stateKey(s) === prev.state || !s.agentState) return null
+  if (stateKey(s, me, role) === prev.state || !s.agentState) return null
   if (s.agentState.state === "blocked") return isBlockedOn(s, me, role) ? "blocked" : null
-  if (s.agentState.state !== "done" || !mayUse(s, me, role)) return null
+  if (s.agentState.state !== "done" || !mayUse(s, me, role) || !personsOwn(s)) return null
   const before = prev.state.split("@")[0]
   return before === "working" || before === "blocked" ? "done" : null
 }
@@ -83,6 +84,12 @@ export function TerminalAttention() {
   const finished = useSessionMarks((s) => s.finished)
   const seen = useRef(new Map<string, { state: string; request: string }>())
   const published = useRef(new Set<string>())
+  const toastedTurns = useRef(new Set<string>())
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(tick)
+  }, [])
 
   useEffect(() => {
     if (!loaded) return
@@ -104,11 +111,14 @@ export function TerminalAttention() {
     for (const s of sessions) {
       const id = s.terminalId
       const call = callOf(s, seen.current.get(id), me, role ?? "write")
-      seen.current.set(id, { state: stateKey(s), request: requestKey(s) })
+      seen.current.set(id, { state: stateKey(s, me, role ?? "write"), request: requestKey(s) })
       if (s.agentState?.state !== "done") markFinished(id, false)
       if (!call || onScreen(id)) continue
       const name = sessionLabel(s)
       if (call === "done") {
+        const turn = `${id}@${s.agentState?.at}`
+        if (toastedTurns.current.has(turn)) continue
+        toastedTurns.current.add(turn)
         markFinished(id, true)
         toast.show(t("terminal.attentionDone", { defaultValue: "{{name}} finished", name }), {
           message: s.agentState?.message,
@@ -140,7 +150,7 @@ export function TerminalAttention() {
       seen.current.delete(id)
       markFinished(id, false)
     }
-  }, [sessions, loaded, workspaceId, me, role, t, toast])
+  }, [sessions, loaded, workspaceId, me, role, t, toast, now])
 
   useEffect(() => {
     const clear = () => {
@@ -164,48 +174,13 @@ export function TerminalAttention() {
     }
     for (const id of published.current) if (!next.has(id)) setWindowStatus(id, null)
     published.current = next
-  }, [sessions, loaded, windows, finished, me, role])
+  }, [sessions, loaded, windows, finished, me, role, now])
 
   useEffect(
     () => () => {
       for (const id of published.current) setWindowStatus(id, null)
     },
     [],
-  )
-
-  useEffect(
-    () =>
-      onSessionRevealed((revealedIn, session) => {
-        if (revealedIn !== workspaceId || onScreen(session.terminalId)) return
-        const floatIt: ToastAction = {
-          label: t("terminal.float", { defaultValue: "Float" }),
-          onPress: () => {
-            toast.hide()
-            floatTerminalSession(revealedIn, session.terminalId)
-          },
-        }
-        const openIt: ToastAction = {
-          label: t("terminal.open", { defaultValue: "Open" }),
-          onPress: () => {
-            toast.hide()
-            showTerminalSession(revealedIn, session.terminalId)
-          },
-        }
-        toast.show(
-          t("terminal.window.agentShows", {
-            defaultValue: "{{agent}} is working in {{name}}",
-            agent: agentDisplayName(session.driver),
-            name: sessionLabel(session),
-          }),
-          {
-            type: "info",
-            duration: 10_000,
-            action: floatsSupported() ? floatIt : openIt,
-            secondary: floatsSupported() ? openIt : undefined,
-          },
-        )
-      }),
-    [workspaceId, t, toast],
   )
 
   return null

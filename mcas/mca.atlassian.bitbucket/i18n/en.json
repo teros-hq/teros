@@ -1,0 +1,351 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Internal health check tool. Verifies the Bitbucket token with GET /user. Reports AUTH_REQUIRED, AUTH_INVALID or OK."
+    },
+    "list-repos": {
+      "name": "list-repos",
+      "description": "List the repositories of a workspace (GET /repositories/{workspace}). Returns {values[], page, pagelen, size, has_next_page}; `links` are dropped, html_url kept. `role` narrows by the connected account's role.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "role": "Only repositories where the connected account has at least this role",
+        "sort": "Sort field, e.g. \"-updated_on\" (prefix \"-\" = descending), \"name\", \"created_on\"",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "get-repo": {
+      "name": "get-repo",
+      "description": "Get one repository (GET /repositories/{workspace}/{repo}): description, privacy, main branch, size, project, html_url.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)"
+      }
+    },
+    "create-repo": {
+      "name": "create-repo",
+      "description": "Create a repository (POST /repositories/{workspace}/{repo}). Creates a NEW repository in the workspace right away (private by default); it can only be deleted by a workspace admin. The slug in the URL is `repo`; `name` is the display name. If no project is given Bitbucket assigns the oldest project of the workspace.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug to create (lowercase letters, digits, \"-\", \"_\", \".\")",
+        "name": "Display name (default: the slug)",
+        "description": "Repository description",
+        "is_private": "Private repository (default true)",
+        "project_key": "Project key (e.g. \"MARS\") to put the repository in",
+        "scm": "Version control system (Bitbucket Cloud only creates git repositories now; default git)"
+      }
+    },
+    "search-repos": {
+      "name": "search-repos",
+      "description": "Search repositories BY NAME OR DESCRIPTION inside one workspace (GET /repositories/{workspace} with a q filter). Bitbucket has no cross-workspace repository search in the public API. Substring, case-insensitive. Returns the same page shape as list-repos.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "query": "Text to look for in the repository name or description (no double quotes or backslashes)",
+        "sort": "Sort field, e.g. \"-updated_on\"",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "list-pulls": {
+      "name": "list-pulls",
+      "description": "List pull requests (GET .../pullrequests). `state` maps GitHub's open/closed/all onto Bitbucket's OPEN / MERGED+DECLINED+SUPERSEDED / all four (default open). Returns {values[], page, pagelen, size, has_next_page}.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "state": "Filter by state (default: open)",
+        "query": "Raw Bitbucket filter expression, e.g. `author.uuid=\"{...}\"` or `title ~ \"fix\"`",
+        "sort": "Sort field, e.g. \"-updated_on\" (default: -created_on is NOT assumed; Bitbucket default applies)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "get-pull": {
+      "name": "get-pull",
+      "description": "Get one pull request (GET .../pullrequests/{id}): title, description, state, source/destination branches, author, reviewers, participants (with approval state), merge commit, comment and task counts.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)"
+      }
+    },
+    "create-pull": {
+      "name": "create-pull",
+      "description": "Open a pull request (POST .../pullrequests). `head` = source branch, `base` = destination branch (default: the repository main branch, applied by Bitbucket). Reviewers are account UUIDs (\"{...}\"), not usernames. The PR is visible to the whole team and notifies reviewers immediately.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "title": "Pull request title",
+        "head": "Source branch name",
+        "base": "Destination branch name (default: repository main branch)",
+        "body": "Description (Markdown). Bitbucket accepts up to ~32k characters.",
+        "draft": "Open as a draft",
+        "close_source_branch": "Delete the source branch when the PR is merged",
+        "reviewers": "Reviewer account UUIDs, e.g. \"{1a2b...}\""
+      }
+    },
+    "merge-pull": {
+      "name": "merge-pull",
+      "description": "MERGE a pull request (POST .../pullrequests/{id}/merge). THIS CHANGES THE DESTINATION BRANCH IMMEDIATELY and cannot be undone from here (a revert is a new commit); it can trigger branch-based Pipelines/deploys. If the destination branch has a merge queue Bitbucket queues the PR instead (HTTP 202, result has queued=true and a polling location). `merge_strategy` is Bitbucket's native set (GitHub's merge/squash/rebase map to merge_commit/squash/rebase_fast_forward).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)",
+        "merge_strategy": "Merge strategy (default: merge_commit, or the queue default). The repository may only allow some strategies.",
+        "message": "Merge commit message (max 128 KiB)",
+        "close_source_branch": "Delete the source branch after merging (default: as set on the PR)"
+      }
+    },
+    "list-pr-files": {
+      "name": "list-pr-files",
+      "description": "List the files changed by a pull request (GET .../pullrequests/{id}/diffstat): per file status, old/new path, lines_added, lines_removed. No patch text (use compare-commits with patch=true for a diff).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "list-pr-commits": {
+      "name": "list-pr-commits",
+      "description": "List the commits of a pull request (GET .../pullrequests/{id}/commits).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "list-pr-review-comments": {
+      "name": "list-pr-review-comments",
+      "description": "List the comments of a pull request (GET .../pullrequests/{id}/comments): general comments, inline comments (with inline.path / inline.to) and replies (parent.id). Bitbucket has no separate \"review comment\" collection.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "request-reviewers": {
+      "name": "request-reviewers",
+      "description": "Add reviewers to a pull request. Bitbucket has no \"request reviewers\" endpoint: this reads the PR, then PUTs it back with the existing reviewers PLUS the new account UUIDs (existing reviewers are kept, duplicates ignored). Reviewers are notified. Teams are not supported by Bitbucket. Returns the updated pull request.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)",
+        "reviewers": "Reviewer account UUIDs, e.g. \"{1a2b...}\""
+      }
+    },
+    "create-pr-review": {
+      "name": "create-pr-review",
+      "description": "Review a pull request. `event` APPROVE → POST .../approve; REQUEST_CHANGES → POST .../request-changes (Bitbucket's own \"needs work\" state, distinct from a comment); COMMENT → a general comment. `body` is posted as a comment first (required for REQUEST_CHANGES and COMMENT); `comments` are inline comments on files. Several calls are made and they are not atomic: if the verdict fails after the comments went through, the error says which comments were already posted. Bitbucket has no review object: the result is {verdict, comments[]}.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pull_number": "Pull request id (the number in bitbucket.org/<workspace>/<repo>/pull-requests/<id>)",
+        "event": "Verdict of the review",
+        "body": "Review comment (Markdown). Required for REQUEST_CHANGES and COMMENT.",
+        "comments": "Inline comments. Each item: {path, line, body}; without `line` the comment is attached to the file."
+      }
+    },
+    "list-branches": {
+      "name": "list-branches",
+      "description": "List branches (GET /repositories/{workspace}/{repo}/refs/branches). Each item has name and target.hash. `query` filters by name substring.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "query": "Branch name substring (no double quotes or backslashes)",
+        "sort": "Sort field, e.g. \"-target.date\" (default: name)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "get-branch": {
+      "name": "get-branch",
+      "description": "Get one branch (GET .../refs/branches/{name}): name and the head commit (target.hash, message, author, date).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "branch": "Branch name (slashes allowed, e.g. \"feature/x\")"
+      }
+    },
+    "create-branch": {
+      "name": "create-branch",
+      "description": "Create a branch (POST .../refs/branches) at the head of `from_branch`, or at an exact commit with `target_hash`. If neither is given the repository main branch is used (resolved with GET repo, not guessed). Bitbucket takes the commit hash, not a ref name, so the head is looked up first.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "branch": "New branch name (no \"refs/heads/\" prefix)",
+        "from_branch": "Branch to branch from (default: the repository main branch)",
+        "target_hash": "Exact commit hash to branch from (alternative to from_branch)"
+      }
+    },
+    "list-commits": {
+      "name": "list-commits",
+      "description": "List commits (GET .../commits or .../commits/{branch}), newest first. Without `branch` Bitbucket returns commits of ALL branches (like git log --all). `path` restricts to commits touching that file or directory; `exclude` removes everything reachable from a ref.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "branch": "Branch, tag or commit to start from (default: all branches)",
+        "path": "Only commits that touched this path",
+        "exclude": "Exclude commits reachable from this branch/tag/commit",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "get-commit": {
+      "name": "get-commit",
+      "description": "Get one commit (GET .../commit/{hash}): message, author, date, parents. Use list-pr-files / compare-commits for the changed files.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "sha": "Commit hash (full or short)"
+      }
+    },
+    "compare-commits": {
+      "name": "compare-commits",
+      "description": "Compare two refs. `basehead` = `BASE...HEAD` (GitHub format, three dots): returns the changes HEAD introduces relative to the merge base (GET .../diffstat/{HEAD}..{BASE}?topic=true; Bitbucket's spec order is the opposite of git diff) as `files`, plus `commits` reachable from HEAD but not BASE. `patch=true` adds the unified diff as text (can be large; truncated at max_patch_chars). No ahead_by/behind_by: Bitbucket does not report them.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "basehead": "Comparison range `BASE...HEAD`, e.g. `main...feature/x`",
+        "patch": "Also return the unified diff text (default false)",
+        "max_patch_chars": "Truncate the patch at this many characters (default 50000)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "list-pipelines": {
+      "name": "list-pipelines",
+      "description": "List Pipelines runs of a repository (GET .../pipelines), newest first by default. GitHub equivalent: list-workflow-runs. Filter by `branch`, `status` (PENDING, IN_PROGRESS, COMPLETED, ...) or `trigger_type`. Items carry uuid, build_number, state {name, result}, target, creator, created_on, duration_in_seconds.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "branch": "Only pipelines for this branch (target.branch)",
+        "status": "Pipeline status filter, e.g. \"COMPLETED\", \"IN_PROGRESS\", \"PENDING\"",
+        "trigger_type": "e.g. \"PUSH\", \"MANUAL\", \"SCHEDULED\"",
+        "sort": "Sort field (default \"-created_on\")",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "get-pipeline": {
+      "name": "get-pipeline",
+      "description": "Get one Pipelines run (GET .../pipelines/{uuid}): state {name, result, stage}, target (branch/commit/selector), build_number, duration, trigger. GitHub equivalent: get-workflow-run.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pipeline_uuid": "Pipeline UUID, with braces (\"{...}\") or without; as returned by list-pipelines"
+      }
+    },
+    "list-pipeline-steps": {
+      "name": "list-pipeline-steps",
+      "description": "List the steps of a Pipelines run (GET .../pipelines/{uuid}/steps). GitHub equivalent: list-workflow-run-jobs (a Bitbucket step is the closest thing to a job). Each step has uuid, name, state, started_on, completed_on, duration.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pipeline_uuid": "Pipeline UUID, with braces (\"{...}\") or without; as returned by list-pipelines",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "get-pipeline-step-log": {
+      "name": "get-pipeline-step-log",
+      "description": "Get the log of one pipeline step (GET .../steps/{step_uuid}/log) as text. Logs can be huge: only the LAST `tail_chars` characters are returned (default 20000, where failures usually are); `truncated` says whether the head was cut. No GitHub tool does this (GitHub logs are a zip download).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pipeline_uuid": "Pipeline UUID, with braces (\"{...}\") or without; as returned by list-pipelines",
+        "step_uuid": "Step UUID, with braces (\"{...}\") or without; as returned by list-pipelines",
+        "tail_chars": "How many trailing characters to return (default 20000)"
+      }
+    },
+    "trigger-pipeline": {
+      "name": "trigger-pipeline",
+      "description": "START a Pipelines run (POST .../pipelines). THIS EXECUTES THE REPOSITORY'S bitbucket-pipelines.yml ON BITBUCKET'S RUNNERS NOW, consuming build minutes, and a deployment step can change real environments. Runs the default pipeline of `ref_name`, or the custom pipeline named `pipeline` (a `custom:` entry of the YAML). GitHub equivalent: trigger-workflow (there is no workflow_id: Bitbucket has one YAML file per repository). Returns the new pipeline (uuid, build_number, state).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "ref_name": "Branch or tag to run on (required: no default is guessed)",
+        "ref_type": "Type of ref_name (default branch)",
+        "commit": "Run on this exact commit hash (in the context of ref_name) instead of the head",
+        "pipeline": "Name of a custom pipeline from bitbucket-pipelines.yml (the key under `custom:`). Omit for the branch/tag default.",
+        "variables": "Pipeline variables {NAME: value}. Values are NOT secured (visible in the run); Bitbucket secured variables are configured in repository settings."
+      }
+    },
+    "stop-pipeline": {
+      "name": "stop-pipeline",
+      "description": "STOP a running Pipelines run (POST .../pipelines/{uuid}/stopPipeline). Steps that have not completed are halted and cannot be resumed; a half-finished deployment step may leave an environment in an inconsistent state. GitHub equivalent: cancel-workflow-run.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "pipeline_uuid": "Pipeline UUID, with braces (\"{...}\") or without; as returned by list-pipelines"
+      }
+    },
+    "get-file-content": {
+      "name": "get-file-content",
+      "description": "Read a file or list a directory (GET .../src/{ref}/{path}). A file returns {type:\"file\", path, size, encoding, content} — \"utf-8\" text, or \"base64\" when the bytes are binary. A directory returns {type:\"directory\", values[], has_next_page}. Files over `max_bytes` (default 1 MB) are refused, not truncated. Git-LFS files are not followed (Bitbucket answers with a redirect to Atlassian media storage).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "path": "Path in the repository (\"\" or \"/\" for the root directory)",
+        "ref": "Branch, tag or commit (default: the repository main branch)",
+        "max_bytes": "Refuse files larger than this (default 1000000, max 5000000)",
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    },
+    "create-or-update-file": {
+      "name": "create-or-update-file",
+      "description": "Create or overwrite ONE file and COMMIT it (POST .../src, multipart/form-data — Bitbucket's src endpoint is a form post, not a JSON body). This writes a new commit to `branch` immediately (to the main branch when `branch` is omitted: protected branches reject it) and it is not reversible from here. The file field is named after the path; `parent_commit` makes the commit fail if the branch moved. Bitbucket has no blob-sha concept: to update, just send the new content. Returns {commit_url, hash}.",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "repo": "Repository slug (the second part of bitbucket.org/<workspace>/<repo>)",
+        "path": "File path in the repository (created if missing, overwritten if present)",
+        "content": "New file content",
+        "encoding": "How `content` is encoded (default utf-8; use base64 for binary files)",
+        "message": "Commit message",
+        "branch": "Branch to commit to (default: the repository main branch). A new name creates the branch.",
+        "parent_commit": "Expected head commit of the branch; the commit is rejected if the branch has moved",
+        "author": "Commit author as \"Name <email>\" (default: the connected account)"
+      }
+    },
+    "search-code": {
+      "name": "search-code",
+      "description": "Search code inside ONE workspace (POST /workspaces/{workspace}/codesearch — the successor of the deprecated GET /workspaces/{ws}/search/code). Lexical search on the default branch of every repository the account can read; narrow with repo / language / extension / path. Bitbucket has no cross-workspace code search. Paginated by cursor: pass back `request_id` and `next_cursor` from the previous result with the SAME query and filters. NOTE: Bitbucket rejects credentials that do not identify the user with 403 (see README: consumer-OAuth tokens may need the identity migration).",
+      "params": {
+        "workspace": "Workspace slug (the first part of bitbucket.org/<workspace>/<repo>; Bitbucket's equivalent of a GitHub owner). Optional when a default workspace is pinned in the app settings.",
+        "query": "Search term (max 1024 characters)",
+        "repo": "Restrict to this repository slug (supports \"*\" wildcard, e.g. \"api-*\")",
+        "language": "Language name, e.g. \"typescript\"",
+        "extension": "File extension without the dot, e.g. \"ts\"",
+        "path": "Path wildcard, e.g. \"src/*/index.ts\" (case-sensitive, must match the whole path)",
+        "max_results": "Results per page, 1-100 (default 50)",
+        "request_id": "The `id` of the previous result (pagination only)",
+        "next_cursor": "The `pagination.next_cursor` of the previous result (pagination only)"
+      }
+    },
+    "get-user": {
+      "name": "get-user",
+      "description": "Get the connected Bitbucket account (GET /user): uuid (the id other tools take for reviewers), account_id, display_name, nickname. Bitbucket no longer exposes usernames; the email needs the `email` scope and is not requested."
+    },
+    "get-workspace-context": {
+      "name": "get-workspace-context",
+      "description": "Describe who is connected and which workspace calls will use (replaces GitHub's get-installation-context: Bitbucket has no app installation). Returns {user, default_workspace (the pinned BITBUCKET_WORKSPACE or null), workspaces[] the account belongs to (GET /user/workspaces), has_next_page}. Call this first when you do not know the workspace slug.",
+      "params": {
+        "page": "Page number (1-based, default 1)",
+        "pagelen": "Items per page (Bitbucket default 10, max 100 for most collections)"
+      }
+    }
+  },
+  "name": "Bitbucket",
+  "description": "Bitbucket Cloud repositories, pull requests (review, approve, request changes, merge), branches, commits and diffs, Pipelines (list, inspect, trigger, stop, step logs), file read/commit and workspace code search through the Bitbucket Cloud REST API 2.0. Mirrors the GitHub app's tool names where Bitbucket has an equivalent; no issue tracker, releases, rate-limit or local git tools (see README).",
+  "changelog": [
+    {
+      "notes": "Initial release — Bitbucket Cloud REST 2.0 as a GitHub-shaped app: repositories, pull requests and reviews, branches, commits/diffstat, Pipelines, file read/commit, workspace code search. OAuth consumer flow (no Atlassian cloudId)."
+    }
+  ]
+}

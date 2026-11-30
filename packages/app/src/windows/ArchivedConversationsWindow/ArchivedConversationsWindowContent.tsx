@@ -22,6 +22,7 @@ import type { ArchivedConversationsWindowProps } from "./definition"
 import { AppSpinner } from "../../components/ui"
 import { Avatar } from "../../components/Avatar"
 import { useColors } from "../../components/mca/primitives/useColors"
+import { displayChannelName } from "../../lib/channelTitle"
 import {
   Btn,
   EmptyState,
@@ -90,7 +91,7 @@ export function ArchivedConversationsWindowContent({
     const agent = agentList.find((a: any) => a.agentId === ch.agentId)
     return {
       channelId: ch.channelId,
-      title: ch.metadata?.name || t("chat.fallbackTitle"),
+      title: displayChannelName(ch.metadata?.name) || t("chat.fallbackTitle"),
       agentId: ch.agentId,
       agentName: ch.agentName || agent?.name || agent?.fullName,
       agentAvatarUrl: ch.agentAvatarUrl || agent?.avatarUrl,

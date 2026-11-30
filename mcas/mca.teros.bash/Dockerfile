@@ -6,7 +6,7 @@
 # Run:
 #   docker run -p 3000:3000 mca-bash
 
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 # Install bash (required for this MCA)
 RUN apk add --no-cache bash
@@ -20,7 +20,7 @@ COPY packages/shared/dist packages/shared/dist
 COPY packages/mca-sdk/package.json packages/mca-sdk/
 COPY packages/mca-sdk/dist packages/mca-sdk/dist
 
-RUN cd /app/packages/shared && npm install --omit=dev --no-audit --no-fund
+RUN cd /app/packages/shared && npm install --omit=dev --no-audit --no-fund --legacy-peer-deps
 RUN cd /app/packages/mca-sdk && \
   node -e "const p=require('./package.json'); delete p.dependencies['@teros/shared']; require('fs').writeFileSync('package.json',JSON.stringify(p))" && \
   npm install --omit=dev --no-audit --no-fund && \

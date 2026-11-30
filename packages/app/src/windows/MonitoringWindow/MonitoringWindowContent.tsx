@@ -77,6 +77,7 @@ import {
 import { useInflightGauge } from "../ModelHealthWindow/hooks/useInflightGauge"
 import { useModelHealthData } from "../ModelHealthWindow/hooks/useModelHealthData"
 import { bucketRange, drillToAgentUsageProps } from "./drill"
+import i18n from "i18next"
 
 type Period = "1h" | "24h" | "7d" | "30d"
 const PERIODS: { value: Period; label: string; ms: number }[] = [
@@ -382,7 +383,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
     <Page>
       <MonitoringHeader
         title="Monitoring Hub"
-        lead="Salud global, gasto y actividad de los agentes en un solo sitio."
+        lead={i18n.t("monitoring.hubLead")}
         activeView="hub"
         statusLevel={kpis ? HEADER_LEVEL[kpis.global] : "ok"}
         statusText={kpis && kpis.global !== "ok" ? LEVEL_LABELS[kpis.global] : undefined}
@@ -571,7 +572,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
             <Card>
               <EmptyState
                 icon="tree-structure"
-                title="Sin sesiones recientes"
+                title={i18n.t("monitoring.noRecentSessions")}
                 text="No recent sessions in this range."
               />
             </Card>

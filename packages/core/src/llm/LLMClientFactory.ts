@@ -14,6 +14,7 @@
  * - 'helmcode': Helmcode (EU private inference, OpenAI-compatible)
  */
 
+import { isCloudEdition } from "@teros/shared"
 import { log } from "../logger"
 import { AnthropicLLMAdapter } from "./AnthropicLLMAdapter"
 import { AnthropicOAuthAdapter } from "./AnthropicOAuthAdapter"
@@ -33,6 +34,7 @@ import { GeminiLLMAdapter } from './GeminiLLMAdapter';
 import { OllamaLLMAdapter } from './OllamaLLMAdapter';
 import { OpenAICompatibleLLMAdapter } from './OpenAICompatibleLLMAdapter';
 import { OpenAILLMAdapter } from './OpenAILLMAdapter';
+import type { OpenAIChatCapabilities } from './openai-model-capabilities';
 import { OpenAICodexOAuthAdapter } from './OpenAICodexOAuthAdapter';
 import type { CodexOAuthTokens } from './CodexOAuth';
 import { OpenRouterLLMAdapter } from './OpenRouterLLMAdapter';
@@ -52,6 +54,12 @@ export interface LLMConfig {
     apiKey: string;
     model?: string;
     maxTokens?: number;
+    /**
+     * Per-model transport overrides. The backend owns the model catalog and may
+     * override core's measured defaults (see core/src/llm/
+     * openai-model-capabilities.ts) when a catalog entry knows better.
+     */
+    capabilities?: Partial<OpenAIChatCapabilities>;
   };
   'openai-codex-oauth'?: {
     tokens: CodexOAuthTokens;
@@ -98,6 +106,9 @@ export interface LLMConfig {
     apiKey?: string // Optional Bearer token
     customHeaders?: Record<string, string> // Optional custom headers (e.g., CF Access)
     maxTokens?: number
+    temperature?: number
+    supportsVision?: boolean
+    reasoningEffort?: 'none' | 'low' | 'medium' | 'high'
   }
   minimax?: {
     apiKey: string // MiniMax Token Plan API key
@@ -459,6 +470,13 @@ export class LLMClientFactory {
           apiKey: openaiApiKey,
           model: config.openai.model,
           defaultMaxTokens: config.openai.maxTokens,
+          // @todo nira - 2026.11.14 : populate capabilities from the catalog so a new
+          // model is described once, in backend/src/models/providers/openai.ts, instead
+          // of twice. Today nothing sets this, so core's table is the only source of
+          // truth for OpenAI capabilities — exactly the coupling that produced the bug
+          // this commit fixes, just in the other direction: add a model to the catalog,
+          // forget core's table, and the adapter talks to it wrong again.
+          capabilities: config.openai.capabilities,
         })
       }
 
@@ -622,6 +640,10 @@ export class LLMClientFactory {
           apiKey: config['openai-compatible'].apiKey,
           customHeaders: config['openai-compatible'].customHeaders,
           defaultMaxTokens: config['openai-compatible'].maxTokens,
+          discoveredModel: !isCloudEdition(),
+          temperature: config['openai-compatible'].temperature,
+          supportsVision: config['openai-compatible'].supportsVision,
+          reasoningEffort: config['openai-compatible'].reasoningEffort,
         })
       }
 

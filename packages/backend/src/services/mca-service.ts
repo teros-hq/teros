@@ -33,7 +33,7 @@
  */
 
 import { generateAppId } from '@teros/core';
-import { COLLECTIONS, ensureCollectionIndexes } from '../db';
+import { COLLECTIONS, collection, ensureCollectionIndexes } from '../db';
 import { type McaToolAnnotations, McaToolAnnotationsSchema } from '@teros/shared';
 import { readFileSync } from 'fs';
 import * as fs from 'fs/promises';
@@ -42,7 +42,9 @@ import * as path from 'path';
 import type { AuthManager } from '../auth/auth-manager';
 import { config } from '../config';
 import type { SecretsManager } from '../secrets/secrets-manager';
+import { installSetupGap } from './setup/setup-service';
 import { createInstallPermissions, installSeedPermission, isPrivateTool } from '../types/permissions';
+import { capabilityGroup, followCapability } from './agent-capabilities';
 import { AgentMailboxService } from './agent-mailbox-service';
 import type {
   AgentAppAccess,
@@ -87,6 +89,16 @@ export interface McaExecutionConfig {
    */
   permissions?: AppToolPermissions;
 }
+
+/**
+ * The Tasks app: installed and active in every workspace, never uninstalled,
+ * disabled or made private (UTT-REQ-25).
+ * @spec UTT-REQ-25
+ */
+export const TASKS_MCA_ID = 'mca.teros.todo-list';
+
+/** Thrown when an action would uninstall, disable or hide the Tasks app. @spec UTT-REQ-25 */
+export const TASKS_APP_REQUIRED = 'TASKS_APP_REQUIRED';
 
 export class McaService {
   private mcaCatalogCollection;
@@ -252,6 +264,12 @@ export class McaService {
       role?: 'user' | 'admin' | 'super';
     },
   ): Promise<McpCatalogEntry | null> {
+    // UTT-REQ-25: the Tasks app is not disabled, nor turned into an app that
+    // can be uninstalled.
+    if (mcaId === TASKS_MCA_ID && (updates.enabled === false || updates.system === false)) {
+      throw new Error(TASKS_APP_REQUIRED);
+    }
+
     // Build the update object with dot notation for nested fields
     const updateFields: Record<string, any> = {};
 
@@ -581,6 +599,10 @@ export class McaService {
   ): Promise<void> {
     if (mca.availability?.enabled === false) {
       throw new Error('MCA is not available');
+    }
+    const setupGap = 'mcaId' in mca ? installSetupGap(mca as McpCatalogEntry) : null;
+    if (setupGap) {
+      throw new Error(setupGap.message);
     }
     const requiredRole = mca.availability?.role || 'user';
     if (requiredRole === 'user') return;
@@ -944,6 +966,54 @@ export class McaService {
   }
 
   /**
+   * The Tasks app of a workspace, installed and active (UTT-REQ-25). A
+   * workspace without it gets it with the defaults of a platform-provisioned
+   * install (ensureProvisionedApps): shared, installed by the workspace owner,
+   * the default name, the workspace volume and the install-time permission
+   * seed. An install that is not active is activated. Idempotent.
+   * Scope: { ownerId: workspaceId, ownerType: 'workspace', mcaId }.
+   * @spec UTT-REQ-25
+   */
+  async ensureTasksApp(workspaceId: string): Promise<'present' | 'activated' | 'installed'> {
+    const workspace = await collection(this.db, COLLECTIONS.workspaces).findOne(
+      { workspaceId },
+      { projection: { _id: 0, ownerId: 1, volumeId: 1 } },
+    );
+    if (typeof workspace?.ownerId !== 'string' || workspace.ownerId === '') {
+      throw new Error(`[McaService] ensureTasksApp: workspace ${workspaceId} has no owner`);
+    }
+    const existing = await this.appsCollection
+      .find({ mcaId: TASKS_MCA_ID, ownerId: workspaceId, ownerType: 'workspace' })
+      .sort({ createdAt: 1 })
+      .toArray();
+    if (existing.some((app) => app.status === 'active')) return 'present';
+    const now = new Date().toISOString();
+    if (existing.length > 0) {
+      await this.appsCollection.updateOne(
+        { appId: existing[0].appId, ownerId: workspaceId },
+        { $set: { status: 'active', updatedAt: now } },
+      );
+      return 'activated';
+    }
+    const volumeId = workspace.volumeId as string | undefined;
+    await this.appsCollection.insertOne({
+      appId: generateAppId(),
+      mcaId: TASKS_MCA_ID,
+      ownerId: workspaceId,
+      ownerType: 'workspace',
+      installedBy: workspace.ownerId,
+      scope: 'shared',
+      name: await this.generateDefaultAppName(TASKS_MCA_ID, workspaceId),
+      status: 'active',
+      volumes: volumeId ? [{ volumeId, mountPath: '/workspace', readOnly: false }] : undefined,
+      permissions: createInstallPermissions(this.loadStaticToolDefs(TASKS_MCA_ID)),
+      createdAt: now,
+      updatedAt: now,
+    });
+    return 'installed';
+  }
+
+  /**
    * Delete an app (uninstall MCA)
    * Also removes all agent access grants for this app
    */
@@ -957,6 +1027,11 @@ export class McaService {
     // MUW-REQ-13: the owner, or a workspace owner/admin.
     if (!(await this.canManageApp(app, ownerId))) {
       return { success: false, error: 'App not found or access denied' };
+    }
+
+    // UTT-REQ-25: the Tasks app is part of every workspace.
+    if (app.mcaId === TASKS_MCA_ID) {
+      return { success: false, error: 'The Tasks app cannot be uninstalled' };
     }
 
     // Check if it's a system app (cannot be uninstalled)
@@ -1041,6 +1116,9 @@ export class McaService {
       { $set: newAccess },
       { upsert: true },
     );
+    if (access.grantedBy !== 'system' && (await followCapability(this.db, access.agentId, app.mcaId, true))) {
+      await this.reprovision(access.agentId, appWorkspaceId);
+    }
 
     // Invalidate tool cache for this agent
     if (this.onToolCacheInvalidate) {
@@ -1115,8 +1193,25 @@ export class McaService {
   /**
    * Revoke agent access to an app
    */
-  async revokeAccess(agentId: string, appId: string): Promise<boolean> {
+  private async reprovision(agentId: string, workspaceId: string | undefined): Promise<void> {
+    for (const key of [...this.ensureProvisionedAppsCache.keys()]) {
+      if (key.startsWith(`${agentId}:`)) this.ensureProvisionedAppsCache.delete(key);
+    }
+    try {
+      await this.ensureProvisionedApps(agentId, workspaceId);
+    } catch (error) {
+      console.error(`[McaService] reprovision after a capability change failed for ${agentId}:`, error);
+    }
+  }
+
+  async revokeAccess(agentId: string, appId: string, opts: { reconcile?: boolean } = {}): Promise<boolean> {
+    const app = opts.reconcile
+      ? null
+      : await this.appsCollection.findOne({ appId }, { projection: { mcaId: 1, ownerId: 1 } });
     const result = await this.accessCollection.deleteOne({ agentId, appId });
+    if (app?.mcaId && (await followCapability(this.db, agentId, app.mcaId as string, false))) {
+      await this.reprovision(agentId, app.ownerId as string | undefined);
+    }
 
     // Invalidate tool cache for this agent if access was revoked
     if (result.deletedCount > 0 && this.onToolCacheInvalidate) {
@@ -1325,15 +1420,7 @@ export class McaService {
     // sessions). Enabling EITHER mcaId enables the whole group, so the toggle
     // is one entry and the dependency (terminal needs bash) is always
     // satisfied. Disabling either disables both.
-    const SYSTEM_CAPABILITY_GROUPS: Record<string, string[]> = {
-      terminal: ['mca.teros.bash', 'mca.teros.terminal'],
-    };
-    const expandCapabilityGroup = (mcaId: string): string[] => {
-      for (const members of Object.values(SYSTEM_CAPABILITY_GROUPS)) {
-        if (members.includes(mcaId)) return members;
-      }
-      return [mcaId];
-    };
+    const expandCapabilityGroup = capabilityGroup;
     const isCapabilityEnabled = (mcaId: string, defaultEnabled: boolean): boolean => {
       for (const member of expandCapabilityGroup(mcaId)) {
         if (enabledSystemApps.includes(member)) return true;
@@ -1392,7 +1479,7 @@ export class McaService {
           .find({ mcaId: mca.mcaId, ownerId: appOwnerId, ownerType: appOwnerType })
           .toArray();
         for (const app of existingAppsForMca) {
-          const revoked = await this.revokeAccess(agentId, app.appId);
+          const revoked = await this.revokeAccess(agentId, app.appId, { reconcile: true });
           if (revoked) {
             console.log(
               `[McaService] Capability OFF: revoked access ${agentId} -> ${app.appId} (${mca.mcaId})`,
@@ -1545,7 +1632,7 @@ export class McaService {
           );
         } else if (!userHasAccess && currentlyHasAccess) {
           // User should NOT have access but does - revoke it
-          await this.revokeAccess(agentId, existingApp.appId);
+          await this.revokeAccess(agentId, existingApp.appId, { reconcile: true });
           console.log(
             `[McaService] Revoked access: ${agentId} -> ${existingApp.appId} (role ${userRole} < ${requiredRole})`,
           );
@@ -1753,6 +1840,10 @@ export class McaService {
 
     if (!this.isAppOwner(app, userId)) {
       throw new Error('ACCESS_DENIED');
+    }
+    // UTT-REQ-25: the Tasks app stays visible to the whole workspace.
+    if (app.mcaId === TASKS_MCA_ID && scope !== 'shared') {
+      throw new Error(TASKS_APP_REQUIRED);
     }
     // MUW-REQ-27: sharing makes the name visible to everyone — it must not
     // collide with any other app of the workspace (another member's private

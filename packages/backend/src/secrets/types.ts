@@ -88,6 +88,8 @@ export interface LatitudeSecret {
 
 export interface EmailSecret {
   resendApiKey: string
+  fromEmail?: string
+  fromName?: string
 }
 
 export interface TranscriptionSecret {
@@ -110,6 +112,16 @@ export interface TranscriptionSecret {
    * Set to null or omit to disable vocabulary biasing.
    */
   vocabulary?: string[] | null
+  whisper?: {
+    baseUrl?: string
+    model?: string
+    apiKey?: string
+    local?: string
+    variant?: string
+  }
+  elevenlabs?: {
+    apiKey?: string
+  }
 }
 
 export interface FireworksSecret {

@@ -12,6 +12,8 @@
  */
 
 import type { IncomingMessage } from "http"
+import { isCloudEdition } from "@teros/shared"
+import { isOriginAllowed } from "./http-security"
 
 export const SESSION_COOKIE_NAME = "teros_session"
 
@@ -98,4 +100,23 @@ export function buildSessionCookieClear(req: IncomingMessage): string {
   const attrs = [`${SESSION_COOKIE_NAME}=`, "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax"]
   if (isSecureRequest(req)) attrs.push("Secure")
   return attrs.join("; ")
+}
+
+function isSameHost(origin: string, host: string | undefined): boolean {
+  try {
+    return new URL(origin).host === host
+  } catch {
+    return false
+  }
+}
+
+export function upgradeCookieToken(
+  req: IncomingMessage,
+  allowedOrigins: readonly string[],
+  cloud: boolean = isCloudEdition(),
+): string | null {
+  if (cloud) return parseCookies(req)[SESSION_COOKIE_NAME] ?? null
+  const origin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin
+  if (origin && !isOriginAllowed(origin, undefined, allowedOrigins) && !isSameHost(origin, req.headers.host)) return null
+  return parseCookies(req)[SESSION_COOKIE_NAME] ?? null
 }

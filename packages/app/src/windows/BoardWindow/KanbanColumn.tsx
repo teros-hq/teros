@@ -5,129 +5,112 @@
 // name + count; cards stacked with 10px gap; a ghost "+ Añadir tarea" row at
 // the bottom. While a card is dragged over it the column takes the violet
 // gradient wash and lifts 2px (`.colk.drop`).
+//
+// A column is one task state of the Tasks tree (UTTV-REQ-1); its cards are in
+// tree order, so a drop names the column only — there is no position to drop
+// at (UTTV-REQ-2).
 // ============================================================================
 
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, Pressable, ScrollView, View } from "react-native"
-import { type BoardColumn, type Task } from "../../store/boardStore"
-import { type DependencyHighlight, getColumnColor, type AgentMapEntry } from "./board-utils"
-import { TaskCard } from "./TaskCard"
 import { Btn, Dot, Field, Ph, T } from "../../components/ui/ds"
 import { useColors } from "../../components/mca/primitives/useColors"
-import { colors } from "../../components/mca/primitives/colors"
+import type { Person } from "../TodoWindow/data/usePeople"
+import type { Assignee } from "../TodoWindow/model/types"
+import { type DependencyHighlight, getColumnColor } from "./board-utils"
+import type { KanbanCard, KanbanState } from "./kanbanModel"
+import { TaskCard } from "./TaskCard"
 
 export const KANBAN_COLUMN_WIDTH = 280
 
-interface KanbanColumnProps {
-  column: BoardColumn
-  tasks: Task[]
-  allTasks: Task[]
-  totalTasksCount: number
-  allColumns: BoardColumn[]
-  selectedTaskId: string | null
-  addingToColumn: string | null
-  newTaskTitle: string
-  isCreatingTask: boolean
-  /** Map of taskId → DependencyHighlight for the currently hovered task */
-  dependencyHighlights: Map<string, DependencyHighlight>
-  onSelectTask: (taskId: string) => void
-  onAddTask: () => void
-  onCancelAdd: () => void
-  onChangeNewTitle: (text: string) => void
-  onSubmitNewTask: () => void
-  onMoveTask: (taskId: string, columnId: string, position?: number) => void
-  onDeleteTask: (taskId: string) => void
-  onOpenConversation: (channelId: string) => void
-  agentMap: Record<string, AgentMapEntry>
-  onTaskHoverIn: (taskId: string) => void
-  onTaskHoverOut: () => void
+/** The colour slot of each state: the prototype's column tints (grey · mint · amber · red · violet · green). */
+const STATE_TINT: Record<KanbanState, string> = {
+  planning: "backlog",
+  pending: "todo",
+  working: "in_progress",
+  blocked: "blocked",
+  review: "review",
+  done: "done",
 }
 
-export function KanbanColumn({
-  column,
-  tasks,
-  allTasks,
-  totalTasksCount,
-  allColumns,
+/** @spec UTTV-REQ-1 */
+export const kanbanStateColor = (state: KanbanState): string => getColumnColor(STATE_TINT[state])
+
+interface KanbanColumnProps {
+  state: KanbanState
+  /** The cards shown (after the filters), in tree order. */
+  cards: KanbanCard[]
+  /** The cards of the state before the filters. */
+  totalCount: number
+  selectedTaskId: string | null
+  /** Whether "+ Add task" is offered here (a task cannot be created blocked). */
+  canAdd: boolean
+  isAdding: boolean
+  newTaskTitle: string
+  isCreatingTask: boolean
+  /** Map of nodeId → DependencyHighlight for the currently hovered task */
+  dependencyHighlights: Map<string, DependencyHighlight>
+  findPerson: (a: Assignee | null | undefined) => Person | undefined
+  onSelectTask: (nodeId: string) => void
+  onAddTask: (state: KanbanState) => void
+  onCancelAdd: () => void
+  onChangeNewTitle: (text: string) => void
+  onSubmitNewTask: (state: KanbanState) => void
+  /** A card was dropped on this column. */
+  onDropTask: (nodeId: string, state: KanbanState) => void
+  onOpenConversation: (channelId: string) => void
+  onTaskHover: (nodeId: string | null) => void
+}
+
+/** @spec UTTV-REQ-1 */
+export const KanbanColumn = React.memo(function KanbanColumn({
+  state,
+  cards,
+  totalCount,
   selectedTaskId,
-  addingToColumn,
+  canAdd,
+  isAdding,
   newTaskTitle,
   isCreatingTask,
   dependencyHighlights,
+  findPerson,
   onSelectTask,
   onAddTask,
   onCancelAdd,
   onChangeNewTitle,
   onSubmitNewTask,
-  onMoveTask,
-  onDeleteTask,
+  onDropTask,
   onOpenConversation,
-  agentMap,
-  onTaskHoverIn,
-  onTaskHoverOut,
+  onTaskHover,
 }: KanbanColumnProps) {
   const { t } = useTranslation()
   const c = useColors()
-  const color = getColumnColor(column.slug)
-  const isAdding = addingToColumn === column.columnId
-  const hiddenCount = totalTasksCount - tasks.length
+  const color = kanbanStateColor(state)
+  const hiddenCount = totalCount - cards.length
   const [dragOver, setDragOver] = useState(false)
-  const [dropIndex, setDropIndex] = useState<number | null>(null)
   const [addHover, setAddHover] = useState(false)
   const columnRef = useRef<any>(null)
-  const tasksContainerRef = useRef<any>(null)
-  const onMoveTaskRef = useRef(onMoveTask)
-  onMoveTaskRef.current = onMoveTask
-  const tasksRef = useRef(tasks)
-  tasksRef.current = tasks
-
-  // Compute drop index from cursor Y position relative to task cards
-  const computeDropIndex = useCallback(
-    (y: number) => {
-      const container = tasksContainerRef.current as HTMLElement | null
-      if (!container) return tasks.length
-      const cards = container.querySelectorAll('[data-task-card="true"]')
-      for (let i = 0; i < cards.length; i++) {
-        const rect = cards[i].getBoundingClientRect()
-        const midY = rect.top + rect.height / 2
-        if (y < midY) return i
-      }
-      return cards.length
-    },
-    [tasks.length],
-  )
+  const onDropTaskRef = useRef(onDropTask)
+  onDropTaskRef.current = onDropTask
 
   // Attach native drop target events (RNW doesn't forward drag events)
   useEffect(() => {
     const el = columnRef.current as HTMLElement | null
-    if (!el) return
+    if (!el || typeof el.addEventListener !== "function") return
     const handleDragOver = (e: DragEvent) => {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = "move"
       setDragOver(true)
-      setDropIndex(computeDropIndex(e.clientY))
     }
     const handleDragLeave = (e: DragEvent) => {
-      if (!el.contains(e.relatedTarget as Node)) {
-        setDragOver(false)
-        setDropIndex(null)
-      }
+      if (!el.contains(e.relatedTarget as Node)) setDragOver(false)
     }
     const handleDrop = (e: DragEvent) => {
       e.preventDefault()
-      const idx = computeDropIndex(e.clientY)
       setDragOver(false)
-      setDropIndex(null)
-      const taskId = e.dataTransfer?.getData("text/plain")
-      if (taskId) {
-        // Skip if dropping in the same position within same column
-        const currentIndex = tasksRef.current.findIndex((t) => t.taskId === taskId)
-        if (currentIndex !== -1 && (idx === currentIndex || idx === currentIndex + 1)) {
-          return
-        }
-        onMoveTaskRef.current(taskId, column.columnId, idx)
-      }
+      const nodeId = e.dataTransfer?.getData("text/plain")
+      if (nodeId) onDropTaskRef.current(nodeId, state)
     }
     el.addEventListener("dragover", handleDragOver)
     el.addEventListener("dragleave", handleDragLeave)
@@ -137,17 +120,12 @@ export function KanbanColumn({
       el.removeEventListener("dragleave", handleDragLeave)
       el.removeEventListener("drop", handleDrop)
     }
-  }, [column.columnId, computeDropIndex])
-
-  const dropLine = (
-    <View
-      style={{ height: 2, backgroundColor: colors.purple300, borderRadius: 1, marginVertical: -1 }}
-    />
-  )
+  }, [state])
 
   return (
     <View
       ref={columnRef}
+      testID={`board-column-${state}`}
       style={[
         {
           width: KANBAN_COLUMN_WIDTH,
@@ -188,60 +166,29 @@ export function KanbanColumn({
       >
         <Dot color={color} size={8} />
         <T step="codenote" color={color} ellipsis style={{ flexShrink: 1 }}>
-          {column.name}
+          {t(`todo.state.${state}`)}
         </T>
         <View style={{ flex: 1 }} />
-        <T step="codenote" tone="text3">
-          {String(tasks.length)}
+        <T step="codenote" tone="text3" testID={`board-column-count-${state}`}>
+          {String(cards.length)}
         </T>
       </View>
 
-      {/* Backlog autoplay warning */}
-      {column.slug === "backlog" && tasks.length > 0 && (
-        <View
-          style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingHorizontal: 4 }}
-        >
-          <Ph name="warning" size={12} color={c.tint.a.tx} style={{ marginTop: 1 }} />
-          <View style={{ flex: 1, gap: 1 }}>
-            <T step="12" color={c.tint.a.tx}>
-              {t("board.backlogAutoplayWarning")}
-            </T>
-            <T step="12" tone="text3">
-              {t("board.backlogAutoplayHint")}
-            </T>
-          </View>
-        </View>
-      )}
-
       {/* Tasks list */}
       <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} showsVerticalScrollIndicator={false}>
-        <View ref={tasksContainerRef} style={{ gap: 10 }}>
-          {tasks.map((task, index) => (
-            <React.Fragment key={task.taskId}>
-              {dragOver && dropIndex === index && dropLine}
-              <View
-                // @ts-expect-error — web-only data attribute
-                dataSet={{ taskCard: true }}
-              >
-                <TaskCard
-                  task={task}
-                  isSelected={task.taskId === selectedTaskId}
-                  dependencyHighlight={dependencyHighlights.get(task.taskId) ?? null}
-                  allColumns={allColumns}
-                  allTasks={allTasks}
-                  currentColumnSlug={column.slug}
-                  onPress={() => onSelectTask(task.taskId)}
-                  onMoveTask={onMoveTask}
-                  onDeleteTask={onDeleteTask}
-                  onOpenConversation={onOpenConversation}
-                  agentMap={agentMap}
-                  onHoverIn={() => onTaskHoverIn(task.taskId)}
-                  onHoverOut={onTaskHoverOut}
-                />
-              </View>
-            </React.Fragment>
+        <View style={{ gap: 10 }}>
+          {cards.map((card) => (
+            <TaskCard
+              key={card.node.nodeId}
+              card={card}
+              isSelected={card.node.nodeId === selectedTaskId}
+              dependencyHighlight={dependencyHighlights.get(card.node.nodeId) ?? null}
+              assignee={findPerson(card.node.assignee)}
+              onSelect={onSelectTask}
+              onOpenConversation={onOpenConversation}
+              onHover={onTaskHover}
+            />
           ))}
-          {dragOver && dropIndex === tasks.length && dropLine}
 
           {/* Inline add task — a step card with the field + pills */}
           {isAdding && (
@@ -256,14 +203,14 @@ export function KanbanColumn({
                 onChangeText={onChangeNewTitle}
                 placeholder={t("board.taskTitlePlaceholder")}
                 autoFocus
-                onSubmitEditing={onSubmitNewTask}
-                testID={`board-new-task-input-${column.slug}`}
+                onSubmitEditing={() => onSubmitNewTask(state)}
+                testID={`board-new-task-input-${state}`}
               />
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Btn
                   variant="primary"
                   size="sm"
-                  onPress={onSubmitNewTask}
+                  onPress={() => onSubmitNewTask(state)}
                   disabled={isCreatingTask}
                   loading={isCreatingTask}
                 >
@@ -297,11 +244,11 @@ export function KanbanColumn({
       </ScrollView>
 
       {/* Ghost "+ Añadir tarea" row */}
-      {!isAdding && (
+      {canAdd && !isAdding && (
         <Pressable
-          onPress={onAddTask}
+          onPress={() => onAddTask(state)}
           accessibilityRole="button"
-          testID={`board-add-task-${column.slug}`}
+          testID={`board-add-task-${state}`}
           {...(Platform.OS === "web"
             ? { onHoverIn: () => setAddHover(true), onHoverOut: () => setAddHover(false) }
             : {})}
@@ -328,4 +275,4 @@ export function KanbanColumn({
       )}
     </View>
   )
-}
+})

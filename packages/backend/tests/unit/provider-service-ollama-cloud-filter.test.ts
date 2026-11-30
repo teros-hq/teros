@@ -22,7 +22,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test"
 import { ProviderService } from "../../src/services/provider-service"
-import { InMemoryDb } from "./_stripe-test-helpers"
+import { InMemoryDb } from "./_in-memory-db"
 
 // ---------------------------------------------------------------------------
 // Payloads — mirror the real /api/tags shape observed on RAW (2026-11-01)

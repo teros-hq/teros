@@ -17,26 +17,26 @@ Fair source under FSL-1.1; each release becomes Apache 2.0 two years after it sh
 [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?style=flat&logo=discord&logoColor=white)](https://discord.gg/zHxZrbkUhb)
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-20+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-26-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-7.0-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
-[![React Native](https://img.shields.io/badge/React%20Native-0.76-61dafb?logo=react&logoColor=white)](https://reactnative.dev/)
-[![Expo](https://img.shields.io/badge/Expo-52-000020?logo=expo&logoColor=white)](https://expo.dev/)
+[![React Native](https://img.shields.io/badge/React%20Native-0.81-61dafb?logo=react&logoColor=white)](https://reactnative.dev/)
+[![Expo](https://img.shields.io/badge/Expo-54-000020?logo=expo&logoColor=white)](https://expo.dev/)
 
-[Website](https://teros.ai) · [Documentation](https://github.com/teros-hq/teros/tree/main/docs) · [Contributing](./CONTRIBUTING.md) · [Discord](https://discord.gg/zHxZrbkUhb)
+[Website](https://teros.ai) · [Docker guide](./DOCKER.md) · [Contributing](./CONTRIBUTING.md) · [Discord](https://discord.gg/zHxZrbkUhb)
 
 ```bash
 curl -fsSL https://get.teros.ai | bash
 ```
 
-*Requires Docker. Takes ~2 minutes.*
+*Requires Docker. Takes about 5–10 minutes, mostly downloading images.*
 
 </div>
 
 ---
 
 <div align="center">
-  <img src="./docs/demo-recordings/demo-developer.gif" alt="Teros in action — Dev Workflow" width="700" />
-  <p><em>Nua reads Sentry errors and creates Linear issues automatically</em></p>
+  <img src="./docs/assets/screenshot-chat.png" alt="Teros: an agent at work in the 1.5.0 desktop" width="700" />
+  <p><em>An agent at work in Teros: chat, tools and apps in one window</em></p>
 </div>
 
 ---
@@ -59,13 +59,13 @@ You talk to an agent → The agent uses tools → Things actually happen
 AI personas with a personality, memory, and access to tools. Each agent has its own system prompt, preferred LLM provider, and set of installed apps. You can have multiple agents for different purposes — a coding assistant, a project manager, a research agent.
 
 ### 🔧 MCAs (Model Context Apps)
-The tool system. An MCA is a self-contained package that gives agents new capabilities — file system access, email, calendar, databases, APIs. Teros ships with **43 MCAs** out of the box and makes it easy to build your own.
+The tool system, called **Agent Apps** in the app (MCAs, Model Context Apps, in the code). An MCA is a self-contained package that gives agents new capabilities — file system access, email, calendar, databases, APIs. Teros ships with **over 70 apps** out of the box and makes it easy to build your own.
 
 ### 🏗️ Workspaces
-Shared environments where agents and apps are organized together. A workspace can have multiple agents collaborating on the same project, with shared context and board-based task management.
+Shared environments where agents and apps are organized together. A workspace can have multiple agents collaborating on the same project, with shared context and a shared Tasks list that agents can pick up and work through.
 
 ### 🧠 Providers
-LLM backends. Teros supports Anthropic, OpenAI, OpenRouter, Ollama (local), Zhipu, and OAuth-based providers like Claude Max and ChatGPT Pro/Plus (Codex). Each agent can use a different model.
+LLM backends. Teros supports Anthropic, OpenAI, Google Gemini, OpenRouter, Ollama (local and cloud), Zhipu, MiniMax, Cloudflare Workers AI, Fireworks, Together, Helmcode and any OpenAI-compatible endpoint. Each agent can use a different model.
 
 ---
 
@@ -100,9 +100,11 @@ teros/
 │   ├── backend/      # Node.js WebSocket server
 │   ├── core/         # LLM adapters, conversation engine
 │   ├── shared/       # Protocol types, Zod schemas
-│   └── mca-sdk/      # SDK for building MCAs
+│   ├── workflows/    # Workflow engine
+│   ├── mca-sdk/      # SDK for building MCAs
+│   └── e2e/, testing/, mca-testing/   # Test suites and helpers
 │
-├── mcas/             # 43 ready-to-use tool packages
+├── mcas/             # 70+ ready-to-use tool packages
 │   ├── mca.teros.bash
 │   ├── mca.teros.filesystem
 │   ├── mca.teros.memory
@@ -111,9 +113,9 @@ teros/
 │   ├── mca.github
 │   ├── mca.notion
 │   ├── mca.linear
-│   └── ... (43 total)
+│   └── ... (over 70 apps)
 │
-├── docs/             # Architecture, RFCs, runbooks
+├── docs/             # Logo and demo recordings
 └── scripts/          # Build and sync utilities
 ```
 
@@ -121,22 +123,22 @@ teros/
 
 ## Included MCAs
 
-Teros ships with 43 MCAs across several categories:
+Teros ships with over 70 apps across several categories (the folder name is `mcas/mca.<name>`):
 
 **Productivity**
-`gmail` · `google-calendar` · `google-drive` · `google-contacts` · `microsoft-outlook` · `notion` · `todoist` · `trello` · `monday` · `linear`
+`google.gmail` · `google.calendar` · `google.drive` · `google.docs` · `google.sheets` · `google.slides` · `google.contacts` · `microsoft.outlook` · `microsoft.word` · `microsoft.excel` · `notion` · `todoist` · `trello` · `monday` · `clickup` · `linear` · `atlassian.jira` · `atlassian.confluence` · `slack` · `discord` · `telegram`
 
 **Development**
-`github` · `railway` · `sentry` · `docker-env` · `bash` · `filesystem` · `playwright`
+`github` · `atlassian.bitbucket` · `railway` · `render` · `netlify` · `sentry` · `context7` · `teros.bash` · `teros.filesystem` · `teros.terminal` · `teros.remote`
 
-**AI & Media**
-`replicate` · `higgsfield` · `elevenlabs` · `perplexity` · `file-processor`
+**AI, media and research**
+`replicate` · `higgsfield` · `elevenlabs` · `perplexity` · `browserbase` · `teros.browser` · `teros.webfetch` · `teros.file-processor`
 
 **Platform**
-`memory` · `scheduler` · `conversations` · `board-manager` · `board-runner` · `messaging` · `webfetch` · `datetime`
+`teros.core` · `teros.memory` · `teros.conversations` · `teros.messaging` · `teros.todo-list` (Tasks) · `teros.automate` · `teros.workflows` · `teros.datetime` · `teros.guide`
 
-**Integrations**
-`canva` · `figma` · `intercom` · `homey` · `minio` · `kelify`
+**Business and integrations**
+`hubspot` · `intercom` · `zendesk` · `activecampaign` · `brevo` · `intuit.quickbooks` · `odoo` · `canva` · `figma` · `penpot` · `homey` · `kelify` and more
 
 ---
 
@@ -144,14 +146,15 @@ Teros ships with 43 MCAs across several categories:
 
 | Provider | Models |
 |---|---|
-| Anthropic | Claude 3.5, Claude 3.7, Claude 4 |
-| OpenAI | GPT-4o, GPT-5, o3, o4-mini |
-| OpenAI Codex | gpt-5.4, gpt-5.3-codex, gpt-5.2-codex, gpt-5.1-codex... |
+| Anthropic | Claude (Haiku, Sonnet, Opus) |
+| OpenAI | GPT-4o to GPT-5.5, o3, o4-mini |
+| Google | Gemini 2.5 and 3.x |
 | OpenRouter | 400+ models |
-| Ollama | Any locally installed model |
-| Zhipu AI | GLM-4 |
-| Google | Gemini 2.5 Pro/Flash |
-| xAI | Grok 3, Grok 3 Mini |
+| Ollama | Local models, plus Ollama Cloud |
+| Zhipu AI | GLM-4 to GLM-5 (also the Coding plan) |
+| MiniMax | M2–M3 |
+| Cloudflare Workers AI, Fireworks AI, Together AI, Helmcode | Hosted open models |
+| Custom | Any OpenAI-compatible endpoint (vLLM, LM Studio…) |
 
 ---
 
@@ -170,7 +173,7 @@ cp .env.example .env
 # Seed the encryption master key — REQUIRED. The backend refuses to boot without it.
 # This writes a random 64-hex masterKey to .secrets/system/encryption.json.
 # (See .secrets/README.md for the other, optional system secrets.)
-node -e "const c=require('crypto');require('fs').writeFileSync('.secrets/system/encryption.json',JSON.stringify({masterKey:c.randomBytes(32).toString('hex')},null,2))"
+printf '{ "masterKey": "%s" }\n' "$(openssl rand -hex 32)" > .secrets/system/encryption.json
 
 # Get the MCA runtime images the apps run in. `docker compose` does not fetch
 # them: the container-agent starts app containers straight from the Docker
@@ -182,30 +185,76 @@ node -e "const c=require('crypto');require('fs').writeFileSync('.secrets/system/
 # Pull the release images (multi-arch, published for every tag) and start.
 # To run your own changes instead: `docker compose up -d --build`.
 docker compose pull
-docker compose up -d
+./docker/start.sh
 ```
 
 Open [http://localhost:10002](http://localhost:10002).
 
-Pin a version with `TEROS_IMAGE_TAG=1.4.7` in `.env`; `docker/update.sh` pulls the latest images and restarts.
+The two host ports are settings in `.env`: `TEROS_APP_PORT` (the web app,
+default 10002) and `TEROS_BACKEND_PORT` (API, uploads and websocket, default
+10001). Every address the install uses is built from them. If one of them is
+taken by something else, `./docker/start.sh` says which port and what holds it,
+names the next free ports above the usual ones and asks
+`Use 10003 (backend) and 10004 (web app) instead? [y/N]`: y (or s, sí) uses
+them; n or Enter alone stops so you can free the ports. Without a terminal,
+`TEROS_PORT_CONFLICT=next` or `stop` answers; unset, it stops and says so.
+With `next` it writes the ports to `.env` (with the `localhost` addresses that
+carried the old port) and prints the new address and why it changed.
+
+Teros's ports live in one block: backend 10001, web app 10002, MongoDB 10010,
+container-agent 10011, Qdrant 10012, local Whisper 10013 (`docker/ports.sh`).
+Only the backend and the web app are on the host by default. MongoDB and
+Qdrant stay inside Docker; `TEROS_PUBLISH_DB_PORTS=1` in `.env` puts them on
+127.0.0.1 at `TEROS_MONGODB_PORT` and `TEROS_QDRANT_PORT` (10010 and 10012).
+The container-agent and the local Whisper are reached inside the Compose
+network only. The next free ports never land on a number of this block.
+
+Pin a version with `TEROS_IMAGE_TAG=1.5.0` in `.env` (or `./docker/update.sh 1.5.0`); `docker/update.sh` pulls the images and restarts.
+
+### Configure
+
+Sign in as the admin and open **Setup** in the sidebar: each row says what it unlocks, what is missing and how
+to get it. What you save there is encrypted in the database and works at once, with no restart. A file under
+`.secrets/` wins over a value saved in Setup; Teros reads those files when it starts.
+
+- **Email** (Setup > Email): sign-up codes, password reset and invitations. Teros sends through
+  [Resend](https://resend.com): an API key and a sender address on a domain you verified there. Without it, an
+  admin creates accounts in Users. File: `.secrets/system/email.json` (`resendApiKey`, `fromEmail`, `fromName`).
+  SMTP is not supported.
+- **Sign-in with Google, GitHub or Microsoft** (Agent Apps > Login): an OAuth client from the provider; the
+  row shows the redirect address to register (`<backend>/auth/<provider>/callback`) and the console link. File:
+  `.secrets/system/oauth.json` (`google|github|microsoft: { clientId, clientSecret, redirectUri, tenantId }`).
+- **Apps** (Agent Apps, in the app's row): apps that log in with OAuth share one client per provider (Google, Microsoft, Slack,
+  Notion, Atlassian, ...), registered with the redirect `<backend>/auth/mca/callback`; apps with a key take it
+  in their row. An app stays off until it has what it needs. Each person then connects their own account from Apps. File:
+  `.secrets/mcas/<app id>/credentials.json`.
 
 ### Development setup
 
 Three processes: the backend has no direct Docker access — all container
 operations for MCAs go through a separate `container-agent` daemon (see
 `.env.example` — `CONTAINER_AGENT_TOKEN` is required by both sides).
+You need Node 26, Yarn 1, Docker, and a C/C++ toolchain (`build-essential`, or the Xcode
+command line tools): the terminal app compiles `node-pty` on install. Bun runs the tests
+and the repository checks.
 
 ```bash
-# Install dependencies
-yarn install
+# Install dependencies (Node 26, see .nvmrc). --ignore-engines is what CI and the
+# Docker images use.
+yarn install --ignore-engines
 
 # Build all packages
 yarn build
 
 # Seed secrets (same as Quick Start — required to boot). For local dev, also set
-# MCA_BASE_PATH in .env to an absolute host path to this repo's mcas/ directory.
+# MCA_BASE_PATH in .env to an absolute host path to this repo's mcas/ directory,
+# and VOLUMES_BASE_PATH to a folder you can write to (it defaults to /data/volumes).
 
-# Start MongoDB + Qdrant
+# Start MongoDB + Qdrant. The backend looks for MongoDB on localhost:27017, which
+# is where this publishes it on a checkout that has not run ./docker/start.sh. If
+# you ran the Quick Start in this folder first, remove TEROS_MONGODB_PORT and
+# TEROS_QDRANT_PORT from .env and delete docker-compose.override.yml, or the
+# databases are not on those ports.
 docker compose up -d mongodb qdrant
 
 # Seed the DB with the MCA catalog and models (fresh DB only; onboarding and agent
@@ -223,6 +272,36 @@ yarn dev:app
 ```
 
 ---
+
+## Telemetry
+
+A Teros you install yourself sends **one report every 24 hours** to `telemetry.teros.ai`. It tells us how many installs are running, on which version, and which parts of the product are used. The first report leaves 15 to 30 minutes after the backend starts. Teros cloud does not use this.
+
+An admin can read the exact report and turn it off in **Setup → Telemetry**.
+
+**What is sent** (`schemaVersion` 1):
+
+| Field | What it holds |
+|---|---|
+| `installId` | A random UUID created on the first start. Not derived from your machine, a user or a key. It carries no name and no account. |
+| `sentAt`, `window` | When the report was built and the 24 hours it covers. |
+| `install` | `version`, `edition`, `imageTag`, `installedOn` (day), `uptimeHours`, `os`, `arch`, `hardware` (`cpus` and `memoryGb` as ranges), `mongoVersion`, `qdrantVersion`. |
+| `config` | `providers` (provider type → how many), `models` (catalogue model ids in use, and a count of the rest), and whether `email`, each `signIn` provider, `autologin` and `voice` are set up. |
+| `size` | `users`, `workspaces`, `agents`, `appsInstalled`, `automations`, `tasks`, `conversations`, each as a range such as `6-20`. |
+| `activity` | Counts for the 24 hours: `activeUsers`, `activeAgents`, `conversations`, `userMessages`, `agentTurns`, `automateRuns`, `tasksCompleted`, `voiceSessions`, and `apps` (tool calls and errors per catalogue app). |
+| `health` | `turnErrors` (error type → count) and `backendStarts`. |
+
+Names are sent only for things that ship with Teros (provider types, catalogue models, catalogue apps). Anything you added yourself — a custom app, a model of your own endpoint, a local model — is counted under `custom` and its name is not sent.
+
+**What is never sent:** the text of messages, prompts, tasks, files, tool arguments or results; names of users, agents, workspaces, projects, conversations or custom apps; email addresses or their domains; hostnames, URLs, IP addresses or file paths; keys, tokens or secrets; error messages or stack traces. None of that is in the report. Like any web request, the report reaches us from an IP address, and the receiver records that address next to the report.
+
+**Turn it off** in any of these ways:
+
+- **Setup → Telemetry**, with the switch.
+- `TEROS_TELEMETRY=false` in the install's `.env` (the installer writes your answer there).
+- `DO_NOT_TRACK=1`. It is also off when `CI=true`.
+
+A report that cannot be sent is dropped: nothing is retried and nothing else in Teros depends on it.
 
 ## Building an MCA
 
@@ -276,7 +355,7 @@ server.tool('my-tool', myTool);
 server.start();
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full MCA development guide.
+See [packages/mca-sdk/README.md](./packages/mca-sdk/README.md) for the SDK reference; any folder under `mcas/` is a working example.
 
 ---
 
@@ -307,13 +386,13 @@ yarn dev:backend
 # Submit a PR
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines, code style, and how to build and submit new MCAs.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the contributor agreement and how to open a pull request.
  
 ---
 
 ## License
 
-[FSL-1.1-Apache-2.0](./LICENSE.md) — free for personal and non-commercial use. Converts to Apache 2.0 on the second anniversary of each release.
+[FSL-1.1-Apache-2.0](./LICENSE.md): use it for anything except offering a competing product. Each release converts to Apache 2.0 two years after it ships.
 
 ---
 

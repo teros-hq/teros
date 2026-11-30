@@ -46,8 +46,6 @@ const session = (extra: Partial<TerminalSession> = {}): TerminalSession => ({
   watchers: [],
   driver: { kind: "none", since: 0 },
   agentControl: false,
-  space: "personal",
-  watchable: false,
   openedBy: "person",
   ...extra,
 })
@@ -63,7 +61,7 @@ const picker = (onEnd = vi.fn()) =>
       <TerminalPicker
         windowId="w_pick"
         workspaceId="work_a"
-        groups={sessionGroups(rows, ME, new Set(["t_two"]))}
+        groups={sessionGroups(rows, new Set(["t_two"]))}
         me={ME}
         onEnd={onEnd}
       />
@@ -95,10 +93,9 @@ describe("a Terminal opened without a session", () => {
     expect(terminalWindowDefinition.getTitle({})).toBe("Terminal")
   })
 
-  it("[TW-AC-28] a path that already knows its target skips the picker: a session to show, a new terminal asked from a terminal, a preset or a folder", () => {
+  it("[TW-AC-28] a path that already knows its target skips the picker: a session to show, a new terminal asked from a terminal, or a folder", () => {
     expect(opensOnPicker({ terminalId: "t9" })).toBe(false)
     expect(opensOnPicker(nextWindowProps({}, "work_a") ?? {})).toBe(false)
-    expect(opensOnPicker({ preset: "claude" })).toBe(false)
     expect(opensOnPicker({ initialCwd: "/workspace/app" })).toBe(false)
     tiling.windows = {}
     showTerminalSession("work_a", "t7")
@@ -163,7 +160,7 @@ describe("a Terminal opened without a session", () => {
     const { getByTestId } = render(
       <TamaguiProvider config={config} defaultTheme="dark">
         <SessionsList
-          groups={sessionGroups(rows, ME, new Set())}
+          groups={sessionGroups(rows, new Set())}
           currentId="t_one"
           me={ME}
           onPick={() => {}}
@@ -196,41 +193,12 @@ describe("a Terminal opened without a session", () => {
     expect(client.send).not.toHaveBeenCalled()
   })
 
-  it("[SPACE-AC-23] the picker offers both spaces, personal first and highlighted; the shared row opens a shared terminal in this window", () => {
-    const { getByTestId } = picker()
-    expect(getByTestId("terminal-sessions-new").getAttribute("aria-selected")).toBe("true")
+  it("[TOM-AC-7] the picker offers one New terminal and no space: Enter opens it in this window, with no space in its props", () => {
+    const { getByTestId, queryByTestId } = picker()
+    expect(queryByTestId("terminal-sessions-new-shared")).toBeNull()
+    expect(getByTestId("terminal-sessions-new").textContent).toContain("New terminal")
     fireEvent.keyDown(getByTestId("terminal-sessions-search"), { key: "Enter" })
-    expect(tiling.updateWindowProps.mock.calls[0][1]).toMatchObject({ space: "personal" })
-    fireEvent.click(getByTestId("terminal-sessions-new-shared"))
-    expect(tiling.updateWindowProps.mock.calls[1][0]).toBe("w_pick")
-    expect(tiling.updateWindowProps.mock.calls[1][1]).toMatchObject({
-      space: "shared",
-      pendingCreate: true,
-    })
-  })
-
-  it("[SPACE-AC-26] with a personal Bash the picker's shared row is disabled and says what it takes", () => {
-    const { getByTestId } = render(
-      <TamaguiProvider config={config} defaultTheme="dark">
-        <TerminalPicker
-          windowId="w_pick"
-          workspaceId="work_a"
-          groups={[]}
-          me={ME}
-          sharedOffer={{ kind: "personal-bash", mine: true }}
-          onEnd={() => {}}
-        />
-      </TamaguiProvider>,
-    )
-    const shared = getByTestId("terminal-sessions-new-shared")
-    expect(shared.textContent).toContain("Needs the Bash app to be shared")
-    fireEvent.click(shared)
-    expect(tiling.updateWindowProps).not.toHaveBeenCalled()
-  })
-
-  it("[SPACE-AC-23] a window opened for a space already knows its target and skips the picker", () => {
-    expect(opensOnPicker({ space: "shared" })).toBe(false)
-    expect(opensOnPicker({ space: "personal" })).toBe(false)
+    expect(tiling.updateWindowProps.mock.calls[0][1]).not.toHaveProperty("space")
   })
 
   it("[FLOAT-AC-16] in the picker each session row carries its status mark", () => {
@@ -245,7 +213,7 @@ describe("a Terminal opened without a session", () => {
         <TerminalPicker
           windowId="w_pick"
           workspaceId="work_a"
-          groups={sessionGroups([working], ME, new Set())}
+          groups={sessionGroups([working], new Set())}
           me={ME}
           onEnd={() => {}}
         />

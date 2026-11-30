@@ -104,3 +104,123 @@ describe("OpenAILLMAdapter — usage + cache extraction (GAP 4)", () => {
     expect(res.usage).not.toHaveProperty("cacheReadInputTokens")
   })
 })
+
+
+/**
+ * End-to-end parameter contract of `streamMessage`: the capability plan must
+ * reach `chat.completions.create` intact. These pin the payload the adapter
+ * ACTUALLY sends, which is what broke on 2026-11-14 (the pure builder is
+ * covered separately in openai-model-capabilities.test.ts).
+ */
+describe("OpenAILLMAdapter — per-model parameters reach create()", () => {
+  const TOOLS = [
+    { name: "read_file", description: "read", input_schema: { type: "object", properties: {} } },
+  ]
+
+  async function capture(model: string, hasTools = false, temperature?: number) {
+    const adapter = new OpenAILLMAdapter({ apiKey: "test-key", model })
+    let captured: any
+    ;(adapter as any).client.chat.completions.create = (params: any) => {
+      captured = params
+      return streamOf([CONTENT, FINISH])
+    }
+    await adapter.streamMessage({
+      messages: [userMessage("hi")],
+      tools: hasTools ? (TOOLS as any) : undefined,
+      temperature,
+      callbacks: {},
+    })
+    return captured
+  }
+
+  it("o3: max_completion_tokens, no temperature", async () => {
+    const p = await capture("o3")
+    expect(p.max_completion_tokens).toBe(8192)
+    expect(p.max_tokens).toBeUndefined()
+    expect("temperature" in p).toBe(false)
+  })
+
+  it("gpt-4.1: max_completion_tokens + temperature 0.7, no reasoning_effort", async () => {
+    const p = await capture("gpt-4.1", true)
+    expect(p.max_completion_tokens).toBe(8192)
+    expect(p.max_tokens).toBeUndefined()
+    expect(p.temperature).toBe(0.7)
+    expect("reasoning_effort" in p).toBe(false)
+  })
+
+  it("gpt-5.4-nano: temperature kept, tools accepted as-is", async () => {
+    const p = await capture("gpt-5.4-nano", true)
+    expect(p.temperature).toBe(0.7)
+    expect(p.max_completion_tokens).toBe(8192)
+    expect("reasoning_effort" in p).toBe(false)
+  })
+
+  it("gpt-5.5: no temperature, tools without reasoning_effort", async () => {
+    const p = await capture("gpt-5.5", true)
+    expect("temperature" in p).toBe(false)
+    expect("reasoning_effort" in p).toBe(false)
+    expect(p.tools).toBeDefined()
+  })
+
+  it("gpt-6-sol: no temperature, reasoning_effort none with tools", async () => {
+    const p = await capture("gpt-6-sol", true)
+    expect("temperature" in p).toBe(false)
+    expect(p.reasoning_effort).toBe("none")
+    expect(p.max_completion_tokens).toBe(8192)
+  })
+
+  it("gpt-6-astra with tools: clear LLMError, no request sent", async () => {
+    const adapter = new OpenAILLMAdapter({ apiKey: "test-key", model: "gpt-6-astra" })
+    let called = false
+    ;(adapter as any).client.chat.completions.create = () => {
+      called = true
+      return streamOf([CONTENT, FINISH])
+    }
+    await expect(
+      adapter.streamMessage({
+        messages: [userMessage("hi")],
+        tools: TOOLS as any,
+        callbacks: {},
+      }),
+    ).rejects.toThrow(/\/v1\/responses/)
+    expect(called).toBe(false)
+  })
+
+  it("retries once without temperature when the provider rejects 0.7", async () => {
+    const adapter = new OpenAILLMAdapter({ apiKey: "test-key", model: "a-model-we-never-saw" })
+    const seen: any[] = []
+    ;(adapter as any).client.chat.completions.create = async (params: any) => {
+      seen.push({ ...params })
+      if (seen.length === 1) {
+        const err: any = new Error(
+          "Unsupported value: 'temperature' does not support 0.7 with this model. Only the default (1) value is supported.",
+        )
+        err.status = 400
+        throw err
+      }
+      return streamOf([CONTENT, FINISH])
+    }
+
+    await adapter.streamMessage({ messages: [userMessage("hi")], callbacks: {} })
+
+    expect(seen).toHaveLength(2)
+    expect(seen[0].temperature).toBe(0.7)
+    expect("temperature" in seen[1]).toBe(false)
+    expect(seen[1].max_completion_tokens).toBe(8192)
+  })
+
+  it("does not retry on a 400 it cannot diagnose", async () => {
+    const adapter = new OpenAILLMAdapter({ apiKey: "test-key", model: "gpt-4.1" })
+    let calls = 0
+    ;(adapter as any).client.chat.completions.create = async () => {
+      calls++
+      const err: any = new Error("Something entirely new broke")
+      err.status = 400
+      throw err
+    }
+    await expect(
+      adapter.streamMessage({ messages: [userMessage("hi")], callbacks: {} }),
+    ).rejects.toBeDefined()
+    expect(calls).toBe(1)
+  })
+})

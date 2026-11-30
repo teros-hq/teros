@@ -5,6 +5,7 @@
  * Uses the WsFramework request/response protocol.
  */
 
+import type { SetupCapabilities } from '@teros/shared'
 import type { Transport } from './transport/types'
 
 export interface ProfileData {
@@ -23,6 +24,7 @@ export interface ProfileData {
   accessGranted: boolean
   /** Deployment edition, from the backend at runtime (ONB-REQ-1). */
   edition?: 'self-hosted' | 'cloud'
+  capabilities?: SetupCapabilities
   badges?: Array<'founding_partner' | 'early_bird'>
   /** ID of the last changelog entry the user has seen (for "What's New" modal) */
   lastChangelogSeen?: string

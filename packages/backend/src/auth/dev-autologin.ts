@@ -31,6 +31,7 @@
  */
 
 import type { IncomingMessage } from "node:http"
+import { networkInterfaces } from "node:os"
 import { createLogger } from "../lib/logger"
 
 const log = createLogger("DevAutologin")
@@ -232,6 +233,36 @@ export function getDevAutologin(): DevAutologinState {
   return state
 }
 
+export interface Ipv4Subnet {
+  address: string
+  netmask: string
+}
+
+function ownIpv4Subnets(): Ipv4Subnet[] {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((i): i is NonNullable<typeof i> => !!i && i.family === "IPv4" && !i.internal)
+    .map((i) => ({ address: i.address, netmask: i.netmask }))
+}
+
+function ipv4Number(octets: number[]): number {
+  return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0
+}
+
+export function isPeerContainerOnSharedNetwork(rawPeer: string, subnets: Ipv4Subnet[]): boolean {
+  const peer = ipv4Octets(rawPeer.replace(/^::ffff:/, ""))
+  if (!peer) return false
+  const peerNum = ipv4Number(peer)
+  return subnets.some((subnet) => {
+    const addr = ipv4Octets(subnet.address)
+    const mask = ipv4Octets(subnet.netmask)
+    if (!addr || !mask) return false
+    const maskNum = ipv4Number(mask)
+    const network = (ipv4Number(addr) & maskNum) >>> 0
+    return ((peerNum & maskNum) >>> 0) === network && peerNum !== network + 1
+  })
+}
+
 function firstHeader(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
@@ -245,6 +276,7 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 export function isDevAutologinRequestAllowed(
   request: Pick<IncomingMessage, "headers"> & { socket?: { remoteAddress?: string } | null },
   current: DevAutologinState = getDevAutologin(),
+  subnets: () => Ipv4Subnet[] = ownIpv4Subnets,
 ): boolean {
   if (!current.enabled) return false
 
@@ -272,8 +304,17 @@ export function isDevAutologinRequestAllowed(
 
   // @spec ALOGIN-REQ-3 — this machine only, and from the app's own page only
   if (current.selfHosted) {
+    // @todo alice - 2026.11.13 : the peer above is checked with isLocalHost (loopback
+    // OR RFC1918), while the Host here must be loopback. A host on the same LAN can
+    // therefore send "Host: localhost:10001" with no Origin: private peer passes, the
+    // spoofed loopback Host passes, and it gets a session as TEROS_AUTOLOGIN_USER —
+    // which contradicts "this machine only". Tighten the peer to isLoopbackHost plus
+    // the docker bridge range (the container arrives as 172.18.0.1, see ALOGIN-AC-3),
+    // never the whole LAN. Not reachable in production: the flag is off there and the
+    // boot guard refuses any install whose public URLs are not loopback.
     if (!isLoopbackHost(hostHeaderName(host))) return false
     if (origin && origin !== current.appOrigin) return false
+    if (isPeerContainerOnSharedNetwork(peer, subnets())) return false
   }
   return true
 }

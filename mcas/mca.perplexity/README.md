@@ -15,7 +15,7 @@ AI-powered web search with real-time information using Perplexity API.
 
 Credentials are automatically loaded by the backend's **SecretsManager** and injected as environment variables.
 
-**Location:** `.secrets/mcas/mca.teros.perplexity/credentials.json`
+**Location:** `.secrets/mcas/mca.perplexity/credentials.json`
 
 ```json
 {
@@ -28,30 +28,28 @@ Get your API key from: https://www.perplexity.ai/settings/api
 **Setup:**
 ```bash
 # Create secrets directory
-mkdir -p .secrets/mcas/mca.teros.perplexity
+mkdir -p .secrets/mcas/mca.perplexity
 
 # Create credentials file
-cat > .secrets/mcas/mca.teros.perplexity/credentials.json << EOF
+cat > .secrets/mcas/mca.perplexity/credentials.json << EOF
 {
   "apiKey": "pplx-your-actual-api-key-here"
 }
 EOF
 
 # Set proper permissions
-chmod 600 .secrets/mcas/mca.teros.perplexity/credentials.json
+chmod 600 .secrets/mcas/mca.perplexity/credentials.json
 ```
 
 **How it works:**
-1. Backend loads secrets on startup using `SecretsManager`
-2. Secrets are stored in `app.secrets` when the app is created
-3. When spawning the MCA process, secrets are injected as `MCA_SECRET_APIKEY`
-4. The MCA reads from `process.env.MCA_SECRET_APIKEY`
+The MCA fetches the system secret on demand from the backend (`getSystemSecrets()`).
+You can also set the key in the app's row in Agent Apps.
 
 No manual environment variable configuration needed!
 
 ## Tools
 
-### perplexity_search
+### perplexity-search
 
 Search the web using Perplexity AI with real-time information.
 
@@ -70,7 +68,7 @@ Search the web using Perplexity AI with real-time information.
 }
 ```
 
-### perplexity_chat
+### perplexity-chat
 
 Have a multi-turn conversation with Perplexity AI.
 

@@ -1,12 +1,12 @@
 /**
- * Migration: every active workspace gets its factory navbar pins (NAV-REQ-7).
+ * Migration: every active workspace gets its factory navbar pins (NAV-REQ-24).
  *
  * Migrations, not fallbacks: the client never invents a default zone — the
  * rows exist in `navbar_pins` from this migration (existing workspaces) and
  * from the workspace-created hook (new ones). Idempotent: a workspace that
  * already has a factory pin is skipped.
  *
- * @spec NAV-REQ-7
+ * @spec NAV-REQ-24
  */
 import type { Db } from 'mongodb'
 import type { Migration } from './types.js'

@@ -1,440 +1,116 @@
-# Teros - Docker Setup
+# Teros with Docker Compose
 
-Complete Docker configuration for running Teros with all services.
+How the Docker setup in this repository works and how to run it day to day. The README has the
+quick start; this page is the reference behind it.
 
-## Architecture
+## What runs
 
-```
-┌─────────────────────────────────────────────────────┐
-│                   Docker Network                    │
-├─────────────────────────────────────────────────────┤
-│                                                     │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────┐   │
-│  │   Frontend   │  │   Backend    │  │ MongoDB  │   │
-│  │   (nginx)    │  │  (Node.js)   │  │  (7.0)   │   │
-│  │              │  │              │  │          │   │
-│  │  Port: 8080  │  │  Port: 3001  │  │Port:27017│   │
-│  └──────────────┘  └──────────────┘  └──────────┘   │
-│         │                  │                │       │
-│         └──────────────────┴────────────────┘       │
-│                                                     │
-└─────────────────────────────────────────────────────┘
-```
+| Service | What it is | On the host |
+|---|---|---|
+| `frontend` | The web app (nginx) | `http://localhost:10002` (`TEROS_APP_PORT`) |
+| `backend` | API, uploads (`/static`), OAuth callbacks and the websocket (`/ws`) | `http://localhost:10001` (`TEROS_BACKEND_PORT`) |
+| `container-agent` | Starts and stops the app (MCA) containers for the backend through the Docker socket | Compose network only (10011) |
+| `mongodb` | MongoDB 7 | Not published (10010 with `TEROS_PUBLISH_DB_PORTS=1`) |
+| `qdrant` | Vector store for memory | Not published (10012 with `TEROS_PUBLISH_DB_PORTS=1`) |
 
-## Services
+The ports live in one block: 10001, 10002 and 10010 to 10013 (10013 is the optional local
+Whisper). All of them are bound to `127.0.0.1`. `./docker/ports.sh` is where the block is defined.
 
-### 1. MongoDB (`mongodb`)
-- **Image**: `mongo:7.0`
-- **Port**: `27017`
-- **Volumes**: 
-  - `mongodb_data:/data/db`
-  - `mongodb_config:/data/configdb`
-- **Health Check**: MongoDB ping command
+The apps (MCAs) run in containers started from the `teros/mca-runtime*` images, which Compose does
+not fetch: `./docker/pull-runtimes.sh` pulls them (or builds them with
+`./scripts/build-mca-runtimes.sh` when the release tag is not published).
 
-### 2. Backend (`backend`)
-- **Build**: `packages/backend/Dockerfile`
-- **Port**: `3001`
-- **Endpoints**:
-  - WebSocket: `ws://localhost:3001/ws`
-  - Health: `http://localhost:3001/health`
-- **Depends on**: MongoDB (waits for healthy)
-
-### 3. Frontend (`frontend`)
-- **Build**: `packages/app/Dockerfile`
-- **Port**: `8080`
-- **Server**: Nginx
-- **URL**: `http://localhost:8080`
-- **Endpoints**:
-  - App: `http://localhost:8080/`
-  - Health: `http://localhost:8080/health`
-- **Depends on**: Backend
-
-## Quick Start
-
-### 1. Initial Setup
+## Start
 
 ```bash
-# Clone or navigate to project
-cd workspace/teros
-
-# Copy environment template
 cp .env.example .env
-
-# Generate session secret
-openssl rand -base64 32
-
-# Edit .env and set SESSION_TOKEN_SECRET
-nano .env
-```
-
-### 2. Start All Services
-
-Every release publishes `ghcr.io/teros-hq/teros-backend` and `ghcr.io/teros-hq/teros-frontend`
-(linux/amd64 and linux/arm64). The compose file names them, so a normal start is a pull, not a build.
-Pin a version with `TEROS_IMAGE_TAG=1.4.7` in `.env` (default `latest`).
-
-The same release publishes the MCA runtimes (`teros-mca-runtime`, `-bash`, `-playwright`) that apps
-run in. Compose does not fetch them, because the container-agent starts app containers directly;
-`./docker/pull-runtimes.sh` pulls them and tags them as `teros/mca-runtime*:latest`.
-
-```bash
-# Pull the release images and start all containers
-docker compose pull
+printf '{ "masterKey": "%s" }\n' "$(openssl rand -hex 32)" > .secrets/system/encryption.json
 ./docker/pull-runtimes.sh
-docker compose up -d
-
-# View logs
-docker compose logs -f
-
-# View specific service logs
-docker compose logs -f backend
-docker compose logs -f frontend
-docker compose logs -f mongodb
+docker compose pull
+./docker/start.sh
 ```
 
-### 3. Verify Services
+`.secrets/system/encryption.json` is required: it encrypts every credential people give Teros, and
+the backend refuses to boot without it. Keep a copy: without it the stored credentials cannot be
+read. `./docker/start.sh` checks the ports first (it names what holds a taken one and offers the next free
+ones, as the README describes) and then runs `docker compose up -d`; plain `docker compose up -d`
+starts the same stack without that check.
+
+To run a modified checkout instead of the release images, use `docker compose up -d --build`.
+Pin a release with `TEROS_IMAGE_TAG=<version>` in `.env`.
+
+## Check that it works
 
 ```bash
-# Check all services are running
 docker compose ps
-
-# Check backend health
-curl http://localhost:3001/health
-
-# Check frontend health
-curl http://localhost:8080/health
-
-# Check MongoDB
-docker compose exec mongodb mongosh --eval "db.adminCommand('ping')"
+curl http://localhost:10001/health
+curl http://localhost:10002/health
 ```
 
-### 4. Access the App
-
-Open your browser:
-- **Frontend**: http://localhost:8080
-- **Backend WebSocket**: ws://localhost:3001/ws
-- **Backend Health**: http://localhost:3001/health
-
-## Environment Variables
-
-Create `.env` file in project root:
-
-```bash
-# Required
-SESSION_TOKEN_SECRET=your-generated-secret-here
-
-# Optional (has defaults)
-BACKEND_PORT=3001
-FRONTEND_PORT=8080
-MONGODB_URI=mongodb://mongodb:27017
-MONGODB_DATABASE=teros
-```
-
-## Commands
-
-### Start/Stop
-
-```bash
-# Start all services
-docker compose up -d
-
-# Stop all services
-docker compose down
-
-# Stop and remove volumes (⚠️ deletes database)
-docker compose down -v
-
-# Restart specific service
-docker compose restart backend
-docker compose restart frontend
-docker compose restart mongodb
-```
-
-### Logs
-
-```bash
-# All services
-docker compose logs -f
-
-# Specific service
-docker compose logs -f backend
-
-# Last 100 lines
-docker compose logs --tail=100 backend
-
-# Since 10 minutes ago
-docker compose logs --since 10m backend
-```
-
-### Rebuild
-
-Only needed when you run a modified working tree: the `build:` blocks produce images with the same
-names as the published ones, so a later `docker compose pull` replaces them with the release again.
-
-```bash
-# Rebuild all services
-docker compose build
-
-# Rebuild specific service
-docker compose build backend
-docker compose build frontend
-
-# Rebuild and restart
-docker compose up -d --build
-
-# Rebuild without cache
-docker compose build --no-cache
-```
-
-### Database
-
-```bash
-# Access MongoDB shell
-docker compose exec mongodb mongosh teros
-
-# List databases
-docker compose exec mongodb mongosh --eval "show dbs"
-
-# List collections
-docker compose exec mongodb mongosh teros --eval "db.getCollectionNames()"
-
-# Count users
-docker compose exec mongodb mongosh teros --eval "db.users.countDocuments()"
-
-# Backup database
-docker compose exec mongodb mongosh teros --eval "db.adminCommand('backup')" > backup.json
-
-# Restore from backup
-docker compose exec -T mongodb mongosh teros < backup.json
-```
-
-### Debugging
-
-```bash
-# Enter backend container
-docker compose exec backend sh
-
-# Enter frontend container
-docker compose exec frontend sh
-
-# Enter MongoDB container
-docker compose exec mongodb bash
-
-# Check network
-docker network inspect teros_teros-network
-
-# View resource usage
-docker compose stats
-```
-
-## Health Checks
-
-All services have health checks:
-
-```bash
-# Check health status
-docker compose ps
-
-# Healthy services show: (healthy)
-# Unhealthy services show: (unhealthy)
-# Starting services show: (health: starting)
-```
-
-### Manual Health Checks
-
-```bash
-# MongoDB
-docker compose exec mongodb mongosh --eval "db.adminCommand('ping')"
-
-# Backend
-curl http://localhost:3001/health
-# Response: {"status":"ok","timestamp":"...","connections":0}
-
-# Frontend
-curl http://localhost:8080/health
-# Response: OK
-```
-
-## Development Workflow
-
-### 1. Code Changes
-
-```bash
-# After changing backend code
-docker compose restart backend
-
-# After changing frontend code
-docker compose up -d --build frontend
-
-# After changing both
-docker compose up -d --build
-```
-
-### 2. Database Reset
-
-```bash
-# Stop all services
-docker compose down
-
-# Remove volumes (⚠️ deletes all data)
-docker compose down -v
-
-# Start fresh
-docker compose up -d
-```
-
-### 3. View Real-time Logs
-
-```bash
-# All services in separate terminals
-docker compose logs -f backend &
-docker compose logs -f frontend &
-docker compose logs -f mongodb &
-
-# Or use docker compose logs -f for all
-```
-
-## Production Deployment
-
-### 1. Update Environment
-
-```bash
-# Production .env
-SESSION_TOKEN_SECRET=<strong-random-secret>
-NODE_ENV=production
-MONGODB_URI=mongodb://mongodb:27017
-```
-
-### 2. Build for Production
-
-```bash
-# Build optimized images
-docker compose build --no-cache
-
-# Start with production config
-docker compose -f docker compose.yml up -d
-```
-
-### 3. Enable HTTPS (Recommended)
-
-Add nginx reverse proxy or use Traefik:
-
-```yaml
-# docker compose.prod.yml (example)
-services:
-  frontend:
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.teros.rule=Host(`teros.yourdomain.com`)"
-      - "traefik.http.routers.teros.tls=true"
-      - "traefik.http.routers.teros.tls.certresolver=letsencrypt"
-```
+`docker compose ps` shows `(healthy)` once a service is ready. Then open
+`http://localhost:10002`.
+
+## Everyday commands
+
+| To | Run |
+|---|---|
+| Follow the logs (backend, container-agent, frontend) | `./docker/logs.sh` (add service names to choose, for example `./docker/logs.sh mongodb`) |
+| Stop Teros and its app containers, keeping the data | `./docker/stop.sh` |
+| Update to the latest release and restart | `./docker/update.sh` |
+| Restart one service | `docker compose restart backend` |
+| Open a shell in a service | `docker compose exec backend sh` |
+| Open the database shell | `docker compose exec mongodb mongosh teros` |
+| Remove the optional services Teros started (for example Whisper) before deleting an install | `./docker/remove-local-services.sh` |
+
+## Where the data lives
+
+- MongoDB and Qdrant: the Docker volumes `mongodb_data`, `mongodb_config` and `qdrant_data`.
+- Uploads, agent files and the workspaces' volumes: `./data` in this folder.
+- Credentials: `./.secrets`.
+
+`docker compose down` keeps all of it. `docker compose down -v` deletes the databases: only run it
+to start over from nothing.
+
+## Updating from an older release
+
+Use `./docker/update.sh`, not a bare `docker compose pull && docker compose up -d`. It fetches the
+latest release, pulls the images and the app runtimes, and restarts. Before the old backend
+container is replaced, `./docker/prepare.sh` copies the files that lived inside it (uploads and
+the agent apps' objects) into `./data/backend`, which the new compose file mounts; a plain
+`docker compose up -d` skips that copy.
+
+What changed since 1.4.8 and may surprise you:
+
+- MongoDB and Qdrant are no longer published on the host (they were on 27017 and 6333). Teros
+  reaches them over the Compose network. To inspect them from the host, set
+  `TEROS_PUBLISH_DB_PORTS=1` in `.env`: they appear on `127.0.0.1:10010` and `127.0.0.1:10012`.
+- The web app and the backend take their ports from `TEROS_APP_PORT` and `TEROS_BACKEND_PORT`
+  (10002 and 10001 unless you change them).
+- The backend and container-agent containers are named after the install (`teros-backend` and `teros-container-agent` for the first one on a machine; Compose used to name them `teros-backend-1` and so on).
 
 ## Troubleshooting
 
-### Services Won't Start
+**A port is taken.** `./docker/start.sh` names the process or container that holds it and offers
+the next free ports. Set `TEROS_PORT_CONFLICT=next` or `stop` to answer without a terminal, or
+change `TEROS_BACKEND_PORT` and `TEROS_APP_PORT` in `.env`.
 
-```bash
-# Check logs
-docker compose logs
+**The backend does not start.** `docker compose logs backend`. The usual causes are a missing or
+empty `.secrets/system/encryption.json` and a `CONTAINER_AGENT_TOKEN` that is empty in `.env`
+(`./docker/prepare.sh` writes one when it is empty).
 
-# Check specific service
-docker compose logs backend
+**The web app loads but cannot connect.** Check `curl http://localhost:10001/health`. If the app is
+served from another host name, set `APP_URL`, `EXPO_PUBLIC_BACKEND_URL` and `EXPO_PUBLIC_WS_URL` in
+`.env` (see the comments there).
 
-# Rebuild
-docker compose up -d --build --force-recreate
-```
+**Free disk space.** `docker image prune -a` removes unused images; `docker builder prune -af`
+removes build cache. Avoid `docker system prune -a --volumes` on a machine that holds Teros data.
 
-### MongoDB Connection Issues
+## Files
 
-```bash
-# Verify MongoDB is healthy
-docker compose ps mongodb
-
-# Check MongoDB logs
-docker compose logs mongodb
-
-# Test connection
-docker compose exec backend sh
-> nc -zv mongodb 27017
-```
-
-### Frontend Can't Connect to Backend
-
-```bash
-# Check backend is running
-curl http://localhost:3001/health
-
-# Check frontend nginx config
-docker compose exec frontend cat /etc/nginx/conf.d/default.conf
-
-# Restart frontend
-docker compose restart frontend
-```
-
-### Port Already in Use
-
-```bash
-# Find process using port
-lsof -i :3001
-lsof -i :8080
-
-# Change port in docker compose.yml
-ports:
-  - "3002:3001"  # Use different host port
-```
-
-### Out of Disk Space
-
-```bash
-# Remove unused images
-docker image prune -a
-
-# Remove unused volumes
-docker volume prune
-
-# Remove everything (⚠️ careful)
-docker system prune -a --volumes
-```
-
-## File Structure
-
-```
-teros/
-├── docker compose.yml              # Main compose file
-├── .env                            # Environment variables (git-ignored)
-├── .env.example                    # Environment template
-├── .dockerignore                   # Docker build ignore
-├── DOCKER.md                       # This file
-├── packages/
-│   ├── backend/
-│   │   ├── Dockerfile              # Backend image
-│   │   ├── .env                    # Backend env (for local dev)
-│   │   └── src/
-│   └── app/
-│       ├── Dockerfile              # Frontend image
-│       ├── nginx.conf              # Nginx configuration
-│       └── src/
-└── volumes/                        # Created by docker compose
-    ├── mongodb_data/
-    └── mongodb_config/
-```
-
-## Next Steps
-
-1. **Start services**: `docker compose up -d`
-2. **Check logs**: `docker compose logs -f`
-3. **Open app**: http://localhost:8080
-4. **Test WebSocket**: Connect to ws://localhost:3001/ws
-5. **Login**: Use the credentials you created with `bun run seed` or `create-user` script
-
-## Support
-
-- **Backend errors**: Check `docker compose logs backend`
-- **Frontend issues**: Check `docker compose logs frontend`
-- **Database problems**: Check `docker compose logs mongodb`
-- **Network issues**: Check `docker network inspect teros_teros-network`
-
----
-
-**Ready to go!** Run `docker compose up -d` to start Teros 🚀
+- `docker-compose.yml`: the stack described above. `docker-compose.replset.yml`,
+  `docker-compose.auth.yml`, `docker-compose.test.yml` and `docker-compose.e2e.yml` are optional
+  overlays for a MongoDB replica set, database authentication and the test suites.
+- `packages/backend/Dockerfile` and `packages/app/Dockerfile` build the backend and frontend images
+  that Compose uses. The `Dockerfile` at the root is a separate all-in-one image (backend, web app
+  and nginx in one container) for platforms that run a single container; Compose does not use it.
+- `docker/`: the helper scripts above, the MCA runtime images and their tests.

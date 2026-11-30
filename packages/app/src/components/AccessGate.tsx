@@ -14,9 +14,12 @@
 import type React from "react"
 import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
-import { Platform, View } from "react-native"
+import { Linking, Platform, View } from "react-native"
+import { salesMeetingUrl } from "../lib/salesMeeting"
 import type { TerosClient } from "../services/TerosClient"
 import { useAuthStore } from "../store/authStore"
+import { cloudAccessGateCopy, type AccessGateCopy } from "../cloud/AuthExtras"
+import { usePublicEdition } from "../config/edition"
 import { TerosLogo } from "./TerosLogo"
 import { AppSpinner } from "./ui/AppSpinner"
 import { useColors } from "./mca/primitives/useColors"
@@ -31,6 +34,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({ client, children }) => {
   const { user, isHydrated, logout, updateProfile } = useAuthStore()
   const { t } = useTranslation()
   const c = useColors()
+  const cloudEdition = usePublicEdition() === "cloud"
 
   // When access is not yet granted, refresh profile from backend on mount.
   // This way a simple page reload is enough after a founder grants access —
@@ -51,6 +55,10 @@ export const AccessGate: React.FC<AccessGateProps> = ({ client, children }) => {
         console.warn("[AccessGate] Failed to refresh profile:", err)
       })
   }, [isHydrated, client])
+
+  const handleTalkToSales = () => {
+    Linking.openURL(salesMeetingUrl({ email: user?.email, name: user?.name })).catch(() => {})
+  }
 
   const handleLogout = async () => {
     try {
@@ -84,11 +92,18 @@ export const AccessGate: React.FC<AccessGateProps> = ({ client, children }) => {
     return <>{children}</>
   }
 
-  const bullets = [
-    { icon: "envelope", text: t("accessGate.emailWhenIn") },
-    { icon: "user-focus", text: t("accessGate.reviewPersonally") },
-    { icon: "clock", text: t("accessGate.noActionNeeded") },
-  ]
+  const copy: AccessGateCopy = (cloudEdition && cloudAccessGateCopy(t)) || {
+    badge: t("accessGate.selfHosted.badge"),
+    title: t("accessGate.selfHosted.title"),
+    description: t("accessGate.selfHosted.description"),
+    whatNow: t("accessGate.selfHosted.whatNow"),
+    bullets: [
+      { icon: "user-focus", text: t("accessGate.selfHosted.adminGrants") },
+      { icon: "arrows-clockwise", text: t("accessGate.selfHosted.reload") },
+    ],
+  }
+  const bullets = copy.bullets
+  const showTalkToSales = cloudEdition
 
   // User is on the waitlist — show private beta screen
   return (
@@ -122,19 +137,19 @@ export const AccessGate: React.FC<AccessGateProps> = ({ client, children }) => {
 
         <View style={{ gap: 12 }}>
           <Badge tone="i" pill cap icon="hourglass">
-            {t("accessGate.privateBeta")}
+            {copy.badge}
           </Badge>
           <T step="3xl">
-            {t("accessGate.waitlistTitle", { defaultValue: "Estás en la lista de espera" })}
+            {copy.title}
           </T>
           <T step="base" tone="text2">
-            {t("accessGate.description")}
+            {copy.description}
           </T>
         </View>
 
         <View style={{ gap: 4 }}>
           <T step="xs" tone="text3" style={{ marginBottom: 8 }}>
-            {t("accessGate.whatNow", { defaultValue: "Qué pasa ahora" })}
+            {copy.whatNow}
           </T>
           {bullets.map((b) => (
             <View
@@ -155,6 +170,16 @@ export const AccessGate: React.FC<AccessGateProps> = ({ client, children }) => {
         </View>
 
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+          {showTalkToSales ? (
+            <Btn
+              variant="primary"
+              icon="calendar-check"
+              testID="access-gate-talk-to-sales"
+              onPress={handleTalkToSales}
+            >
+              {t("accessGate.talkToSales")}
+            </Btn>
+          ) : null}
           <Btn variant="sec" icon="sign-out" onPress={handleLogout}>
             {t("accessGate.signOut")}
           </Btn>

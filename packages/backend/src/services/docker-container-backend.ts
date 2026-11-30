@@ -21,6 +21,7 @@ import {
   TEROS_WORKSPACE_NETWORK_PREFIX,
   workspaceNetworkName,
 } from './mca-network-policy';
+import { appContainerPrefix, INSTALL_LABEL, installLabelArgs, installName, runtimeImageRef } from './install-scope';
 
 export interface DockerContainerBackendConfig {
   mcaBasePath: string;
@@ -58,6 +59,52 @@ export interface DockerContainerBackendConfig {
    * host (prod with PM2) — the host can already route to all bridge networks.
    */
   backendContainerName?: string;
+  agentContainerName?: string;
+}
+
+export const NETWORK_IPS_FORMAT =
+  '--format={{range $name, $net := .NetworkSettings.Networks}}{{$name}}={{$net.IPAddress}} {{end}}';
+
+export function pickNetworkIp(inspectOutput: string, network: string): string | undefined {
+  const pairs = inspectOutput
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((entry) => {
+      const at = entry.lastIndexOf('=');
+      return at < 0 ? { name: '', ip: entry } : { name: entry.slice(0, at), ip: entry.slice(at + 1) };
+    })
+    .filter((pair) => pair.ip);
+  return (pairs.find((pair) => pair.name === network) ?? pairs[0])?.ip;
+}
+
+export function appContainerFilter(env: NodeJS.ProcessEnv = process.env): string[] {
+  const name = installName(env);
+  const byName = ['--filter', `name=^${appContainerPrefix(env)}mca-`];
+  return name ? [...byName, '--filter', `label=${INSTALL_LABEL}=${name}`] : byName;
+}
+
+export async function isSomeoneElses(containerName: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  const name = installName(env);
+  if (!name) return false;
+  const result = await execDocker(
+    ['container', 'inspect', '--format', `{{index .Config.Labels "${INSTALL_LABEL}"}}`, containerName],
+    { timeoutMs: 15_000 },
+  ).catch(() => null);
+  if (!result || result.status !== 0) return false;
+  return result.stdout.trim() !== name;
+}
+
+async function assertNotSomeoneElses(containerName: string): Promise<void> {
+  if (await isSomeoneElses(containerName)) {
+    throw new Error(
+      `A container named ${containerName} already exists and is not part of this Teros (${installName()}); it was left alone`,
+    );
+  }
+}
+
+export function isAlreadyConnectedError(stderr: string): boolean {
+  return /already exists|already attached/i.test(stderr);
 }
 
 /**
@@ -202,7 +249,7 @@ export class DockerContainerBackend implements IContainerBackend {
       // Attempt 1: the fixed subnet (preferred — firewall can target a known range).
       let r = spawnSync(
         'docker',
-        ['network', 'create', '--driver', 'bridge', '--subnet', TEROS_EGRESS_SUBNET, TEROS_EGRESS_NETWORK],
+        ['network', 'create', '--driver', 'bridge', ...installLabelArgs(), '--subnet', TEROS_EGRESS_SUBNET, TEROS_EGRESS_NETWORK],
         { encoding: 'utf-8' },
       );
       if (r.status !== 0 && !alreadyExists(r.stderr)) {
@@ -210,7 +257,7 @@ export class DockerContainerBackend implements IContainerBackend {
         const fixedErr = (r.stderr || '').trim();
         r = spawnSync(
           'docker',
-          ['network', 'create', '--driver', 'bridge', TEROS_EGRESS_NETWORK],
+          ['network', 'create', '--driver', 'bridge', ...installLabelArgs(), TEROS_EGRESS_NETWORK],
           { encoding: 'utf-8' },
         );
         if (r.status !== 0 && !alreadyExists(r.stderr)) {
@@ -245,7 +292,7 @@ export class DockerContainerBackend implements IContainerBackend {
       const alreadyExists = (out: string | null) => /already exists/i.test(out || '');
       const r = spawnSync(
         'docker',
-        ['network', 'create', '--driver', 'bridge', networkName],
+        ['network', 'create', '--driver', 'bridge', ...installLabelArgs(), networkName],
         { encoding: 'utf-8' },
       );
       if (r.status !== 0 && !alreadyExists(r.stderr)) {
@@ -254,6 +301,24 @@ export class DockerContainerBackend implements IContainerBackend {
     }
     this.workspaceNetworksEnsured.add(networkName);
     return networkName;
+  }
+
+  async connectPeersToWorkspaceNetworks(networks: string[]): Promise<void> {
+    const peers = [this.config.backendContainerName, this.config.agentContainerName].filter(
+      (name): name is string => !!name,
+    );
+    for (const net of networks) {
+      if (!net.startsWith(TEROS_WORKSPACE_NETWORK_PREFIX)) continue;
+      for (const peer of peers) {
+        const result = await execDocker(['network', 'connect', net, peer], { timeoutMs: 15_000 });
+        if (result.status !== 0 && !isAlreadyConnectedError(result.stderr)) {
+          throw new Error(
+            `[WORKSPACE_NET] could not connect ${peer} to ${net}: ${(result.stderr || result.stdout).trim()}`,
+          );
+        }
+        if (result.status === 0) console.log(`[DockerBackend] Connected ${peer} to ${net}`);
+      }
+    }
   }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -272,7 +337,7 @@ export class DockerContainerBackend implements IContainerBackend {
     const packagesPath = `${this.config.mcaBasePath}/../packages`;
     const callbackHost = this.config.callbackHost || 'host.docker.internal';
     const callbackBaseUrl = `http://${callbackHost}:${this.config.backendPort}`;
-    const image = options?.image || this.config.dockerImage;
+    const image = runtimeImageRef(options?.image || this.config.dockerImage);
 
     // Resource limits: per-MCA override (manifest runtime.resources) or backend default.
     // --memory-swap equal to --memory disables swap so a leaking MCA gets OOM-killed
@@ -316,7 +381,7 @@ export class DockerContainerBackend implements IContainerBackend {
           const alreadyExists = (out: string | null) => /already exists/i.test(out || '');
           const r = spawnSync(
             'docker',
-            ['network', 'create', '--driver', 'bridge', net],
+            ['network', 'create', '--driver', 'bridge', ...installLabelArgs(), net],
             { encoding: 'utf-8' },
           );
           if (r.status !== 0 && !alreadyExists(r.stderr)) {
@@ -326,6 +391,8 @@ export class DockerContainerBackend implements IContainerBackend {
         this.workspaceNetworksEnsured.add(net);
       }
     }
+
+    await this.connectPeersToWorkspaceNetworks(networks);
 
     const primaryNetwork = networks.length > 0 ? networks[0] : undefined;
     const secondaryNetworks = networks.length > 1 ? networks.slice(1) : [];
@@ -355,6 +422,7 @@ export class DockerContainerBackend implements IContainerBackend {
     const dockerArgs = [
       'run', '-d',
       '--name', containerName,
+      ...installLabelArgs(),
       ...(advertiseHost && publishedPort
         ? [
             // Two-host mode: bind ONLY to the tunnel IP. The port does not
@@ -461,6 +529,7 @@ export class DockerContainerBackend implements IContainerBackend {
     };
 
     try {
+      await assertNotSomeoneElses(containerName);
       // Remove stale container if exists — argument array (no shell)
       await execDocker(['rm', '-f', containerName], { timeoutMs: 30_000 })
         .catch(() => { /* intentional: container may not exist — cleanup only */ });
@@ -491,26 +560,6 @@ export class DockerContainerBackend implements IContainerBackend {
         }
       }
 
-      // ── Connect backend container to workspace network ────────────────
-      // When the backend runs in Docker (not on the host), it cannot reach
-      // MCA containers on workspace networks unless it shares that network.
-      // We connect the backend container to each workspace network so it can
-      // route to the MCA by IP. No-op when backendContainerName is unset
-      // (backend on host — prod/raw with PM2, host routes to all bridges).
-      if (this.config.backendContainerName) {
-        for (const net of networks) {
-          if (net.startsWith(TEROS_WORKSPACE_NETWORK_PREFIX)) {
-            try {
-              await execDocker(
-                ['network', 'connect', net, this.config.backendContainerName],
-                { timeoutMs: 15_000 },
-              );
-              console.log(`[DockerBackend] Connected backend container ${this.config.backendContainerName} to ${net}`);
-            } catch { /* idempotent: already connected — safe to ignore */ }
-          }
-        }
-      }
-
       // ── Resolve container IP for baseUrl ─────────────────────────────────
       // SINGLE-HOST MODE ONLY. The backend is not on the workspace network, so
       // it cannot resolve the container's DNS name. We resolve the container's
@@ -532,18 +581,14 @@ export class DockerContainerBackend implements IContainerBackend {
           const inspectResult = await execDocker(
             [
               'inspect',
-              `--format={{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}`,
+              NETWORK_IPS_FORMAT,
               containerName,
             ],
             { timeoutMs: 15_000 },
           );
           if (inspectResult.status === 0) {
-            // Output format: "172.18.0.3 172.19.0.2 " (one IP per network,
-            // space-separated). We take the first non-empty IP — this is the
-            // IP on the primary network (the first --network in docker run).
-            const ips = inspectResult.stdout.trim().split(/\s+/).filter(Boolean);
-            if (ips.length > 0) {
-              const ip = ips[0];
+            const ip = pickNetworkIp(inspectResult.stdout, primaryNetwork);
+            if (ip) {
               info.baseUrl = `http://${ip}:${containerPort}`;
               console.log(`[DockerBackend] Resolved ${containerName} IP: ${ip} on ${primaryNetwork}`);
             } else {
@@ -584,8 +629,10 @@ export class DockerContainerBackend implements IContainerBackend {
   async stop(containerName: string): Promise<void> {
     // Validate before using in command
     assertSafeContainerName(containerName);
-    await execDocker(['rm', '-f', containerName], { timeoutMs: 30_000 })
-      .catch(() => { /* intentional: container may already be stopped/removed — cleanup only */ });
+    if (!(await isSomeoneElses(containerName))) {
+      await execDocker(['rm', '-f', containerName], { timeoutMs: 30_000 })
+        .catch(() => { /* intentional: container may already be stopped/removed — cleanup only */ });
+    }
   }
 
   async isActuallyRunning(containerName: string): Promise<boolean> {
@@ -605,7 +652,7 @@ export class DockerContainerBackend implements IContainerBackend {
   async cleanupOrphans(): Promise<void> {
     try {
       const result = await execDocker(
-        ['ps', '-a', '--filter', 'name=^mca-', '--format', '{{.Names}}'],
+        ['ps', '-a', ...appContainerFilter(), '--format', '{{.Names}}'],
         { timeoutMs: 30_000 },
       );
       if (result.status !== 0) return;

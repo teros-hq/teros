@@ -46,6 +46,7 @@ import { getTerosClient } from "../../services/terosClientSingleton"
 import type { FeatureFlagItem, FeatureFlagOverrideItem } from "../../services/FeatureFlagApi"
 import type { FeatureFlagsWindowProps } from "./definition"
 import { useColors } from "../../components/mca/primitives/useColors"
+import i18n from "i18next"
 
 // ============================================================================
 // Types
@@ -113,7 +114,7 @@ function getDefaultForType(type: string): unknown {
 }
 
 const EYEBROW_KEY = "admin.platformEyebrow"
-const EYEBROW_DEFAULT = "Administración de la plataforma"
+const EYEBROW_DEFAULT = "Platform administration"
 
 // ============================================================================
 // Component
@@ -1325,17 +1326,18 @@ function ConfirmValueModal({
 
   return (
     <ModalSheet open={open} onClose={onClose} snapPoints={[40]}>
-      <T step="xl">Cambiar valor</T>
+      <T step="xl">{i18n.t("featureFlags.confirmChange.title")}</T>
 
       <T step="sm" tone="text2" style={{ marginTop: 12, lineHeight: 20 }}>
-        ¿Cambiar <T step="code">{flagKey}</T> de <T step="code">{formatValue(oldValue, type)}</T> a{" "}
-        <T step="code">{formatValue(newValue, type)}</T>? Esto afectará a todos los usuarios que no
-        tengan un override activo.
+        {i18n.t("featureFlags.confirmChange.before")} <T step="code">{flagKey}</T> {i18n.t("featureFlags.confirmChange.from")}{" "}
+        <T step="code">{formatValue(oldValue, type)}</T> {i18n.t("featureFlags.confirmChange.to")}{" "}
+        <T step="code">{formatValue(newValue, type)}</T>
+        {i18n.t("featureFlags.confirmChange.after")}
       </T>
 
       <XStack gap={8} justifyContent="flex-end" marginTop={20}>
         <Btn variant="sec" onPress={onClose} disabled={confirming}>
-          Cancelar
+          {i18n.t("featureFlags.confirmChange.cancel")}
         </Btn>
         <Btn
           variant="primary"
@@ -1344,7 +1346,7 @@ function ConfirmValueModal({
           disabled={confirming}
           loading={confirming}
         >
-          Confirmar
+          {i18n.t("featureFlags.confirmChange.confirm")}
         </Btn>
       </XStack>
     </ModalSheet>

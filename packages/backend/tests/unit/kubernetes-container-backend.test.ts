@@ -32,6 +32,7 @@ const {
   resolveKubernetesRuntimeImage,
   configureGcsFusePocPod,
   getGcsFuseAccessRequest,
+  requireKubernetesNamespace,
 } = await import("../../src/services/kubernetes-container-backend")
 const { gcsFuseServiceAccountName } = await import("../../src/services/gcsfuse-access-provisioner")
 
@@ -275,6 +276,7 @@ describe("GCS FUSE dynamic access requests", () => {
         gcsFuseServiceAccountName("work_a", "app_a"),
       )
       expect(request?.body.spec?.containers?.[0].imagePullPolicy).toBe("IfNotPresent")
+      expect(request?.body.spec?.imagePullSecrets).toBeUndefined()
       expect(request?.body.spec?.volumes?.[0].csi?.volumeAttributes?.mountOptions).toContain(
         "only-dir:workspaces/vol_a,",
       )
@@ -290,5 +292,111 @@ describe("GCS FUSE dynamic access requests", () => {
         delete process.env.TEROS_GCSFUSE_POC_NAMESPACE
       else process.env.TEROS_GCSFUSE_POC_NAMESPACE = previousEnvironment.namespace
     }
+  })
+})
+
+describe("MCA placement in Kubernetes", () => {
+  it("supports default, Memory-only, and per-type non-blocking node spread", async () => {
+    const previous = process.env.TEROS_MEMORY_SOFT_SPREAD
+    const previousAll = process.env.TEROS_MCA_SOFT_SPREAD
+    const previousStrict = process.env.TEROS_MEMORY_STRICT_SPREAD
+    const backend = new KubernetesContainerBackend({
+      namespace: "teros",
+      defaultImage,
+      backendServiceHost: "teros-backend.teros.svc.cluster.local",
+      backendPort: 10001,
+    })
+    const lastPod = () => coreApi.createNamespacedPod.mock.calls.at(-1)?.[0].body
+    const expectSpread = (label: string, whenUnsatisfiable = "ScheduleAnyway") => {
+      const pod = lastPod()
+      const matchLabels = { app: "teros-mca", "mca-id": label }
+      expect(pod?.spec?.topologySpreadConstraints).toEqual([{
+        maxSkew: 1,
+        topologyKey: "kubernetes.io/hostname",
+        whenUnsatisfiable,
+        labelSelector: { matchLabels },
+      }])
+      expect(pod?.metadata?.labels).toMatchObject(matchLabels)
+    }
+    try {
+      delete process.env.TEROS_MEMORY_SOFT_SPREAD
+      delete process.env.TEROS_MCA_SOFT_SPREAD
+      delete process.env.TEROS_MEMORY_STRICT_SPREAD
+      await backend.start("mca.teros.memory", "memory-no-spread", "callback")
+      expect(lastPod()?.spec).not.toHaveProperty("topologySpreadConstraints")
+
+      process.env.TEROS_MEMORY_SOFT_SPREAD = "true"
+      await backend.start("mca.teros.memory", "memory-spread", "callback")
+      expectSpread("mca-teros-memory")
+
+      await backend.start("mca.teros.bash", "bash-no-spread", "callback")
+      expect(lastPod()?.spec).not.toHaveProperty("topologySpreadConstraints")
+
+      delete process.env.TEROS_MEMORY_SOFT_SPREAD
+      process.env.TEROS_MCA_SOFT_SPREAD = "true"
+      for (const type of ["memory", "bash", "playwright"]) {
+        await backend.start(`mca.teros.${type}`, `${type}-all-spread`, "callback")
+        expectSpread(`mca-teros-${type}`)
+      }
+
+      process.env.TEROS_MEMORY_STRICT_SPREAD = "true"
+      await backend.start("mca.teros.memory", "memory-strict-spread", "callback")
+      expectSpread("mca-teros-memory", "DoNotSchedule")
+      await backend.start("mca.teros.bash", "bash-still-soft-spread", "callback")
+      expectSpread("mca-teros-bash")
+    } finally {
+      if (previous === undefined) delete process.env.TEROS_MEMORY_SOFT_SPREAD
+      else process.env.TEROS_MEMORY_SOFT_SPREAD = previous
+      if (previousAll === undefined) delete process.env.TEROS_MCA_SOFT_SPREAD
+      else process.env.TEROS_MCA_SOFT_SPREAD = previousAll
+      if (previousStrict === undefined) delete process.env.TEROS_MEMORY_STRICT_SPREAD
+      else process.env.TEROS_MEMORY_STRICT_SPREAD = previousStrict
+    }
+  })
+})
+
+describe("Kubernetes namespace configuration", () => {
+  it("returns the configured namespace", () => {
+    expect(requireKubernetesNamespace({ KUBERNETES_NAMESPACE: "teros" })).toBe("teros")
+  })
+
+  describe("Memory CPU limit in Kubernetes", () => {
+    it("only omits the CPU limit for Memory when explicitly enabled", async () => {
+      const previous = process.env.TEROS_MEMORY_CPU_UNCAPPED
+      const backend = new KubernetesContainerBackend({
+        namespace: "teros",
+        defaultImage,
+        backendServiceHost: "teros-backend.teros.svc.cluster.local",
+        backendPort: 10001,
+      })
+      try {
+        delete process.env.TEROS_MEMORY_CPU_UNCAPPED
+        await backend.start("mca.teros.memory", "memory-default", "callback")
+        expect(coreApi.createNamespacedPod.mock.calls.at(-1)?.[0].body.spec?.containers[0].resources?.limits?.cpu).toBe("500m")
+
+        process.env.TEROS_MEMORY_CPU_UNCAPPED = "true"
+        await backend.start("mca.teros.memory", "memory-uncapped", "callback")
+        expect(coreApi.createNamespacedPod.mock.calls.at(-1)?.[0].body.spec?.containers[0].resources).toEqual({
+          requests: { cpu: "100m", memory: "256Mi" },
+          limits: { memory: "512Mi" },
+        })
+
+        await backend.start("mca.teros.bash", "bash-default", "callback")
+        expect(coreApi.createNamespacedPod.mock.calls.at(-1)?.[0].body.spec?.containers[0].resources?.limits?.cpu).toBe("500m")
+      } finally {
+        if (previous === undefined) delete process.env.TEROS_MEMORY_CPU_UNCAPPED
+        else process.env.TEROS_MEMORY_CPU_UNCAPPED = previous
+      }
+    })
+  })
+
+  it("fails instead of defaulting when the namespace is missing or invalid", () => {
+    expect(() => requireKubernetesNamespace({})).toThrow("requires KUBERNETES_NAMESPACE")
+    expect(() => requireKubernetesNamespace({ KUBERNETES_NAMESPACE: "" })).toThrow(
+      "requires KUBERNETES_NAMESPACE",
+    )
+    expect(() => requireKubernetesNamespace({ KUBERNETES_NAMESPACE: "Teros_NS" })).toThrow(
+      "requires KUBERNETES_NAMESPACE",
+    )
   })
 })

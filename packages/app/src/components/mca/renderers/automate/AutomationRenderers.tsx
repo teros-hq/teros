@@ -27,6 +27,7 @@ import {
   ResourceCard,
   useColors,
 } from '../../primitives';
+import { executionSkipReason } from '../../../../cloud/AutomateToolExtras';
 import type { ToolCallRendererProps } from '../../types';
 import {
   ACTION_LABEL,
@@ -196,53 +197,6 @@ export function ListUpcomingRenderer({ status, output, error }: ToolCallRenderer
   );
 }
 
-interface QuotaShape {
-  limit: number;
-  used: number;
-  remaining: number | null;
-  exhausted: boolean;
-  planName: string;
-  resetsAt: string;
-  unlimited?: boolean;
-  summary?: string;
-  topStarters?: Array<{ starterId: string; name: string; count: number }>;
-}
-
-export function GetQuotaRenderer({ status, output, error }: ToolCallRendererProps) {
-  const c = useColors();
-  const parsed = output ? parseOutput<QuotaShape>(output) : null;
-  const quota = parsed && typeof parsed === 'object' ? parsed : null;
-  const description = useAutomateDescription('getQuota', status, {
-    used: quota?.used ?? 0,
-    limit: quota?.limit ?? 0,
-  });
-  return (
-    <AutomateToolShell status={status} description={description}>
-      {error ? (
-        <ErrorBlock error={error} />
-      ) : !quota ? null : (
-        <YStack gap={6}>
-          <XStack alignItems="center" gap={8}>
-            <Text fontSize={12} color={c.text}>
-              {quota.summary ?? `${quota.used} / ${quota.limit}`}
-            </Text>
-            {quota.unlimited || quota.limit <= 0 ? (
-              <Badge text="UNLIMITED" variant="info" />
-            ) : quota.exhausted ? (
-              <Badge text="SPENT" variant="error" />
-            ) : (
-              <Badge text={`${quota.remaining ?? 0} LEFT`} variant={(quota.remaining ?? 0) <= Math.ceil(quota.limit * 0.2) ? 'warning' : 'success'} />
-            )}
-          </XStack>
-          {(quota.topStarters ?? []).slice(0, 3).map((s) => (
-            <EntityRow key={s.starterId} title={s.name} subtitle={`${s.count} today`} />
-          ))}
-        </YStack>
-      )}
-    </AutomateToolShell>
-  );
-}
-
 interface ExecutionShape {
   executionId: string;
   source: string;
@@ -255,7 +209,7 @@ interface ExecutionShape {
   agoHuman?: string;
   /** A guard refused the run (nothing executed). */
   skipped?: boolean;
-  skippedBy?: 'daily-quota' | 'billing';
+  skippedBy?: string;
 }
 
 export function ListExecutionsRenderer({ status, output, error }: ToolCallRendererProps) {
@@ -278,9 +232,7 @@ export function ListExecutionsRenderer({ status, output, error }: ToolCallRender
                 title={`${e.source}${e.topic ? ` · ${e.topic}` : ''}`}
                 subtitle={
                   e.skipped
-                    ? e.skippedBy === 'daily-quota'
-                      ? 'Skipped: the daily Automate budget was spent'
-                      : 'Skipped: agent hours or payment blocked it'
+                    ? executionSkipReason(e)
                     : (e.error ?? e.taskId ?? e.flowExecutionId ?? undefined)
                 }
                 badges={

@@ -5,6 +5,7 @@
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import type { NavbarPinsService } from '../../../services/navbar-pins-service'
+import type { NavbarPinDisplay } from '../../../types/database'
 
 interface PinData {
   workspaceId: string
@@ -12,7 +13,7 @@ interface PinData {
   window: { type: string; props?: Record<string, unknown> }
   label?: string
   icon?: string
-  display?: 'row' | 'widget'
+  display?: NavbarPinDisplay
   position?: { before?: string }
 }
 

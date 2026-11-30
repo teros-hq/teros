@@ -1,4 +1,4 @@
-import type { MemberRole, Space } from "@teros/shared"
+import type { MemberRole } from "@teros/shared"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { TextInput, View } from "react-native"
@@ -11,13 +11,12 @@ import { isBusy, isClosing, useClosingVersion } from "./closeTerminal"
 import { StartPage } from "./TerminalStartPage"
 import { sessionStatus, useSessionMarks } from "./sessionStatus"
 import { typistLabel, typistOf } from "./sessionText"
-import { sharedOfferNote, sharedOfferOpen, terminalTabMarks } from "./terminalChrome"
+import { terminalTabMarks } from "./terminalChrome"
 import { sessionLabel, type TerminalSession } from "./terminalSessions"
 import {
   type SessionGroup,
   type SessionGroupKey,
   type SessionRow,
-  type SharedOffer,
   toolbarOf,
 } from "./terminalWindowModel"
 import {
@@ -33,41 +32,30 @@ interface Props {
   currentId: string | null
   me?: string
   role?: MemberRole
-  sharedOffer?: SharedOffer
   onPick: (terminalId: string) => void
   onEnd?: (session: TerminalSession) => void
   mayEnd?: (session: TerminalSession) => boolean
   touch?: boolean
   newFirst?: boolean
-  onNew: (space: Space) => void
+  onNew: () => void
   onClose: () => void
 }
 
 const GROUP_LABEL: Record<SessionGroupKey, { key: string; text: string }> = {
-  mine: { key: "terminal.window.groupMine", text: "Personal · only you" },
-  shared: { key: "terminal.window.groupShared", text: "Shared · the workspace's" },
-  agents: { key: "terminal.window.groupAgents", text: "Shared · opened by agents" },
-  watching: { key: "terminal.window.groupWatching", text: "Others' personal · view only" },
+  people: { key: "terminal.window.groupPeople", text: "Opened by people" },
+  agents: { key: "terminal.window.groupAgents", text: "Opened by agents" },
 }
 
 const SETTLE_MS = 350
 
 function iconOf(session: TerminalSession): string {
   if (session.openedBy === "agent" || session.createdBy.startsWith("agent:")) return "robot"
-  return session.kind === "claude" ? "sparkle" : "terminal"
+  return "terminal"
 }
 
 type Choice =
   | { kind: "session"; id: string; row: SessionRow }
-  | {
-      kind: "new"
-      id: string
-      space: Space
-      label: string
-      detail: string
-      icon: string
-      disabled?: boolean
-    }
+  | { kind: "new"; id: string; label: string; icon: string }
 
 export function SessionsList({
   groups,
@@ -80,7 +68,6 @@ export function SessionsList({
   onNew,
   onEnd,
   mayEnd,
-  sharedOffer,
   onClose,
 }: Props) {
   const { t } = useTranslation()
@@ -148,21 +135,8 @@ export function SessionsList({
     {
       kind: "new" as const,
       id: "terminal-sessions-new",
-      space: "personal" as const,
-      icon: "lock-simple",
-      label: t("terminal.window.newPersonal", { defaultValue: "New personal terminal" }),
-      detail: t("terminal.window.newPersonalDetail", { defaultValue: "Only you" }),
-    },
-    {
-      kind: "new" as const,
-      id: "terminal-sessions-new-shared",
-      space: "shared" as const,
-      icon: "users",
-      label: t("terminal.window.newShared", { defaultValue: "New shared terminal" }),
-      detail:
-        sharedOfferNote(sharedOffer, t) ??
-        t("terminal.window.newSharedDetail", { defaultValue: "The workspace's machine" }),
-      disabled: !sharedOfferOpen(sharedOffer),
+      icon: "plus",
+      label: t("terminal.window.newTerminal", { defaultValue: "New terminal" }),
     },
   ].filter((choice) => matches(choice.label))
   const listed: Choice[] = shown.flatMap((group) =>
@@ -173,16 +147,13 @@ export function SessionsList({
   const choose = (choice: Choice | undefined) => {
     if (!choice) return
     if (choice.kind === "session") onPick(choice.id)
-    else if (!choice.disabled) onNew(choice.space)
+    else onNew()
   }
   const detailOf = (session: TerminalSession, open: boolean, desktop?: string): string =>
     [
       session.lifecycle === "sleeping" || session.lifecycle === "frozen"
         ? t("terminal.window.asleep", { defaultValue: "Asleep" })
         : typistLabel(typistOf(session, me)),
-      session.watchable && session.createdBy === me
-        ? t("terminal.window.othersWatch", { defaultValue: "others can watch" })
-        : "",
       desktop
         ? t("terminal.window.onDesktop", { defaultValue: "on {{desktop}}", desktop })
         : open
@@ -266,7 +237,7 @@ export function SessionsList({
               mark={
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <TabMarks
-                    marks={terminalTabMarks(session, toolbarOf(session, me, role ?? "write"), me, t)}
+                    marks={terminalTabMarks(session, me, t)}
                     color={c.text3}
                   />
                   <WindowStatusMark
@@ -291,10 +262,8 @@ export function SessionsList({
             testID={choice.id}
             icon={choice.icon}
             label={choice.label}
-            detail={choice.detail}
-            disabled={choice.disabled}
             focused={choices[active]?.id === choice.id}
-            onPress={() => onNew(choice.space)}
+            onPress={onNew}
           />
         ) : null,
       )}

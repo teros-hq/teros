@@ -12,6 +12,7 @@ import { Platform, View } from "react-native"
 import { Dialog } from "tamagui"
 import { RETENTION_VERIFIED_AT, type RetentionInfo } from "@teros/shared"
 import { useColors } from "../mca/primitives/useColors"
+import { useEdition } from "../../config/edition"
 import { colors as semantic } from "../mca/primitives/colors"
 import { FONT_SERIF } from "../mca/primitives/fonts"
 import { Btn, T, Tile } from "../ui/ds"
@@ -37,6 +38,8 @@ export function RetentionConfirmModal({
   const { t } = useTranslation()
   const c = useColors()
   const visual = useRetentionVisual(info?.tier ?? "trains")
+  const selfHosted = useEdition() === "self-hosted"
+  const unknown = selfHosted && info?.noticeSlug === "unknown"
 
   return (
     <Dialog modal open={open} onOpenChange={(o) => (!o ? onCancel() : null)}>
@@ -113,9 +116,11 @@ export function RetentionConfirmModal({
               {t("dataRetention.modal.confirm")}
             </Btn>
           </View>
-          <T step="12" tone="text3">
-            {t("dataRetention.modal.verifiedAt", { date: RETENTION_VERIFIED_AT })}
-          </T>
+          {unknown ? null : (
+            <T step="12" tone="text3" testID="retention-confirm-verified">
+              {t("dataRetention.modal.verifiedAt", { date: RETENTION_VERIFIED_AT })}
+            </T>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog>

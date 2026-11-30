@@ -15,6 +15,7 @@ import { AppSpinner } from "../../components/ui"
 import { colors as semantic } from "../../components/mca/primitives/colors"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { Badge, Card, IconBtn, Ph, T } from "../ui/ds"
+import i18n from "i18next"
 
 // ============================================================================
 // Types
@@ -229,7 +230,7 @@ interface ToolRowProps {
 function ReadOnlyBadge() {
   return (
     <Badge tone="i" sm pill icon="eye">
-      solo lectura · no pregunta
+      {i18n.t("apps.perm.readOnlyBadge")}
     </Badge>
   )
 }
@@ -275,8 +276,8 @@ function Legend() {
   const c = useColors()
   const items: Array<{ key: ToolPermission; label: string }> = [
     { key: "allow", label: "Auto" },
-    { key: "ask", label: "Confirmar" },
-    { key: "forbid", label: "Bloquear" },
+    { key: "ask", label: i18n.t("apps.perm.ask") },
+    { key: "forbid", label: i18n.t("apps.perm.block") },
   ]
   return (
     <View
@@ -362,7 +363,7 @@ export function PermissionsPanel({
         />
         <Ph name="shield-check" size={16} color={c.accent} />
         <T step="sm" style={{ flex: 1 }}>
-          Permisos
+          {i18n.t("apps.perm.title")}
         </T>
         {loading ? (
           <AppSpinner size="sm" variant="muted" />

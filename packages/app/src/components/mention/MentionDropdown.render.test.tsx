@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import * as React from 'react';
 
+import '../../i18n';
 import { MentionDropdown } from './MentionDropdown';
 import type { MentionGroup, MentionResource } from '../../hooks/useAtMention';
 
@@ -39,7 +40,7 @@ describe('MentionDropdown', () => {
       />,
     );
 
-    expect(screen.getByText(/Cargando recursos/)).toBeInTheDocument();
+    expect(screen.getByText(/Loading resources/)).toBeInTheDocument();
   });
 
   it('renders empty state when no items and not loading', () => {
@@ -53,7 +54,7 @@ describe('MentionDropdown', () => {
       />,
     );
 
-    expect(screen.getByText(/No se encontraron recursos/)).toBeInTheDocument();
+    expect(screen.getByText(/No resources found/)).toBeInTheDocument();
   });
 
   it('renders a Skills group with correct header and items', () => {

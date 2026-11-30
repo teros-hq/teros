@@ -34,4 +34,5 @@ regexes = [
   '''abcDEF123456''',
   '''hc-test-key-12345''',
   '''trsk_revoked_key_''',
+  '''sk-nan-secret-0123456789''',
 ]

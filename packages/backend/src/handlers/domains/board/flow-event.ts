@@ -25,7 +25,7 @@ const RegisterEventSchema = z.object({
   flowId: z.string().min(1),
   projectId: z.string().min(1),
   topic: z.string().min(1),
-  rules: z.array(z.record(z.unknown())).optional(),
+  rules: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
 export function createRegisterEventHandler(flowEventService: FlowEventService, db: Db) {
@@ -37,7 +37,7 @@ export function createRegisterEventHandler(flowEventService: FlowEventService, d
 
     const parsed = RegisterEventSchema.safeParse(raw ?? {});
     if (!parsed.success) {
-      const issue = parsed.error.errors[0];
+      const issue = parsed.error.issues[0];
       const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
       throw new HandlerError('INVALID_INPUT', `Invalid input at "${path}": ${issue.message}`);
     }
@@ -75,7 +75,7 @@ export function createCancelEventHandler(flowEventService: FlowEventService, db:
   return async (ctx: WsHandlerContext, raw: unknown) => {
     const parsed = CancelEventSchema.safeParse(raw ?? {});
     if (!parsed.success) {
-      const issue = parsed.error.errors[0];
+      const issue = parsed.error.issues[0];
       const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
       throw new HandlerError('INVALID_INPUT', `Invalid input at "${path}": ${issue.message}`);
     }
@@ -102,7 +102,7 @@ export function createListEventTriggersHandler(flowEventService: FlowEventServic
   return async (ctx: WsHandlerContext, raw: unknown) => {
     const parsed = ListEventTriggersSchema.safeParse(raw ?? {});
     if (!parsed.success) {
-      const issue = parsed.error.errors[0];
+      const issue = parsed.error.issues[0];
       const path = issue.path.length > 0 ? issue.path.join('.') : '<input>';
       throw new HandlerError('INVALID_INPUT', `Invalid input at "${path}": ${issue.message}`);
     }

@@ -1,57 +1,53 @@
-# mca.teros.email — Email para agentes (y humanos) de Teros
+# mca.teros.email — Email for Teros agents (and people)
 
-MCA de sistema de email self-hosted sobre **Stalwart (JMAP)**. Cada instancia
-instalada **ES un buzón** (`MAIL_ACCOUNT` en los user secrets de la app):
-lee carpetas y mensajes, envía con identidad propia, marca leído y destruye.
-Las tools admin aprovisionan buzones `@agents.teros.ai` / `@humans.teros.ai`
-con contraseñas derivadas deterministas que **nunca se almacenan**.
+System MCA for self-hosted email over **Stalwart (JMAP)**. Each installed
+instance **is a mailbox** (`MAIL_ACCOUNT` in the app's user secrets): it reads
+folders and messages, sends with its own identity, marks read and destroys.
 
-## Modelo de identidad
+## Identity model
 
-- `MAIL_ACCOUNT` (user secret, obligatorio) — el buzón de la instancia.
-- Contraseña: `MAIL_PASSWORD` (user secret, opcional — buzones humanos) o
+- `MAIL_ACCOUNT` (user secret, required) — the mailbox of the instance.
+- Password: `MAIL_PASSWORD` (user secret, optional — human mailboxes) or
   `derivePassword(MAIL_ACCOUNT, STALWART_MASTER_SECRET)`
-  = `base62(HMAC-SHA256(master, 'v1:'+email))[0:32]` (buzones de agente).
-- `MAIL_FROM_NAME` (user secret, opcional) — display name por defecto al enviar.
-- Multi-instancia: una app por buzón (patrón `mca.teros.remote` / gmail).
+  = `base62(HMAC-SHA256(master, 'v1:'+email))[0:32]` (agent mailboxes).
+- `MAIL_FROM_NAME` (user secret, optional) — default display name when sending.
+- Multi-instance: one app per mailbox (same pattern as gmail).
+
+A Stalwart (JMAP) server is required; mailboxes live on your Stalwart domains.
 
 ## Secrets
 
-**System (por mcaId, `SECRET_MCA_*`):**
+**System (per mcaId, `SECRET_MCA_*`):**
 
-| Secret | Descripción |
+| Secret | Description |
 |---|---|
-| `STALWART_BASE_URL` + `STALWART_ADMIN_TOKEN` | Transporte único directo contra Stalwart (p. ej. `https://relay.teros.ai` + su API key admin, Bearer) |
-| `STALWART_MASTER_SECRET` | Semilla HMAC de derivePassword |
+| `STALWART_BASE_URL` + `STALWART_ADMIN_TOKEN` | Direct transport to Stalwart (e.g. `https://mail.example.com` + its admin API key, Bearer) |
+| `STALWART_MASTER_SECRET` | HMAC seed for derivePassword |
 
-## Tools (12 + 1 privada)
+## Tools (7 + health check)
 
-**Correo** (scope = el buzón de la instancia): `session-info`, `list-folders`,
+**Mail** (scope = the instance's mailbox): `session-info`, `list-folders`,
 `list-messages`, `read-message`, `send`, `mark-read`, `destroy`.
 
-**Admin** (plano de aprovisionamiento, siempre `ask`): `admin-list-domains`,
-`admin-list-accounts`, `admin-create-account`, `admin-change-password`,
-`dns-zone`.
+**Private:** `-health-check` (config + live session, no secret values).
 
-**Privada:** `-health-check` (config + sesión viva, sin valores de secrets).
+## Stalwart behaviour respected
 
-## Bugs de Stalwart respetados (spec §8)
+1. `Email/query` with a filter fails on this version → `list-messages` uses
+   `Email/get ids:null` + client-side filtering/ordering/pagination.
+2. JMAP errors inside HTTP 200 → `assertNoJmapErrors` raises them
+   (`[JMAP_ERROR]` with the server's literal description).
+3. Sending is a 2-method flow with a `#draft` back-reference and
+   `onSuccessUpdateEmail` (literal payload of the verified toolkit).
 
-1. `Email/query` con filtro falla en esta versión → `list-messages` usa
-   `Email/get ids:null` + filtrado/orden/paginación client-side.
-2. Errores JMAP dentro de HTTP 200 → `assertNoJmapErrors` los lanza
-   (`[JMAP_ERROR]` con la description literal del servidor).
-3. `isEnabled` NO se acepta en `x:Domain/set` create.
-4. DKIM se genera en background tras crear dominio → `dns-zone` reintenta.
-5. Envío = flujo de 2 métodos con back-reference `#draft` y
-   `onSuccessUpdateEmail` (payload literal del toolkit verificado).
-6. `admin-change-password` reemplaza `credentials/0` (elimina app-passwords).
-
-## Desarrollo
+## Development
 
 ```bash
-tsc --noEmit -p tsconfig.json        # compilar
-bun /opt/teros/scripts/generate-mca-tools.ts mca.teros.email   # regenerar tools.json
+tsc --noEmit -p tsconfig.json        # typecheck
 ```
 
-Spec completa: tarea 1 del proyecto «MCA de email» (tn_W34CaHHoo7rKU77w).
+Regenerate `tools.json` from the repo root:
+
+```bash
+bun scripts/generate-mca-tools.ts mca.teros.email
+```

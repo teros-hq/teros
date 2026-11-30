@@ -101,9 +101,11 @@ describe("install-gate invariant — closed set of apps-collection insert sites"
   // is exempt: its mcaId always comes from `availability.system` catalog
   // entries or the agent's core-declared `defaultApps` — never from
   // user/agent-supplied input — so it is not the B-4 vulnerability class.
-  const ALLOWED_INSERT_SITES = ["createApp", "createWorkspaceApp", "ensureProvisionedApps"]
+  // `ensureTasksApp` is exempt for the same reason: it installs one constant
+  // mcaId, the Tasks app every workspace must have (UTT-REQ-25).
+  const ALLOWED_INSERT_SITES = ["createApp", "createWorkspaceApp", "ensureProvisionedApps", "ensureTasksApp"]
 
-  it("exactly the known 3 functions insert into apps — no new insert site", () => {
+  it("exactly the known 4 functions insert into apps — no new insert site", () => {
     const source = read("services/mca-service.ts")
     const sites = enclosingMethodsFor(source, APPS_INSERT_PATTERN)
     expect(new Set(sites)).toEqual(new Set(ALLOWED_INSERT_SITES))

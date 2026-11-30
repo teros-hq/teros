@@ -15,7 +15,14 @@ cp system/database.example.json system/database.json
 cp system/auth.example.json system/auth.json
 cp system/admin.example.json system/admin.json
 cp system/mca.example.json system/mca.json
+cp system/email.example.json system/email.json
+cp system/oauth.example.json system/oauth.json
+cp system/transcription.example.json system/transcription.json
+cp system/deepgram.example.json system/deepgram.json
+cp system/elevenlabs.example.json system/elevenlabs.json
 ```
+
+Most of these can instead be saved in Setup (admin); a file here wins over Setup.
 
 2. Generate the encryption master key (REQUIRED — encrypts all user credentials; boot fails without it):
 ```bash
@@ -37,7 +44,7 @@ Then add the output to `.secrets/system/mca.json`
 
 5. For MCAs:
 ```bash
-cp mcas/mca.teros.perplexity/credentials.example.json mcas/mca.teros.perplexity/credentials.json
+cp .secrets/mcas/mca.perplexity/credentials.example.json .secrets/mcas/mca.perplexity/credentials.json
 ```
 
 ## Structure
@@ -50,12 +57,17 @@ cp mcas/mca.teros.perplexity/credentials.example.json mcas/mca.teros.perplexity/
 │   ├── openai.json             # OpenAI API key
 │   ├── database.json           # MongoDB connection
 │   ├── auth.json               # Session token secret
-│   └── admin.json              # Admin API key
+│   ├── admin.json              # Admin API key
+│   ├── email.json              # Transactional email (Resend)
+│   ├── oauth.json              # Sign-in with Google, GitHub, Microsoft
+│   ├── transcription.json      # Transcription provider
+│   ├── deepgram.json           # Deepgram API key
+│   └── elevenlabs.json         # ElevenLabs API key
 │
 └── mcas/                        # MCA-specific secrets
-    ├── mca.teros.perplexity/
+    ├── mca.perplexity/
     │   └── credentials.json
-    └── mca.teros.gmail/
+    └── mca.google.gmail/
         └── credentials.json
 ```
 

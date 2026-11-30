@@ -1,4 +1,4 @@
-import { TERMINAL_DRIVER_IDLE_MS, terminalSessionSpace } from "@teros/shared"
+import { TERMINAL_DRIVER_IDLE_MS } from "@teros/shared"
 import i18n from "../../i18n"
 import type { TerminalSession } from "./terminalSessions"
 
@@ -83,17 +83,6 @@ export function someoneElseTyping(
   now: number = Date.now(),
 ): boolean {
   return busyTypist(session, me, now) !== null
-}
-
-export function mayToggleAgent(
-  session: TypingSession & Pick<TerminalSession, "createdBy" | "space">,
-  me: string | undefined,
-  now: number = Date.now(),
-): boolean {
-  if (!me) return false
-  const personal = terminalSessionSpace(session) === "personal"
-  if (personal && session.createdBy !== me) return false
-  return !someoneElseTyping(session, me, now)
 }
 
 export function agentControlOf(

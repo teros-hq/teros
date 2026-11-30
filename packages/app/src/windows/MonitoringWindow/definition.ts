@@ -16,6 +16,7 @@ const MonitoringWindowContent = lazyWithRetry(() =>
 export const monitoringWindowDefinition: WindowTypeDefinition<MonitoringWindowProps> = {
   type: "monitoring",
   audience: "admin",
+  edition: "cloud",
   displayName: "Monitoring",
   icon: LayoutDashboard,
   phIcon: "chart-line-up",

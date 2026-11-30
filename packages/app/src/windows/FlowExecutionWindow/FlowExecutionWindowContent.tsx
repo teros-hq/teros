@@ -357,7 +357,7 @@ function FlowExecutionInner({
     if (!propExecutionId) return
 
     // Subscribe to flow execution events via WebSocket
-    client.board.subscribeExecution(propExecutionId).catch((err) => {
+    client.flow.subscribeExecution(propExecutionId).catch((err) => {
       console.warn("[FlowExecution] subscribeExecution error:", err)
     })
 
@@ -378,7 +378,7 @@ function FlowExecutionInner({
     client.on("flow_execution_updated", onExecutionUpdated)
 
     return () => {
-      client.board.unsubscribeExecution(propExecutionId).catch((err) => {
+      client.flow.unsubscribeExecution(propExecutionId).catch((err) => {
         console.warn("[FlowExecution] unsubscribeExecution error:", err)
       })
       client.off("flow_step_updated", onStepUpdated)

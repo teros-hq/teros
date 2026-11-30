@@ -20,7 +20,7 @@ export interface AgentWindowProps {
 export const agentWindowDefinition: WindowTypeDefinition<AgentWindowProps> = {
   type: "agent",
   audience: "user",
-  displayName: "Agente",
+  displayName: "Agent",
   icon: Bot,
   phIcon: "identification-badge",
   color: "#4A9E5B",

@@ -17,6 +17,7 @@ export type AgentCoresWindowProps = {}
 export const agentCoresWindowDefinition: WindowTypeDefinition<AgentCoresWindowProps> = {
   type: "agent-cores",
   audience: "admin",
+  edition: "cloud",
   displayName: "Agent Cores",
   icon: Cpu,
   phIcon: "cpu",

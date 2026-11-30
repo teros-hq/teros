@@ -45,15 +45,6 @@
         "name": "Nombre opcional para la conversación"
       }
     },
-    "delegate-task": {
-      "name": "delegate-task",
-      "description": "Delega una tarea a una nueva subconversación con un agente (por defecto a ti mismo). Crea la conversación, envía el prompt de la tarea y retorna inmediatamente. El subagente trabaja de forma independiente y cada una de sus respuestas se reenvía automáticamente a esta conversación.",
-      "params": {
-        "prompt": "Descripción completa de la tarea e instrucciones a enviar al subagente",
-        "agentId": "ID del agente al que delegar. Por defecto es el agente actual (autodelegación).",
-        "taskName": "Nombre opcional para la conversación de la tarea delegada"
-      }
-    },
     "send-message": {
       "name": "send-message",
       "description": "Envía un mensaje a una conversación existente. El agente procesará y responderá al mensaje.",

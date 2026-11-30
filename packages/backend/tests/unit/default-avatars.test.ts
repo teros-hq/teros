@@ -2,7 +2,7 @@
  * Default agent avatars (lib/default-avatars.ts) and their use at creation
  * (AgentProvisioningService.createAgentFromCore, against a real MongoDB).
  *
- * A new agent without a chosen avatar gets one of the twenty default
+ * A new agent without a chosen avatar gets one of the nineteen default
  * portraits — never the core's — and the one least used by the agents its
  * creator already sees.
  */
@@ -12,30 +12,30 @@ import { DEFAULT_AVATARS, pickDefaultAvatar } from "../../src/lib/default-avatar
 import { AgentProvisioningService } from "../../src/services/agent-provisioning-service"
 
 describe("pickDefaultAvatar", () => {
-  it("lists twenty portraits under static/avatars", () => {
-    expect(DEFAULT_AVATARS).toHaveLength(20)
+  it("lists nineteen portraits under static/avatars", () => {
+    expect(DEFAULT_AVATARS).toHaveLength(19)
     expect(DEFAULT_AVATARS[0]).toBe("avatars/default-01.jpg")
-    expect(DEFAULT_AVATARS[19]).toBe("avatars/default-20.jpg")
+    expect(DEFAULT_AVATARS[18]).toBe("avatars/default-19.jpg")
   })
 
   it("with nothing in use, any portrait may come out; the random pick stays in range", () => {
     expect(pickDefaultAvatar([], () => 0)).toBe("avatars/default-01.jpg")
-    expect(pickDefaultAvatar([], () => 0.999)).toBe("avatars/default-20.jpg")
-    expect(pickDefaultAvatar([], () => 1)).toBe("avatars/default-20.jpg")
+    expect(pickDefaultAvatar([], () => 0.999)).toBe("avatars/default-19.jpg")
+    expect(pickDefaultAvatar([], () => 1)).toBe("avatars/default-19.jpg")
     expect(DEFAULT_AVATARS).toContain(pickDefaultAvatar([]))
   })
 
   it("prefers the portraits no agent of the creator has yet", () => {
-    const used = DEFAULT_AVATARS.slice(0, 19) // all but default-20
-    expect(pickDefaultAvatar(used, () => 0)).toBe("avatars/default-20.jpg")
-    expect(pickDefaultAvatar(used, () => 0.9)).toBe("avatars/default-20.jpg")
+    const used = DEFAULT_AVATARS.slice(0, 18) // all but default-19
+    expect(pickDefaultAvatar(used, () => 0)).toBe("avatars/default-19.jpg")
+    expect(pickDefaultAvatar(used, () => 0.9)).toBe("avatars/default-19.jpg")
   })
 
   it("when every portrait is taken, picks among the least used", () => {
     const used = [...DEFAULT_AVATARS, "avatars/default-01.jpg", "avatars/default-02.jpg"]
     const pick = pickDefaultAvatar(used, () => 0)
     expect(pick).toBe("avatars/default-03.jpg")
-    expect(pickDefaultAvatar(used, () => 0.999)).toBe("avatars/default-20.jpg")
+    expect(pickDefaultAvatar(used, () => 0.999)).toBe("avatars/default-19.jpg")
   })
 
   it("ignores empties, custom uploads and the old core avatars; matches absolute static URLs", () => {

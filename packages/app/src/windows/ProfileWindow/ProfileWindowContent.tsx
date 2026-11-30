@@ -1,15 +1,3 @@
-/**
- * ProfileWindowContent - Contenido de la ventana de perfil
- *
- * OS prototype vocabulary (design-testing): a Page on the sheet with a
- * PageHead ("Cuenta" eyebrow · serif name · email lead), an identity Card
- * (mint human avatar, name, email, member-since, badges), Stats, the
- * achievement cards, an LGroup of account rows (edit · plan · help ·
- * theme), the improve-Teros opt-in, a danger zone (sign out) isolated
- * at the bottom, and a quiet delete-account link by the version footer.
- * Edit mode swaps in a form Card.
- */
-
 import type React from "react"
 import { useEffect, useRef, useState } from "react"
 import { Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native"
@@ -21,10 +9,11 @@ import { useTilingStore } from "../../store/tilingStore"
 import { useUiPreferencesStore } from "../../store/uiPreferencesStore"
 import type { ProfileWindowProps } from "./definition"
 import { FullscreenLoader } from "../../components/ui"
-import { ProfilePlanSection } from "./ProfilePlanSection"
+import { type CloudProfileMode, ProfileCloudRows, renderCloudProfileMode } from "../../cloud/ProfileExtras"
 import { ProfileImproveTerosSection } from "./ProfileImproveTerosSection"
 import { ProfileConversationSummarySection } from "./ProfileConversationSummarySection"
 import { DeleteAccountDialog } from "./DeleteAccountDialog"
+import { useEdition } from "../../config/edition"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { useImageWithFallback } from "../../hooks/useImageWithFallback"
 import { Avatar } from "../../components/Avatar"
@@ -198,12 +187,11 @@ export function ProfileWindowContent({ windowId, onLogout, initialMode }: Props)
   const { user, logout, updateProfile } = useAuthStore()
   const client = getTerosClient()
   const { openWindow } = useTilingStore()
+  const cloudEdition = useEdition() === "cloud"
   const [activeIndex, setActiveIndex] = useState(0)
   const carouselRef = useRef<ScrollView>(null)
 
-  // View mode: 'view', 'edit' or 'plan' (billing). Can be opened straight on a
-  // section via the initialMode prop (e.g. 'plan' from the hours-exhausted CTA).
-  const [mode, setMode] = useState<"view" | "edit" | "plan">(initialMode ?? "view")
+  const [mode, setMode] = useState<"view" | "edit" | CloudProfileMode>(initialMode ?? "view")
   const [isSaving, setIsSaving] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [saveSuccess, setSaveSuccess] = useState(false)
@@ -422,12 +410,8 @@ export function ProfileWindowContent({ windowId, onLogout, initialMode }: Props)
 
   const displayLabel = user.name || t("profile.fallbackName")
 
-  // ========================================
-  // PLAN / BILLING MODE
-  // ========================================
-  if (mode === "plan") {
-    return <ProfilePlanSection onBack={() => setMode("view")} />
-  }
+  const cloudView = renderCloudProfileMode(mode, cloudEdition, () => setMode("view"))
+  if (cloudView) return cloudView
 
   // ========================================
   // EDIT MODE
@@ -752,26 +736,19 @@ export function ProfileWindowContent({ windowId, onLogout, initialMode }: Props)
             </View>
             <Ph name="caret-right" size={14} color={c.text3} />
           </LRow>
-          <LRow hov onPress={() => setMode("plan")} testID="profile-open-plan">
-            <Tile sm icon="credit-card" tone="mint" />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T step="sm">{t("profile.plan.entryTitle")}</T>
-              <T step="12" tone="text3">
-                {t("profile.plan.entrySub")}
-              </T>
-            </View>
-            <Ph name="caret-right" size={14} color={c.text3} />
-          </LRow>
-          <LRow hov>
-            <Tile sm icon="question" tone="amber" />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T step="sm">{t("profile.help")}</T>
-              <T step="12" tone="text3">
-                {t("profile.helpSub")}
-              </T>
-            </View>
-            <Ph name="caret-right" size={14} color={c.text3} />
-          </LRow>
+          <ProfileCloudRows cloudEdition={cloudEdition} onOpen={setMode} />
+          {cloudEdition ? (
+            <LRow hov testID="profile-help-row">
+              <Tile sm icon="question" tone="amber" />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T step="sm">{t("profile.help")}</T>
+                <T step="12" tone="text3">
+                  {t("profile.helpSub")}
+                </T>
+              </View>
+              <Ph name="caret-right" size={14} color={c.text3} />
+            </LRow>
+          ) : null}
           <LRow>
             <Tile sm icon={theme === "dark" ? "moon" : "sun"} tone="muted" />
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -807,13 +784,15 @@ export function ProfileWindowContent({ windowId, onLogout, initialMode }: Props)
         </View>
 
         {/* Help improve Teros — anonymized evaluation opt-in (default OFF) */}
-        <View style={{ marginBottom: 16 }}>
-          <SectionLabel label={t("profile.improveTeros.section")} />
-          <ProfileImproveTerosSection
-            initialOptIn={evaluationOptIn}
-            onOptInChange={setEvaluationOptIn}
-          />
-        </View>
+        {cloudEdition && (
+          <View style={{ marginBottom: 16 }} testID="profile-improve-teros">
+            <SectionLabel label={t("profile.improveTeros.section")} />
+            <ProfileImproveTerosSection
+              initialOptIn={evaluationOptIn}
+              onOptInChange={setEvaluationOptIn}
+            />
+          </View>
+        )}
 
         {/* Danger zone — sign out only, isolated at the bottom
           (Pablo, 2026-10-27): the sign-out used to sit directly under the

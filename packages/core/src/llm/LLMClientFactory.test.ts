@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { isCloudEdition } from '@teros/shared';
 import { LLMClientFactory } from './LLMClientFactory';
 import { AnthropicLLMAdapter } from './AnthropicLLMAdapter';
 import { OpenAILLMAdapter } from './OpenAILLMAdapter';
@@ -132,6 +133,25 @@ describe('LLMClientFactory.create — correct adapter per provider', () => {
       together: { apiKey: KEY, model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
     });
     expect(together).toBeInstanceOf(OpenAICompatibleLLMAdapter);
+
+    for (const client of [teros, cf, fw, together]) {
+      expect((client as any).discoveredModel).toBe(false);
+    }
+  });
+
+  it('openai-compatible treats its model as discovered outside the cloud and carries a configured temperature', async () => {
+    const plain = await LLMClientFactory.create({
+      provider: 'openai-compatible',
+      'openai-compatible': { baseUrl: 'https://api.example.com/v1', model: 'm' },
+    });
+    expect((plain as any).discoveredModel).toBe(!isCloudEdition());
+    expect((plain as any).configuredTemperature).toBeUndefined();
+
+    const tuned = await LLMClientFactory.create({
+      provider: 'openai-compatible',
+      'openai-compatible': { baseUrl: 'https://api.example.com/v1', model: 'm', temperature: 0.4 },
+    });
+    expect((tuned as any).configuredTemperature).toBe(0.4);
   });
   it("helmcode → OpenAICompatibleLLMAdapter", async () => {
     const client = await LLMClientFactory.create({

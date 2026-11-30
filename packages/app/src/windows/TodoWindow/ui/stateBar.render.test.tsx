@@ -23,7 +23,7 @@ const SHEET = rgb(dark.sheet)
 
 function task(id: string, state: NodeState, dayOrder: number | null = null): DayTask {
   return {
-    nodeId: id, parentId: null, text: id, state, blockedReason: null, progress: null, reportedProgress: null,
+    nodeId: id, parentId: null, text: id, state, blockedReason: null, blockedFrom: null, progress: null, reportedProgress: null,
     plannedFor: "2026-10-31", dayOrder, plannedTime: null, hasOutput: false, assignee: null, reviewer: null, path: [],
   }
 }

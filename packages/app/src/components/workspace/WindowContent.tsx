@@ -2,7 +2,8 @@
  * WindowContent - Renders the content of a window according to its type
  */
 
-import React, { Suspense, useState } from "react"
+import React, { Suspense, useEffect, useState } from "react"
+import { isAvailableInEdition } from "@teros/shared"
 import { useTranslation } from "react-i18next"
 import { YStack } from "tamagui"
 import { useColors } from "../mca/primitives/useColors"
@@ -10,6 +11,9 @@ import { Btn, T, Tile } from "../ui/ds"
 import { windowRegistry } from "../../services/windowRegistry"
 import { FullscreenLoader } from "../../components/ui"
 import { WindowCloseConfirm } from "./WindowCloseConfirm"
+import { useWindowViewer } from "../../hooks/useWindowViewer"
+import { useTilingStore } from "../../store/tilingStore"
+import { useAuthStore } from "../../store/authStore"
 
 interface WindowLike {
   id: string
@@ -40,9 +44,21 @@ export function WindowContent({ window }: Props) {
   // retryKey increments on each manual retry, forcing remount of the
   // Suspense + lazy subtree so a fresh import() is attempted.
   const [retryCount, setRetryCount] = useState(0)
+  const { edition } = useWindowViewer()
+  const outOfEdition = !!definition && !isAvailableInEdition(definition.edition, edition)
+  const userEdition = useAuthStore((s) => s.user?.edition)
+  const editionKnown = userEdition === "cloud" || userEdition === "self-hosted"
+
+  useEffect(() => {
+    if (outOfEdition && editionKnown) useTilingStore.getState().closeWindow(window.id)
+  }, [outOfEdition, editionKnown, window.id])
 
   if (!definition) {
     return <WindowError message={`Unknown window type: ${window.type}`} />
+  }
+
+  if (outOfEdition) {
+    return <YStack flex={1} testID="window-out-of-edition" />
   }
 
   const Component = definition.component

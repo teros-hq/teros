@@ -1,44 +1,11 @@
-/**
- * Coding-agent state from the screen, for agents without hooks (opencode,
- * aider, Codex, Gemini CLI… and Claude Code before its hooks are installed).
- * Hooks (agent-hooks.ts) are authoritative; this is the fallback.
- *
- * Only sessions whose foreground command is a known coding agent are looked
- * at, and only when they produced output since the last look, so idle
- * sessions cost nothing.
- *
- *   blocked  — a permission/confirmation prompt is on screen
- *   working  — the agent drew something in the last few seconds (not just
- *              the echo of what the person typed)
- *   done     — it was working or blocked and went quiet: its turn is over
- */
-
-/** Foreground commands treated as coding agents. */
-export const AGENT_COMMANDS = new Set([
-  "claude",
-  "opencode",
-  "aider",
-  "codex",
-  "gemini",
-  "goose",
-  "crush",
-  "amp",
-  "cursor-agent",
-  "qwen",
-  "droid",
-  "kimi",
-])
-
-/** Prompts that mean "the agent waits for the person" (bottom of the screen). */
 const BLOCKED_PATTERNS: RegExp[] = [
-  /permission required/i, // opencode
-  /\ballow once\b/i, // opencode
-  /do you want to (proceed|make this edit|create|run|allow|use this api key)/i, // Claude Code
-  /yes, i trust this folder/i, // Claude Code's folder trust check
-  /❯\s*1\.\s*yes\b/i, // Claude Code menu
-  /\(y\)es\/\(n\)o/i, // aider
-  /\[y\/n\]|\(y\/n\)|\[y\/N\]|\[Y\/n\]/, // generic confirmations
-  /\ballow (this )?command\b|\bapprove\b.*\?/i, // Codex & co
+  /\bpermission required\b/i,
+  /\ballow (once|always)\b/i,
+  /\bdo you want to (proceed|continue|make|create|run|allow|use|overwrite|install)\b/i,
+  /❯\s*1\.\s*yes\b/i,
+  /\(y\)es\/\(n\)o/i,
+  /\[y\/n\]|\(y\/n\)|\[y\/N\]|\[Y\/n\]/,
+  /\ballow (this )?command\b|\bapprove\b.*\?/i,
 ]
 
 /** Box-drawing and decoration characters TUIs frame their prompts with. */
@@ -57,7 +24,13 @@ const BOTTOM_ROWS = 18
  * otherwise null.
  */
 export function detectBlocked(lines: string[]): string | null {
-  const rows = lines.slice(-BOTTOM_ROWS).map(cleanLine)
+  const bottom = lines.slice(-BOTTOM_ROWS)
+  const raw = bottom.slice(inputBoxRow(bottom))
+  return blockedIn(raw.slice(raw.map((l) => RULE.test(l)).lastIndexOf(true) + 1)) ?? blockedIn(raw)
+}
+
+function blockedIn(raw: string[]): string | null {
+  const rows = raw.map(cleanLine)
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]
     if (!row || !BLOCKED_PATTERNS.some((p) => p.test(row))) continue
@@ -71,6 +44,16 @@ export function detectBlocked(lines: string[]): string | null {
 }
 
 const RULE = /─{3,}|━{3,}/
+
+function inputBoxRow(rows: string[]): number {
+  for (let k = rows.length - 1; k > 0; k--) {
+    if (!/^\s*❯/.test(rows[k])) continue
+    if (!RULE.test(rows[k - 1])) return 0
+    const bottom = rows.findIndex((r, i) => i > k && RULE.test(r))
+    return bottom === -1 ? rows.length : bottom
+  }
+  return 0
+}
 
 /**
  * A selection menu waiting for the person: the last "❯" row on screen is an
@@ -105,29 +88,19 @@ export function detectMenu(lines: string[]): string | null {
   return (question ? `${question} ${selected}` : selected).slice(0, 160)
 }
 
-/** Claude Code waiting for credentials (login method picker, "Not logged in", bad key). */
-const LOGIN_PATTERNS: RegExp[] = [
-  /select login method/i,
-  /claude account with subscription/i,
-  /not logged in\s*·?\s*run \/login/i,
-  /invalid api key/i,
-  /please run \/login/i,
-  /paste code here if prompted/i,
-  /browser didn't open/i,
-  /opening browser to sign in/i,
-  /login successful/i,
-]
-
-export function detectLoginScreen(lines: string[]): boolean {
-  return lines.some((l) => LOGIN_PATTERNS.some((p) => p.test(l)))
-}
-
 /** Output this recent means the agent is working. */
 export const WORKING_WINDOW_MS = 3000
 /** Output this soon after a person's keystroke is their own echo, not the agent working. */
 export const ECHO_WINDOW_MS = 1500
 
 export type HeuristicState = "working" | "blocked" | "done" | "idle"
+
+const INPUT_ROW = /([?:>❯$#%»]|\[[yY]\/[nN]\]|\([yY]\/[nN]\))\s*$/
+
+export function waitsForInput(lines: string[]): boolean {
+  const last = [...lines].reverse().find((l) => l.trim() !== "") ?? ""
+  return INPUT_ROW.test(cleanLine(last))
+}
 
 /** Next state from what is on screen and when output last came. */
 export function nextHeuristicState(input: {
@@ -136,6 +109,7 @@ export function nextHeuristicState(input: {
   lastHumanInputAt: number | null
   previous: HeuristicState | null
   blocked: string | null
+  readsInput: boolean
 }): HeuristicState {
   if (input.blocked) return "blocked"
   const recent = input.now - input.lastOutputAt < WORKING_WINDOW_MS
@@ -143,11 +117,10 @@ export function nextHeuristicState(input: {
     input.lastHumanInputAt !== null &&
     input.lastOutputAt >= input.lastHumanInputAt &&
     input.lastOutputAt - input.lastHumanInputAt < ECHO_WINDOW_MS
-  // The person answered a prompt: the agent resumes.
-  if (input.previous === "blocked") return recent ? "working" : "done"
-  // Their own typing in the agent's input box changes nothing.
+  const settled: HeuristicState = input.readsInput ? "done" : "idle"
+  if (input.previous === "blocked") return recent ? "working" : settled
   if (echo && recent) return input.previous ?? "idle"
   if (recent) return "working"
-  if (input.previous === "working") return "done"
+  if (input.previous === "working") return settled
   return input.previous ?? "idle"
 }

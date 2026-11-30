@@ -25,7 +25,9 @@ COPY packages/backend/package.json  ./packages/backend/
 COPY packages/mca-sdk/package.json  ./packages/mca-sdk/
 COPY packages/testing/package.json  ./packages/testing/
 
-RUN yarn install --frozen-lockfile
+# --ignore-engines: this image runs the Node of the Bun base image's Alpine, not the
+# major the root package.json declares in engines.node (NODERT-REQ-2).
+RUN yarn install --frozen-lockfile --ignore-engines
 
 # ── Source code ───────────────────────────────────────────────────────────────
 COPY packages/shared   ./packages/shared

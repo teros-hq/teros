@@ -8,6 +8,7 @@ import { TerosLoading } from "../../TerosLoading"
 import { SelectableText } from "./shared"
 import { QueuedIndicator, QueuedShimmer } from "../queuedDecorations"
 import { formatDuration } from "./VoiceBubble"
+import i18n from "i18next"
 
 /**
  * Audio message bubble - simple player for music, podcasts, etc.
@@ -201,7 +202,7 @@ export function AudioBubble({
               <>
                 <TerosLoading size={12} color={c.text3} />
                 <T step="12" tone="text3">
-                  Enviando...
+                  {i18n.t("chat.audio.sending")}
                 </T>
               </>
             )}
@@ -209,11 +210,11 @@ export function AudioBubble({
               <XStack alignItems="center" gap={8}>
                 <Ph name="warning-circle" size={12} color={c.tint.r.tx} />
                 <T step="12" color={c.tint.r.tx}>
-                  Error al enviar
+                  {i18n.t("chat.audio.sendError")}
                 </T>
                 {onRetry && (
                   <ChipBtn icon="arrow-clockwise" onPress={onRetry}>
-                    Reintentar
+                    {i18n.t("chat.audio.retry")}
                   </ChipBtn>
                 )}
               </XStack>

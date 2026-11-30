@@ -18,7 +18,11 @@
 #   EXPO_PUBLIC_BACKEND_URL  optional, e.g. https://your-backend.example.com — default: same origin
 
 # ── Stage 1: builder ─────────────────────────────────────────────────────────
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS builder
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+
+# The official Node image no longer ships yarn (gone in node:26); the version is the
+# root package.json's packageManager.
+RUN npm install -g yarn@1.22.22
 
 WORKDIR /app
 
@@ -73,15 +77,15 @@ ENV NODE_OPTIONS="--max-old-space-size=8192"
 RUN yarn build
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 WORKDIR /app
 
-# tsx runs the backend + sync scripts. yarn classic already ships in the
-# node:20-alpine base image (/usr/local/bin/yarn) — do NOT reinstall it via
-# npm (EEXIST on /usr/local/bin/yarn, seen in the first Railway build).
+# tsx runs the backend + sync scripts; yarn starts the backend (docker/railway/entrypoint.sh).
+# The node:26-alpine base image no longer ships yarn, so it is installed here at the
+# version of the root package.json's packageManager.
 # nginx serves the static frontend and proxies to the backend.
-RUN npm install -g tsx && apk add --no-cache nginx
+RUN npm install -g tsx yarn@1.22.22 && apk add --no-cache nginx
 
 # Built artifacts and dependencies (mirrors packages/backend/Dockerfile)
 COPY --from=builder /app/node_modules ./node_modules

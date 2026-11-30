@@ -8,6 +8,7 @@
  */
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { App } from '../../../types/database'
+import { canChangeCredentials, NOT_INSTALLER_MESSAGE } from '../../../auth/credential-owner'
 import type { McaService } from '../../../services/mca-service'
 
 /** @spec MUW-REQ-13 */
@@ -26,5 +27,16 @@ export async function assertAppManageable(
   assertAppVisible(mcaService, app, userId)
   if (!(await mcaService.canManageApp(app, userId))) {
     throw new HandlerError('ACCESS_DENIED', `Only the owner of app ${app.appId} or a workspace admin can change it`)
+  }
+}
+
+/**
+ * Only the member who installed an app connects, disconnects or rewrites its
+ * credentials.
+ * @spec MUW-REQ-29
+ */
+export function assertCredentialsChangeable(app: Pick<App, 'appId' | 'installedBy'>, userId: string): void {
+  if (!canChangeCredentials(app, userId)) {
+    throw new HandlerError('ACCESS_DENIED', NOT_INSTALLER_MESSAGE)
   }
 }

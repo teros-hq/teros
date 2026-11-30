@@ -18,6 +18,7 @@ import {
 import { getTerosClient } from "../../../src/services/terosClientSingleton"
 import { useAuthStore } from "../../../src/store/authStore"
 import { wsUrl } from "../../../src/config/runtime"
+import { useEmailSignUpAvailable } from "../../../src/components/setup/useSignUpStatus"
 
 type TerosClient = ReturnType<typeof getTerosClient>
 
@@ -46,6 +47,7 @@ function whenConnected(client: TerosClient): Promise<void> {
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("")
+  const canEmail = useEmailSignUpAvailable()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
   const [throttle, setThrottle] = useState(() => secondsUntilNextCodeRequest())
@@ -165,6 +167,11 @@ export default function ForgotPassword() {
       />
 
       <View style={{ marginTop: 24 }}>
+        {!canEmail ? (
+          <AuthBanner tone="a" icon="envelope-simple" testID="forgot-password-no-email">
+            {t("setup.gate.resetOff")}
+          </AuthBanner>
+        ) : null}
         {error ? (
           <AuthBanner icon="warning-circle" testID="forgot-password-error">
             {error}
@@ -196,7 +203,7 @@ export default function ForgotPassword() {
           full
           icon={throttle > 0 ? "clock-outline" : "arrow-right"}
           onPress={handleSubmit}
-          disabled={isLoading || throttle > 0 || !email.trim()}
+          disabled={!canEmail || isLoading || throttle > 0 || !email.trim()}
           loading={isLoading}
           style={{ marginTop: 6 }}
           testID="forgot-password-submit"

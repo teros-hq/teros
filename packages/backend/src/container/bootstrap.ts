@@ -29,17 +29,12 @@ import { WebSocketHandler } from '../handlers/websocket-handler';
 // Secrets
 import { SecretsManager } from '../secrets/secrets-manager';
 // Services
-import { AutoplayService } from '../services/autoplay-service';
-import { BoardEventService } from '../services/board-event-service';
-import { BoardService } from '../services/board-service';
-import { BoardSubscriptionService } from '../services/board-subscription-service';
 import { ChannelManager } from '../services/channel-manager';
 import { DesktopStateService } from '../services/desktop-state-service';
 import { McaManager } from '../services/mca-manager';
 import { MCAEventSubscriptionService } from '../services/mca-event-subscription-service';
 import { McaService } from '../services/mca-service';
 import { ModelService } from '../services/model-service';
-import { ProjectService } from '../services/project-service';
 import { ProviderService } from '../services/provider-service';
 import { PubSubService } from '../services/pubsub-service';
 import { PtyManager } from '../services/pty-manager';
@@ -146,20 +141,10 @@ export function registerDependencies(container: Container, options: BootstrapOpt
 
   container.register(Tokens.SkillService, (c) => new SkillService(c.get(Tokens.Db)));
 
-  container.register(Tokens.ProjectService, (c) => new ProjectService(c.get(Tokens.Db)));
-
   container.register(Tokens.ShareService, (c) => new ShareService(c.get(Tokens.Db)));
 
   container.register(Tokens.DesktopStateService, (c) => new DesktopStateService(c.get(Tokens.Db)));
 
-  container.register(Tokens.BoardEventService, (c) => new BoardEventService(c.get(Tokens.Db)));
-
-  container.register(Tokens.BoardService, (c) => new BoardService(c.get(Tokens.Db), undefined as any, c.get(Tokens.BoardEventService)));
-
-  container.register(
-    Tokens.BoardSubscriptionService,
-    (c) => new BoardSubscriptionService(c.get(Tokens.Db)),
-  );
 
   // ============================================================================
   // BUSINESS SERVICES — Layer 2: volume / workspace / mca stack
@@ -210,15 +195,6 @@ export function registerDependencies(container: Container, options: BootstrapOpt
   container.register(
     Tokens.PtyManager,
     (c) => new PtyManager(c.get(Tokens.PubSubService)),
-  );
-
-  container.register(
-    Tokens.AutoplayService,
-    (c) => new AutoplayService(
-      c.get(Tokens.Db),
-      c.get(Tokens.PubSubService),
-      c.get(Tokens.ChannelManager),
-    ),
   );
 
   // ============================================================================

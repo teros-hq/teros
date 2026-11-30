@@ -7,6 +7,7 @@
  * NOTE: Body is parsed once in mca-callback-routes.ts and passed to handlers.
  */
 
+import { catalogOrProviderLookup, modelNotInCatalogMessage } from '../handlers/domains/agent/assert-model-in-catalog.js';
 import { randomBytes } from 'crypto';
 import type { ServerResponse } from 'http';
 import type { Db } from 'mongodb';
@@ -18,8 +19,10 @@ import {
   getUserWorkspaceIds,
 } from '../auth/workspace-access';
 import type { AgentProvisioningService } from '../services/agent-provisioning-service';
+import { followCapability } from '../services/agent-capabilities';
 import { AgentMailboxService } from '../services/agent-mailbox-service';
 import type { McaOAuth } from '../auth/mca-oauth';
+import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from '../auth/credential-owner';
 import type { AuthManager } from '../auth/auth-manager';
 import type { AwaitingAuthRegistry } from '../handlers/message/awaiting-auth-registry';
 import type { McaService } from '../services/mca-service';
@@ -39,8 +42,10 @@ import {
   buildAgentUpdatedPayload,
 } from '../lib/agent-payload';
 import { SkillService, isValidLoadMode, type SkillLoadMode } from '../services/skill-service';
-import { UpgradeRequiredError } from '../services/billing-gate.js';
+import { terosModelRefusal, workspaceLimitHttpReply } from '../services/billing-gate.js';
 import { DeletionService } from '../services/deletion-service';
+import { installSetupGap } from '../services/setup/setup-service';
+import { canManageProviders, findDefaultProvider, providerOwnerFilter } from '../services/instance-providers';
 
 // ============================================================================
 // TYPES
@@ -144,6 +149,8 @@ export async function handleAgentList(
       workspaceId: a.workspaceId,
       ownerId: a.ownerId,
       createdAt: a.createdAt,
+      // CCR-REQ-1: 'claude-code' for a runner agent, null otherwise.
+      runner: a.runner ?? null,
     })),
   });
 }
@@ -178,6 +185,8 @@ export async function handleAgentGet(
     ownerId: agent.ownerId,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
+    // CCR-REQ-1: 'claude-code' for a runner agent, null otherwise.
+    runner: agent.runner ?? null,
   });
 }
 
@@ -260,6 +269,8 @@ export async function handleAgentUpdate(
     responseStyle?: string;
     avatarUrl?: string;
     context?: string;
+    /** CCR-REQ-1: 'claude-code' to mark a runner, null to clear it. */
+    runner?: 'claude-code' | null;
   },
   pubSubService: PubSubService,
 ): Promise<void> {
@@ -278,8 +289,29 @@ export async function handleAgentUpdate(
   if (body.avatarUrl) updates.avatarUrl = toStoredAvatarValue(body.avatarUrl);
   if (body.context !== undefined) updates.context = body.context;
 
+  // CCR-REQ-1: the runner flag. A single accepted value today
+  // ('claude-code'); anything else is a typo, never a silent no-op.
+  const unsetFields: Record<string, ''> = {};
+  if (body.runner !== undefined) {
+    if (body.runner === null) {
+      unsetFields.runner = '';
+    } else if (body.runner === 'claude-code') {
+      updates.runner = 'claude-code';
+    } else {
+      sendJson(res, 400, {
+        error: `Unsupported runner: ${String(body.runner)}. Accepted values: 'claude-code' or null.`,
+      });
+      return;
+    }
+  }
+
   const agents = db.collection<AgentInstance>('agents');
-  await agents.updateOne({ agentId }, { $set: updates });
+  await agents.updateOne(
+    { agentId },
+    Object.keys(unsetFields).length
+      ? { $set: updates, $unset: unsetFields }
+      : { $set: updates },
+  );
 
   const agent = await agents.findOne({ agentId });
 
@@ -444,8 +476,6 @@ export async function handleWorkspaceCreate(
   }
 
   try {
-    // Billing gate is enforced inside workspaceService.createWorkspace —
-    // UpgradeRequiredError is caught below and returned as 403.
     const workspace = await workspaceService.createWorkspace(ctx.userId, {
       name: body.name,
       description: body.description,
@@ -454,15 +484,9 @@ export async function handleWorkspaceCreate(
     sendJson(res, 201, workspace);
   } catch (error: any) {
     console.error('[handleWorkspaceCreate] Error:', error);
-    if (error instanceof UpgradeRequiredError) {
-      sendJson(res, 403, {
-        error: 'Workspace limit reached',
-        code: 'UPGRADE_REQUIRED',
-        message: error.message,
-        feature: error.feature,
-        currentTier: error.currentTier,
-        requiredTier: error.requiredTier,
-      });
+    const refusal = workspaceLimitHttpReply(error);
+    if (refusal) {
+      sendJson(res, refusal.status, refusal.body);
       return;
     }
     sendJson(res, 500, { error: 'Failed to create workspace', message: error.message });
@@ -752,6 +776,11 @@ export async function handleAppInstall(
   }
   if (mca.availability?.enabled === false) {
     sendJson(res, 403, { error: `MCA '${body.mcaId}' is not available` });
+    return;
+  }
+  const setupGap = installSetupGap(mca);
+  if (setupGap) {
+    sendJson(res, 403, { error: setupGap.message, code: setupGap.error, missing: setupGap.missing });
     return;
   }
 
@@ -1051,6 +1080,7 @@ export async function handleAccessGrant(
   };
 
   await db.collection('agent_app_access').insertOne(access);
+  await followCapability(db, body.agentId, app.mcaId as string, true);
 
   // EMAIL MAILBOX HOOK (tn_PcquTN30AawbK8uE): same fail-soft provisioning as
   // McaService.grantAccess — this REST path writes the grant directly, so the
@@ -1119,6 +1149,7 @@ export async function handleAccessRevoke(
   const agentName = (agent?.fullName as string | undefined) ?? (agent?.name as string | undefined) ?? agentId;
   const appName = (app?.name as string | undefined) ?? appId;
 
+  if (app?.mcaId) await followCapability(db, agentId, app.mcaId as string, false);
   await db.collection('agent_app_access').deleteOne({ agentId, appId });
 
   // Hot-reload: invalidate the tool executor cache so active conversations
@@ -1461,7 +1492,8 @@ export async function handleAppShowAuth(
   let auth: { status: string; authType: string; message?: string } | undefined;
   if (mcaOAuth) {
     try {
-      const info = await mcaOAuth.getAuthStatus(ctx.userId, appId, mca);
+      // MUW-REQ-29: the status is that of the installer's credentials.
+      const info = await mcaOAuth.getAuthStatus(credentialUserOf(app) ?? '', appId, mca);
       auth = { status: info.status, authType: info.authType, message: info.message };
     } catch (err) {
       console.warn(`[Resources] app.show-auth: getAuthStatus failed for ${appId}`, err);
@@ -1472,7 +1504,8 @@ export async function handleAppShowAuth(
   // send the wake when the OAuth callback completes. Best-effort: skip when
   // already connected or when the registry isn't wired (tests/legacy).
   if (awaitingAuth && auth?.status !== 'ready' && auth?.status !== 'not_required') {
-    awaitingAuth.register(ctx.userId, appId, ctx.channelId);
+    // Keyed like the OAuth callback that completes it: the installer (MUW-REQ-29).
+    awaitingAuth.register(credentialUserOf(app) ?? ctx.userId, appId, ctx.channelId);
     // v2: the channel enters awaiting_user { kind: 'auth', pointer } — the
     // unified frontend chip reads it (spec §Implementation design 5).
     if (pubSubService && ctx.channelId) {
@@ -1528,7 +1561,7 @@ export async function handleAppCheckAuth(
 
   let auth: { status: string; authType: string; message?: string };
   try {
-    const info = await mcaOAuth.getAuthStatus(ctx.userId, appId, mca);
+    const info = await mcaOAuth.getAuthStatus(credentialUserOf(app) ?? '', appId, mca);
     auth = { status: info.status, authType: info.authType, message: info.message };
   } catch (err) {
     console.warn(`[Resources] app.check-auth: getAuthStatus failed for ${appId}`, err);
@@ -1561,15 +1594,16 @@ export async function handleProviderList(
 ): Promise<void> {
   const providers = await db
     .collection('user_providers')
-    .find({ userId: ctx.userId })
+    .find(await providerOwnerFilter(db, ctx.userId))
     .toArray();
+  const manages = await canManageProviders(db, ctx.userId);
 
   // Strip encrypted data before sending
   const sanitized = providers.map((p) => ({
     providerId: p.providerId,
     providerType: p.providerType,
     displayName: p.displayName,
-    config: p.config,
+    config: manages ? p.config : {},
     models: p.models,
     priority: p.priority,
     status: p.status,
@@ -1736,7 +1770,7 @@ export async function handleAgentProvidersGet(
   // exists; the selector shows every option.
   const providerRecords = (await db
     .collection('user_providers')
-    .find({ userId: agent.ownerId })
+    .find(await providerOwnerFilter(db, agent.ownerId))
     .toArray()) as unknown as ProviderRecordForAgents[];
 
   const providerDetails = providerRecords.map((p) => ({
@@ -1750,11 +1784,7 @@ export async function handleAgentProvidersGet(
   }));
 
   // The user's default provider — what System Default resolves to.
-  const defaultProvider = (await db.collection('user_providers').findOne({
-    userId: agent.ownerId,
-    isDefault: true,
-    status: 'active',
-  })) as unknown as ProviderRecordForAgents | null;
+  const defaultProvider = await findDefaultProvider<ProviderRecordForAgents>(db, agent.ownerId);
 
   const resolved = resolveAgentModel(agent as any, providerRecords, defaultProvider);
   const warnings = collectAgentProviderWarnings(agent as any, providerRecords, defaultProvider);
@@ -1800,6 +1830,14 @@ export async function handleAgentProvidersSet(
     return;
   }
 
+  // A model absent from the catalog is a configuration error, not a guess.
+  if (typeof body.selectedModelId === 'string' && body.selectedModelId !== agent.selectedModelId) {
+    if (!(await catalogOrProviderLookup(db, body.selectedProviderId ?? agent.selectedProviderId, ctx.userId)(body.selectedModelId))) {
+      sendJson(res, 400, { error: modelNotInCatalogMessage(body.selectedModelId), code: 'MODEL_NOT_IN_CATALOG' });
+      return;
+    }
+  }
+
   // The pin: a single (provider, model) pair. providerIds (if sent) is ignored.
   const selectedProviderId: string | null | undefined = body.selectedProviderId;
   const selectedModelId: string | null | undefined = body.selectedModelId;
@@ -1808,7 +1846,7 @@ export async function handleAgentProvidersSet(
   if (selectedProviderId) {
     const provider = (await db
       .collection('user_providers')
-      .findOne({ providerId: selectedProviderId, userId: ctx.userId })) as unknown as
+      .findOne({ providerId: selectedProviderId, ...(await providerOwnerFilter(db, ctx.userId)) })) as unknown as
       | ProviderRecordForAgents
       | null;
 
@@ -1822,15 +1860,10 @@ export async function handleAgentProvidersSet(
     // Billing gate: pinning a teros provider consumes teros hours (same rule
     // as handleAgentModelSet).
     if (provider.providerType === 'teros') {
-      const { BillingGateService } = await import('../services/billing-gate.js');
-      try {
-        await new BillingGateService(db).assertTerosModelAllowed(ctx.userId);
-      } catch (err) {
-        if (err instanceof UpgradeRequiredError) {
-          sendJson(res, 402, { error: err.message });
-          return;
-        }
-        throw err;
+      const refusal = await terosModelRefusal(db, ctx.userId);
+      if (refusal) {
+        sendJson(res, 402, { error: refusal });
+        return;
       }
     }
 
@@ -1928,10 +1961,16 @@ export async function handleAgentModelSet(
     return;
   }
 
+  // A model absent from the catalog is a configuration error, not a guess.
+  if (modelId !== agent.selectedModelId && !(await catalogOrProviderLookup(db, providerId, ctx.userId)(modelId))) {
+    sendJson(res, 400, { error: modelNotInCatalogMessage(modelId), code: 'MODEL_NOT_IN_CATALOG' });
+    return;
+  }
+
   // Provider must exist and belong to the calling user.
   const provider = (await db
     .collection('user_providers')
-    .findOne({ providerId, userId: ctx.userId })) as unknown as ProviderRecordForAgents | null;
+    .findOne({ providerId, ...(await providerOwnerFilter(db, ctx.userId)) })) as unknown as ProviderRecordForAgents | null;
   if (!provider) {
     sendJson(res, 400, { error: `Provider '${providerId}' not found or does not belong to user` });
     return;
@@ -1960,15 +1999,10 @@ export async function handleAgentModelSet(
 
   // Billing gate: pinning a teros-provider model consumes teros hours.
   if (provider.providerType === 'teros') {
-    const { BillingGateService } = await import('../services/billing-gate.js');
-    try {
-      await new BillingGateService(db).assertTerosModelAllowed(ctx.userId);
-    } catch (err) {
-      if (err instanceof UpgradeRequiredError) {
-        sendJson(res, 402, { error: err.message });
-        return;
-      }
-      throw err;
+    const refusal = await terosModelRefusal(db, ctx.userId);
+    if (refusal) {
+      sendJson(res, 402, { error: refusal });
+      return;
     }
   }
 
@@ -2493,6 +2527,12 @@ export async function handleAppSetSecret(
     return;
   }
 
+  // MUW-REQ-29: only the member who installed the app changes its credentials.
+  if (!canChangeCredentials(app, ctx.userId)) {
+    sendJson(res, 403, { error: NOT_INSTALLER_MESSAGE });
+    return;
+  }
+
   // ── Write (same path as the panel: partial merge, preserves siblings) ────
   await mcaOAuth.saveApiKeyCredentials(ctx.userId, appId, app.mcaId, { [key]: value });
 
@@ -2626,6 +2666,20 @@ export async function handleAppCopyAuth(
   if (!authManager) {
     sendJson(res, 503, { error: 'Auth copy unavailable: AuthManager not configured' });
     return;
+  }
+
+  // MUW-REQ-29: credentials are read and written under the installer, and
+  // only the installer changes them — the caller must have installed both.
+  for (const id of [sourceAppId, targetAppId]) {
+    const loadedApp = await loadAppAndMca(db, id);
+    if ('error' in loadedApp) {
+      sendJson(res, loadedApp.error.status, { error: loadedApp.error.message });
+      return;
+    }
+    if (!canChangeCredentials(loadedApp.app, ctx.userId)) {
+      sendJson(res, 403, { error: `${NOT_INSTALLER_MESSAGE} (app '${id}')` });
+      return;
+    }
   }
 
   // ── 2. The copy (validations inside the service, in order, with clear errors)

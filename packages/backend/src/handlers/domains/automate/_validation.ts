@@ -1,8 +1,9 @@
 /**
  * Validation for starter trigger/action configs (model v2).
  *
- * Every target referenced by an action (project, board column, agent, channel,
- * flow) must exist AND belong to the starter's workspace — a starter can never
+ * Every target referenced by an action (project node, agent, channel, flow)
+ * must exist AND belong to the starter's workspace; the column of a
+ * create-task action is a task state — a starter can never
  * reach into another tenant. Triggers are normalized here too: a scheduler
  * trigger gets its first `nextRunAt`, a webhook trigger never takes a token
  * from the client (the handler generates it), an event trigger gets a
@@ -17,6 +18,7 @@ import type { Db } from 'mongodb'
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import { assertValidCron, assertValidTimezone, getNextCronRun } from '../../../lib/cron'
 import { validateTemplate } from '@teros/shared'
+import { CREATE_TASK_STATES, findProjectNode, stateOfColumn } from '../../../services/tree-task-port'
 import type {
   AutomateAction,
   AutomateTrigger,
@@ -168,6 +170,9 @@ function validateEventTrigger(t: Record<string, unknown>): EventTrigger {
 // Action validation
 // ============================================================================
 
+/** Where a create-task action lands when it names no column: the former To Do. */
+const DEFAULT_CREATE_TASK_STATE = 'pending'
+
 export async function validateActionInput(
   raw: unknown,
   vctx: ValidationContext,
@@ -196,22 +201,20 @@ async function validateCreateTaskAction(
 ): Promise<CreateTaskAction> {
   const projectId = requireString(a.projectId, 'action.projectId')
   const agentId = requireString(a.agentId, 'action.agentId')
-  let targetColumnId = typeof a.targetColumnId === 'string' ? a.targetColumnId : ''
+  const requestedColumn = typeof a.targetColumnId === 'string' ? a.targetColumnId : ''
 
   await requireWorkspaceProject(vctx, projectId)
   await requireWorkspaceAgent(vctx, agentId)
 
-  const board = await vctx.db
-    .collection<{ columns?: Array<{ columnId: string; slug?: string }> }>('boards')
-    .findOne({ projectId })
-  if (!board) {
-    throw new HandlerError('VALIDATION_ERROR', `Board not found for project: ${projectId}`)
-  }
-  const columns = board.columns ?? []
-  if (!targetColumnId) {
-    targetColumnId = columns.find((c) => c.slug === 'todo')?.columnId ?? columns[0]?.columnId ?? ''
-  } else if (!columns.some((c) => c.columnId === targetColumnId)) {
-    throw new HandlerError('VALIDATION_ERROR', `Column ${targetColumnId} not found in project board`)
+  // A column is a task state (UTTX-REQ-2): the action names it by the state
+  // or by the slug of one of the six default columns, and stores the state.
+  // No column = To Do, as before: `pending`.
+  const targetColumnId = requestedColumn === '' ? DEFAULT_CREATE_TASK_STATE : stateOfColumn(requestedColumn)
+  if (targetColumnId === null || !CREATE_TASK_STATES.includes(targetColumnId)) {
+    throw new HandlerError(
+      'VALIDATION_ERROR',
+      `Column ${requestedColumn} is not a state a task can be created in (${CREATE_TASK_STATES.join(', ')}, or a default column slug)`,
+    )
   }
 
   return {
@@ -428,11 +431,10 @@ async function validateStartFlowAction(
 // Workspace-scoped target lookups
 // ============================================================================
 
+/** A project is a project node of the workspace's Tasks tree; an archived one is not a target. @spec UTTX-REQ-2 */
 async function requireWorkspaceProject(vctx: ValidationContext, projectId: string): Promise<void> {
-  const project = await vctx.db
-    .collection<{ workspaceId?: string; status?: string }>('projects')
-    .findOne({ projectId })
-  if (!project || project.workspaceId !== vctx.workspaceId || project.status === 'archived') {
+  const project = await findProjectNode(vctx.db, vctx.workspaceId, projectId)
+  if (!project || project.archived === true) {
     throw new HandlerError('VALIDATION_ERROR', `Project not found in workspace: ${projectId}`)
   }
 }

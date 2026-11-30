@@ -155,28 +155,42 @@ function report(kind: keyof typeof MESSAGES, collection: string, operation: stri
 }
 
 /** zod issue → path + a message that never contains the offending value. */
-function toIssue(issue: z.ZodIssue, prefix: string): SchemaIssue {
+function receivedType(input: unknown): string {
+  if (input === null) return 'null'
+  if (Array.isArray(input)) return 'array'
+  if (input instanceof Date) return 'date'
+  return typeof input
+}
+
+function toIssue(issue: z.core.$ZodIssue, prefix: string): SchemaIssue {
   const path = [prefix, ...issue.path.map(String)].filter(Boolean).join('.') || '(root)'
   switch (issue.code) {
     case 'invalid_type':
-      return {
-        path,
-        code: issue.received === 'undefined' ? 'required' : issue.code,
-        message: issue.received === 'undefined' ? 'required' : `expected ${issue.expected}, received ${issue.received}`,
-      }
-    case 'invalid_enum_value':
-      return { path, code: issue.code, message: `expected one of ${issue.options.join(' | ')}` }
+      if (issue.input === undefined) return { path, code: 'required', message: 'required' }
+      if (issue.input instanceof Date && Number.isNaN(issue.input.getTime())) return { path, code: 'invalid_date', message: 'invalid date' }
+      return { path, code: issue.code, message: `expected ${issue.expected}, received ${receivedType(issue.input)}` }
+    case 'invalid_value':
+      return { path, code: issue.code, message: `expected one of ${issue.values.map(String).join(' | ')}` }
     case 'invalid_union':
       return { path, code: issue.code, message: 'matches none of the allowed types' }
-    case 'invalid_date':
-      return { path, code: issue.code, message: 'invalid date' }
     default:
       return { path, code: issue.code, message: issue.code }
   }
 }
 
+function deepPartial(schema: z.ZodTypeAny): z.ZodTypeAny {
+  if (schema instanceof z.ZodObject) {
+    const shape = schema.shape as Record<string, z.ZodTypeAny>
+    return schema.extend(Object.fromEntries(Object.keys(shape).map((k) => [k, deepPartial(shape[k]).optional()])))
+  }
+  if (schema instanceof z.ZodArray) return z.array(deepPartial(schema.element as z.ZodTypeAny))
+  if (schema instanceof z.ZodOptional) return deepPartial(schema.unwrap() as z.ZodTypeAny).optional()
+  if (schema instanceof z.ZodNullable) return deepPartial(schema.unwrap() as z.ZodTypeAny).nullable()
+  return schema
+}
+
 function check(schema: z.ZodTypeAny, value: unknown, prefix = ''): SchemaIssue[] {
-  const result = schema.safeParse(value)
+  const result = schema.safeParse(value, { reportInput: true })
   return result.success ? [] : result.error.issues.map((i) => toIssue(i, prefix))
 }
 
@@ -185,13 +199,13 @@ function check(schema: z.ZodTypeAny, value: unknown, prefix = ''): SchemaIssue[]
 // ---------------------------------------------------------------------------
 
 interface Compiled {
-  full: z.AnyZodObject
+  full: z.ZodObject
   /** For projected reads: every field optional, at every depth. */
   partial: z.ZodTypeAny
 }
 
 const COMPILED = new Map<string, Compiled>(
-  Object.entries(DOC_SCHEMAS).map(([name, full]) => [name, { full, partial: full.deepPartial() }]),
+  Object.entries(DOC_SCHEMAS).map(([name, full]) => [name, { full, partial: deepPartial(full) }]),
 )
 
 // ---------------------------------------------------------------------------
@@ -229,7 +243,7 @@ function isOperatorObject(value: unknown): value is Record<string, unknown> {
 function unwrap(schema: z.ZodTypeAny): z.ZodTypeAny {
   let s = schema
   while (s instanceof z.ZodOptional || s instanceof z.ZodNullable || s instanceof z.ZodDefault) {
-    s = s._def.innerType
+    s = s.unwrap() as z.ZodTypeAny
   }
   return s
 }
@@ -237,12 +251,12 @@ function unwrap(schema: z.ZodTypeAny): z.ZodTypeAny {
 interface ResolvedPath {
   schema: z.ZodTypeAny
   /** Set when the last segment is a key of an object schema. */
-  parent?: z.AnyZodObject
+  parent?: z.ZodObject
   key?: string
 }
 
 /** Schema of a dotted update path, or undefined when the schema does not describe it. */
-function resolvePath(root: z.AnyZodObject, path: string): ResolvedPath | undefined {
+function resolvePath(root: z.ZodObject, path: string): ResolvedPath | undefined {
   let current: ResolvedPath = { schema: root }
   for (const segment of path.split('.')) {
     const s = unwrap(current.schema)
@@ -251,7 +265,7 @@ function resolvePath(root: z.AnyZodObject, path: string): ResolvedPath | undefin
       if (!next) return undefined
       current = { schema: next, parent: s, key: segment }
     } else if (s instanceof z.ZodArray && (/^\d+$/.test(segment) || segment.startsWith('$'))) {
-      current = { schema: s.element }
+      current = { schema: s.element as z.ZodTypeAny }
     } else {
       return undefined
     }
@@ -333,7 +347,7 @@ function dedupeIssues(issues: SchemaIssue[]): SchemaIssue[] {
 // Checks
 // ---------------------------------------------------------------------------
 
-function checkDocument(schema: z.AnyZodObject, doc: unknown, options: Document | undefined): SchemaIssue[] {
+function checkDocument(schema: z.ZodObject, doc: unknown, options: Document | undefined): SchemaIssue[] {
   return check(schema, stored(doc, options))
 }
 
@@ -364,7 +378,7 @@ const checkCurrentDate: OperatorCheck = (resolved, path, value) =>
 const checkArrayElements: OperatorCheck = (resolved, path, value, options, op) => {
   const s = unwrap(resolved.schema)
   if (s instanceof z.ZodArray) {
-    return eachValues(value).flatMap((element) => check(s.element, stored(element, options), `${path}.$`))
+    return eachValues(value).flatMap((element) => check(s.element as z.ZodTypeAny, stored(element, options), `${path}.$`))
   }
   return resolved.schema.safeParse([]).success
     ? []
@@ -389,7 +403,7 @@ const OPERATOR_CHECKS: Record<string, OperatorCheck> = {
 /** Issues of an update document (pipeline updates are not checked). */
 function checkUpdate(
   collection: string,
-  schema: z.AnyZodObject,
+  schema: z.ZodObject,
   filter: unknown,
   update: unknown,
   options: Document | undefined,

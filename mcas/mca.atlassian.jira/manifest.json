@@ -1,0 +1,91 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.atlassian.jira",
+  "name": "Jira",
+  "version": "1.0.0",
+  "description": "Jira Cloud integration — issues (create, update, transition, assign, comment, worklog, watchers, attachments, links), JQL search, projects (versions, components, roles), users and groups, Jira Software boards and sprints (Agile API), reference data (fields, priorities, statuses, resolutions) and permission checks, via the Atlassian OAuth 2.0 (3LO) API gateway. Supports several Atlassian sites per account.",
+  "type": "integration",
+  "icon": "icon.png",
+  "category": "atlassian",
+  "entrypoint": "./src/index.ts",
+  "author": {
+    "name": "Teros Team",
+    "email": "team@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": true,
+    "system": false,
+    "hidden": false,
+    "role": "user"
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app",
+    "port": 3000,
+    "healthCheck": "/health"
+  },
+  "keywords": [
+    "jira",
+    "atlassian",
+    "issues",
+    "tickets",
+    "jql",
+    "sprints",
+    "boards",
+    "agile",
+    "scrum",
+    "kanban",
+    "project-management"
+  ],
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": false,
+    "permissions": false,
+    "auth": {
+      "type": "oauth2",
+      "provider": "atlassian",
+      "systemSecrets": ["CLIENT_ID", "CLIENT_SECRET"],
+      "userSecrets": ["ACCESS_TOKEN", "REFRESH_TOKEN"],
+      "authorizeUrl": "https://auth.atlassian.com/authorize",
+      "tokenUrl": "https://auth.atlassian.com/oauth/token",
+      "scopes": [
+        "offline_access",
+        "read:me",
+        "read:jira-work",
+        "write:jira-work",
+        "read:jira-user",
+        "manage:jira-project",
+        "manage:jira-configuration",
+        "read:board-scope:jira-software",
+        "write:board-scope:jira-software",
+        "read:sprint:jira-software",
+        "write:sprint:jira-software",
+        "delete:sprint:jira-software",
+        "read:issue-details:jira",
+        "read:jql:jira",
+        "read:project:jira"
+      ],
+      "pkce": false,
+      "extraFields": [
+        {
+          "name": "JIRA_SITE",
+          "label": "Jira site (optional)",
+          "type": "text",
+          "required": false,
+          "placeholder": "your-team.atlassian.net",
+          "hint": "Only needed when your Atlassian account can access several Jira sites. Pins this connection to one site (site URL, host name or cloudId). Leave empty to use the only site, or pass `site` on each tool call."
+        }
+      ]
+    },
+    "agent": false
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-19",
+      "notes": "Initial release — Jira Cloud REST v3 (issues, JQL search, projects, versions, components, users, groups, comments, worklogs, attachments, links, reference data, permissions) and Jira Software Agile API (boards, sprints, backlog). Atlassian OAuth 2.0 (3LO) with automatic cloudId resolution and optional per-call site selection."
+    }
+  ]
+}

@@ -1,0 +1,587 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Internal health check tool. Verifies the Atlassian token, lists the accessible Confluence sites and calls GET /wiki/rest/api/user/current. Reports AUTH_REQUIRED, AUTH_INVALID, NO_SITES or OK."
+    },
+    "list-spaces": {
+      "name": "list-spaces",
+      "description": "List spaces (Confluence REST v2 GET /wiki/api/v2/spaces). Filter by `keys` (space keys), `ids`, `type` (global, personal, collaboration, knowledge_base…), `status` (current, archived), `labels`. Cursor-paginated: pass `nextCursor` back as `cursor`. Returns {results:[{id,key,name,type,status,homepageId,…}],_links}. The numeric `id` is what page/blogpost tools need as spaceId.",
+      "params": {
+        "keys": "Space keys to include, e.g. [\"ENG\",\"HR\"]",
+        "ids": "Numeric space ids to include",
+        "type": "Space type",
+        "status": "Space status (default: all non-trashed)",
+        "labels": "Space labels to match",
+        "sort": "Sort order. Prefix with \"-\" for descending.",
+        "descriptionFormat": "Include the space description in this format",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-space": {
+      "name": "get-space",
+      "description": "Get one space by numeric id (GET /wiki/api/v2/spaces/{id}): key, name, type, status, homepageId, description. To start from a space KEY use get-space-by-key.",
+      "params": {
+        "id": "Space id (numeric id, e.g. \"123456\")",
+        "descriptionFormat": "Include the description in this format",
+        "includeLabels": "Include space labels",
+        "includePermissions": "Include permission assignments (needs admin-level access)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-space-by-key": {
+      "name": "get-space-by-key",
+      "description": "Get one space by its KEY, e.g. \"ENG\" (GET /wiki/api/v2/spaces?keys=ENG — Confluence v2 has no get-by-key endpoint; this is the documented filter). Fails with an explicit \"not found\" when the key matches no space you can see, never returns a different space. Use the returned `id` as spaceId for create-page / list-space-pages.",
+      "params": {
+        "key": "Space key, e.g. \"ENG\" (case-sensitive; personal spaces look like \"~5b10ac8d82e05b22cc7d4ef5\")",
+        "descriptionFormat": "Include the description in this format",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-space-pages": {
+      "name": "list-space-pages",
+      "description": "Pages in a space (GET /wiki/api/v2/spaces/{id}/pages). `depth` \"root\" = only top-level pages, \"all\" (default) = every page. Filter by `title` (exact), `status` (current, archived, trashed, deleted). Bodies are NOT included unless `bodyFormat` is set (then responses get large). Cursor-paginated.",
+      "params": {
+        "id": "Space id (numeric id, e.g. \"123456\")",
+        "depth": "\"root\" = top-level pages only",
+        "title": "Exact title filter",
+        "status": "Statuses to include (default current)",
+        "sort": "Sort order. Prefix with \"-\" for descending.",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-space-blogposts": {
+      "name": "list-space-blogposts",
+      "description": "Blogposts in a space (GET /wiki/api/v2/spaces/{id}/blogposts). Filter by `title`, `status` (current, deleted, trashed). Bodies only with `bodyFormat`. Cursor-paginated.",
+      "params": {
+        "id": "Space id (numeric id, e.g. \"123456\")",
+        "title": "Exact title filter",
+        "status": "Statuses to include (default current)",
+        "sort": "Sort order. Prefix with \"-\" for descending.",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-pages": {
+      "name": "list-pages",
+      "description": "List pages across spaces (GET /wiki/api/v2/pages). Filter by `spaceIds`, exact `title`, `status`, `ids`, `subtype` (page|live). Bodies only with `bodyFormat` (large). Cursor-paginated. To list ONE space use list-space-pages; for free-text / label / date queries use search-content (CQL) — this endpoint cannot do full-text search.",
+      "params": {
+        "ids": "Page ids to fetch",
+        "spaceIds": "Only pages in these spaces (numeric ids)",
+        "title": "Exact title filter",
+        "status": "Statuses to include (default current)",
+        "subtype": "Page subtype",
+        "sort": "Sort order (\"-\" = descending)",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-page": {
+      "name": "get-page",
+      "description": "Get a page (GET /wiki/api/v2/pages/{id}). The response ALWAYS carries `version.number` (needed to understand update conflicts; update-page reads it for you). The BODY IS ONLY RETURNED when `bodyFormat` is set: \"storage\" (XHTML, what you edit and send back) or \"atlas_doc_format\" (ADF JSON); the value arrives as a STRING in body.<format>.value. Optional include flags add labels, operations, collaborators. 404 also for content you cannot see.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "version": "Fetch a historical version instead of the current one",
+        "getDraft": "Return the draft version (default: the published one)",
+        "status": "Statuses to accept (needed to read trashed/archived pages)",
+        "includeLabels": "Include labels",
+        "includeOperations": "Include what the current user may do (update, delete, …)",
+        "includeCollaborators": "Include collaborators",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-page": {
+      "name": "create-page",
+      "description": "Create a page (POST /wiki/api/v2/pages). Provide the space as `spaceId` (numeric) OR `spaceKey` (resolved via GET /spaces?keys= — an unknown key fails, nothing is guessed). `title` and `body` are required. BODY: bodyFormat \"storage\" (default) = storage-format XHTML like \"<h2>Intro</h2><p>Text</p>\"; \"atlas_doc_format\" = ADF; \"plain\" = plain text. MARKDOWN IS NOT CONVERTED (a tagless string is rejected so it is never stored as literal Markdown). Without `parentId` the page is created at the top level of the space (under the homepage tree root); `parentId` nests it. status \"current\" (default) publishes it, \"draft\" keeps it unpublished. `private: true` restricts it to the creator. Creates visible content and may notify watchers. Returns the page incl. id and version 1. Titles must be unique within a space (409 otherwise).",
+      "params": {
+        "spaceId": "Space id (alternative: spaceKey) (numeric id, e.g. \"123456\")",
+        "spaceKey": "Space key, e.g. \"ENG\" (alternative to spaceId)",
+        "title": "Page title (unique within the space)",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "parentId": "Parent page id (omit for a top-level page) (numeric id, e.g. \"123456\")",
+        "status": "\"current\" publishes (default); \"draft\" saves unpublished",
+        "private": "Restrict the page to the creator",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-page": {
+      "name": "update-page",
+      "description": "Update a page. OVERWRITES: the provided body REPLACES the whole existing body (there is no patch/append) — read the page with get-page (bodyFormat) first, modify, send the full result. VERSIONING (the Confluence footgun, handled for you): Confluence rejects an update unless it carries version.number = current + 1. This tool GETs the live version, sends current+1 and returns `versionBump:{from,to}`. Pass `expectedVersion` (the version you read) for optimistic locking: if someone edited in between, NOTHING is written and a conflict error says so. A 409 from Confluence still surfaces verbatim (race between our read and write): re-read and retry. With `body`: PUT /wiki/api/v2/pages/{id} (title defaults to the current title). Without `body` but with `title`: only renames (PUT /pages/{id}/title). Moving a page is not supported here. Body formats as in create-page (storage XHTML default, ADF, plain; no Markdown). status stays what it is (\"current\"/\"draft\"); archived or trashed pages are refused. Updating a published page notifies watchers.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "title": "New title (omit to keep the current title when `body` is given)",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "expectedVersion": "Optimistic lock (optional): the version number you last READ. If the live version differs, nothing is written and an explicit conflict error is returned. Omit to update on top of whatever is current.",
+        "versionMessage": "Optional version message (the \"change note\" shown in page history)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-page": {
+      "name": "delete-page",
+      "description": "Delete a page (DELETE /wiki/api/v2/pages/{id}). DEFAULT: moves the page to the TRASH (recoverable by a space admin / from the trash). `purge: true` PERMANENTLY deletes — IRREVERSIBLE — and only works on a page that is ALREADY trashed (call once without purge, then again with purge). `draft: true` discards an unpublished draft (permanent, no trash). Child pages are not deleted but re-parented by Confluence. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "purge": "PERMANENT delete of an already-trashed page (IRREVERSIBLE)",
+        "draft": "Discard a draft (permanent)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-children": {
+      "name": "list-page-children",
+      "description": "Direct child PAGES of a page (GET /wiki/api/v2/pages/{id}/children): [{id,title,status,spaceId,childPosition}]. Only pages — folders/whiteboards under the page are not listed here. Cursor-paginated. For the whole subtree use list-page-descendants.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "sort": "Sort field, e.g. \"child-position\" (default) or \"-title\"",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-descendants": {
+      "name": "list-page-descendants",
+      "description": "All descendants of a page, any content type, flattened (GET /wiki/api/v2/pages/{id}/descendants). `depth` limits the levels (1 = children). Each entry has id, title, type, status, parentId, depth, childPosition. Cursor-paginated.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "depth": "Max depth (1 = direct children)",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-ancestors": {
+      "name": "list-page-ancestors",
+      "description": "Ancestors of a page, from the root down to the direct parent (GET /wiki/api/v2/pages/{id}/ancestors): [{id,type}] (ids only — fetch titles with get-page). Not paginated beyond `limit`.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-versions": {
+      "name": "list-page-versions",
+      "description": "Version history of a page (GET /wiki/api/v2/pages/{id}/versions): [{number,message,minorEdit,authorId,createdAt}]. Use it to see which version is current and who changed what before an update-page. `bodyFormat` includes each version's body (large). Cursor-paginated.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-blogposts": {
+      "name": "list-blogposts",
+      "description": "List blogposts (GET /wiki/api/v2/blogposts). Filter by `spaceIds`, exact `title`, `status` (current, deleted, trashed), `ids`. Bodies only with `bodyFormat`. Cursor-paginated. For one space see list-space-blogposts; for full-text/date queries use search-content (CQL: `type = blogpost AND …`).",
+      "params": {
+        "ids": "Blogpost ids to fetch",
+        "spaceIds": "Only blogposts in these spaces (numeric ids)",
+        "title": "Exact title filter",
+        "status": "Statuses to include (default current)",
+        "sort": "Sort order (\"-\" = descending)",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-blogpost": {
+      "name": "get-blogpost",
+      "description": "Get a blogpost (GET /wiki/api/v2/blogposts/{id}). Always carries `version.number`. The BODY is only returned when `bodyFormat` is set (\"storage\" XHTML or \"atlas_doc_format\" ADF; value is a string in body.<format>.value).",
+      "params": {
+        "id": "Blogpost id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include the body in this representation. OMITTED = no body is returned (Confluence default) — request it explicitly when you need the content.",
+        "version": "Fetch a historical version",
+        "getDraft": "Return the draft version",
+        "includeLabels": "Include labels",
+        "includeOperations": "Include what the current user may do",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-blogpost": {
+      "name": "create-blogpost",
+      "description": "Create a blogpost (POST /wiki/api/v2/blogposts) in a space: `spaceId` OR `spaceKey`, plus `title` and `body`. Body formats as in create-page (storage XHTML default, ADF, plain; Markdown is NOT converted and a tagless string is rejected). status \"current\" (default) publishes it and may notify followers; \"draft\" keeps it unpublished. `private: true` restricts it to the creator.",
+      "params": {
+        "spaceId": "Space id (alternative: spaceKey) (numeric id, e.g. \"123456\")",
+        "spaceKey": "Space key (alternative to spaceId)",
+        "title": "Blogpost title",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "status": "\"current\" publishes (default); \"draft\" saves unpublished",
+        "private": "Restrict the blogpost to the creator",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-blogpost": {
+      "name": "update-blogpost",
+      "description": "Update a blogpost (PUT /wiki/api/v2/blogposts/{id}). OVERWRITES: `body` REPLACES the whole existing body — read it first (get-blogpost with bodyFormat), edit, send the full result. `body` is required (the API has no title-only update for blogposts); `title` defaults to the current one. VERSIONING handled for you: the tool reads the live version and sends current+1 (Confluence rejects anything else), returning `versionBump:{from,to}`. `expectedVersion` = optimistic lock: if the live version differs, nothing is written. Trashed/archived blogposts are refused.",
+      "params": {
+        "id": "Blogpost id (numeric id, e.g. \"123456\")",
+        "title": "New title (default: keep the current title)",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "expectedVersion": "Optimistic lock (optional): the version number you last READ. If the live version differs, nothing is written and an explicit conflict error is returned. Omit to update on top of whatever is current.",
+        "versionMessage": "Optional version message (the \"change note\" shown in page history)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-blogpost": {
+      "name": "delete-blogpost",
+      "description": "Delete a blogpost (DELETE /wiki/api/v2/blogposts/{id}). DEFAULT: moves it to the TRASH (recoverable). `purge: true` PERMANENTLY deletes — IRREVERSIBLE — and only works on an already-trashed blogpost. `draft: true` discards an unpublished draft (permanent). Returns {success:true,status:204}.",
+      "params": {
+        "id": "Blogpost id (numeric id, e.g. \"123456\")",
+        "purge": "PERMANENT delete of an already-trashed blogpost (IRREVERSIBLE)",
+        "draft": "Discard a draft (permanent)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-footer-comments": {
+      "name": "list-page-footer-comments",
+      "description": "Footer comments of a page (GET /wiki/api/v2/pages/{id}/footer-comments). Bodies only with bodyFormat. Replies are separate: use list-footer-comment-replies. Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used. Cursor-paginated.",
+      "params": {
+        "id": "Page or blogpost id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "status": "Statuses to include",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-inline-comments": {
+      "name": "list-page-inline-comments",
+      "description": "Inline comments of a page (GET /wiki/api/v2/pages/{id}/inline-comments): comments anchored to selected text; each has resolutionStatus and properties.inline-original-selection. Filter with resolutionStatus. Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used. Cursor-paginated.",
+      "params": {
+        "id": "Page or blogpost id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "status": "Statuses to include",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "resolutionStatus": "Only inline comments in these resolution states",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-blogpost-footer-comments": {
+      "name": "list-blogpost-footer-comments",
+      "description": "Footer comments of a blogpost (GET /wiki/api/v2/blogposts/{id}/footer-comments). Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used. Cursor-paginated.",
+      "params": {
+        "id": "Page or blogpost id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "status": "Statuses to include",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-blogpost-inline-comments": {
+      "name": "list-blogpost-inline-comments",
+      "description": "Inline comments of a blogpost (GET /wiki/api/v2/blogposts/{id}/inline-comments), filterable by resolutionStatus. Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used. Cursor-paginated.",
+      "params": {
+        "id": "Page or blogpost id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "status": "Statuses to include",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "resolutionStatus": "Only inline comments in these resolution states",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-footer-comment": {
+      "name": "get-footer-comment",
+      "description": "Get a footer comment (GET /wiki/api/v2/footer-comments/{comment-id}); carries version.number, pageId/blogPostId, parentCommentId. Body only with bodyFormat.",
+      "params": {
+        "id": "Footer comment id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "version": "Historical version",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-inline-comment": {
+      "name": "get-inline-comment",
+      "description": "Get an inline comment (GET /wiki/api/v2/inline-comments/{comment-id}); carries version.number, resolutionStatus and the original text selection. Body only with bodyFormat.",
+      "params": {
+        "id": "Inline comment id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "version": "Historical version",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-footer-comment-replies": {
+      "name": "list-footer-comment-replies",
+      "description": "Replies (child comments) of a footer comment (GET /wiki/api/v2/footer-comments/{id}/children). Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used.",
+      "params": {
+        "id": "Footer comment id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-inline-comment-replies": {
+      "name": "list-inline-comment-replies",
+      "description": "Replies (child comments) of an inline comment (GET /wiki/api/v2/inline-comments/{id}/children). Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used.",
+      "params": {
+        "id": "Inline comment id (numeric id, e.g. \"123456\")",
+        "bodyFormat": "Include comment bodies in this representation (omitted = no body returned)",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-footer-comment": {
+      "name": "create-footer-comment",
+      "description": "Add a footer comment (POST /wiki/api/v2/footer-comments). Target EXACTLY ONE of pageId, blogPostId, attachmentId or parentCommentId (a reply to another footer comment). Body formats as elsewhere (storage XHTML default, ADF, plain; no Markdown). Notifies watchers/mentioned users. Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used.",
+      "params": {
+        "pageId": "Comment on this page (numeric id, e.g. \"123456\")",
+        "blogPostId": "Comment on this blogpost (numeric id, e.g. \"123456\")",
+        "attachmentId": "Comment on this attachment (attachment id as returned by list-*-attachments, e.g. \"att123\")",
+        "parentCommentId": "Reply to this footer comment (numeric id, e.g. \"123456\")",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "create-inline-comment": {
+      "name": "create-inline-comment",
+      "description": "Add an inline comment (POST /wiki/api/v2/inline-comments). Anchor it to text: target pageId or blogPostId AND give `textSelection` — the exact text to highlight (must exist in the content). If that text occurs several times pass textSelectionMatchCount (how many times it occurs) and textSelectionMatchIndex (0-based which one) — Confluence rejects an ambiguous selection. To REPLY to an existing inline comment pass parentCommentId instead (no selection). Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used.",
+      "params": {
+        "pageId": "Comment on this page (numeric id, e.g. \"123456\")",
+        "blogPostId": "Comment on this blogpost (numeric id, e.g. \"123456\")",
+        "parentCommentId": "Reply to this inline comment (then no textSelection) (numeric id, e.g. \"123456\")",
+        "textSelection": "Exact text to anchor the comment to",
+        "textSelectionMatchCount": "How many times textSelection occurs in the content",
+        "textSelectionMatchIndex": "0-based index of the occurrence to anchor to",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-footer-comment": {
+      "name": "update-footer-comment",
+      "description": "Edit a footer comment (PUT /wiki/api/v2/footer-comments/{comment-id}). OVERWRITES the comment body entirely. Needs version = current+1 like pages: the tool reads the live version and bumps it (returns `versionBump`); `expectedVersion` = optimistic lock. Only the comment author (or an admin) may edit. Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used.",
+      "params": {
+        "id": "Footer comment id (numeric id, e.g. \"123456\")",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "expectedVersion": "Optimistic lock (optional): the version number you last READ. If the live version differs, nothing is written and an explicit conflict error is returned. Omit to update on top of whatever is current.",
+        "versionMessage": "Optional version message (the \"change note\" shown in page history)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "update-inline-comment": {
+      "name": "update-inline-comment",
+      "description": "Edit an inline comment and/or resolve/reopen it (PUT /wiki/api/v2/inline-comments/{comment-id}). Pass `body` (OVERWRITES the comment text) and/or `resolved` (true = resolve, false = reopen). Needs version = current+1: handled for you (`versionBump` in the result); `expectedVersion` = optimistic lock. If only `resolved` is given, the current body is re-sent unchanged (storage format) because the API requires a body. Comments are fully covered by Confluence REST v2 (footer AND inline) — no v1 endpoint is used.",
+      "params": {
+        "id": "Inline comment id (numeric id, e.g. \"123456\")",
+        "body": "Content body. bodyFormat \"storage\" (default): storage-format XHTML string, e.g. \"<p>Hello <strong>team</strong></p>\" (Markdown is NOT converted — a string without tags is rejected). \"atlas_doc_format\": ADF document object {\"type\":\"doc\",\"version\":1,\"content\":[...]} or its JSON string. \"plain\": plain text (escaped; blank line = new paragraph).",
+        "bodyFormat": "How to interpret `body` (default \"storage\"). There is no Markdown option on purpose — see the body description.",
+        "resolved": "true = resolve the thread, false = reopen it",
+        "expectedVersion": "Optimistic lock (optional): the version number you last READ. If the live version differs, nothing is written and an explicit conflict error is returned. Omit to update on top of whatever is current.",
+        "versionMessage": "Optional version message (the \"change note\" shown in page history)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-footer-comment": {
+      "name": "delete-footer-comment",
+      "description": "Delete a footer comment (DELETE /wiki/api/v2/footer-comments/{comment-id}). IRREVERSIBLE: comments have no trash; replies under it go with it. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Footer comment id (numeric id, e.g. \"123456\")",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-inline-comment": {
+      "name": "delete-inline-comment",
+      "description": "Delete an inline comment (DELETE /wiki/api/v2/inline-comments/{comment-id}). IRREVERSIBLE: no trash; the highlighted text stays, the comment and its replies go. Prefer update-inline-comment resolved=true to close a thread. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Inline comment id (numeric id, e.g. \"123456\")",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-labels": {
+      "name": "list-page-labels",
+      "description": "Labels of a page (GET /wiki/api/v2/pages/{id}/labels): [{id,name,prefix}]. Filter by `prefix` (global, my, team, system). Cursor-paginated.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "prefix": "Label prefix filter",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-blogpost-labels": {
+      "name": "list-blogpost-labels",
+      "description": "Labels of a blogpost (GET /wiki/api/v2/blogposts/{id}/labels): [{id,name,prefix}]. Cursor-paginated.",
+      "params": {
+        "id": "Blogpost id (numeric id, e.g. \"123456\")",
+        "prefix": "Label prefix filter",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "add-labels": {
+      "name": "add-labels",
+      "description": "Add labels to a page or blogpost (POST /wiki/rest/api/content/{id}/label — **v1**). Confluence REST v2 can only READ labels, so adding/removing uses the v1 content-label endpoints (same content id for pages and blogposts). ADDITIVE: existing labels stay. Adding a label the content already has is harmless. Labels are lowercase tokens without spaces (Confluence lowercases them); they are added with the \"global\" prefix. Returns the content's full label list ({results:[{prefix,name,id}]}).",
+      "params": {
+        "id": "Page or blogpost id (numeric id, e.g. \"123456\")",
+        "labels": "Label names, e.g. [\"runbook\",\"q4-planning\"]",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "remove-label": {
+      "name": "remove-label",
+      "description": "Remove ONE label from a page or blogpost (DELETE /wiki/rest/api/content/{id}/label?name= — **v1**; the query-parameter variant is used because it also works for names containing \"/\"). Confluence REST v2 can only READ labels, so adding/removing uses the v1 content-label endpoints (same content id for pages and blogposts). Only the named label is removed; re-adding it with add-labels restores it. Labels cannot be removed from archived content. Returns the remaining labels.",
+      "params": {
+        "id": "Page or blogpost id (numeric id, e.g. \"123456\")",
+        "name": "Label name to remove",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-attachments": {
+      "name": "list-attachments",
+      "description": "List attachments site-wide (GET /wiki/api/v2/attachments) the account can see; filter by `filename`, `mediaType`, `status`. For one page/blogpost use list-page-attachments / list-blogpost-attachments. Returns metadata only ({id:\"att…\",title,mediaType,fileSize,downloadLink,pageId,…}) — file bytes are NOT downloaded by this app. Cursor-paginated.",
+      "params": {
+        "status": "Statuses to include",
+        "mediaType": "Filter by media type, e.g. \"application/pdf\"",
+        "filename": "Filter by exact file name",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-page-attachments": {
+      "name": "list-page-attachments",
+      "description": "Attachments of a page (GET /wiki/api/v2/pages/{id}/attachments): metadata incl. attachment id (\"att123\"), title (file name), mediaType, fileSize, version, downloadLink. Cursor-paginated.",
+      "params": {
+        "id": "Page id (numeric id, e.g. \"123456\")",
+        "status": "Statuses to include",
+        "mediaType": "Filter by media type, e.g. \"application/pdf\"",
+        "filename": "Filter by exact file name",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "list-blogpost-attachments": {
+      "name": "list-blogpost-attachments",
+      "description": "Attachments of a blogpost (GET /wiki/api/v2/blogposts/{id}/attachments): metadata incl. attachment id, title, mediaType, fileSize, downloadLink. Cursor-paginated.",
+      "params": {
+        "id": "Blogpost id (numeric id, e.g. \"123456\")",
+        "status": "Statuses to include",
+        "mediaType": "Filter by media type, e.g. \"application/pdf\"",
+        "filename": "Filter by exact file name",
+        "sort": "Sort order",
+        "limit": "Max items per page (Confluence caps this; server default 25, usually max 250)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-attachment": {
+      "name": "get-attachment",
+      "description": "Attachment metadata (GET /wiki/api/v2/attachments/{id}): title, mediaType, fileSize, comment, version, pageId/blogPostId, downloadLink (relative to the site's /wiki). Metadata only — bytes are not fetched. `id` is the string id from the list tools, e.g. \"att123456\".",
+      "params": {
+        "id": "Attachment id, e.g. \"att123456\"",
+        "version": "Historical version",
+        "includeLabels": "Include labels",
+        "includeVersions": "Include version history",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "upload-attachment": {
+      "name": "upload-attachment",
+      "description": "Attach a file to a page or blogpost (**v1** — Confluence REST v2 has no upload endpoint): multipart/form-data to /wiki/rest/api/content/{id}/child/attachment with the required X-Atlassian-Token: nocheck header (built for you). Provide the bytes as `contentBase64` (standard base64) plus `filename`. `mode` \"create\" (default, POST) only ADDS and fails if a file with that name exists; \"create-or-update\" (PUT) adds OR uploads a NEW VERSION of the same-named file (the previous version stays in history). `minorEdit: true` suppresses the notification. Returns {results:[attachment]} — note the v1 shape (id like \"att123\", title, extensions.fileSize); use get-attachment for the v2 view. Needs permission to add attachments in the space; respect the site's upload size limit.",
+      "params": {
+        "id": "Page or blogpost id to attach to (numeric id, e.g. \"123456\")",
+        "filename": "File name incl. extension, e.g. \"report.pdf\"",
+        "contentBase64": "File bytes, base64-encoded",
+        "mimeType": "MIME type, e.g. \"application/pdf\" (default application/octet-stream)",
+        "comment": "Attachment comment / version note",
+        "minorEdit": "true = no notification email / activity stream entry",
+        "mode": "\"create\" (default) fails on a duplicate name; \"create-or-update\" uploads a new version",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "delete-attachment": {
+      "name": "delete-attachment",
+      "description": "Delete an attachment (DELETE /wiki/api/v2/attachments/{id}). DEFAULT: moves it to the TRASH (recoverable). `purge: true` PERMANENTLY deletes — IRREVERSIBLE — and only works on an already-trashed attachment. Needs delete-attachment permission in the space. Returns {success:true,status:204}.",
+      "params": {
+        "id": "Attachment id, e.g. \"att123456\" (digits-only ids are accepted too)",
+        "purge": "PERMANENT delete of an already-trashed attachment (IRREVERSIBLE)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "search-content": {
+      "name": "search-content",
+      "description": "Search Confluence with CQL (GET /wiki/rest/api/search?cql= — **v1**: Confluence REST v2 has no search endpoint at all, so CQL always goes through v1). CQL (Confluence Query Language) is NOT SQL and NOT Jira JQL. A query is `field operator value [AND|OR field operator value] [ORDER BY field [asc|desc]]`. Valid examples: `type = page AND space = ENG AND title ~ \"runbook\"` · `text ~ \"incident review\" AND lastmodified >= \"2026-01-01\" ORDER BY lastmodified DESC` · `label = \"postmortem\" AND type = blogpost` · `ancestor = 123456 AND type = page` · `creator = currentUser() AND type = page`. Fields: type (page, blogpost, comment, attachment), space (the space KEY), title, text (full text), label, ancestor / parent (page id), creator / contributor (accountId or currentUser()), created, lastmodified (dates as \"yyyy-MM-dd\"), id. Operators: = != ~ !~ (contains, for title/text) > >= < <= IN NOT IN. Quote values with spaces or dashes (`space = \"MY-SPACE\"`); `~` is for text matching, `=` for exact values. Pitfalls: ORDER BY only at the end; `space` takes the KEY (ENG), not the numeric id or the name; user fields (creator, contributor) take accountIds — user NAMES and emails do not work; dates need a quoted ISO date or relative (`now(\"-7d\")`). Confluence's own parser error is returned verbatim when the query is invalid (e.g. `Could not parse cql : …`) — fix the query from that text; this app never rewrites a query. Returns {results:[{content:{id,type,title,space…}, title, excerpt, url, lastModified, entityType}], start, limit, size, totalSize}. Result `content.id` feeds get-page / get-blogpost (v2). PAGINATION: when more results exist the response has `nextCursor` (from `_links.next`); pass it as `cursor` with the SAME cql for the next page. Results are filtered by the caller's permissions, and the search index lags a few seconds behind writes (a page you just created may not appear yet). The v1 search no longer supports user-specific CQL fields (user, user.fullname…) — use search-users for people.",
+      "params": {
+        "cql": "CQL query, e.g. type = page AND space = ENG AND text ~ \"onboarding\"",
+        "limit": "Max results per page (default 25; Confluence caps it, 100 for content with expansions)",
+        "cursor": "Pagination cursor: pass the `nextCursor` of the previous response (same other arguments) to get the next page. Absent `nextCursor` = last page.",
+        "excerpt": "Excerpt style (default highlight)",
+        "includeArchivedSpaces": "Also search archived spaces",
+        "expand": "v1 expansions of each result, e.g. [\"content.space\",\"content.version\"]",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-current-user": {
+      "name": "get-current-user",
+      "description": "The connected Atlassian user in Confluence (GET /wiki/rest/api/user/current — **v1**: v2 has no \"me\" endpoint): accountId, displayName, publicName, type, email (if visible). Use the accountId in CQL (`creator = \"<accountId>\"`) or to recognise your own comments. Atlassian privacy settings can hide email, profile picture and sometimes display name: those fields may be null/absent for users who restricted them.",
+      "params": {
+        "expand": "v1 expand, e.g. \"operations\" or \"personalSpace\"",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-user": {
+      "name": "get-user",
+      "description": "Get one user by accountId (GET /wiki/rest/api/user?accountId= — **v1**). ONLY accountId works: usernames and user keys were removed from Confluence Cloud and there is no lookup by email. For several users at once use get-users-bulk (v2). Atlassian privacy settings can hide email, profile picture and sometimes display name: those fields may be null/absent for users who restricted them.",
+      "params": {
+        "accountId": "Atlassian accountId, e.g. \"5b10ac8d82e05b22cc7d4ef5\" (from page.ownerId, version.authorId, comments…)",
+        "expand": "v1 expand",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "get-users-bulk": {
+      "name": "get-users-bulk",
+      "description": "Resolve several accountIds to users in one call (POST /wiki/api/v2/users-bulk — a read despite the POST; v2). Returns {results:[{accountId,displayName,publicName,email,…}]}. Typical use: turn the ownerId / authorId values of pages and versions into names. Atlassian privacy settings can hide email, profile picture and sometimes display name: those fields may be null/absent for users who restricted them.",
+      "params": {
+        "accountIds": "accountIds to resolve",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    },
+    "search-users": {
+      "name": "search-users",
+      "description": "Find users by name (GET /wiki/rest/api/search/user?cql=user.fullname~\"…\" — **v1**; the general /search endpoint no longer accepts user CQL fields). Matches the DISPLAY NAME (substring); email matching works only where the user made their email visible (almost never), so an empty result does NOT prove a person does not exist. Returns {results:[{user:{accountId,displayName,…}, title, url}], start, limit, size}. Atlassian privacy settings can hide email, profile picture and sometimes display name: those fields may be null/absent for users who restricted them.",
+      "params": {
+        "query": "Display-name fragment, e.g. \"maria\"",
+        "limit": "Max results (default 25)",
+        "start": "Offset of the first result (default 0)",
+        "site": "Atlassian site to use: site URL or host (e.g. \"acme.atlassian.net\"), site name or cloudId. Optional when the account reaches a single site or a site is pinned in the app settings; REQUIRED when several sites are accessible (the error lists them)."
+      }
+    }
+  },
+  "name": "Confluence",
+  "description": "Confluence Cloud integration — spaces, pages (create, update with automatic version bump, children, ancestors), blogposts, footer and inline comments, labels, attachments (upload), CQL search and users, via the Atlassian OAuth 2.0 (3LO) API gateway. REST v2 first; REST v1 only where v2 has no equivalent. Supports several Atlassian sites per account.",
+  "changelog": [
+    {
+      "notes": "Initial release — Confluence Cloud REST v2 (spaces, pages, blogposts, comments, labels read, attachments) plus REST v1 where v2 lacks the capability (CQL search, label add/remove, attachment upload, current user, user lookup/search). Atlassian OAuth 2.0 (3LO) with automatic cloudId resolution and optional per-call site selection."
+    }
+  ]
+}

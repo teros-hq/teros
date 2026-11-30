@@ -142,3 +142,61 @@ describe('cross-workspace conversation guard (tilingStore.openWindow)', () => {
     expect(chatWindowCount()).toBe(0)
   })
 })
+
+describe('channel.get retry loop on verification failure (production incident 2026-11-19)', () => {
+  /**
+   * Regression test for the unbounded retry loop that pinned the production
+   * backend at 100% CPU: a client requested a *personal* channel owned by
+   * another member of a shared workspace, the backend correctly answered
+   * `UNAUTHORIZED`, `_verifyAndOpenChatWindow` caught the rejection and called
+   * `openWindow()` again — the cache was still empty, so it re-entered the
+   * async path — and the cycle repeated until the socket died (~80 req/s).
+   *
+   * Invariant: a failed verification is attempted EXACTLY ONCE per channel.
+   */
+  it('calls channel.get exactly once when verification is denied', async () => {
+    const getSpy = vi
+      .spyOn(ChannelApi.prototype, 'get')
+      .mockRejectedValue(Object.assign(new Error('Access denied'), { code: 'UNAUTHORIZED' }))
+
+    // The first open is blocked synchronously and fires the async verification.
+    const result = useTilingStore.getState().openWindow(CHAT_TYPE, { channelId: 'ch_denied' })
+    expect(result).toBeNull()
+
+    // Let the rejection settle and any (buggy) re-entry run. Before the fix the
+    // loop kept firing while the microtask queue drained: >100 calls here.
+    await new Promise((r) => setTimeout(r, 200))
+
+    expect(getSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens the window once after a failure so ChatView can show its error state', async () => {
+    vi.spyOn(ChannelApi.prototype, 'get').mockRejectedValue(
+      Object.assign(new Error('Access denied'), { code: 'UNAUTHORIZED' }),
+    )
+
+    useTilingStore.getState().openWindow(CHAT_TYPE, { channelId: 'ch_denied_ui' })
+    await new Promise((r) => setTimeout(r, 100))
+
+    // Exactly one window, opened without the boundary guard — the ChatView
+    // owns the error UI from there. Not zero (would hide the failure) and not
+    // many (a fan-out of failing windows).
+    expect(chatWindowCount()).toBe(1)
+  })
+
+  it('does not re-verify a failed channel on a later open', async () => {
+    const getSpy = vi
+      .spyOn(ChannelApi.prototype, 'get')
+      .mockRejectedValue(Object.assign(new Error('Access denied'), { code: 'UNAUTHORIZED' }))
+
+    useTilingStore.getState().openWindow(CHAT_TYPE, { channelId: 'ch_denied_again' })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(getSpy).toHaveBeenCalledTimes(1)
+
+    // Re-opening the same channel must not hit the backend again.
+    useTilingStore.getState().openWindow(CHAT_TYPE, { channelId: 'ch_denied_again' }, true)
+    await new Promise((r) => setTimeout(r, 100))
+
+    expect(getSpy).toHaveBeenCalledTimes(1)
+  })
+})

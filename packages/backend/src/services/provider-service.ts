@@ -9,26 +9,37 @@ import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { LLMClientFactory } from '@teros/core';
 import type { ToolDefinition } from '@teros/core';
-import { isProviderTypeAllowedInEdition, resolveRetention } from '@teros/shared';
+import { isCloudEdition, isProviderTypeAllowedInEdition, resolveRetention } from '@teros/shared';
 import { HttpClient } from '../lib/HttpClient';
+import { assertProviderUrlAllowed } from './provider-url-guard';
 import { getActiveModelsByProvider } from '../models/definitions';
-import { canUseTerosModel, getUserTerosProviderConfig, UpgradeRequiredError, assertTerosHoursAvailable, assertAccountNotBlocked } from './billing-gate.js';
+import { canUseTerosModel, getUserTerosProviderConfig, terosNotOnPlanError, assertTerosHoursAvailable, assertAccountNotBlocked } from './billing-gate.js';
 import { TerosRouterClient } from './teros-router-client.js';
-import { sizeForLegacyModelId, TEROS_LANES } from '../models/providers/teros.js';
+import { sizeForLegacyModelId, TEROS_LANES, terosProviderAvailable } from '../models/providers/teros.js';
+import { isProviderTypeAvailable } from './provider-availability.js';
 import { secrets } from '../secrets/secrets-manager.js';
 import { isMongoDuplicateKey } from '../lib/mongo-errors.js';
+import { COLLECTIONS } from '../db/collections';
+import { collection } from '../db/helpers';
 import { AAD_FORMAT, decryptForUser, encryptForUser } from '../auth/user-keys';
+import { findDefaultProvider, providerOwnerFilter } from './instance-providers';
+import { describeDiscoveredModel, isChatCandidate, type DiscoveredModelFacts, type DiscoveredModelKind } from './openai-compatible-discovery';
 
 const providerScope = (providerId: string) => `user_providers:${providerId}`;
 
 // Dedicated HTTP client for local provider discovery (Ollama, OpenAI-compatible)
-const providerDiscoveryClient = new HttpClient({
+const providerDiscoveryClientConfig = {
   timeout: 10_000,
   maxRetries: 1,
   retryStatusCodes: [429, 503, 504],
   logging: false,
   logLabel: 'ProviderService',
-});
+};
+const providerDiscoveryClient = new HttpClient(providerDiscoveryClientConfig);
+const noRedirectDiscoveryClient = new HttpClient(providerDiscoveryClientConfig).addRequestInterceptor((url, init) => ({
+  url,
+  init: { ...init, redirect: 'manual' },
+}));
 
 // ============================================================================
 // TYPES
@@ -81,6 +92,15 @@ export interface ProviderModel {
   modelString: string;
   capabilities: ProviderCapabilities;
   context?: { maxTokens: number; maxOutputTokens: number };
+  kind?: DiscoveredModelKind;
+  kindSource?: 'endpoint' | 'probe';
+  detected?: { tools?: boolean; vision?: boolean; context?: boolean };
+  gone?: boolean;
+}
+
+export interface OpenAICompatibleCatalog {
+  models: ProviderModel[];
+  otherModels: ProviderModel[];
 }
 
 export interface UserProviderRecord {
@@ -98,6 +118,7 @@ export interface UserProviderRecord {
   encryptionFormat?: number;
   // Models discovered/configured
   models: ProviderModel[];
+  otherModels?: ProviderModel[];
   /**
    * Default model to use when no specific model is selected.
    * Used when the agent falls back to the user's default provider.
@@ -146,12 +167,52 @@ export interface TestResult {
   error?: string;
   /** Text of the probe completion (only when `probe` was requested and succeeded). */
   reply?: string;
+  otherModels?: ProviderModel[];
+  testedModel?: string;
+  defaultModelId?: string;
+  errorCode?: 'model_rejected';
+}
+
+export const OPENAI_COMPATIBLE_PROBE_CANDIDATES = 3;
+
+export const OPENAI_COMPATIBLE_DEFAULT_CONTEXT = { maxTokens: 128000, maxOutputTokens: 32768 };
+
+export interface ModelSetting {
+  model: string;
+  temperature?: number;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+}
+
+export function modelSettingFor(config: Record<string, any> | undefined, modelString: string): ModelSetting | undefined {
+  if (isCloudEdition()) return undefined;
+  const list = Array.isArray(config?.modelSettings) ? (config!.modelSettings as ModelSetting[]) : [];
+  return list.find((s) => s?.model === modelString);
+}
+
+export function applyModelSetting(model: ProviderModel, setting: ModelSetting | undefined): ProviderModel {
+  if (!setting || (setting.contextWindow === undefined && setting.maxOutputTokens === undefined)) return model;
+  const base = model.context ?? OPENAI_COMPATIBLE_DEFAULT_CONTEXT;
+  const maxTokens = setting.contextWindow ?? base.maxTokens;
+  return {
+    ...model,
+    context: { maxTokens, maxOutputTokens: Math.min(setting.maxOutputTokens ?? base.maxOutputTokens, maxTokens) },
+  };
+}
+
+function rejectedByEndpoint(err: any): boolean {
+  const status = err?.originalError?.status ?? err?.status;
+  return typeof status === 'number' && status >= 400 && status < 500 && ![401, 429].includes(status);
 }
 
 /** Prompt of the onboarding probe (ONB-REQ-8): one short, real completion. */
 export const PROVIDER_PROBE_PROMPT =
   'You are Iria, a personal AI agent that just got connected to a model. ' +
   'Greet the user warmly in one short sentence (max 20 words), in the language of this message.';
+
+export const PROVIDER_PROBE_MAX_TOKENS = 200;
+
+export const PROVIDER_PROBE_REASONING_MAX_TOKENS = 2048;
 
 /**
  * The one tool the onboarding probe offers (ONB-REQ-8). Agent turns always
@@ -211,7 +272,7 @@ export class ProviderService {
    */
   async listUserProviders(userId: string): Promise<UserProviderRecord[]> {
     const coll = this.db.collection<UserProviderRecord>('user_providers');
-    return coll.find({ userId }).toArray();
+    return coll.find(await providerOwnerFilter(this.db, userId)).toArray();
   }
 
   /**
@@ -227,6 +288,7 @@ export class ProviderService {
    * If auth is provided, secrets are encrypted and stored immediately
    */
   async addProvider(userId: string, data: CreateProviderInput): Promise<UserProviderRecord> {
+    if (!isCloudEdition() && typeof data.config?.baseUrl === 'string') await assertProviderUrlAllowed(data.config.baseUrl);
     const coll = this.db.collection<UserProviderRecord>('user_providers');
     const now = new Date().toISOString();
 
@@ -277,7 +339,8 @@ export class ProviderService {
    *  - Claims the `isDefault` slot only when the user has no default yet, so it
    *    never demotes a provider the user explicitly chose (e.g. a BYOK key).
    */
-  async ensureDefaultTerosProvider(userId: string): Promise<UserProviderRecord> {
+  async ensureDefaultTerosProvider(userId: string): Promise<UserProviderRecord | null> {
+    if (!terosProviderAvailable()) return null;
     const coll = this.db.collection<UserProviderRecord>('user_providers');
 
     const existing = await coll.findOne({ userId, providerType: 'teros' });
@@ -468,18 +531,67 @@ export class ProviderService {
     }
 
     // Discover candidate models (static probe or live API for Ollama)
-    const discoveredModels = await this.discoverModels(
-      provider.providerType,
-      secretsData || {},
-      provider.config,
-    );
+    let discoveredModels: ProviderModel[];
+    let otherModels: ProviderModel[] | undefined;
+    const isCompatibleType = provider.providerType === 'openai-compatible';
+    const isCompatible = isCompatibleType && !isCloudEdition();
+    const pinnedModel = isCompatible && typeof provider.config?.model === 'string' ? provider.config.model.trim() : '';
+    try {
+      if (isCompatible && !pinnedModel) {
+        if (!provider.config?.baseUrl) throw new Error('openai-compatible: baseUrl is required in config');
+        const catalog = await this.discoverOpenAICompatibleCatalog(
+          provider.config.baseUrl as string,
+          secretsData?.apiKey,
+          provider.config.customHeaders as Record<string, string> | undefined,
+        );
+        discoveredModels = this.keepGoneDefault(provider, catalog.models);
+        otherModels = catalog.otherModels;
+      } else {
+        discoveredModels = await this.discoverModels(
+          provider.providerType,
+          secretsData || {},
+          provider.config,
+        );
+      }
+    } catch (discoveryErr: any) {
+      if (!isCompatible) throw discoveryErr;
+      return { ok: false, error: discoveryErr?.message || 'Model discovery failed' };
+    }
 
     // Try to instantiate a client for the first discovered model to validate credentials
     if (discoveredModels.length === 0) {
       return { ok: false, error: 'No models discovered for this provider' };
     }
 
-    const modelToTest = discoveredModels[0];
+    const probeCandidates = isCompatible
+      ? this.compatibleProbeCandidates(provider, discoveredModels)
+      : [pinnedModel ? discoveredModels.find((m) => m.modelString === pinnedModel) ?? this.buildOpenAICompatibleModel(pinnedModel) : discoveredModels[0]];
+    if (probeCandidates.length === 0) {
+      const preferred =
+        String(provider.config?.preferredModel ?? '').trim() ||
+        discoveredModels.find((m) => m.gone)?.modelString ||
+        '';
+      await collection<UserProviderRecord>(this.db, COLLECTIONS.userProviders).updateOne(
+        { providerId },
+        {
+          $set: {
+            models: discoveredModels,
+            ...(otherModels ? { otherModels } : {}),
+            lastTestedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      );
+      return {
+        ok: false,
+        models: discoveredModels,
+        ...(otherModels ? { otherModels } : {}),
+        errorCode: 'model_rejected',
+        testedModel: preferred,
+        error: `The endpoint no longer lists a chat model named "${preferred}".`,
+      };
+    }
+    const modelToTest = probeCandidates[0];
 
     try {
 
@@ -632,12 +744,12 @@ export class ProviderService {
       const info = client.getProviderInfo();
       console.log(`[ProviderService] Provider test info:`, info);
 
-      // Update provider with discovered models and active status
       await this.db.collection<UserProviderRecord>('user_providers').updateOne(
         { providerId },
         {
           $set: {
             models: discoveredModels,
+            ...(otherModels ? { otherModels } : {}),
             status: 'active',
             lastTestedAt: new Date().toISOString(),
             errorMessage: undefined,
@@ -646,39 +758,103 @@ export class ProviderService {
         },
       );
 
-      if (!opts.probe) return { ok: true, models: discoveredModels };
+      const withOthers = otherModels ? { otherModels } : {};
+      if (!opts.probe) return { ok: true, models: discoveredModels, ...withOthers };
 
-      // Probe (ONB-REQ-8): a real round-trip. A failure is reported but does not
-      // flip the provider to 'error' — it may be transient, and the onboarding
-      // step removes the provider it added when the probe fails.
       let reply = '';
       let calledTool = false;
-      try {
-        await client.streamMessage({
+      const probe = async (probeClient: typeof client, maxTokens: number) => {
+        reply = '';
+        calledTool = false;
+        await probeClient.streamMessage({
           messages: [
             {
               info: { id: 'probe', sessionID: 'probe', role: 'user', time: { created: Date.now() } },
               parts: [{ type: 'text', id: 'p1', sessionID: 'probe', messageID: 'probe', text: PROVIDER_PROBE_PROMPT }],
             } as any,
           ],
-          maxTokens: 200,
-          // ONB-REQ-8: agent turns always carry tools, so the probe does too —
-          // a model that rejects tools fails here, not in the first chat.
+          maxTokens,
           tools: [PROVIDER_PROBE_TOOL],
-          // TLANE-REQ-1: the user is waiting on the onboarding step. Adapters
-          // other than Teros ignore the lane.
           lane: 'interactive',
           callbacks: {
             onText: (chunk: string) => void (reply += chunk),
             onToolCall: () => void (calledTool = true),
           },
         });
-      } catch (probeErr: any) {
-        return { ok: false, models: discoveredModels, error: probeErr?.message || 'The model did not answer' };
+      };
+      const answers = async (probeClient: typeof client) => {
+        await probe(probeClient, PROVIDER_PROBE_MAX_TOKENS);
+        if (!reply.trim() && !calledTool && !isCloudEdition()) await probe(probeClient, PROVIDER_PROBE_REASONING_MAX_TOKENS);
+        return !!reply.trim() || calledTool;
+      };
+
+      if (!isCompatible) {
+        try {
+          if (!(await answers(client))) return { ok: false, models: discoveredModels, error: 'The model returned an empty answer' };
+        } catch (probeErr: any) {
+          return { ok: false, models: discoveredModels, error: probeErr?.message || 'The model did not answer' };
+        }
+        return { ok: true, models: discoveredModels, ...(reply.trim() ? { reply: reply.trim() } : {}) };
       }
-      // A tool call instead of text still proves the model works with tools.
-      if (!reply.trim() && !calledTool) return { ok: false, models: discoveredModels, error: 'The model returned an empty answer' };
-      return { ok: true, models: discoveredModels, ...(reply.trim() ? { reply: reply.trim() } : {}) };
+
+      const tried: string[] = [];
+      let lastError: any;
+      for (const candidate of probeCandidates) {
+        tried.push(candidate.modelString);
+        try {
+          const probeClient =
+            candidate === modelToTest
+              ? client
+              : await LLMClientFactory.create({
+                  ...cfg,
+                  'openai-compatible': { ...cfg['openai-compatible'], model: candidate.modelString },
+                });
+          if (!(await answers(probeClient))) {
+            lastError = new Error('The model returned an empty answer');
+            continue;
+          }
+        } catch (probeErr: any) {
+          lastError = probeErr;
+          if (rejectedByEndpoint(probeErr)) continue;
+          return {
+            ok: false,
+            models: discoveredModels,
+            ...withOthers,
+            testedModel: candidate.modelString,
+            error: probeErr?.message || 'The model did not answer',
+          };
+        }
+        const verified = discoveredModels.map((m) =>
+          m.modelId === candidate.modelId
+            ? {
+                ...m,
+                capabilities: { ...m.capabilities, tools: true },
+                ...(m.kind ? {} : { kind: 'chat' as const, kindSource: 'probe' as const }),
+                detected: { ...m.detected, tools: true },
+              }
+            : m,
+        );
+        await collection<UserProviderRecord>(this.db, COLLECTIONS.userProviders).updateOne(
+          { providerId },
+          { $set: { models: verified, defaultModelId: candidate.modelId, updatedAt: new Date().toISOString() } },
+        );
+        return {
+          ok: true,
+          models: verified,
+          ...withOthers,
+          testedModel: candidate.modelString,
+          defaultModelId: candidate.modelId,
+          ...(reply.trim() ? { reply: reply.trim() } : {}),
+        };
+      }
+      return {
+        ok: false,
+        models: discoveredModels,
+        ...withOthers,
+        errorCode: rejectedByEndpoint(lastError) ? 'model_rejected' : undefined,
+        testedModel: tried.join(', '),
+        error: lastError?.message || 'The model did not answer',
+      };
     } catch (err: any) {
       const errorMessage = err?.message || 'Unknown error during client creation';
 
@@ -725,11 +901,20 @@ export class ProviderService {
       if (!config?.baseUrl) {
         throw new Error('openai-compatible: baseUrl is required in config');
       }
+      const pinnedModel = typeof config.model === 'string' ? config.model.trim() : '';
+      if (isCloudEdition()) {
+        return this.listOpenAICompatibleModelIds(
+          config.baseUrl as string,
+          _secrets?.apiKey,
+          config.customHeaders as Record<string, string> | undefined,
+          pinnedModel || undefined,
+        );
+      }
+      if (pinnedModel) return [this.buildOpenAICompatibleModel(pinnedModel)];
       return this.discoverOpenAICompatibleModels(
         config.baseUrl as string,
         _secrets?.apiKey,
         config.customHeaders as Record<string, string> | undefined,
-        config.model as string | undefined,
       );
     }
 
@@ -773,23 +958,12 @@ export class ProviderService {
     return providerModels;
   }
 
-  /**
-   * Discover models from an OpenAI-compatible endpoint via /v1/models.
-   *
-   * Follows the OpenAI list-models response shape:
-   *   { data: [{ id: "model-name", ... }, ...] }
-   *
-   * When the endpoint does not expose /models or returns an invalid payload,
-   * falls back to the optional `fallbackModel` (the user-pinned config.model)
-   * so legacy/private endpoints keep working. If neither path yields a model
-   * we throw — the caller surfaces the error to the UI.
-   */
-  private async discoverOpenAICompatibleModels(
+  async discoverOpenAICompatibleCatalog(
     baseUrl: string,
     apiKey?: string,
     customHeaders?: Record<string, string>,
-    fallbackModel?: string,
-  ): Promise<ProviderModel[]> {
+    opts: { guardOnCloud?: boolean } = {},
+  ): Promise<OpenAICompatibleCatalog> {
     const trimmedBase = baseUrl.replace(/\/+$/, '');
     const modelsUrl = trimmedBase.endsWith('/v1')
       ? `${trimmedBase}/models`
@@ -798,19 +972,58 @@ export class ProviderService {
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     if (customHeaders) Object.assign(headers, customHeaders);
 
+    const cloudGuard = isCloudEdition() && opts.guardOnCloud === true;
+    if (cloudGuard || !isCloudEdition()) await assertProviderUrlAllowed(modelsUrl);
     try {
-      const payload = await providerDiscoveryClient.get<{ data?: Array<{ id?: string }> }>(
-        modelsUrl,
-        { headers },
-      );
+      const client = cloudGuard ? noRedirectDiscoveryClient : providerDiscoveryClient;
+      const payload = await client.get<{ data?: unknown[] }>(modelsUrl, { headers });
       const entries = Array.isArray(payload?.data) ? payload.data : [];
+      const facts = entries
+        .map((entry) => describeDiscoveredModel(entry))
+        .filter((f): f is DiscoveredModelFacts => f !== null);
+      if (facts.length === 0) throw new Error('/v1/models returned no entries');
 
-      const discovered = entries
+      const declaredChat = facts.filter((f) => f.kind === 'chat');
+      const undeclared = facts.filter((f) => f.kind === undefined);
+      const others = facts.filter((f) => !isChatCandidate(f));
+      return {
+        models: [...declaredChat, ...undeclared].map((f) => this.buildOpenAICompatibleModel(f.id, f)),
+        otherModels: others.map((f) => this.buildOpenAICompatibleModel(f.id, f)),
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `openai-compatible: could not discover models at ${modelsUrl} and no config.model was provided. ` +
+          `Last error: ${message}`,
+      );
+    }
+  }
+
+  private async discoverOpenAICompatibleModels(
+    baseUrl: string,
+    apiKey?: string,
+    customHeaders?: Record<string, string>,
+  ): Promise<ProviderModel[]> {
+    return (await this.discoverOpenAICompatibleCatalog(baseUrl, apiKey, customHeaders)).models;
+  }
+
+  private async listOpenAICompatibleModelIds(
+    baseUrl: string,
+    apiKey?: string,
+    customHeaders?: Record<string, string>,
+    fallbackModel?: string,
+  ): Promise<ProviderModel[]> {
+    const trimmedBase = baseUrl.replace(/\/+$/, '');
+    const modelsUrl = trimmedBase.endsWith('/v1') ? `${trimmedBase}/models` : `${trimmedBase}/v1/models`;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (customHeaders) Object.assign(headers, customHeaders);
+    try {
+      const payload = await providerDiscoveryClient.get<{ data?: Array<{ id?: string }> }>(modelsUrl, { headers });
+      const ids = (Array.isArray(payload?.data) ? payload.data : [])
         .map((m) => (typeof m?.id === 'string' ? m.id.trim() : ''))
-        .filter((id): id is string => id.length > 0)
-        .map((id) => this.buildOpenAICompatibleModel(id));
-
-      if (discovered.length > 0) return discovered;
+        .filter((id) => id.length > 0);
+      if (ids.length > 0) return ids.map((id) => this.buildOpenAICompatibleModel(id));
       throw new Error('/v1/models returned no entries');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -828,27 +1041,52 @@ export class ProviderService {
     }
   }
 
-  /** Shape a single model entry from an openai-compatible endpoint. */
-  private buildOpenAICompatibleModel(modelName: string): ProviderModel {
+  private keepGoneDefault(provider: UserProviderRecord, fresh: ProviderModel[]): ProviderModel[] {
+    const defaultId = provider.defaultModelId;
+    if (!defaultId || fresh.some((m) => m.modelId === defaultId)) return fresh;
+    const previous = (provider.models ?? []).find((m) => m.modelId === defaultId);
+    return previous ? [...fresh, { ...previous, gone: true }] : fresh;
+  }
+
+  private compatibleProbeCandidates(provider: UserProviderRecord, models: ProviderModel[]): ProviderModel[] {
+    const usable = models.filter((m) => !m.gone);
+    const preferred = typeof provider.config?.preferredModel === 'string' ? provider.config.preferredModel.trim() : '';
+    if (preferred) {
+      const chosen = usable.find((m) => m.modelString === preferred);
+      return chosen ? [chosen] : [];
+    }
+    if (models.some((m) => m.gone && m.modelId === provider.defaultModelId)) return [];
+    const current = usable.find((m) => m.modelId === provider.defaultModelId);
+    const ordered = current ? [current, ...usable.filter((m) => m !== current)] : usable;
+    return ordered.slice(0, OPENAI_COMPATIBLE_PROBE_CANDIDATES);
+  }
+
+  private buildOpenAICompatibleModel(modelName: string, facts?: DiscoveredModelFacts): ProviderModel {
+    const contextWindow = facts?.contextWindow;
+    const endpointOutput = facts?.maxOutputTokens;
+    const maxTokens = contextWindow ?? OPENAI_COMPATIBLE_DEFAULT_CONTEXT.maxTokens;
+    const maxOutputTokens =
+      endpointOutput !== undefined && endpointOutput < maxTokens
+        ? Math.min(endpointOutput, OPENAI_COMPATIBLE_DEFAULT_CONTEXT.maxOutputTokens)
+        : Math.min(OPENAI_COMPATIBLE_DEFAULT_CONTEXT.maxOutputTokens, maxTokens);
+    const detected = {
+      ...(facts?.tools !== undefined ? { tools: true } : {}),
+      ...(facts?.vision !== undefined ? { vision: true } : {}),
+      ...(contextWindow !== undefined ? { context: true } : {}),
+    };
     return {
       modelId: `openai-compatible-${modelName.replace(/[^a-zA-Z0-9]/g, '-')}`,
       modelString: modelName,
       capabilities: {
         streaming: true,
-        tools: true,
-        vision: false,
+        tools: facts?.tools ?? true,
+        vision: facts?.vision ?? false,
         thinking: false,
         reasoningLevel: 1 as const,
       },
-      // 32768 (vs previous 8192): reasoning-capable models served over
-      // OpenAI-compatible APIs (llama.cpp + Qwopus/QwQ/DeepSeek R1, etc.)
-      // stream `reasoning_content` that counts against the same `max_tokens`
-      // pool as the user-visible `content`. With 8192 the model typically
-      // exhausts the budget thinking and emits zero content chunks, leaving
-      // the UI silent. 32768 gives reasoning + answer comfortable headroom
-      // without being excessive for non-reasoning models (they simply stop
-      // at finish_reason: "stop" well before the ceiling).
-      context: { maxTokens: 128000, maxOutputTokens: 32768 },
+      context: { maxTokens, maxOutputTokens },
+      ...(facts?.kind ? { kind: facts.kind, kindSource: 'endpoint' as const } : {}),
+      ...(Object.keys(detected).length > 0 ? { detected } : {}),
     };
   }
 
@@ -875,6 +1113,7 @@ export class ProviderService {
   }
 
   private async discoverOllamaModels(baseUrl: string): Promise<ProviderModel[]> {
+    if (!isCloudEdition()) await assertProviderUrlAllowed(baseUrl);
     try {
       const data = await providerDiscoveryClient.get<{
         models: Array<{
@@ -985,15 +1224,11 @@ export class ProviderService {
      */
     actorUserId?: string,
   ): Promise<ResolvedProvider | null> {
-    // Structural billing choke point: every LLM invocation resolves its provider
-    // here, so enforcing the gate at this single point covers ALL entry points
-    // (chat, autorun, scheduler, voice, delegation, resume) by construction — no
-    // per-caller instrumentation to forget. The inner method already throws
-    // UpgradeRequiredError on a tier violation; here we additionally enforce the
-    // agent-hours limit once the resolved provider is known to be 'teros'
-    // (decision #1: hard block). Runs per turn, so an in-flight turn finishes and
-    // the next one is blocked (decision #2).
-    const resolved = await this.resolveProviderForAgentInner(agentId, workspaceId);
+    const inner = await this.resolveProviderForAgentInner(agentId, workspaceId);
+    const resolved =
+      inner?.model && inner.provider.providerType === 'openai-compatible'
+        ? { ...inner, model: applyModelSetting(inner.model, modelSettingFor(inner.provider.config, inner.model.modelString)) }
+        : inner;
     const ownerUserId = resolved?.provider?.userId;
     if (ownerUserId) {
       // Payment-due hard block (decision B): an account with an unpaid invoice
@@ -1046,9 +1281,7 @@ export class ProviderService {
         );
       }
 
-      const defaultProvider = await this.db
-        .collection<UserProviderRecord>('user_providers')
-        .findOne({ userId: agent.ownerId, isDefault: true, status: 'active' });
+      const defaultProvider = await findDefaultProvider<UserProviderRecord>(this.db, agent.ownerId);
       if (!pinnedZdr && defaultProvider && !checkZdr(defaultProvider.providerType, defaultProvider.config)) {
         throw new Error(
           `ZDR violation: workspace ${workspaceId} is Zero Data Retention only, but agent ${agentId} would fall back to the non-ZDR default provider ${defaultProvider.providerType}. Set a ZDR pin or change the default provider.`,
@@ -1059,6 +1292,7 @@ export class ProviderService {
     // ── Billing gate: check if user can use teros model ───────────────────────
     const userId = agent.ownerId;
     const terosAllowed = userId ? await canUseTerosModel(this.db, userId) : true;
+    const owners = userId ? await providerOwnerFilter(this.db, userId) : {};
 
     // ── Step 1: Agent pin (selectedProviderId + selectedModelId) ──────────────
     // The availableProviders list is GONE (2026-10-21): a pin is a single
@@ -1075,7 +1309,7 @@ export class ProviderService {
       // The turn fails LOUDLY with a clear, actionable error instead.
       const pinnedAnyStatus = await this.db
         .collection<UserProviderRecord>('user_providers')
-        .findOne({ providerId: pinnedProviderId, ...(userId ? { userId } : {}) });
+        .findOne({ providerId: pinnedProviderId, ...owners });
 
       if (
         pinnedAnyStatus &&
@@ -1097,18 +1331,13 @@ export class ProviderService {
         .findOne({
           providerId: pinnedProviderId,
           status: 'active',
-          ...(userId ? { userId } : {}),
+          ...owners,
         });
 
-      if (pinned) {
+      if (pinned && isProviderTypeAvailable(pinned.providerType)) {
         // Billing gate: a teros pin consumes teros hours — same rule as set-agent-model
         if (!terosAllowed && pinned.providerType === 'teros') {
-          throw new UpgradeRequiredError(
-            'teros_model',
-            'Basic',
-            'Pro',
-            'The Teros model is not available on your plan. Upgrade to Pro to use Teros AI without bringing your own API keys.',
-          );
+          throw terosNotOnPlanError();
         }
 
         const resolved = await this.resolveModelFromProviders(
@@ -1132,12 +1361,12 @@ export class ProviderService {
       // the owner's active providers — the provider list is no longer a concept.
       const allActive = await this.db
         .collection<UserProviderRecord>('user_providers')
-        .find({ status: 'active', ...(userId ? { userId } : {}) })
+        .find({ status: 'active', ...owners })
         .toArray();
       const candidates = (terosAllowed
         ? allActive
         : allActive.filter((p) => p.providerType !== 'teros')
-      ).filter((p) => isProviderTypeAllowedInEdition(p.providerType));
+      ).filter((p) => isProviderTypeAvailable(p.providerType));
 
       const resolved = await this.resolveModelFromProviders(
         candidates,
@@ -1150,9 +1379,11 @@ export class ProviderService {
     // ── Step 2: System Default — the user's default provider ─────────────────
     if (!userId) return null;
 
-    const defaultProvider = await this.db
-      .collection<UserProviderRecord>('user_providers')
-      .findOne({ userId, isDefault: true, status: 'active' });
+    const defaultProvider = await findDefaultProvider<UserProviderRecord>(
+      this.db,
+      userId,
+      terosProviderAvailable() ? {} : { providerType: { $ne: 'teros' } },
+    );
 
     if (!defaultProvider) {
       // Explicit failure — NO silent fallback to "the first provider that
@@ -1181,12 +1412,7 @@ export class ProviderService {
 
     // Billing gate: skip teros provider for Basic users
     if (!terosAllowed && defaultProvider.providerType === 'teros') {
-      throw new UpgradeRequiredError(
-        'teros_model',
-        'Basic',
-        'Pro',
-        'The Teros model is not available on your plan. Upgrade to Pro to use Teros AI without bringing your own API keys.',
-      );
+      throw terosNotOnPlanError();
     }
 
     console.log(
@@ -1194,6 +1420,19 @@ export class ProviderService {
         `using the user default provider ${defaultProvider.providerId} for user ${userId}`,
     );
     return this.resolveModelFromProviders([defaultProvider], undefined, requiredCaps);
+  }
+
+  /**
+   * The (provider, model) a chat on this user's default provider would use —
+   * step 2 of `resolveProviderForAgent` without an agent. `null` when the user
+   * has no active default provider or its type is not allowed in this edition.
+   * @spec ILT-REQ-1
+   */
+  async resolveUserDefaultProvider(userId: string): Promise<ResolvedProvider | null> {
+    const defaultProvider = await findDefaultProvider<UserProviderRecord>(this.db, userId);
+    if (!defaultProvider) return null;
+    if (!isProviderTypeAvailable(defaultProvider.providerType)) return null;
+    return this.resolveModelFromProviders([defaultProvider]);
   }
 
   /**

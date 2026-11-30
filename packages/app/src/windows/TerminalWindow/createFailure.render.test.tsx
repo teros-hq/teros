@@ -18,7 +18,6 @@ vi.mock("react-i18next", async (importOriginal) => {
 
 import { createFailureOf, createFailureReason, emptyViewOf } from "./createFailure"
 import { TerminalCreateFailed } from "./TerminalCreateFailed"
-import type { SharedOffer } from "./terminalWindowModel"
 
 const FILLED = "rgb(111, 39, 255)"
 const PLAIN = "rgba(0, 0, 0, 0)"
@@ -30,14 +29,12 @@ const ui = (screen: ReactElement) =>
     </TamaguiProvider>,
   )
 
-const failed = (code: string, offer?: SharedOffer) =>
+const failed = (code: string) =>
   ui(
     <TerminalCreateFailed
       failure={{ terminalId: "t1", code }}
       onRetry={() => {}}
       onSessions={() => {}}
-      onPersonal={() => {}}
-      offer={offer}
     />,
   )
 
@@ -51,9 +48,9 @@ const coded = (code: string, message: string) => Object.assign(new Error(message
 
 describe("a terminal that could not be created", () => {
   it("[TW-AC-26] a refused create is a failure of this window's session, with the backend's code", () => {
-    expect(createFailureOf("t1", coded("FORBIDDEN_APP", "nope"))).toEqual({
+    expect(createFailureOf("t1", coded("APP_NOT_FOUND", "nope"))).toEqual({
       terminalId: "t1",
-      code: "FORBIDDEN_APP",
+      code: "APP_NOT_FOUND",
     })
     expect(createFailureOf("t1", new Error("Request timeout after 120000ms")).code).toBe("TIMEOUT")
     expect(createFailureOf("t1", "boom").code).toBe("UNKNOWN")
@@ -70,7 +67,7 @@ describe("a terminal that could not be created", () => {
   })
 
   it("[TW-AC-26] every failure is said in one short plain sentence, never the backend's text", () => {
-    for (const code of ["TIMEOUT", "FORBIDDEN_WORKSPACE_ROLE", "FORBIDDEN_APP", "UNKNOWN", "X"]) {
+    for (const code of ["TIMEOUT", "FORBIDDEN_WORKSPACE_ROLE", "APP_NOT_FOUND", "UNKNOWN", "X"]) {
       const words = createFailureReason({ code }, t)
       expect(words.length).toBeGreaterThan(10)
       expect(words.length).toBeLessThan(100)
@@ -102,40 +99,22 @@ describe("a terminal that could not be created", () => {
   })
 })
 
-describe("the fix line of a personal Bash", () => {
-  it("[SPACE-AC-26] the installer is told where to share the app, anyone else to ask the installer", () => {
-    const mine = failed("PERSONAL_APP", { kind: "personal-bash", mine: true })
-    const mineText = mine.getByTestId("terminal-create-failed").textContent ?? ""
-    expect(mine.getByTestId("terminal-failed-fix").textContent).toContain(
-      "My Apps → Bash → Settings",
-    )
-    expect(mineText.indexOf("Bash is personal here")).toBeLessThan(
-      mineText.indexOf("My Apps → Bash → Settings"),
-    )
-    expect(mineText).toContain("Open a personal terminal")
-    mine.unmount()
-    const theirs = failed("PERSONAL_APP", { kind: "personal-bash", mine: false })
-    expect(theirs.getByTestId("terminal-failed-fix").textContent).toContain(
-      "ask the member who installed it",
-    )
-    expect(theirs.getByTestId("terminal-failed-fix").textContent).not.toMatch(/My Apps/)
-  })
-})
-
-describe("what a failed window underscores", () => {
-  it("[SPACE-AC-26] with a personal Bash it is 'Open a personal terminal': retrying cannot help", () => {
-    const view = failed("PERSONAL_APP", { kind: "personal-bash", mine: true })
-    expect(view.getByTestId("terminal-failed-personal").style.backgroundColor).toBe(FILLED)
-    expect(view.getByTestId("terminal-failed-retry").style.backgroundColor).toBe(PLAIN)
+describe("a create that failed speaks of no space", () => {
+  it("[TOM-AC-9] each known refusal has its own plain sentence, and none speaks of spaces or a personal Bash app", () => {
+    const known = ["TIMEOUT", "FORBIDDEN_WORKSPACE_ROLE", "UNKNOWN"]
+    const said = known.map((code) => createFailureReason({ code }, t))
+    expect(new Set(said).size).toBe(known.length)
+    for (const code of [...known, "FORBIDDEN_WORKSPACE", "PERSONAL_APP", "FORBIDDEN_APP", "X"])
+      expect(createFailureReason({ code }, t)).not.toMatch(/personal|shared|\bspaces?\b|member's/i)
   })
 
-  it("[TW-AC-26] any other failure keeps 'Try again' and says no fix line", () => {
-    const view = failed("TIMEOUT")
-    expect(view.getByTestId("terminal-failed-retry").style.backgroundColor).toBe(FILLED)
-    expect(view.getByTestId("terminal-failed-personal").style.backgroundColor).toBe(PLAIN)
+  it("[TOM-AC-9] the failed window offers to try again, first, or pick another session, and nothing about spaces", () => {
+    const view = failed("PERSONAL_APP")
+    const text = view.getByTestId("terminal-create-failed").textContent ?? ""
+    expect(text).not.toMatch(/personal|shared|My Apps|ask the member/i)
+    expect(view.queryByTestId("terminal-failed-personal")).toBeNull()
     expect(view.queryByTestId("terminal-failed-fix")).toBeNull()
-    expect(view.getByTestId("terminal-create-failed").textContent).not.toMatch(
-      /My Apps|ask the member/,
-    )
+    expect(view.getByTestId("terminal-failed-retry").style.backgroundColor).toBe(FILLED)
+    expect(view.getByTestId("terminal-failed-sessions").style.backgroundColor).toBe(PLAIN)
   })
 })

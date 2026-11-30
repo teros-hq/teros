@@ -2,12 +2,7 @@ import type { MemberRole } from "@teros/shared"
 import { useTilingStore } from "../../store/tilingStore"
 import { SessionsList } from "./SessionsList"
 import { goToWindow, type TerminalSession } from "./terminalSessions"
-import {
-  nextWindowProps,
-  pickerTarget,
-  type SessionGroup,
-  type SharedOffer,
-} from "./terminalWindowModel"
+import { nextWindowProps, pickerTarget, type SessionGroup } from "./terminalWindowModel"
 
 interface Props {
   windowId: string
@@ -15,21 +10,11 @@ interface Props {
   groups: SessionGroup[]
   me?: string
   role?: MemberRole
-  sharedOffer?: SharedOffer
   touch?: boolean
   onEnd: (session: TerminalSession) => void
 }
 
-export function TerminalPicker({
-  windowId,
-  workspaceId,
-  groups,
-  me,
-  role,
-  sharedOffer,
-  touch,
-  onEnd,
-}: Props) {
+export function TerminalPicker({ windowId, workspaceId, groups, me, role, touch, onEnd }: Props) {
   const tiling = () => useTilingStore.getState()
   return (
     <SessionsList
@@ -38,7 +23,6 @@ export function TerminalPicker({
       currentId={null}
       me={me}
       role={role}
-      sharedOffer={sharedOffer}
       touch={touch}
       onPick={(terminalId) => {
         const target = pickerTarget(tiling().windows, windowId, terminalId)
@@ -47,8 +31,8 @@ export function TerminalPicker({
           tiling().closeWindow(windowId)
         } else tiling().updateWindowProps(windowId, { terminalId: target.attach })
       }}
-      onNew={(space) => {
-        const props = nextWindowProps({}, workspaceId, space)
+      onNew={() => {
+        const props = nextWindowProps({}, workspaceId)
         if (props) tiling().updateWindowProps(windowId, props)
       }}
       onEnd={onEnd}

@@ -201,7 +201,7 @@ export class MCAEventSubscriptionService {
 
   /**
    * Create multiple channel subscriptions atomically (batch insert).
-   * Used by delegate-task to create the 3 standard subscriptions in one shot.
+   * Used by the voice handler for its worker's turn events.
    */
   async createChannelSubscriptionsBatch(
     inputs: Array<{

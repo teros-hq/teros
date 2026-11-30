@@ -23,6 +23,7 @@ import type {
   McaOAuthState,
   OAuthTokenResponse,
 } from "@teros/core"
+import { isCloudEdition } from "@teros/shared"
 import { readFile } from "fs/promises"
 import { join } from "path"
 import { config } from "../config"
@@ -159,6 +160,42 @@ export const OAUTH_PROVIDERS: Record<string, OAuthProviderConfig> = {
     userInfoFields: { email: "email", name: "handle" }, // Figma exposes handle, not name
     basicAuth: true, // Figma requires Basic Auth for token exchange
     requestRefreshToken: true,
+  },
+  atlassian: {
+    kind: "url-based",
+    // Atlassian 3LO (Jira / Confluence Cloud). Identity lives at api.atlassian.com/me
+    // and requires the `read:me` scope; without it the call 401s and the platform
+    // continues without EMAIL (non-fatal, see the catch in handleCallback).
+    userInfoUrl: "https://api.atlassian.com/me",
+    userInfoFields: { email: "email", name: "name" },
+    // Refresh tokens come from the `offline_access` SCOPE, not from Google-style
+    // `access_type=offline` — sending that param is not part of Atlassian's 3LO
+    // contract, so requestRefreshToken stays false.
+    requestRefreshToken: false,
+    customizeAuthorizeParams: (params) => {
+      // Atlassian REJECTS the authorize call without `audience` (verified against
+      // the 3LO docs). `prompt=consent` forces the consent screen so a re-connect
+      // actually re-grants scopes instead of silently reusing the old grant.
+      params.set("audience", "api.atlassian.com")
+      params.set("prompt", "consent")
+    },
+  },
+  bitbucket: {
+    kind: "url-based",
+    // Bitbucket Cloud has its own OAuth consumer flow (no Atlassian cloudId, no
+    // api.atlassian.com gateway). Identity is the /2.0/user endpoint; it carries
+    // `display_name`/`nickname` but NO email address — that requires the `email`
+    // scope and the separate /2.0/user/emails endpoint, which this single-endpoint
+    // model cannot express, so EMAIL stays empty (non-fatal, see handleCallback).
+    userInfoUrl: "https://api.bitbucket.org/2.0/user",
+    userInfoFields: { email: "email", name: "display_name" },
+    // Bitbucket documents HTTP Basic (client_id:client_secret) for its token
+    // endpoint. Verified 2026.11.19: body credentials are accepted too (RFC 6749
+    // allows both), but Basic is the documented path, so follow it.
+    // No Google-style offline params — refresh tokens come from the consumer's
+    // own grant, not from access_type=offline.
+    basicAuth: true,
+    requestRefreshToken: false,
   },
   slack: {
     kind: "token-inline",
@@ -425,6 +462,25 @@ async function cachedGitHubInstallations(
   const value = await fetchGitHubInstallations(token, wanted)
   if (value.kind !== "unknown") githubInstallationCache.set(key, { at: Date.now(), value })
   return value
+}
+
+export function sharedKeyMessage(): string {
+  return isCloudEdition()
+    ? "App funcional con la credencial compartida — configura tu propia API key para usar tu cuenta"
+    : "Works with the key the admin saved. Add your own API key to use your own account."
+}
+
+export function missingUserSecretsMessage(missing: string[]): string {
+  return isCloudEdition()
+    ? `Faltan secrets del usuario: ${missing.join(", ")}`
+    : `Missing keys for this app: ${missing.join(", ")}.`
+}
+
+export function adminSetupMessage(mca: { name: string; mcaId: string }, missing: string[]): string {
+  if (isCloudEdition()) {
+    return `Requiere configuracion de admin: ${missing.join(", ")}`
+  }
+  return `${mca.name} needs an admin to set it up first: open Setup, then Apps (missing: ${missing.join(", ")}).`
 }
 
 export class McaOAuth {
@@ -947,6 +1003,16 @@ export class McaOAuth {
     const authType = this.determineAuthType(mca)
 
     if (authType === "none") {
+      if (!isCloudEdition() && mca.auth?.type === "apikey" && (mca.systemSecrets?.length ?? 0) > 0) {
+        const operator = this.evaluateSystemSecrets(mca, this.secretsManager.mca(mca.mcaId))
+        if (!operator.configured) {
+          return {
+            status: "needs_system_setup",
+            authType: "apikey",
+            message: adminSetupMessage(mca, operator.missing),
+          }
+        }
+      }
       return { status: "not_required", authType: "none" }
     }
 
@@ -991,16 +1057,12 @@ export class McaOAuth {
         // a partial one) still get the admin-setup message (with the API-key
         // form so they can self-serve). NOT when userSecretsOptional:false —
         // complementary user secrets cannot replace the system secrets.
-        const hasCompleteUserAuth =
-          authType === "apikey" &&
-          userSecretsOptional &&
-          !!userAuth &&
-          userSecrets.every((key) => !!userAuth[key])
+        const hasCompleteUserAuth = userSecretsOptional && userKeysReplaceOperatorSecrets(mca, authType, userAuth)
         if (!hasCompleteUserAuth) {
           return {
             status: "needs_system_setup",
             authType,
-            message: `Requiere configuracion de admin: ${missingSecrets.join(", ")}`,
+            message: adminSetupMessage(mca, missingSecrets),
             apikey: authType === "apikey" ? {
               configured: !!userAuth,
               fields: this.buildApiKeyFields(mca, userAuth),
@@ -1044,7 +1106,7 @@ export class McaOAuth {
                 configured: false,
                 fields: this.buildApiKeyFields(mca),
               },
-              message: "App funcional con la credencial compartida — configura tu propia API key para usar tu cuenta",
+              message: sharedKeyMessage(),
             }
           }
         }
@@ -1069,7 +1131,7 @@ export class McaOAuth {
               configured: true,
               fields: this.buildApiKeyFields(mca, userAuth),
             },
-            message: `Faltan secrets del usuario: ${missingUser.join(", ")}`,
+            message: missingUserSecretsMessage(missingUser),
           }
         }
       }
@@ -1381,30 +1443,7 @@ export class McaOAuth {
   // =========================================================================
 
   private determineAuthType(mca: McpCatalogEntry): McaAuthType {
-    // Check auth field first (new structure)
-    if (mca.auth?.type === "github-app") {
-      return "github-app"
-    }
-    if (mca.auth?.type === "oauth2") {
-      return "oauth2"
-    }
-    if (mca.auth?.type === "agent") {
-      return "agent"
-    }
-
-    // Fallback to legacy authSchema
-    const authConfig = mca.authSchema as any
-    if (authConfig?.auth?.type === "oauth2") {
-      return "oauth2"
-    }
-
-    // Check if there are user secrets defined (implies API key auth)
-    const userSecrets = this.getRequiredUserSecrets(mca)
-    if (userSecrets.length > 0) {
-      return "apikey"
-    }
-
-    return "none"
+    return determineMcaAuthType(mca)
   }
 
   private getRequiredSystemSecrets(mca: McpCatalogEntry): string[] {
@@ -1412,51 +1451,11 @@ export class McaOAuth {
     return mca.systemSecrets || []
   }
 
-  /**
-   * Evaluate system-secret completeness for an MCA (task tn_Qcpm5ajAOTRuuHlE).
-   *
-   * Default (no systemSecretsAny): ALL declared systemSecrets must be present —
-   * unchanged behavior for every existing MCA (gmail, notion, elevenlabs…).
-   *
-   * With systemSecretsAny (api-key MCAs with alternative credential
-   * combinations, e.g. mca.teros.email: Stalwart Lab proxy vs direct admin
-   * token): configured = ALL non-grouped systemSecrets present AND at least
-   * one complete group. The MCA is operational in ANY of its transport modes
-   * — demanding the union of every mode's secrets misreports a working app
-   * as needs_system_setup.
-   *
-   * `missing` (for the needs_system_setup message) lists the non-grouped
-   * secrets that are absent plus, when no group is complete, the secrets of
-   * the closest incomplete group (fewest missing) — actionable without
-   * demanding every alternative at once.
-   */
   private evaluateSystemSecrets(
     mca: McpCatalogEntry,
     secrets: Record<string, string | undefined> | undefined,
   ): { configured: boolean; missing: string[] } {
-    const declared = this.getRequiredSystemSecrets(mca)
-    const groups = mca.systemSecretsAny && mca.systemSecretsAny.length > 0 ? mca.systemSecretsAny : undefined
-
-    // Flat semantics — the historic behavior
-    if (!groups) {
-      const missing = declared.filter((key) => !secrets?.[key])
-      return { configured: missing.length === 0, missing }
-    }
-
-    // Group semantics: non-grouped secrets are required unconditionally
-    const grouped = new Set(groups.flat())
-    const missing = declared.filter((key) => !grouped.has(key) && !secrets?.[key])
-
-    // …and at least one group must be complete
-    const groupGaps = groups.map((group) => group.filter((key) => !secrets?.[key]))
-    const completeGroupIdx = groupGaps.findIndex((gaps) => gaps.length === 0)
-    if (completeGroupIdx !== -1) {
-      return { configured: missing.length === 0, missing }
-    }
-
-    // No complete group — report the closest one's gaps for the admin message
-    const closest = groupGaps.reduce((best, gaps) => (gaps.length < best.length ? gaps : best), groupGaps[0])
-    return { configured: false, missing: [...missing, ...closest] }
+    return evaluateOperatorSecrets(mca, secrets)
   }
 
   private getRequiredUserSecrets(mca: McpCatalogEntry): string[] {
@@ -1465,26 +1464,7 @@ export class McaOAuth {
   }
 
   private getOAuthProvider(mca: McpCatalogEntry): string {
-    // Check auth field first (new structure)
-    if (mca.auth?.provider) {
-      return mca.auth.provider
-    }
-    // Detect provider from authorizeUrl
-    if (mca.auth?.authorizeUrl?.includes("google")) {
-      return "google"
-    }
-    if (mca.auth?.authorizeUrl?.includes("github")) {
-      return "github"
-    }
-    if (mca.auth?.authorizeUrl?.includes("microsoft")) {
-      return "microsoft"
-    }
-    if (mca.auth?.authorizeUrl?.includes("canva")) {
-      return "canva"
-    }
-    // Fallback to legacy authSchema
-    const authConfig = mca.authSchema as any
-    return authConfig?.auth?.provider || "custom"
+    return oauthProviderOf(mca)
   }
 
   private async withGitHubInstallations(
@@ -1652,17 +1632,7 @@ export class McaOAuth {
   }
 
   private formatProviderName(provider: string): string {
-    const names: Record<string, string> = {
-      google: "Google",
-      github: "GitHub",
-      microsoft: "Microsoft",
-      canva: "Canva",
-      notion: "Notion",
-      figma: "Figma",
-      slack: "Slack",
-      clickup: "ClickUp",
-    }
-    return names[provider] || provider
+    return formatOAuthProviderName(provider)
   }
 
   private isSecretField(key: string): boolean {
@@ -1670,6 +1640,99 @@ export class McaOAuth {
     const lowerKey = key.toLowerCase()
     return secretPatterns.some((pattern) => lowerKey.includes(pattern))
   }
+}
+
+export function determineMcaAuthType(mca: McpCatalogEntry): McaAuthType {
+  if (mca.auth?.type === "github-app") {
+    return "github-app"
+  }
+  if (mca.auth?.type === "oauth2") {
+    return "oauth2"
+  }
+  if (mca.auth?.type === "agent") {
+    return "agent"
+  }
+
+  const authConfig = mca.authSchema as any
+  if (authConfig?.auth?.type === "oauth2") {
+    return "oauth2"
+  }
+
+  const userSecrets = mca.userSecrets || []
+  if (userSecrets.length > 0) {
+    return "apikey"
+  }
+
+  return "none"
+}
+
+export function oauthProviderOf(mca: McpCatalogEntry): string {
+  if (mca.auth?.provider) {
+    return mca.auth.provider
+  }
+  if (mca.auth?.authorizeUrl?.includes("google")) {
+    return "google"
+  }
+  if (mca.auth?.authorizeUrl?.includes("github")) {
+    return "github"
+  }
+  if (mca.auth?.authorizeUrl?.includes("microsoft")) {
+    return "microsoft"
+  }
+  if (mca.auth?.authorizeUrl?.includes("canva")) {
+    return "canva"
+  }
+  const authConfig = mca.authSchema as any
+  return authConfig?.auth?.provider || "custom"
+}
+
+export function formatOAuthProviderName(provider: string): string {
+  const names: Record<string, string> = {
+    google: "Google",
+    github: "GitHub",
+    microsoft: "Microsoft",
+    canva: "Canva",
+    notion: "Notion",
+    figma: "Figma",
+    slack: "Slack",
+    clickup: "ClickUp",
+  }
+  return names[provider] || provider
+}
+
+export function evaluateOperatorSecrets(
+  mca: Pick<McpCatalogEntry, "systemSecrets" | "systemSecretsAny">,
+  secrets: Record<string, string | undefined> | undefined,
+): { configured: boolean; missing: string[] } {
+  const declared = mca.systemSecrets || []
+  const groups = mca.systemSecretsAny && mca.systemSecretsAny.length > 0 ? mca.systemSecretsAny : undefined
+  if (!groups) {
+    const missing = declared.filter((key) => !secrets?.[key])
+    return { configured: missing.length === 0, missing }
+  }
+  const grouped = new Set(groups.flat())
+  const missing = declared.filter((key) => !grouped.has(key) && !secrets?.[key])
+  const groupGaps = groups.map((group) => group.filter((key) => !secrets?.[key]))
+  const completeGroupIdx = groupGaps.findIndex((gaps) => gaps.length === 0)
+  if (completeGroupIdx !== -1) {
+    return { configured: missing.length === 0, missing }
+  }
+  const closest = groupGaps.reduce((best, gaps) => (gaps.length < best.length ? gaps : best), groupGaps[0])
+  return { configured: false, missing: [...missing, ...closest] }
+}
+
+export function userKeysReplaceOperatorSecrets(
+  mca: Pick<McpCatalogEntry, "userSecrets" | "userSecretsOptional">,
+  authType: string,
+  userAuth: Record<string, any> | undefined,
+): boolean {
+  const userSecrets = mca.userSecrets || []
+  return (
+    authType === "apikey" &&
+    mca.userSecretsOptional !== false &&
+    !!userAuth &&
+    userSecrets.every((key) => !!userAuth[key])
+  )
 }
 
 // Singleton instance

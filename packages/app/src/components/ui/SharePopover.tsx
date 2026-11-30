@@ -22,6 +22,7 @@ import { useColors } from "../mca/primitives/useColors"
 import type { TerosClient } from "../../services/TerosClient"
 import { AppSpinner } from "./AppSpinner"
 import { Badge, Btn, IconBtn, T } from "./ds"
+import i18n from "i18next"
 
 // ============================================================================
 // Types
@@ -117,7 +118,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
       setPublicUrl(client.fileShare.publicUrl(info.shareId))
       setShareState("published")
     } catch (err: any) {
-      setErrorMsg(err?.message ?? "Error al publicar")
+      setErrorMsg(err?.message ?? i18n.t("share.publishError"))
       setShareState("error")
     }
   }
@@ -133,7 +134,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
       setShareState("idle")
       setOpen(false)
     } catch (err: any) {
-      setErrorMsg(err?.message ?? "Error al despublicar")
+      setErrorMsg(err?.message ?? i18n.t("share.unpublishError"))
       setShareState("published")
     }
   }
@@ -184,11 +185,11 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
         <T step="hsm" ellipsis>
-          Compartir archivo
+          {i18n.t("share.title")}
         </T>
         {isPublished ? (
           <Badge tone="g" dot cap>
-            Publicado
+            {i18n.t("share.published")}
           </Badge>
         ) : null}
       </View>
@@ -213,7 +214,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
             sm
             on={shareState === "published"}
             onPress={() => setOpen((v) => !v)}
-            title="Compartir"
+            title={i18n.t("share.share")}
           />
         )}
       </Popover.Trigger>
@@ -245,7 +246,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
               {header}
               <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 }}>
                 <T step="12" tone="text2" style={{ lineHeight: 18 }}>
-                  Genera un enlace público para compartir este archivo con cualquiera.
+                  {i18n.t("share.lead")}
                 </T>
 
                 {shareState === "error" && errorMsg && (
@@ -262,7 +263,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
                   loading={shareState === "publishing"}
                   onPress={handlePublish}
                 >
-                  {shareState === "publishing" ? "Publicando…" : "Publicar enlace"}
+                  {shareState === "publishing" ? i18n.t("share.publishing") : i18n.t("share.publish")}
                 </Btn>
               </View>
             </>
@@ -274,7 +275,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
               {header}
               <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 }}>
                 <T step="12" tone="text3">
-                  Comparte este enlace con quien quieras
+                  {i18n.t("share.shareLead")}
                 </T>
 
                 {/* URL row — URL truncates, copy button stays visible */}
@@ -301,7 +302,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
                     icon={copied ? "check" : "copy"}
                     onPress={handleCopy}
                   >
-                    {copied ? "¡Copiado!" : "Copiar"}
+                    {copied ? i18n.t("share.copied") : i18n.t("share.copy")}
                   </Btn>
                 </View>
 
@@ -314,7 +315,7 @@ function FileSharePopover({ filePath, channelId, workspaceId, fileType, client }
                   onPress={handleUnshare}
                   style={{ alignSelf: "flex-start" }}
                 >
-                  {shareState === "unpublishing" ? "Despublicando…" : "Despublicar"}
+                  {shareState === "unpublishing" ? i18n.t("share.unpublishing") : i18n.t("share.unpublish")}
                 </Btn>
               </View>
             </>

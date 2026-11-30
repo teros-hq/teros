@@ -1,6 +1,54 @@
 {
   "entries": [
     {
+      "id": "v1.4.9-atlassian-apps",
+      "date": "2026-11-26",
+      "category": "feature",
+      "title": {
+        "en": "Jira, Confluence and Bitbucket, plus Splitwise and Penpot",
+        "es": "Jira, Confluence y Bitbucket, más Splitwise y Penpot",
+        "ko": "Jira, Confluence, Bitbucket 그리고 Splitwise와 Penpot"
+      },
+      "description": "Five new apps in the catalog. The three Atlassian ones have their own section.",
+      "content": {
+        "en": "Your agents can now work in the Atlassian tools your team already uses.\n\n### Atlassian\n\n- **Jira**: create and update issues, search with JQL, move work across boards and sprints, comment and attach files.\n- **Confluence**: read and write pages and blog posts, comment, label, attach files and search with CQL.\n- **Bitbucket**: repositories, pull requests, branches, commits, Pipelines, files and code search.\n\nThe three live in a new **Atlassian** section of the catalog. Connect your account once per app and pick the site you want to work with.\n\n### Also new\n\n- **Splitwise**: groups, expenses and balances, connected with your API key.\n- **Penpot**: your agents can read and work on your Penpot designs.",
+        "es": "Tus agentes ya pueden trabajar en las herramientas de Atlassian que tu equipo usa.\n\n### Atlassian\n\n- **Jira**: crear y actualizar issues, buscar con JQL, mover trabajo entre tableros y sprints, comentar y adjuntar ficheros.\n- **Confluence**: leer y escribir páginas y entradas de blog, comentar, etiquetar, adjuntar ficheros y buscar con CQL.\n- **Bitbucket**: repositorios, pull requests, ramas, commits, Pipelines, ficheros y búsqueda de código.\n\nLas tres viven en una sección nueva del catálogo, **Atlassian**. Conecta tu cuenta una vez por app y elige el sitio con el que quieres trabajar.\n\n### También nuevo\n\n- **Splitwise**: grupos, gastos y saldos, conectado con tu API key.\n- **Penpot**: tus agentes pueden leer y trabajar sobre tus diseños de Penpot.",
+        "ko": "이제 에이전트가 팀이 이미 쓰고 있는 Atlassian 도구에서 일할 수 있습니다.\n\n### Atlassian\n\n- **Jira**: 이슈 생성과 수정, JQL 검색, 보드와 스프린트 간 작업 이동, 댓글과 파일 첨부.\n- **Confluence**: 페이지와 블로그 글 읽기와 쓰기, 댓글, 라벨, 파일 첨부, CQL 검색.\n- **Bitbucket**: 저장소, 풀 리퀘스트, 브랜치, 커밋, Pipelines, 파일, 코드 검색.\n\n세 앱은 카탈로그의 새 **Atlassian** 섹션에 있습니다. 앱마다 계정을 한 번 연결하고 작업할 사이트를 고르세요.\n\n### 그 밖의 새 앱\n\n- **Splitwise**: 그룹, 지출, 잔액. API 키로 연결합니다.\n- **Penpot**: 에이전트가 Penpot 디자인을 읽고 작업할 수 있습니다."
+      }
+    },
+    {
+      "id": "v1.4.9-new-models-vision",
+      "date": "2026-11-26",
+      "category": "improvement",
+      "title": {
+        "en": "New models, and images that no longer vanish silently",
+        "es": "Modelos nuevos, e imágenes que ya no desaparecen en silencio",
+        "ko": "새 모델, 그리고 더 이상 조용히 사라지지 않는 이미지"
+      },
+      "description": "The latest Anthropic and OpenAI models are available, retired models are replaced for you, and you are told when a model cannot see an image.",
+      "content": {
+        "en": "### New models\n\nThe latest Anthropic generation (Fable, Opus, Sonnet and Haiku) and the GPT-6 generation from OpenAI are in the model picker.\n\n### Retiring models are replaced for you\n\nAgents that used an Anthropic model on its way out now use its successor. There is nothing to do. `o3` and `gpt-5-mini` are marked as deprecated ahead of their retirement on December 11.\n\n### OpenAI models answer again\n\nMost current OpenAI models failed on every message because of the parameters we sent them. That is fixed.\n\n### Images\n\n- Agents on current Claude models see the images you send. Some were working blind.\n- If the model of an agent cannot see images, the image is left out and **you get a notice in the conversation** saying so, instead of an answer that ignores it.",
+        "es": "### Modelos nuevos\n\nLa última generación de Anthropic (Fable, Opus, Sonnet y Haiku) y la generación GPT-6 de OpenAI están en el selector de modelos.\n\n### Los modelos que se retiran se sustituyen solos\n\nLos agentes que usaban un modelo de Anthropic en retirada usan ahora su sucesor. No hay que hacer nada. `o3` y `gpt-5-mini` quedan marcados como deprecados antes de su retirada del 11 de diciembre.\n\n### Los modelos de OpenAI vuelven a responder\n\nLa mayoría de los modelos actuales de OpenAI fallaban en cada mensaje por los parámetros que les enviábamos. Está arreglado.\n\n### Imágenes\n\n- Los agentes con modelos actuales de Claude ven las imágenes que envías. Algunos trabajaban a ciegas.\n- Si el modelo de un agente no puede ver imágenes, la imagen se deja fuera y **recibes un aviso en la conversación** que lo dice, en vez de una respuesta que la ignora.",
+        "ko": "### 새 모델\n\nAnthropic의 최신 세대(Fable, Opus, Sonnet, Haiku)와 OpenAI의 GPT-6 세대를 모델 선택기에서 고를 수 있습니다.\n\n### 종료되는 모델은 자동으로 교체됩니다\n\n종료 예정인 Anthropic 모델을 쓰던 에이전트는 이제 후속 모델을 씁니다. 따로 할 일은 없습니다. `o3`와 `gpt-5-mini`는 12월 11일 종료를 앞두고 지원 중단 예정으로 표시됩니다.\n\n### OpenAI 모델이 다시 응답합니다\n\n현재 OpenAI 모델 대부분이 우리가 보낸 매개변수 때문에 모든 메시지에서 실패했습니다. 수정했습니다.\n\n### 이미지\n\n- 최신 Claude 모델을 쓰는 에이전트가 보낸 이미지를 봅니다. 일부는 이미지를 보지 못한 채 일하고 있었습니다.\n- 에이전트의 모델이 이미지를 볼 수 없으면 이미지는 제외되고, 이를 무시한 답변 대신 **대화에 알림이 표시됩니다**."
+      }
+    },
+    {
+      "id": "v1.4.9-one-terminal-per-workspace",
+      "date": "2026-11-26",
+      "category": "improvement",
+      "title": {
+        "en": "One terminal machine per workspace",
+        "es": "Una máquina de terminal por workspace",
+        "ko": "워크스페이스마다 하나의 터미널 머신"
+      },
+      "description": "Every terminal of a workspace, yours and your agents', runs on the same machine. Personal and Shared are gone.",
+      "content": {
+        "en": "The terminal no longer asks you to choose between Personal and Shared.\n\n### What changed\n\n- **One machine, one home**: every terminal session of a workspace runs on the same machine, whether a person or an agent opened it. What one installs or writes, the others find.\n- **Agents know the machine is there**: they have a root shell on the workspace machine and use it without being told.\n- **A new terminal is an empty shell**, always.\n\n### Claude Code runner\n\nYou can turn an agent into a Claude Code runner from the agent editor. Runner sessions start once, close when the task is done and no longer block the To Do button.",
+        "es": "El terminal ya no te pide elegir entre Personal y Compartido.\n\n### Qué cambia\n\n- **Una máquina, un home**: todas las sesiones de terminal de un workspace corren en la misma máquina, las abra una persona o un agente. Lo que uno instala o escribe, los demás lo encuentran.\n- **Los agentes saben que la máquina está ahí**: tienen un shell root en la máquina del workspace y lo usan sin que se lo digas.\n- **Un terminal nuevo es un shell vacío**, siempre.\n\n### Runner de Claude Code\n\nPuedes convertir un agente en runner de Claude Code desde el editor de agentes. Las sesiones del runner arrancan una vez, se cierran cuando la tarea termina y ya no bloquean el botón To Do.",
+        "ko": "터미널에서 더 이상 개인과 공유 중 하나를 고르지 않아도 됩니다.\n\n### 달라진 점\n\n- **머신 하나, 홈 하나**: 워크스페이스의 모든 터미널 세션은 사람이 열었든 에이전트가 열었든 같은 머신에서 실행됩니다. 한쪽이 설치하거나 쓴 것은 다른 쪽에서도 보입니다.\n- **에이전트가 머신의 존재를 압니다**: 워크스페이스 머신의 root 셸을 가지며, 따로 알려 주지 않아도 사용합니다.\n- **새 터미널은 언제나 빈 셸입니다**.\n\n### Claude Code 러너\n\n에이전트 편집기에서 에이전트를 Claude Code 러너로 바꿀 수 있습니다. 러너 세션은 한 번만 시작되고, 작업이 끝나면 닫히며, 더 이상 To Do 버튼을 막지 않습니다."
+      }
+    },
+    {
       "id": "v1.4.8-password-reset-oauth",
       "date": "2026-11-13",
       "category": "fix",

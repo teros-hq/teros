@@ -1,5 +1,5 @@
 /**
- * The task's linked conversation (TODOAP-REQ-13): the 13 px chat icon that
+ * The task's linked conversation (TODOAP-REQ-35): the 13 px chat icon that
  * sits right of the assignee avatar in tree and day rows, and the opener that
  * shows the conversation (`chat` window) as a preview tab beside the tree
  * (docs/specs/ui/preview-tabs.md), also used by the detail strip's
@@ -14,7 +14,7 @@ import { web } from "../ui/todoFx"
 import { useTd } from "../ui/tokens"
 
 /**
- * @spec TODOAP-REQ-13 Open the conversation as a preview tab beside
+ * @spec TODOAP-REQ-35 Open the conversation as a preview tab beside
  * `sourceWindowId` (the To Do tree window).
  */
 export function openConversation(channelId: string, sourceWindowId?: string): void {
@@ -22,7 +22,7 @@ export function openConversation(channelId: string, sourceWindowId?: string): vo
 }
 
 /**
- * @spec TODOAP-REQ-13 From a detail window: the detail tab is pinned (as any
+ * @spec TODOAP-REQ-35 From a detail window: the detail tab is pinned (as any
  * action on it does) and the conversation opens beside the To Do tree, so it
  * takes the preview slot without replacing the detail.
  */
@@ -36,7 +36,7 @@ export function openConversationFromDetail(channelId: string, detailWindowId?: s
   openConversation(channelId, tree ?? detailWindowId)
 }
 
-/** @spec TODOAP-REQ-13 The row's conversation icon; never selects the row. */
+/** @spec TODOAP-REQ-35 The row's conversation icon; never selects the row. */
 export function ConversationIcon({ channelId, onOpen }: { channelId: string; onOpen: (channelId: string) => void }) {
   const td = useTd()
   const { t } = useTranslation()

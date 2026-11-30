@@ -1,14 +1,7 @@
-import type { Space } from "@teros/shared"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Keyboard, Platform, View } from "react-native"
 import { useColors, useMcaTheme } from "../../components/mca/primitives/useColors"
-import { SharedSpaceNotice } from "../../components/sharing/SharedSpaceNotice"
-import { markSharedNoticeSeen, sharedNoticeSeen } from "../../components/sharing/sharedSpace"
-import {
-  controlAnswererOf,
-  WheelRequestCard,
-} from "../../components/mca/renderers/terminal/WheelRequestCard"
 import { useToast } from "../../components/Toast"
 import { isMac, toggleFloat } from "../../components/workspace/floating/useFloatShortcut"
 import { AppSpinner } from "../../components/ui"
@@ -31,9 +24,8 @@ import { ExtraKeysBar } from "./ExtraKeysBar"
 import { SessionsList } from "./SessionsList"
 import { TerminalCreateFailed } from "./TerminalCreateFailed"
 import { TerminalPicker } from "./TerminalPicker"
-import { PILL_HEIGHT, PILL_INSET, TerminalCornerPill } from "./TerminalCornerPill"
-import { TerminalSpaceCard } from "./TerminalSpaceCard"
-import { openerOf, someoneElseTyping } from "./sessionText"
+import { TerminalCornerPill } from "./TerminalCornerPill"
+import { someoneElseTyping } from "./sessionText"
 import {
   type PaneLiveState,
   TerminalView,
@@ -43,16 +35,12 @@ import {
 import {
   agentReason,
   newTerminalEntries,
-  sharedOfferOpen,
   shortcutLabel,
-  terminalCloseGuard,
   terminalClosed,
   terminalMenu,
   terminalTabIcon,
   terminalTabMarks,
-  watchConfirmText,
 } from "./terminalChrome"
-import { defaultTitle } from "./terminalLayout"
 import {
   newTerminalId,
   sessionLabel,
@@ -61,17 +49,15 @@ import {
   useTerminalSessions,
 } from "./terminalSessions"
 import {
-  inheritedSpace,
+  createPayloadOf,
   nextWindowProps,
-  offersPersonalAfter,
   opensOnPicker,
   sessionGroups,
   sessionsElsewhere,
-  sharedOfferOf,
   toolbarOf,
 } from "./terminalWindowModel"
-import { useBashApp } from "./useBashApp"
 import { useEndSession } from "./useEndSession"
+import { useTerminalMachine } from "./useTerminalMachine"
 
 interface Props extends TerminalWindowProps {
   windowId: string
@@ -79,9 +65,8 @@ interface Props extends TerminalWindowProps {
 
 const CREATE_TIMEOUT_MS = 120_000
 const AGENT_UNDO_MS = 5000
-const NARROW_PX = 420
 
-type Confirm = { kind: "watch" } | { kind: "end"; reason: CloseReason }
+type Confirm = NonNullable<CloseReason>
 
 function readOptionIsMeta(): boolean {
   try {
@@ -120,10 +105,7 @@ export function TerminalWindowContent({
   terminalId,
   title: propTitle,
   initialCwd,
-  appId: propAppId,
-  preset,
   pendingCreate,
-  space,
 }: Props) {
   const { t } = useTranslation()
   const c = useColors()
@@ -137,20 +119,13 @@ export function TerminalWindowContent({
   const workspace = useNavbarStore((s) => s.workspaces.find((w) => w.workspaceId === workspaceId))
   const role = workspace?.role
   const readOnlyRole = role === "read"
-  const [noticeSeen, setNoticeSeen] = useState(true)
-  useEffect(() => {
-    setNoticeSeen(!me || !workspaceId || sharedNoticeSeen("terminal", workspaceId, me))
-  }, [me, workspaceId])
 
   const {
-    appId: resolvedAppId,
-    mcaId: resolvedMcaId,
-    scope: bashScope,
-    installedBy: bashOwner,
+    appId,
+    mcaId,
     loading: appLoading,
-    reload: reloadApps,
-  } = useBashApp(propAppId ? undefined : workspaceId)
-  const appId = propAppId ?? resolvedAppId
+    reload: reloadMachine,
+  } = useTerminalMachine(readOnlyRole ? undefined : workspaceId)
   const { sessions, loaded } = useTerminalSessions(readOnlyRole ? null : workspaceId)
   const session = useMemo(
     () => sessions.find((s) => s.terminalId === terminalId),
@@ -171,20 +146,10 @@ export function TerminalWindowContent({
   const closeWindow = useTilingStore((s) => s.closeWindow)
 
   const [listOpen, setListOpen] = useState(false)
-  const [spaceOpen, setSpaceOpen] = useState(false)
-  const [narrow, setNarrow] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [creating, setCreating] = useState(false)
   const [failure, setFailure] = useState<CreateFailure | null>(null)
-  const sharedOffer = useMemo(
-    () =>
-      sharedOfferOf(
-        propAppId || appLoading ? null : { scope: bashScope, installedBy: bashOwner },
-        me,
-      ),
-    [propAppId, appLoading, bashScope, bashOwner, me],
-  )
   const [installing, setInstalling] = useState(false)
   const [live, setLive] = useState<PaneLiveState | null>(null)
   const [mods, setMods] = useState({ ctrl: false, alt: false })
@@ -194,31 +159,25 @@ export function TerminalWindowContent({
   const createStarted = useRef<string | null>(null)
   const touch = useMemo(isTouch, [])
 
-  const picking = opensOnPicker({ terminalId, preset, initialCwd, space })
+  const picking = opensOnPicker({ terminalId, initialCwd })
   useEffect(() => {
     if (picking || readOnlyRole) return
-    const next = nextWindowProps({ terminalId }, workspaceId, space ?? "personal")
+    const next = nextWindowProps({ terminalId }, workspaceId)
     if (next) updateWindowProps(windowId, next)
-  }, [picking, terminalId, workspaceId, windowId, updateWindowProps, readOnlyRole, space])
+  }, [picking, terminalId, workspaceId, windowId, updateWindowProps, readOnlyRole])
 
   useEffect(() => {
     if (!pendingCreate || !terminalId || !appId || !client || readOnlyRole) return
     if (createStarted.current === terminalId) return
     createStarted.current = terminalId
     setCreating(true)
-    const kind = preset === "claude" ? "claude" : "shell"
-    const payload = {
+    const payload = createPayloadOf({
       terminalId,
       appId,
-      mcaId: resolvedMcaId,
-      cols: 120,
-      rows: 36,
-      preset: kind,
-      title: defaultTitle(kind, sessions),
+      mcaId,
+      sessions,
       cwd: initialCwd,
-      subscribe: false,
-      space: space ?? "personal",
-    }
+    })
     const create = () =>
       client.transport.request("terminal.create", payload, { timeout: CREATE_TIMEOUT_MS })
     create()
@@ -241,11 +200,9 @@ export function TerminalWindowContent({
     appId,
     client,
     readOnlyRole,
-    preset,
-    resolvedMcaId,
+    mcaId,
     sessions,
     initialCwd,
-    space,
     toast,
     t,
     updateWindowProps,
@@ -258,15 +215,6 @@ export function TerminalWindowContent({
   }, [label, propTitle, updateWindowProps, windowId])
 
   const endSession = useEndSession(workspaceId)
-  const closeContext = (target: TerminalSession) => ({
-    me,
-    shownElsewhere: Object.values(useTilingStore.getState().windows).some(
-      (w) =>
-        w.id !== windowId && w.type === "terminal" && w.props?.terminalId === target.terminalId,
-    ),
-    end: () => endSession(target),
-    note: (text: string) => toast.show(text, { type: "info" }),
-  })
 
   useEffect(() => {
     if (!touch) return
@@ -335,75 +283,35 @@ export function TerminalWindowContent({
   )
   switchAgent.current = setAgentControl
 
-  const setWatchable = useCallback(
-    (enabled: boolean) => {
-      if (!terminalId) return
-      void send(
-        "watchable",
-        { terminalId, enabled },
-        t("terminal.window.watchFailed", {
-          defaultValue: "Could not change who can watch this terminal",
-        }),
-      )
-    },
-    [terminalId, send, t],
-  )
+  const openNew = useCallback(() => {
+    setListOpen(false)
+    const props = nextWindowProps({}, workspaceId)
+    if (props) useTilingStore.getState().openWindow("terminal", props, { inNewTab: true })
+  }, [workspaceId])
 
-  const openNew = useCallback(
-    (inSpace: Space) => {
-      setListOpen(false)
-      const props = nextWindowProps({}, workspaceId, inSpace)
-      if (props) useTilingStore.getState().openWindow("terminal", props, { inNewTab: true })
-    },
-    [workspaceId],
-  )
-
-  const sideSpace: Space = inheritedSpace(session)
   const openToSide = useCallback(() => {
     const tiling = useTilingStore.getState()
     const container = containerIdOf(selectLayout(tiling), windowId)
-    const props = nextWindowProps({}, workspaceId, sideSpace)
+    const props = nextWindowProps({}, workspaceId)
     if (!props) return
     if (container) tiling.splitContainer(container, "horizontal")
     tiling.openWindow("terminal", props, { inNewTab: true })
-  }, [windowId, workspaceId, sideSpace])
+  }, [windowId, workspaceId])
 
-  const restartSpace: Space = session ? inheritedSpace(session) : (space ?? "personal")
   const restartHere = useCallback(() => {
     updateWindowProps(windowId, {
       terminalId: newTerminalId(),
       pendingCreate: true,
       title: undefined,
-      space: restartSpace,
-    })
-  }, [updateWindowProps, windowId, restartSpace])
-
-  const openPersonalHere = useCallback(() => {
-    updateWindowProps(windowId, {
-      terminalId: newTerminalId(),
-      pendingCreate: true,
-      title: undefined,
-      space: "personal",
     })
   }, [updateWindowProps, windowId])
-
-  const dismissNotice = useCallback(() => {
-    if (me && workspaceId) markSharedNoticeSeen("terminal", workspaceId, me)
-    setNoticeSeen(true)
-  }, [me, workspaceId])
 
   const requestEnd = useCallback(() => {
     if (!session) return
     const reason = closeReason(session, me)
-    if (reason) setConfirm({ kind: "end", reason })
+    if (reason) setConfirm(reason)
     else endSession(session)
   }, [session, me, endSession])
-
-  const requestLetWatch = useCallback(() => {
-    if (!session) return
-    if (session.watchable) setWatchable(false)
-    else setConfirm({ kind: "watch" })
-  }, [session, setWatchable])
 
   const onShortcut = useCallback(
     (action: WindowShortcut) => {
@@ -419,7 +327,7 @@ export function TerminalWindowContent({
     setInstalling(true)
     try {
       await client.installWorkspaceApp(workspaceId, "mca.teros.bash")
-      reloadApps()
+      reloadMachine()
     } catch (err) {
       toast.error(
         t("terminal.installFailed", { defaultValue: "Could not install Bash" }),
@@ -428,7 +336,7 @@ export function TerminalWindowContent({
     } finally {
       setInstalling(false)
     }
-  }, [client, workspaceId, toast, t, reloadApps])
+  }, [client, workspaceId, toast, t, reloadMachine])
 
   const toggleOptionMeta = useCallback(() => {
     setOptionIsMeta((v) => {
@@ -478,14 +386,12 @@ export function TerminalWindowContent({
       : session && state
         ? {
             icon: terminalTabIcon(session, state, t),
-            marks: terminalTabMarks(session, state, me, t),
+            marks: terminalTabMarks(session, me, t),
             ring: state.consent,
             menu: {
               entries: terminalMenu(session, state, t, actions, {
                 me,
                 mac,
-                sideSpace,
-                sharedOffer,
                 optionIsMeta,
                 statusLine,
               }),
@@ -493,10 +399,9 @@ export function TerminalWindowContent({
             titleEdit: renaming
               ? { initial: session.title || sessionLabel(session), onDone: finishRename }
               : null,
-            closeGuard: () => terminalCloseGuard(session, t, closeContext(session)),
-            onClose: () => terminalClosed(session, t, closeContext(session)),
+            onClose: () => terminalClosed(session, t, (text) => toast.show(text, { type: "info" })),
           }
-        : { menu: { entries: newTerminalEntries(t, actions, mac, sharedOffer) } },
+        : { menu: { entries: newTerminalEntries(t, actions, mac) } },
   )
 
   if (readOnlyRole) {
@@ -546,18 +451,11 @@ export function TerminalWindowContent({
   )
   const groups = sessionGroups(
     sessions,
-    me,
     openIds,
     sessionsElsewhere(windows, floats, desktops, activeDesktopIndex, t),
   )
 
   const paneLabels = {
-    asleep: t("terminal.window.asleepWatch", {
-      defaultValue: "Asleep: only its person can wake it",
-    }),
-    watchOnly: t("terminal.window.watchOnly", {
-      defaultValue: "This is someone's personal terminal — view only",
-    }),
     starting: t("terminal.pane.starting", { defaultValue: "Starting…" }),
     reconnecting: t("terminal.reconnecting", { defaultValue: "Reconnecting…" }),
     retry: t("terminal.pane.retry", { defaultValue: "Retry" }),
@@ -569,9 +467,7 @@ export function TerminalWindowContent({
       defaultValue: "This session couldn't wake up. Try again in a moment.",
     }),
     jump: t("terminal.pane.jump", { defaultValue: "Jump to the bottom" }),
-    readOnly: t("terminal.window.viewOnly", {
-      defaultValue: "{{name}} is typing — view only",
-    }),
+    readOnly: t("terminal.window.someoneTypes", { defaultValue: "{{name}} is typing" }),
     takeWheel: t("terminal.window.switchAgentOff", { defaultValue: "Switch Agent off to type" }),
   }
 
@@ -586,7 +482,6 @@ export function TerminalWindowContent({
         currentId={terminalId ?? null}
         me={me}
         role={role}
-        sharedOffer={sharedOffer}
         onPick={(id) => {
           setListOpen(false)
           if (id !== terminalId) showTerminalSession(workspaceId, id)
@@ -607,7 +502,6 @@ export function TerminalWindowContent({
           groups={groups}
           me={me}
           role={role}
-          sharedOffer={sharedOffer}
           touch={touch}
           onEnd={endSession}
         />
@@ -626,8 +520,6 @@ export function TerminalWindowContent({
             failure={failure}
             onRetry={restartHere}
             onSessions={() => setListOpen(true)}
-            onPersonal={offersPersonalAfter(failure, space) ? openPersonalHere : undefined}
-            offer={sharedOffer}
           />
         ) : emptyView === "opening" ? (
           <View style={{ alignItems: "center", gap: 10 }} testID="terminal-opening">
@@ -641,8 +533,7 @@ export function TerminalWindowContent({
             icon="terminal-window"
             title={t("terminal.window.goneTitle", { defaultValue: "This session is not here" })}
             text={t("terminal.window.goneText", {
-              defaultValue:
-                "It ended, or its person stopped letting the workspace watch it. Start a new one in this window or pick another session.",
+              defaultValue: "It ended. Start a new one in this window or pick another session.",
             })}
             action={
               <View style={{ flexDirection: "row", gap: 8 }}>
@@ -665,41 +556,15 @@ export function TerminalWindowContent({
     <View style={{ flex: 1, backgroundColor: c.bgSheet }} testID="terminal-window">
       {confirm ? (
         <ConfirmBar
-          confirm={confirm}
-          sharedOpen={sharedOfferOpen(sharedOffer)}
+          reason={confirm}
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
-            const asked = confirm
             setConfirm(null)
-            if (asked.kind === "watch") setWatchable(true)
-            else endSession(session)
+            endSession(session)
           }}
         />
       ) : null}
-      {state.space === "shared" && !noticeSeen ? (
-        <SharedSpaceNotice
-          kind="terminal"
-          workspaceName={workspace?.name}
-          onDismiss={dismissNotice}
-        />
-      ) : null}
-      {session.wheelRequest ? (
-        <View style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: c.bgSheet }}>
-          <WheelRequestCard
-            testID="terminal-control-request"
-            terminalId={terminalId}
-            sessionName={sessionLabel(session)}
-            request={session.wheelRequest}
-            canAnswer={!readOnlyRole && !state.watching}
-            answerer={controlAnswererOf(session, me)}
-            opener={openerOf(session, me)}
-          />
-        </View>
-      ) : null}
-      <View
-        style={{ flex: 1, backgroundColor: c.bgInner }}
-        onLayout={(e) => setNarrow(e.nativeEvent.layout.width < NARROW_PX)}
-      >
+      <View style={{ flex: 1, backgroundColor: c.bgInner }}>
         <TerminalView
           ref={pane}
           terminalId={terminalId}
@@ -720,8 +585,6 @@ export function TerminalWindowContent({
         />
         <TerminalCornerPill
           state={state}
-          narrow={narrow}
-          active={spaceOpen}
           reason={agentReason(session, state, t, { me })}
           offShortcut={shortcutLabel("K", mac)}
           onReason={(why) => toast.show(why, { type: "info" })}
@@ -729,23 +592,7 @@ export function TerminalWindowContent({
             setAgentControl(enabled)
             pane.current?.focus()
           }}
-          onSpace={() => setSpaceOpen(true)}
         />
-        {spaceOpen ? (
-          <TerminalSpaceCard
-            session={session}
-            state={state}
-            me={me}
-            top={PILL_INSET.top + PILL_HEIGHT + 6}
-            sharedOffer={sharedOffer}
-            onLetWatch={requestLetWatch}
-            onNewShared={() => openNew("shared")}
-            onClose={() => {
-              setSpaceOpen(false)
-              pane.current?.focus()
-            }}
-          />
-        ) : null}
       </View>
       {touch ? (
         <ExtraKeysBar
@@ -769,34 +616,30 @@ export function TerminalWindowContent({
 }
 
 function ConfirmBar({
-  confirm,
-  sharedOpen,
+  reason,
   onCancel,
   onConfirm,
 }: {
-  confirm: Confirm
-  sharedOpen: boolean
+  reason: Confirm
   onCancel: () => void
   onConfirm: () => void
 }) {
   const { t } = useTranslation()
   const c = useColors()
   const text =
-    confirm.kind === "watch"
-      ? watchConfirmText(sharedOpen, t)
-      : confirm.reason?.kind === "working"
-        ? t("terminal.window.endWorking", {
-            defaultValue: "{{agent}} is in the middle of something here. End the session anyway?",
-            agent: confirm.reason.agent,
+    reason.kind === "working"
+      ? t("terminal.window.endWorking", {
+          defaultValue: "{{agent}} is in the middle of something here. End the session anyway?",
+          agent: reason.agent,
+        })
+      : reason.kind === "program"
+        ? t("terminal.window.endProgram", {
+            defaultValue: "{{command}} is still running here. End the session anyway?",
+            command: reason.command,
           })
-        : confirm.reason?.kind === "program"
-          ? t("terminal.window.endProgram", {
-              defaultValue: "{{command}} is still running here. End the session anyway?",
-              command: confirm.reason.command,
-            })
-          : t("terminal.window.endDriver", {
-              defaultValue: "Someone else is typing here. End the session anyway?",
-            })
+        : t("terminal.window.endDriver", {
+            defaultValue: "Someone else is typing here. End the session anyway?",
+          })
   return (
     <View
       testID="terminal-confirm"
@@ -818,15 +661,8 @@ function ConfirmBar({
       <Btn size="sm" onPress={onCancel} testID="terminal-confirm-cancel">
         {t("common.cancel", { defaultValue: "Cancel" })}
       </Btn>
-      <Btn
-        size="sm"
-        variant={confirm.kind === "watch" ? "primary" : "danger"}
-        onPress={onConfirm}
-        testID="terminal-confirm-ok"
-      >
-        {confirm.kind === "watch"
-          ? t("terminal.window.watchOk", { defaultValue: "Let them watch" })
-          : t("terminal.window.endSession", { defaultValue: "End session" })}
+      <Btn size="sm" variant="danger" onPress={onConfirm} testID="terminal-confirm-ok">
+        {t("terminal.window.endSession", { defaultValue: "End session" })}
       </Btn>
     </View>
   )

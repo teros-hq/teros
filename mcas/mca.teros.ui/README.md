@@ -1,7 +1,7 @@
 # mca.teros.ui
 
 UI Control — see what the user is seeing right now and drive their interface
-in real time (spec `docs/specs/20261022_ui-state-mca.md`, REQ-5).
+in real time.
 
 The Teros frontend is a desktop of tiled windows; the backend holds a live
 mirror of it (per device), and this MCA exposes it to agents: read the state,
@@ -27,7 +27,7 @@ the active device.
 ### Browser control (Teros Desktop F3 + DBAC) — the user's browser tabs inside the desktop app
 
 Request-response over the UI channel (`correlationId` + `ui.command-result`, 25 s timeout); the desktop's
-Electron main process executes via CDP (`teros-desktop/src/browserExecutor.js`). **Inputs need the user's
+Electron main process executes via CDP. **Inputs need the user's
 consent toggle in the tab's toolbar (OFF by default) and a free take-over fence** (the person using the tab
 always wins). Looking never needs consent. `tabId` = the windowId of a browser window.
 
@@ -49,11 +49,10 @@ Typical flow: `browser-open-tab { url }` → `browser-get-state { tabId }` → `
 `browser-scroll`/`browser-press-key` → `browser-screenshot` to verify → `browser-close-tab`. Errors come back
 phrased: `agent_control_disabled` (ask the user to turn the toggle on), `human_has_control` (wait),
 `ref_not_found` (take a fresh snapshot), `browser_not_open`, `UI_COMMAND_TIMEOUT`.
-Spec: `docs/specs/20261031_desktop-browser-agent-control.md` (DBAC) · F3: `20261031_desktop-f3-browser-control.md`.
 
 Every command tool accepts `target`: `'all'` | `'active'` | a deviceId from
 `ui-state`. Defaults per command class: broadcast → `all`, frontend actions →
-`active` (REQ-4).
+`active`.
 
 ## The acceptance flow — "on desktop 3, to-do on the right, home on the left"
 
@@ -92,7 +91,7 @@ user's screens ◀── ui_command events ───┤                         
   content, terminal-domain precedent D6), rate limits (20 commands/min,
   5 opens/min per app) and delivery live in the backend domain
   (`packages/backend/src/handlers/domains/ui`).
-- Window types are DYNAMIC (Q4): each device reports its own registry in
+- Window types are dynamic: each device reports its own registry in
   `ui-state`'s `windowTypes`; tool descriptions stay generic and point at it.
 
 ## Outcome semantics (important for agents)
@@ -104,9 +103,9 @@ user's screens ◀── ui_command events ───┤                         
   `ui-close`/`ui-focus` is a client-side no-op; the result still reports how
   many clients received the command.
 - Broadcast `open-window` with `focus: true` (default) focuses the window on
-  EVERY receiving device (Q8) — all devices apply the identical change.
+  EVERY receiving device — all devices apply the identical change.
 
-## Permissions (Q2, Pablo 2026-10-22)
+## Permissions
 
 `ui-state` is read-only → seeds **allow**. Every command tool seeds **ask** —
 uniformly, including workspace agents. The user can change them per app in
@@ -124,5 +123,5 @@ the permissions panel.
 
 ## Out of scope (Phase 2)
 
-Backend domain, frontend `uiSync`, `ui.watch` event subscriptions,
-`switch-workspace` / `set-active-tab` frontend actions.
+`ui.watch` event subscriptions, `switch-workspace` / `set-active-tab` frontend
+actions.

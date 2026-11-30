@@ -333,7 +333,7 @@ export function UITestWindowContent({ windowId: _windowId }: Props) {
   return (
     <Page narrow>
       <PageHead
-        eyebrow="INTERNO"
+        eyebrow="INTERNAL"
         title="UI Test — Theme Preview"
         lead={`Mode: ${mode} · Testing tabs, tokens & colors`}
         eyebrowRight={
@@ -396,10 +396,10 @@ export function UITestWindowContent({ windowId: _windowId }: Props) {
       <Section title="Status Tints">
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Badge tone="g" dot>
-            g · Lista
+            g · List
           </Badge>
           <Badge tone="a" dot>
-            a · Atención
+            a · Attention
           </Badge>
           <Badge tone="r" dot>
             r · Error
@@ -408,7 +408,7 @@ export function UITestWindowContent({ windowId: _windowId }: Props) {
             i · Info
           </Badge>
           <Badge tone="m" dot>
-            m · Tú
+            m · You
           </Badge>
           <Badge tone="muted">muted</Badge>
           <Badge tone="neutral" mono>

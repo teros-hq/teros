@@ -5,10 +5,13 @@ import { Platform, Pressable, useWindowDimensions } from "react-native"
 import { Popover, View, XStack, YStack } from "tamagui"
 import { useColors } from "../../mca/primitives/useColors"
 import { colors as semanticColors, surface } from "../../mca/primitives/colors"
-import { IconBtn, Ph, T } from "../../ui/ds"
+import { DisabledReason, IconBtn, Ph, T } from "../../ui/ds"
 import { TerosLoading } from "../../TerosLoading"
 import { QueuedIndicator, QueuedShimmer } from "../queuedDecorations"
 import { SelectableText } from "./shared"
+import { transcriptionFailureText } from "../../../hooks/voice/transcriptionFailure"
+import { useEdition } from "../../../config/edition"
+import { useSetupGuidance } from "../../../store/setupStore"
 import { backendUrl } from "../../../config/runtime"
 
 // Format duration as m:ss
@@ -48,6 +51,7 @@ export function VoiceBubble({
   status?: "sending" | "sent" | "failed" | "queued"
 }) {
   const { t } = useTranslation()
+  const cloudEdition = useEdition() === "cloud"
   const c = useColors()
   const isDark = c.bgPage === surface.dark.bgPage
   const { width: screenWidth } = useWindowDimensions()
@@ -167,6 +171,9 @@ export function VoiceBubble({
     setMenuOpen(false)
   }
 
+  const setupGuidance = useSetupGuidance()
+  const retryBlocked = !!transcriptionError && setupGuidance.missing("voiceNotes")
+
   // Retry sending failed message
   const handleRetry = () => {
     if (onRetry) {
@@ -243,7 +250,7 @@ export function VoiceBubble({
               <XStack alignItems="center" gap={6}>
                 <Ph name="warning-circle" size={14} color={c.tint.a.tx} />
                 <T step="sm" color={c.tint.a.tx}>
-                  {t("voice.transcriptionFailed")}
+                  {cloudEdition ? t("voice.transcriptionFailed") : transcriptionFailureText(transcriptionError, t)}
                 </T>
               </XStack>
             ) : status === "failed" ? (
@@ -332,14 +339,16 @@ export function VoiceBubble({
                 {/* Retry option - show for send failure or transcription failure */}
                 {(status === "failed" || transcriptionError || onRetry) && (
                   <XStack
+                    testID="voice-retry"
                     paddingHorizontal={12}
                     paddingVertical={8}
                     gap={8}
                     alignItems="center"
                     borderRadius={8}
-                    cursor="pointer"
-                    hoverStyle={{ backgroundColor: c.nest }}
-                    onPress={handleRetry}
+                    cursor={retryBlocked ? "default" : "pointer"}
+                    opacity={retryBlocked ? 0.5 : 1}
+                    hoverStyle={retryBlocked ? undefined : { backgroundColor: c.nest }}
+                    onPress={retryBlocked ? undefined : handleRetry}
                   >
                     <Ph name="arrow-clockwise" size={14} color={c.tint.a.tx} />
                     <T step="sm" tone="text2">
@@ -347,6 +356,11 @@ export function VoiceBubble({
                     </T>
                   </XStack>
                 )}
+                {retryBlocked ? (
+                  <DisabledReason testID="voice-retry-reason" style={{ paddingHorizontal: 12, paddingBottom: 8, maxWidth: 260 }}>
+                    {t(setupGuidance.isAdmin ? "setup.gate.micAdmin" : "setup.gate.micOther")}
+                  </DisabledReason>
+                ) : null}
               </Popover.Content>
             </Popover>
           )}

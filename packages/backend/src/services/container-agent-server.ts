@@ -20,6 +20,7 @@ import { timingSafeEqual } from 'crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http';
 import type { ContainerStartOptions, IContainerBackend } from './container-backend';
 import { assertSafeContainerName } from './docker-container-backend';
+import { LocalServiceError, type LocalServiceRunner } from './local-services/runner';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -34,6 +35,25 @@ export interface ContainerAgentServerConfig {
    * injected by the entrypoint (docker ps) so this module stays backend-agnostic.
    */
   listContainers?: () => Promise<Array<{ name: string; status: string }>>;
+  hasImage?: (image: string) => Promise<boolean>;
+  localServices?: Record<string, LocalServiceRunner>;
+}
+
+const SERVICE_PATH = /^\/v1\/services\/([a-z0-9-]{1,40})(\/(install|cancel|ensure))?$/;
+
+const IMAGE_NAME = /^[a-z0-9][a-z0-9._/-]{0,200}(:[A-Za-z0-9._-]{1,128})?$/;
+const MAX_IMAGES_PER_QUERY = 20;
+
+export function assertSafeImageName(image: string): void {
+  if (!IMAGE_NAME.test(image)) throw new Error(`missing or invalid field: image ${JSON.stringify(image.slice(0, 80))}`);
+}
+
+export function agentTokenProblem(token: string | undefined): string | null {
+  if (!token) return 'CONTAINER_AGENT_TOKEN is empty';
+  if (/[\s#]/.test(token)) {
+    return 'CONTAINER_AGENT_TOKEN holds placeholder text (a space or a #), not a secret';
+  }
+  return null;
 }
 
 function tokenMatches(expected: string, provided: string): boolean {
@@ -150,8 +170,44 @@ export function createContainerAgentServer(cfg: ContainerAgentServerConfig): Ser
         return send(200, { agentId: cfg.agentId, containers, count: containers.length });
       }
 
+      if (req.method === 'GET' && url.pathname === '/v1/images') {
+        if (!cfg.hasImage) return send(404, { error: 'not found' });
+        const names = Array.from(new Set(url.searchParams.getAll('name')));
+        if (names.length === 0 || names.length > MAX_IMAGES_PER_QUERY) {
+          throw new Error(`missing or invalid field: name (1 to ${MAX_IMAGES_PER_QUERY})`);
+        }
+        names.forEach(assertSafeImageName);
+        const images = await Promise.all(
+          names.map(async (name) => ({ name, present: await cfg.hasImage!(name).catch(() => false) })),
+        );
+        return send(200, { images });
+      }
+
+      const serviceMatch = SERVICE_PATH.exec(url.pathname);
+      if (serviceMatch) {
+        const runner = cfg.localServices?.[serviceMatch[1]];
+        if (!runner) return send(404, { error: 'not found' });
+        const action = serviceMatch[3];
+        if (req.method === 'GET' && !action) {
+          const [offer, status] = await Promise.all([runner.offer(), runner.status()]);
+          return send(200, { offer, status });
+        }
+        if (req.method === 'DELETE' && !action) return send(200, await runner.remove());
+        if (req.method === 'POST' && action === 'install') {
+          const body = await readJsonBody(req);
+          const variant = requireString(body.variant, 'variant');
+          const apiKey = body.apiKey === undefined ? undefined : requireString(body.apiKey, 'apiKey');
+          if (apiKey !== undefined && !/^[A-Za-z0-9_-]{16,128}$/.test(apiKey)) throw new Error('missing or invalid field: apiKey');
+          return send(202, runner.install(variant, apiKey));
+        }
+        if (req.method === 'POST' && action === 'cancel') return send(200, { cancelled: runner.cancel() });
+        if (req.method === 'POST' && action === 'ensure') return send(200, await runner.ensure());
+        return send(404, { error: 'not found' });
+      }
+
       return send(404, { error: 'not found' });
     } catch (error: any) {
+      if (error instanceof LocalServiceError) return send(409, { error: error.problem.code, problem: error.problem });
       const message = error?.message ?? 'internal error';
       // Client errors (validation) → 400; anything else → 500 with the message
       // so RemoteContainerBackend can surface it (parity with local errors).

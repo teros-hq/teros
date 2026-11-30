@@ -2,16 +2,18 @@
  * Kubernetes Container Backend
  *
  * Implements IContainerBackend using Kubernetes Pods + ClusterIP Services.
- * Used in GKE (dev/pre/prod).
+ * Used in GKE, one cluster per environment.
  *
  * Each MCA runs as a Pod with a headless ClusterIP Service.
  * The backend reaches the MCA at: http://<pod-name>.<namespace>.svc.cluster.local:3000
  *
  * Requires:
  *   - CONTAINER_PROVIDER=kubernetes
- *   - KUBERNETES_NAMESPACE=dev (or pre/prod)
- *   - MCA_RUNTIME_IMAGE=<registry>/mca-runtime:latest
+ *   - KUBERNETES_NAMESPACE=<namespace> (required; `teros` in every cluster)
+ *   - MCA_RUNTIME_IMAGE=<registry>/mca-runtime:<tag>
  *   - ServiceAccount with Role: create/delete/get Pods and Services in namespace
+ * Optional:
+ *   - IMAGE_PULL_SECRET: only when nodes cannot pull with their own identity
  */
 
 import * as k8s from '@kubernetes/client-node';
@@ -28,7 +30,7 @@ import type {
 } from './container-backend';
 
 export interface KubernetesContainerBackendConfig {
-  /** K8s namespace where MCA pods are created (e.g., 'dev') */
+  /** K8s namespace where MCA pods are created (e.g., 'teros') */
   namespace: string;
   /** Default MCA runtime image (e.g., 'europe-west1-docker.pkg.dev/.../mca-runtime:latest') */
   defaultImage: string;
@@ -36,7 +38,7 @@ export interface KubernetesContainerBackendConfig {
   backendServiceHost: string;
   /** Backend port */
   backendPort: number;
-  /** Image pull secret name (e.g., 'artifact-registry') */
+  /** Optional image pull secret; omitted when nodes pull with their own identity */
   imagePullSecret?: string;
   /** Optional provisioner override for tests and non-default deployments. */
   gcsFuseAccessProvisioner?: GcsFuseAccessProvider;
@@ -44,6 +46,21 @@ export interface KubernetesContainerBackendConfig {
 
 const MCA_PORT = 3000;
 const POD_LABEL_APP = 'teros-mca';
+const DNS_LABEL = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/;
+
+/**
+ * Namespace of the backend and its MCA pods. There is no default: a silent
+ * fallback would point Mongo and callback DNS at a namespace that may not exist.
+ */
+export function requireKubernetesNamespace(environment: NodeJS.ProcessEnv = process.env): string {
+  const namespace = environment.KUBERNETES_NAMESPACE;
+  if (!namespace || !DNS_LABEL.test(namespace)) {
+    throw new Error(
+      'CONTAINER_PROVIDER=kubernetes requires KUBERNETES_NAMESPACE set to a valid namespace name',
+    );
+  }
+  return namespace;
+}
 
 export function resolveKubernetesRuntimeImage(defaultImage: string, requestedImage?: string): string {
   if (!requestedImage) return defaultImage;
@@ -279,6 +296,10 @@ export class KubernetesContainerBackend implements IContainerBackend {
       'mca-id': mcaId.replace(/\./g, '-'),
       'pod-name': podName,
     };
+    const isMemory = mcaId === 'mca.teros.memory';
+    const strictSpread = isMemory && process.env.TEROS_MEMORY_STRICT_SPREAD === 'true';
+    const softSpread = process.env.TEROS_MCA_SOFT_SPREAD === 'true'
+      || (isMemory && process.env.TEROS_MEMORY_SOFT_SPREAD === 'true');
 
     // ── Environment variables ──────────────────────────────────────────────
     const envVars: k8s.V1EnvVar[] = [
@@ -313,6 +334,16 @@ export class KubernetesContainerBackend implements IContainerBackend {
       },
       spec: {
         restartPolicy: 'Never', // Pods are ephemeral — McaContainerManager handles restarts
+        ...(strictSpread || softSpread
+          ? {
+              topologySpreadConstraints: [{
+                maxSkew: 1,
+                topologyKey: 'kubernetes.io/hostname',
+                whenUnsatisfiable: strictSpread ? 'DoNotSchedule' : 'ScheduleAnyway',
+                labelSelector: { matchLabels: { app: labels.app, 'mca-id': labels['mca-id'] } },
+              }],
+            }
+          : {}),
         containers: [
           {
             name: 'mca',
@@ -322,7 +353,12 @@ export class KubernetesContainerBackend implements IContainerBackend {
             env: envVars,
             resources: {
               requests: { cpu: '100m', memory: '256Mi' },
-              limits:   { cpu: '500m', memory: '512Mi' },
+              limits: {
+                memory: '512Mi',
+                ...(mcaId === 'mca.teros.memory' && process.env.TEROS_MEMORY_CPU_UNCAPPED === 'true'
+                  ? {}
+                  : { cpu: '500m' }),
+              },
             },
             readinessProbe: {
               httpGet: { path: '/health', port: MCA_PORT as any },

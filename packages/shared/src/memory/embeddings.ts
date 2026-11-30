@@ -1,40 +1,70 @@
 import OpenAI from 'openai';
+import { isCloudEdition } from '../edition.js';
 import { logger } from './logger.js';
 
 let openaiClient: OpenAI | null = null;
 
-const EMBEDDING_MODEL = 'text-embedding-3-small';
-const EMBEDDING_DIMENSIONS = 1536;
+export const EMBEDDING_MODEL = 'text-embedding-3-small';
+export const EMBEDDING_DIMENSIONS = 1536;
 
-/**
- * Initialize OpenAI client with API key
- * Must be called before using embeddings
- */
-export function initializeOpenAI(apiKey: string): void {
-  if (!apiKey) {
-    throw new Error('OpenAI API key is required');
-  }
-  
-  openaiClient = new OpenAI({
-    apiKey,
-  });
-  
-  logger.info('OpenAI client initialized for embeddings');
+interface OpenAICompatibleEmbeddingsOptions {
+  baseUrl?: string;
+  model?: string;
+  dimensions?: number;
+  fetch?: typeof fetch;
+}
+
+let embeddingModel = EMBEDDING_MODEL;
+let embeddingDimensions = EMBEDDING_DIMENSIONS;
+
+function nonEmpty(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function validDimensions(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 /**
- * Get the OpenAI client instance
- * Throws if not initialized
+ * Initialize the embeddings client. Any OpenAI-compatible `/embeddings`
+ * endpoint is accepted through `baseUrl`; the API key is then optional.
+ * Without options this is OpenAI `text-embedding-3-small` at 1536.
  */
+export function initializeOpenAI(
+  apiKey: string | undefined,
+  options: OpenAICompatibleEmbeddingsOptions = {},
+): void {
+  const baseUrl = nonEmpty(options.baseUrl);
+  const key = nonEmpty(apiKey) ?? (baseUrl ? 'not-needed' : undefined);
+  if (!key) {
+    throw new Error('An embeddings API key or base URL is required');
+  }
+
+  embeddingModel = nonEmpty(options.model) ?? EMBEDDING_MODEL;
+  embeddingDimensions = validDimensions(options.dimensions) ?? EMBEDDING_DIMENSIONS;
+
+  openaiClient = new OpenAI({
+    apiKey: key,
+    ...(baseUrl ? { baseURL: baseUrl } : {}),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+
+  logger.info(
+    isCloudEdition()
+      ? 'OpenAI client initialized for embeddings'
+      : `Embeddings client initialized (model: ${embeddingModel}, dimensions: ${embeddingDimensions})`,
+  );
+}
+
 function getOpenAI(): OpenAI {
   if (!openaiClient) {
-    throw new Error('OpenAI client not initialized. Call initializeOpenAI() first.');
+    throw new Error('Embeddings client not initialized. Call initializeOpenAI() first.');
   }
   return openaiClient;
 }
 
 export async function initEmbeddings() {
-  // Backwards compatibility - now handled by initializeOpenAI
   return true;
 }
 
@@ -51,9 +81,9 @@ export async function generateEmbedding(text: string): Promise<number[]> {
 
   try {
     const response = await openai.embeddings.create({
-      model: EMBEDDING_MODEL,
+      model: embeddingModel,
       input: text,
-      dimensions: EMBEDDING_DIMENSIONS,
+      dimensions: embeddingDimensions,
     });
     return response.data[0].embedding;
   } catch (error) {
@@ -63,7 +93,6 @@ export async function generateEmbedding(text: string): Promise<number[]> {
 }
 
 export async function generateEmbeddings(texts: string[]): Promise<number[][]> {
-  // Batch request to OpenAI (more efficient)
   if (texts.length === 0) {
     return [];
   }
@@ -72,14 +101,13 @@ export async function generateEmbeddings(texts: string[]): Promise<number[][]> {
 
   try {
     const response = await openai.embeddings.create({
-      model: EMBEDDING_MODEL,
+      model: embeddingModel,
       input: texts,
-      dimensions: EMBEDDING_DIMENSIONS,
+      dimensions: embeddingDimensions,
     });
     return response.data.map(item => item.embedding);
   } catch (error) {
     logger.error({ err: error, msg: 'Error generating embeddings batch' });
-    // Fallback to individual requests if batch fails
     return Promise.all(texts.map(text => generateEmbedding(text)));
   }
 }

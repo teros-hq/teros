@@ -15,11 +15,7 @@ import { normalizeError } from "@teros/shared"
 import type { Db } from "mongodb"
 import { createLogger } from "../../lib/logger"
 import type { AgentUsageSessionService } from "../../services/agent-usage-session-service"
-import {
-  HoursExhaustedError,
-  PaymentDueError,
-  UpgradeRequiredError,
-} from "../../services/billing-gate.js"
+import { type LimitChatError, limitErrorChatContent } from "../../services/billing-gate.js"
 import type { ChannelManager } from "../../services/channel-manager"
 import type { McaToolExecutor } from "../../services/mca-tool-executor"
 import type { UsageService } from "../../services/usage-service"
@@ -295,6 +291,16 @@ export async function handleStreamEvent(
       phase: msg.phase,
       timestamp: msg.timestamp,
     })
+  } else if (msg.type === "notice") {
+    // Out-of-band notice for the user (e.g. attachment dropped: model not in catalog).
+    ctx.broadcastToChannel(channelId, {
+      type: "notice",
+      channelId,
+      level: msg.level,
+      code: msg.code,
+      text: msg.text,
+      timestamp: msg.timestamp,
+    })
   }
 }
 
@@ -533,46 +539,18 @@ export async function handleAgentError(
     | "session"
     | "validation"
     | "network"
-    | "upgrade_required"
+    | LimitChatError["errorType"]
     | "unknown" = "unknown"
   let userMessage: string
   let technicalMessage: string
   let context: Record<string, any> | undefined
 
-  if (error instanceof UpgradeRequiredError) {
-    errorType = "upgrade_required"
-    userMessage = error.message
-    technicalMessage = error.message
-    context = {
-      feature: error.feature,
-      currentTier: error.currentTier,
-      requiredTier: error.requiredTier,
-    }
-  } else if (error instanceof HoursExhaustedError) {
-    errorType = "upgrade_required"
-    userMessage = error.message
-    technicalMessage = error.message
-    context = {
-      reason: "hours_exhausted",
-      used: error.used,
-      limit: error.limit,
-      tier: error.tier,
-      planName: error.planName,
-      periodEnd: error.periodEnd,
-    }
-  } else if (error instanceof PaymentDueError) {
-    // Transversal payment block (decision B). Reuse the 'upgrade_required'
-    // carrier (like hours_exhausted) so no errorType union changes are needed;
-    // the frontend disambiguates on context.reason === 'payment_due'.
-    errorType = "upgrade_required"
-    userMessage = error.message
-    technicalMessage = error.message
-    context = {
-      reason: "payment_due",
-      amount: error.amount,
-      currency: error.currency,
-      hostedInvoiceUrl: error.hostedInvoiceUrl,
-    }
+  const limit = limitErrorChatContent(error)
+  if (limit) {
+    errorType = limit.errorType
+    userMessage = limit.userMessage
+    technicalMessage = limit.technicalMessage
+    context = limit.context
   } else if (error instanceof AgentError) {
     errorType = error.type
     userMessage = error.userMessage

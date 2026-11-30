@@ -1,6 +1,6 @@
 # Discord MCA
 
-Full Discord integration for Teros agents: guilds, channels, messages, members, roles, webhooks, threads, reactions, and moderation.
+Full Discord integration for Teros agents: guilds, channels, messages, members, roles, webhooks, reactions, and moderation.
 
 ## Authentication
 
@@ -24,8 +24,7 @@ The MCA supports two authentication methods:
 ### User Secrets
 - `ACCESS_TOKEN` — OAuth access token (for user operations)
 - `REFRESH_TOKEN` — OAuth refresh token
-- `BOT_TOKEN` — Discord bot token (preferred for guild operations)
-- `GUILD_ID` — Default guild ID for operations
+- `BOT_TOKEN` — Discord bot token, optional, entered when connecting (preferred for guild operations)
 
 ## Tools
 
@@ -88,15 +87,15 @@ All tools return human-readable error messages for common Discord API errors:
 
 ### Send a message
 ```
-discord_send_message channelId="123456789" content="Hello from Teros!"
+send-message channelId="123456789" content="Hello from Teros!"
 ```
 
 ### Create a channel
 ```
-discord_create_channel guildId="123456789" name="announcements" type="text"
+create-channel guildId="123456789" name="announcements" type=text
 ```
 
 ### Timeout a member
 ```
-discord_timeout_member guildId="123456789" userId="987654321" durationMinutes=60 reason="Spam"
+timeout-member guildId="123456789" userId="987654321" durationMinutes=60 reason="Spam"
 ```

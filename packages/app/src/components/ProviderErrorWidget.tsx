@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Animated, Platform, Pressable, View } from "react-native"
 import { usePulseAnimation } from "../hooks/usePulseAnimation"
+import { useEdition } from "../config/edition"
 import { getDateLocale } from "../i18n"
 import { useColors } from "./mca/primitives/useColors"
 import { Btn, Ph, T } from "./ui/ds"
@@ -147,6 +148,8 @@ export function ProviderErrorWidget({
   const c = useColors()
   const [showTechnical, setShowTechnical] = useState(false)
   const config = CLASS_CONFIG[errorClass]
+  const edition = useEdition()
+  const copyKey = config?.copyKey === "billing" && edition === "self-hosted" ? "ownBilling" : config?.copyKey
   const { timeLeft, resetTime, progress, hasTimeInfo } = useCountdown(resetAt, retryAfterSecs)
 
   // Defensive: only rendered for known provider classes (isProviderErrorClass).
@@ -203,12 +206,12 @@ export function ProviderErrorWidget({
             />
           </View>
         )}
-        <T step="sm">{t(`errors.provider.${config.copyKey}.title`)}</T>
+        <T step="sm">{t(`errors.provider.${copyKey}.title`)}</T>
       </View>
 
       {/* Hint */}
       <T step="12" tone="text2" style={{ lineHeight: 18, marginBottom: showCountdown ? 12 : 0 }}>
-        {t(`errors.provider.${config.copyKey}.hint`)}
+        {t(`errors.provider.${copyKey}.hint`)}
       </T>
 
       {/* Countdown — transient only */}

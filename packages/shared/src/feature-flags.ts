@@ -12,6 +12,8 @@
  *   user → workspace → company → global (registry default)
  */
 
+import { CLOUD_FEATURE_FLAGS, CLOUD_FLAG_DESCRIPTIONS } from './feature-flags-cloud';
+
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -80,13 +82,13 @@ export interface FeatureFlagDefinition {
  * 2. It will be auto-synced to MongoDB at startup
  * 3. Overrides can be created via FeatureFlagService.setOverride()
  */
-export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = {
+const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
   'access.auto-grant': {
     key: 'access.auto-grant',
     type: 'boolean',
     defaultValue: false,
     description:
-      'Automatically grant platform access to new users on sign-up. When enabled, users skip the private beta waitlist and go straight to the welcome/terms screen.',
+      'Automatically grant platform access to new users on sign-up. When enabled, new users skip the access approval and go straight to the welcome/terms screen.',
     category: 'access',
   },
   'voice.enabled': {
@@ -106,7 +108,7 @@ export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = {
     defaultValue: 'elevenlabs',
     enumValues: ['elevenlabs', 'native'],
     description:
-      "Voice engine: 'elevenlabs' = legacy ConvAI proxy (current), 'native' = new voice loop (STT + Teros turn + TTS, Fase 1). Frontend works over both — legacy frames are translated to the v2 axes (presencia × modo × actividad) at the boundary.",
+      "Voice engine: 'elevenlabs' = legacy ConvAI proxy (current), 'native' = new voice loop (STT + Teros turn + TTS). Frontend works over both — legacy frames are translated to the v2 axes (presence × mode × activity) at the boundary.",
     category: 'voice',
   },
   // Voice Mode v2 (F3a — UX): gates the new presence UI (PresenceOrb,
@@ -131,51 +133,6 @@ export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = {
     defaultValue: false,
     description:
       'DEV ONLY (remove when F2b lands): mark user speech in passive mode as overheard so the tenue OverheardRow renders against the legacy engine. The native loop (F2b) will send the real overheard flag.',
-    category: 'voice',
-  },
-  // Voice Mode v2 (F5a — fast LLM leg): which model thinks a voice turn.
-  // `agent` (default) = the agent's own model with the full channel context
-  // (current behavior, zero change). `fast` = a configurable fast model with
-  // a trimmed voice context (short system prompt + last ~12 history lines +
-  // compaction summary) — what the whole market does for spoken turns (see
-  // docs/specs/voice-mode/2026-10-realtime-latency-research.md §4 Fase A).
-  // The agent's tools/permissions/persistence stay identical — only the
-  // model and the context for THIS turn change. If the fast model fails
-  // (timeout/error before first output), the turn falls back to the agent
-  // model automatically.
-  'voice.llm': {
-    key: 'voice.llm',
-    type: 'string',
-    defaultValue: 'agent',
-    enumValues: ['agent', 'fast'],
-    description:
-      "LLM leg for voice turns: 'agent' (default) = the agent's own model + full context (current behavior); 'fast' = a fast model (voice.llm-fast-model) with a trimmed voice context, with automatic fallback to the agent model on error. Only affects turns that originate in voice (native engine).",
-    category: 'voice',
-  },
-  // F5a secondary flag: WHICH fast model runs the voice turn (a Teros
-  // provider modelId). Default teros-deepseek-v4p1-flash; benchmarked
-  // candidates: teros-deepseek-v4p1-flash, teros-glm-5p3-flash,
-  // teros-kimi-k3-fast. Unknown modelIds degrade to 'agent' behavior (log).
-  'voice.llm-fast-model': {
-    key: 'voice.llm-fast-model',
-    type: 'string',
-    defaultValue: 'teros-s',
-    description:
-      'Fast model (Teros SIZE id) for voice turns when voice.llm=fast: teros-s (default), teros-m or teros-l. The size router maps it to the configured upstream model (TPROV-REQ-8). An unknown/inactive id degrades to the agent model.',
-    category: 'voice',
-  },
-  // F5a: reasoning_effort sent upstream with the fast model. deepseek and
-  // kimi accept 'none' (fastest — no reasoning tokens); glm-5p3-flash is
-  // thinking-only and REQUIRES 'low' (it rejects 'none'). Default 'none'
-  // matches the default model (deepseek). Switch to 'low' if you point
-  // voice.llm-fast-model at a GLM flash model.
-  'voice.llm-fast-effort': {
-    key: 'voice.llm-fast-effort',
-    type: 'string',
-    defaultValue: 'none',
-    enumValues: ['none', 'low', 'medium', 'high'],
-    description:
-      "reasoning_effort for the fast voice model. 'none' (default, fastest — deepseek/kimi accept it); 'low' required for thinking-only models (glm-5p3-flash rejects 'none').",
     category: 'voice',
   },
   // Voice Mode v2 (F5d — TTS stream-input): which TTS synthesis strategy the
@@ -280,47 +237,6 @@ export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = {
       'Flat tool-call format: proxy apps expose their tools as flat virtual tools (e.g. remote_napoli_bash) with schemas that do not require nested JSON. Avoids corruption from LLMs that struggle with JSON-in-JSON escaping. Requires tools.execution-proxy ON. Off = only meta-tools (list-installed-apps, list-app-tools, execute-tool) are injected.',
     category: 'tools',
   },
-  // 🛡️ Teros Guard (docs/specs/security/20261106_teros-guard.md). GLOBAL rollout
-  // switch for the LLM review layer over `allow` calls: OFF = the guard never
-  // runs, regardless of workspace settings. The per-workspace switch lives in
-  // settings.terosGuard.enabled — both must be ON. Fase 1 ships with this flag
-  // OFF (core only, zero behavior change).
-  'tools.teros-guard': {
-    key: 'tools.teros-guard',
-    type: 'boolean',
-    defaultValue: false,
-    description:
-      'Teros Guard: LLM review of ALLOWED tool calls on watched apps (bash, filesystem, email, payments) against the user request — pass / force_ask / block. Global rollout switch; a workspace must also enable settings.terosGuard. Off = guard never runs (zero change).',
-    category: 'tools',
-  },
-  // Latitude OTLP export (F3a/F3b). `observability.latitude-export` is the
-  // runtime toggle for shipping agent-turn traces to the self-hosted Latitude;
-  // the LATITUDE_EXPORT_* config is the capability. `-content` gates message
-  // text (F3b) and is inert until that lands.
-  'observability.latitude-export': {
-    key: 'observability.latitude-export',
-    type: 'boolean',
-    defaultValue: false,
-    description:
-      'Export agent-turn traces (structure only — no message text) to the self-hosted Latitude via OTLP. Off = nothing leaves Teros. Needs the LATITUDE_EXPORT_* config present; this flag is the runtime on/off (F3a).',
-    category: 'observability',
-  },
-  'observability.latitude-export-content': {
-    key: 'observability.latitude-export-content',
-    type: 'boolean',
-    defaultValue: false,
-    description:
-      'Include message text in the Latitude export (F3b, gated). Requires observability.latitude-export ON plus a per-call ZDR guard and legal sign-off. Off = structure-only. Not honored until F3b lands.',
-    category: 'observability',
-  },
-  'observability.latitude-scores': {
-    key: 'observability.latitude-scores',
-    type: 'boolean',
-    defaultValue: false,
-    description:
-      'Emit categorical failure scores (thumbs_down / tool_error — never message text) to the self-hosted Latitude scores API so it can cluster signals. Off = no scores leave Teros. Gated per-turn by the ZDR retention guard; needs LATITUDE_API_URL + LATITUDE_EXPORT_TOKEN/PROJECT (F4·C0).',
-    category: 'observability',
-  },
   // Failover policy for the `teros` provider (TER-617/F3). Manual gate — the team
   // arms/disarms this watching the F1 model-health signal; NOT a circuit-breaker.
   // `teros.fallback` retired (TPROV-NFR-2): failover lives in the Teros provider config (admin window).
@@ -410,7 +326,7 @@ export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = {
     defaultValue: 'llm',
     enumValues: ['heuristic', 'llm'],
     description:
-      "Cleaning strategy when stt.clean is on: 'heuristic' = deterministic whitelist regex only (zero latency, misses false starts like 'si digo, digo: imagínate que digo algo'); 'llm' = heuristic pass + one cheap internal-LLM rewrite (teros-glm-5p3-flash) with no-invented-content guard and 6s timeout, falling back to the heuristic result on any failure.",
+      "Cleaning strategy when stt.clean is on: 'heuristic' = deterministic whitelist regex only (zero latency, misses false starts); 'llm' = heuristic pass + one cheap internal-LLM rewrite with no-invented-content guard and 6s timeout, falling back to the heuristic result on any failure.",
     category: 'voice',
   },
   'stt.clean-literal': {
@@ -448,6 +364,22 @@ export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = {
     category: 'prompt',
   },
 };
+
+export const FEATURE_FLAG_REGISTRY: Record<string, FeatureFlagDefinition> = withCloudFlags(BASE_FEATURE_FLAGS);
+
+function withCloudFlags(
+  base: Record<string, FeatureFlagDefinition>,
+): Record<string, FeatureFlagDefinition> {
+  const out: Record<string, FeatureFlagDefinition> = {};
+  for (const [key, def] of Object.entries(base)) {
+    const description = CLOUD_FLAG_DESCRIPTIONS[key];
+    out[key] = description === undefined ? def : { ...def, description };
+    for (const group of CLOUD_FEATURE_FLAGS) {
+      if (group.after === key) Object.assign(out, group.flags);
+    }
+  }
+  return out;
+}
 
 /** Ordered list of all flag keys */
 export const FEATURE_FLAG_KEYS = Object.keys(FEATURE_FLAG_REGISTRY);

@@ -25,7 +25,6 @@ export type TerminalAccessDenial =
   | "TERMINAL_NOT_FOUND"
   | "FORBIDDEN_TERMINAL"
   | "FORBIDDEN_WORKSPACE_ROLE"
-  | "TERMINAL_VIEW_ONLY"
 
 export interface TerminalCaller {
   userId: string
@@ -82,7 +81,6 @@ export function mayReachSession(
 
 function denialOf(reason: AccessRefusal): TerminalAccessDenial {
   if (reason === "role") return "FORBIDDEN_WORKSPACE_ROLE"
-  if (reason === "view_only") return "TERMINAL_VIEW_ONLY"
   return "FORBIDDEN_TERMINAL"
 }
 

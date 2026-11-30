@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it, mock } from 'bun:test';
+import { perPersonProviders } from "./_per-person-providers"
 import type { WsHandlerContext } from '@teros/shared';
 import { createListProvidersHandler } from '../../src/handlers/domains/provider/list';
 import { createAddProviderHandler } from '../../src/handlers/domains/provider/add';
@@ -128,6 +129,7 @@ describe('provider.add — validación + no devuelve la apiKey', () => {
 });
 
 describe('provider ownership — update/delete/test', () => {
+  perPersonProviders()
   it('update: PROVIDER_NOT_FOUND si el provider no pertenece al usuario', async () => {
     const handler = createUpdateProviderHandler(makeDb(), makeProviderService({ providers: [] }));
     await expect(handler(ctx('u1'), { providerId: 'prov_ajeno', displayName: 'x' })).rejects.toMatchObject({

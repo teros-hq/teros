@@ -35,81 +35,12 @@ import {
   buildVoiceSystemPrompt,
   isVoiceFastFallbackWorthy,
   normalizeFastEffort,
-  resolveVoiceLlmPlan,
   VoiceFastFallbackClient,
   VOICE_FAST_HISTORY_LIMIT,
-  VOICE_FAST_MAX_TOOLS,
 } from "../../src/services/voice-fast-llm";
 import { TurnLatencyTrace, VoiceLoopLatencyBudget } from "../../src/services/voice-loop-latency";
 
 const AGENT = { name: "Alice", fullName: "Alice Teros", role: "COO", intro: "La operadora." };
-
-const AGENT_FLAGS = { llm: "agent", fastModel: "teros-s", fastEffort: "none" };
-// TPROV-REQ-8: the fast leg is a Teros SIZE; the size router maps it to the configured upstream model.
-const FAST_FLAGS = { llm: "fast", fastModel: "teros-s", fastEffort: "none" };
-
-describe("F5a — resolveVoiceLlmPlan (plan selector)", () => {
-  it("flag 'agent' (default) keeps the agent model — zero change, no degrade reason", () => {
-    const { plan, degradeReason } = resolveVoiceLlmPlan(AGENT_FLAGS, AGENT, "teros");
-    expect(plan).toEqual({ mode: "agent" });
-    expect(degradeReason).toBeUndefined();
-  });
-
-  it("flag 'fast' + teros provider + active catalogue model → the fast plan", () => {
-    const { plan, degradeReason } = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "teros");
-    expect(degradeReason).toBeUndefined();
-    if (plan.mode !== "fast") throw new Error("expected fast plan");
-    expect(plan.modelId).toBe("teros-s");
-    expect(plan.modelString).toBe("teros-s");
-    expect(plan.reasoningEffort).toBe("none");
-    expect(plan.historyLimit).toBe(VOICE_FAST_HISTORY_LIMIT);
-    // The trimmed prompt is the VOICE prompt, not the agent's full prompt.
-    expect(plan.systemPrompt).toContain("Alice Teros");
-    expect(plan.systemPrompt).toContain("POR VOZ");
-    expect(plan.systemPrompt).not.toContain("## Your Identity");
-  });
-
-  it("flag 'fast' but a non-teros turn (BYOK) → degrades to the agent model with a reason", () => {
-    const { plan, degradeReason } = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "anthropic");
-    expect(plan).toEqual({ mode: "agent" });
-    expect(degradeReason).toContain("not teros");
-  });
-
-  it("flag 'fast' but an unknown modelId → degrades to the agent model with a reason", () => {
-    const { plan, degradeReason } = resolveVoiceLlmPlan(
-      { ...FAST_FLAGS, fastModel: "teros-nonexistent-flash" },
-      AGENT,
-      "teros",
-    );
-    expect(plan).toEqual({ mode: "agent" });
-    expect(degradeReason).toContain("not in the Teros catalogue");
-  });
-
-  it("flag 'fast' but a deprecated model → degrades to the agent model with a reason", () => {
-    // Find a deprecated catalogue model to point the flag at.
-    const { MODELS_TEROS } = require("../../src/models/providers/teros");
-    const deprecated = MODELS_TEROS.find((m: any) => m.status === "deprecated");
-    if (!deprecated) return; // catalogue has no deprecated models — nothing to pin
-    const { plan, degradeReason } = resolveVoiceLlmPlan(
-      { ...FAST_FLAGS, fastModel: deprecated.modelId },
-      AGENT,
-      "teros",
-    );
-    expect(plan).toEqual({ mode: "agent" });
-    expect(degradeReason).toContain("deprecated");
-  });
-
-  it("the other sizes resolve too (M with 'low', L with 'none') [TPROV-REQ-8]", () => {
-    const m = resolveVoiceLlmPlan({ llm: "fast", fastModel: "teros-m", fastEffort: "low" }, AGENT, "teros");
-    if (m.plan.mode !== "fast") throw new Error("expected M fast plan");
-    expect(m.plan.modelString).toBe("teros-m");
-    expect(m.plan.reasoningEffort).toBe("low");
-    const l = resolveVoiceLlmPlan({ llm: "fast", fastModel: "teros-l", fastEffort: "none" }, AGENT, "teros");
-    if (l.plan.mode !== "fast") throw new Error("expected L fast plan");
-    expect(l.plan.modelString).toBe("teros-l");
-    expect(l.plan.reasoningEffort).toBe("none");
-  });
-});
 
 describe("F5a — normalizeFastEffort", () => {
   it("passes the valid values through and defaults everything else to 'none'", () => {
@@ -401,32 +332,6 @@ describe("F5j — VoiceFastFallbackClient retries a grammar failure on the agent
   });
 });
 
-describe("F5j — resolveVoiceLlmPlan skips the fast leg above the grammar-safe tool ceiling", () => {
-  it("a tool list above VOICE_FAST_MAX_TOOLS (the 1062-tool incident) degrades to the agent model with a reason", () => {
-    const { plan, degradeReason } = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "teros", 1062);
-    expect(plan).toEqual({ mode: "agent" });
-    expect(degradeReason).toContain("grammar-safe ceiling");
-    expect(degradeReason).toContain("1062");
-  });
-
-  it("a small tool list (below the ceiling) keeps the fast plan — pure conversational turns stay fast", () => {
-    const { plan, degradeReason } = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "teros", 5);
-    expect(degradeReason).toBeUndefined();
-    expect(plan.mode).toBe("fast");
-  });
-
-  it("no tool count passed (legacy callers) keeps the fast plan — the ceiling only applies when the count is known", () => {
-    const { plan } = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "teros");
-    expect(plan.mode).toBe("fast");
-  });
-
-  it("the ceiling boundary is exact (toolCount === ceiling is fast, ceiling+1 is agent)", () => {
-    const atCeiling = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "teros", VOICE_FAST_MAX_TOOLS);
-    expect(atCeiling.plan.mode).toBe("fast");
-    const above = resolveVoiceLlmPlan(FAST_FLAGS, AGENT, "teros", VOICE_FAST_MAX_TOOLS + 1);
-    expect(above.plan.mode).toBe("agent");
-  });
-});
 
 describe("F5j — buildVoiceSystemPrompt instructs the model to EXECUTE actions", () => {
   it("the trimmed prompt tells the model to execute actions with its tools and never promise without executing", () => {

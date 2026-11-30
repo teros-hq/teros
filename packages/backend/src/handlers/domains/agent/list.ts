@@ -109,6 +109,9 @@ export function createListAgentsHandler(
           // the "System capabilities" section straight from agent.list.
           disabledSystemApps: a.disabledSystemApps ?? [],
           enabledSystemApps: a.enabledSystemApps ?? [],
+          // CCR-REQ-1: 'claude-code' for a runner agent, null otherwise —
+          // rendered by the agent editor's Runner control.
+          runner: a.runner ?? null,
         }
       }),
     }

@@ -48,11 +48,8 @@ import { useWindowChromeOf } from "../../store/windowChromeStore"
 import { buildTabColors } from "./tabColors"
 import {
   measureTab,
-  measureTabStrip,
   TAB_FADE,
-  TAB_SNAP_LEAD,
   TAB_TITLE_KEEP,
-  tabStripEndPad,
   tabStripReveal,
 } from "./tabStrip"
 import { CountPill, Ph, WorkingDot } from "../ui/ds"
@@ -294,42 +291,27 @@ export function TilingContainer({ container }: Props) {
     measureTabOverflow()
   }, [containerWindows.length, measureTabOverflow])
 
-  const [tabEndPad, setTabEndPad] = useState(0)
-  const tabEndPadRef = useRef(0)
-  const measureTabEndPad = useCallback(() => {
-    const el = tabScrollRef.current
-    if (!el) return
-    const strip = measureTabStrip(el, tabEndPadRef.current)
-    const pad = tabStripEndPad(strip.starts, strip.contentWidth, strip.viewWidth)
-    if (pad === tabEndPadRef.current) return
-    tabEndPadRef.current = pad
-    setTabEndPad(pad)
-  }, [])
   useEffect(() => {
-    measureTabEndPad()
     const el = tabScrollRef.current
     if (!el || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(() => {
-      measureTabEndPad()
-      measureTabOverflow()
-    })
+    const observer = new ResizeObserver(() => measureTabOverflow())
     observer.observe(el)
     for (const tab of Array.from(el.querySelectorAll("[data-tab]"))) observer.observe(tab)
     return () => observer.disconnect()
-  }, [containerWindows.length, measureTabEndPad, measureTabOverflow])
+  }, [containerWindows.length, measureTabOverflow])
 
   const activeTabId = container.activeWindowId
   const tabCount = containerWindows.length
   useEffect(() => {
     const el = tabScrollRef.current
     if (!el || !activeTabId || tabCount === 0) return
-    if (el.scrollWidth <= el.clientWidth) return
+    const maxScroll = el.scrollWidth - el.clientWidth
+    if (maxScroll <= 0) return
     const tab = measureTab(el, activeTabId)
     if (!tab) return
-    const strip = measureTabStrip(el, tabEndPad)
-    const at = tabStripReveal(strip.starts, tab.start, tab.end, strip.viewWidth, el.scrollLeft)
+    const at = tabStripReveal(tab.start, tab.end, el.clientWidth, el.scrollLeft, maxScroll)
     if (at !== null && Math.abs(at - el.scrollLeft) > 1) el.scrollLeft = at
-  }, [activeTabId, tabCount, tabEndPad])
+  }, [activeTabId, tabCount])
 
   // Strip ref (the whole tab bar XStack) — the drop-indicator math reads its
   // rect and queries its [data-tab] children.
@@ -636,21 +618,13 @@ export function TilingContainer({ container }: Props) {
             ref={setTabScrollRefCallback as any}
             onScroll={onTabRowScroll}
             scrollEventThrottle={16}
-            style={[
-              { flex: 1 },
-              Platform.OS === "web"
-                ? ({
-                    scrollSnapType: "x mandatory",
-                    scrollPaddingLeft: TAB_SNAP_LEAD,
-                  } as object)
-                : null,
-            ]}
+            style={{ flex: 1 }}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{
               alignItems: "center",
               gap: 4,
-              paddingRight: 8 + tabEndPad,
+              paddingRight: 8,
             }}
           >
             {containerWindows.map((window, index) => (
@@ -1142,7 +1116,7 @@ function DraggableTab({
             onDoubleClick: isPreview ? handlePinClick : undefined,
             onContextMenu: handleContextMenu,
             title: isPreview ? t("windows.previewTabHint") : chrome?.icon?.tooltip,
-            style: { transition: "background 0.2s, color 0.2s", scrollSnapAlign: "start" },
+            style: { transition: "background 0.2s, color 0.2s" },
           }
         : {})}
       // @ts-expect-error - Web drag events

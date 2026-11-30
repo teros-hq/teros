@@ -40,7 +40,7 @@
     "permissions": false,
     "auth": {
       "type": "agent",
-      "instructions": "Esta app se conecta a través del agente. Pídele en el chat que vincule tu cuenta de Telegram: te pedirá tu número de teléfono, enviará un código de verificación a tu Telegram y lo introducirás en el chat (si tienes 2FA activada, también te pedirá la contraseña). También puedes pedirle que compruebe el estado de la conexión o que desconecte la cuenta."
+      "instructions": "This app connects through the agent. Ask it in the chat to link your Telegram account: it asks for your phone number, sends a verification code to your Telegram and you type it in the chat (if you have 2FA on, it also asks for the password). You can also ask it to check the connection or to disconnect the account."
     },
     "agent": false
   },

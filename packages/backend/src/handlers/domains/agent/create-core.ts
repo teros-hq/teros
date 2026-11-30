@@ -15,6 +15,7 @@ import type { Db } from 'mongodb'
 import { requireSystemAdmin } from '../../../auth/auth-helpers'
 import { buildAvatarUrl } from '../../../lib/avatar-url'
 import type { ModelService } from '../../../services/model-service'
+import { assertModelInCatalog } from './assert-model-in-catalog'
 
 interface CreateCoreData {
   coreId: string
@@ -52,6 +53,8 @@ export function createCreateCoreHandler(db: Db, modelService: ModelService) {
         throw new HandlerError('INVALID_INPUT', `${String(field)} is required and must be a non-empty string`)
       }
     }
+
+    await assertModelInCatalog((id) => modelService.getModel(id), data.modelId)
 
     let core: Awaited<ReturnType<ModelService['createAgentCore']>>
     try {

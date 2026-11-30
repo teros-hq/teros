@@ -77,8 +77,6 @@ function makeDb() {
       distinct: async () => [],
       aggregate: () => ({ toArray: async () => [] }),
       find: () => cursor([]),
-      // list-users now enriches each user with billing (getActiveSubscription →
-      // billing_subscriptions.findOne, plans.findOne). null = user without a sub.
       findOne: async () => null,
     }),
   } as any;
@@ -137,9 +135,7 @@ describe('admin.list-users', () => {
     };
     const res: any = await createListUsersHandler(makeUserService(users), makeDb())(ctx('a'), {});
     expect(res.total).toBe(4);
-    // Summary counts the whole filtered set; nearLimit/exhausted are 0 with no
-    // active subs in the fake db (TER-682 added billing-derived KPI counts).
-    expect(res.summary).toEqual({ total: 4, active: 3, admins: 2, nearLimit: 0, exhausted: 0 });
+    expect(res.summary).toMatchObject({ total: 4, active: 3, admins: 2 });
     expect(res.users).toHaveLength(4);
     // Default paging echoed back so the client can render numbered pages.
     expect(res.page).toBe(0);
@@ -172,14 +168,13 @@ describe('admin.list-users', () => {
     expect(svc.listUsers).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
   });
 
-  it('admin: produce filas ligeras (apps/channels/activity + billing del badge), sin stats caros', async () => {
+  it('admin: produce filas ligeras (apps/channels/activity), sin stats caros', async () => {
     const svc = makeUserService({ a: makeUser('a', 'admin'), u: makeUser('u', 'user') });
     const res: any = await createListUsersHandler(svc, makeDb())(ctx('a'), {});
     const row = res.users.find((r: any) => r.userId === 'u');
     expect(row.stats).toEqual({ apps: 0, channels: 0 });
     expect(row.stats.agents).toBeUndefined(); // lazy — loaded by get-user-detail
     expect(row.activity).toHaveLength(7);
-    expect(row.billing).toBeNull(); // no active sub in the fake db
   });
 });
 
@@ -189,12 +184,11 @@ describe('admin.get-user-detail', () => {
     await expect(createGetUserDetailHandler(svc, makeDb())(ctx('a'), {})).rejects.toMatchObject({ code: 'MISSING_FIELDS' });
   });
 
-  it('admin: devuelve stats caros + billing (null sin sub activa)', async () => {
+  it('admin: devuelve stats caros', async () => {
     const svc = makeUserService({ a: makeUser('a', 'admin'), t: makeUser('t', 'user') });
     const res: any = await createGetUserDetailHandler(svc, makeDb())(ctx('a'), { targetUserId: 't' });
     expect(res.userId).toBe('t');
     expect(res.stats).toEqual({ agents: 0, workspaces: 0, totalCost: 0, totalTokens: 0 });
-    expect(res.billing).toBeNull();
   });
 });
 

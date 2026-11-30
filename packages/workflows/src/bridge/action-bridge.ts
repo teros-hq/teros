@@ -1,22 +1,23 @@
 /**
- * Action Bridge — Connects board task lifecycle with the Workflow Engine.
+ * Action Bridge — Connects the task lifecycle with the Workflow Engine.
  *
- * This is the bidirectional bridge between the Teros Board and the Workflow Engine:
+ * This is the bidirectional bridge between the Tasks tree and the Workflow Engine:
  *
- * - `onTaskCompleted(task)` — Called when a board task is moved to 'review' or 'done'.
+ * - `onTaskCompleted(task)` — Called when a task node enters 'review' or 'done'.
  *   If the task has `workflowExecutionId`, the bridge notifies the engine to advance
  *   the workflow. If the engine rejects the output (gate validation fails), the bridge
- *   rejects the task (moves it back to 'in_progress' or 'blocked').
+ *   rejects the task (sends it back to 'working' or 'blocked').
  *
  * - `onTaskCreated(node, executionId, taskId)` — Called by the engine when it creates
  *   a task for an action node. This is the reverse direction: the engine creates the
  *   task via the BoardBridge, and the action bridge records the linkage.
  *
- * The ActionBridge is designed to be injected into the board handlers (complete-my-task,
- * move-task) so that workflow-linked tasks automatically trigger engine advancement
- * without the board handlers needing to know about workflows.
+ * The ActionBridge is called by the tree's state transitions (set-state,
+ * toggle-complete) so that workflow-linked tasks automatically trigger engine
+ * advancement without the tree needing to know about workflows.
  *
  * Design doc: /opt/teros/docs/workflows/DESIGN.md
+ * @spec UTTX-REQ-2
  */
 
 import type { WorkflowEngine } from '../engine/workflow-engine';
@@ -28,7 +29,7 @@ import type { WorkflowNode } from '../models/types';
 // ============================================================================
 
 /**
- * Minimal task representation that the board sends to the bridge.
+ * Minimal task representation that the tree sends to the bridge.
  *
  * This is intentionally loose — it matches the fields the backend's Task type
  * has (including the WF2 workflow extensions), but doesn't import the backend
@@ -37,11 +38,11 @@ import type { WorkflowNode } from '../models/types';
  * - workflowExecutionId: which execution to advance (if any)
  * - workflowNodeId: which node the task corresponds to
  * - outputData: the output data produced by the task (task.output.data)
- * - status: the current board status of the task
+ * - status: the current state of the task node
  */
 export interface TaskCompletionEvent {
   taskId: string;
-  /** Board column slug (e.g., 'review', 'done', 'in_progress', 'blocked') */
+  /** State of the task node (e.g., 'review', 'done', 'working', 'blocked') */
   status: string;
   /** Workflow execution ID — if absent, the task is not workflow-linked */
   workflowExecutionId?: string;
@@ -87,35 +88,36 @@ export interface TaskCreatedResult {
 // ============================================================================
 
 /**
- * Where to send a task when its output is rejected by the workflow gate.
+ * The state a task is sent to when its output is rejected by the workflow gate.
  *
- * - 'in_progress': The task goes back to In Progress so the agent can revise.
+ * - 'working': The task goes back to working so the agent can revise.
  * - 'blocked': The task is blocked, requiring manual intervention.
  *
- * Default: 'in_progress' — gives the agent a chance to fix the output.
+ * Default: 'working' — gives the agent a chance to fix the output.
  */
-export type RejectionStrategy = 'in_progress' | 'blocked';
+export type RejectionStrategy = 'working' | 'blocked';
 
 // ============================================================================
 // BOARD CONTROL INTERFACE
 // ============================================================================
 
 /**
- * Minimal interface for moving tasks on the board.
+ * Minimal interface for changing the state of task nodes.
  *
- * The ActionBridge uses this to reject tasks (move them back when output
- * validation fails). In production, this wraps the BoardService.moveTask method.
- * In tests, a simple in-memory implementation suffices.
+ * The ActionBridge uses this to reject tasks (send them back when output
+ * validation fails). In production, the backend's TreeTaskControl writes the
+ * state transition on the node. In tests, a simple in-memory implementation
+ * suffices.
  */
 export interface BoardControl {
   /**
-   * Move a task to a different column (by slug).
-   * @returns The updated task, or null if the move failed
+   * Send a task back to `state`. `reason` says why (a blocked task needs one).
+   * @returns The task and its new state, or null if the change failed
    */
-  moveTaskBySlug(taskId: string, columnSlug: string): Promise<{ taskId: string; status: string } | null>;
+  setTaskState(taskId: string, state: RejectionStrategy, reason: string): Promise<{ taskId: string; status: string } | null>;
 
   /**
-   * Add a progress note to a task (to explain why it was rejected).
+   * Add a log entry to a task (to explain why it was rejected).
    */
   addProgressNote?(taskId: string, text: string): Promise<void>;
 }
@@ -125,16 +127,16 @@ export interface BoardControl {
 // ============================================================================
 
 /**
- * Action Bridge — connects board task completion to workflow engine advancement.
+ * Action Bridge — connects task completion to workflow engine advancement.
  *
- * Usage in board handlers:
+ * Usage after a state transition of the tree:
  * ```typescript
  * const actionBridge = new ActionBridge({ engine, boardControl });
  *
- * // In complete-my-task handler, after moving the task to Review:
+ * // After the task node entered review or done:
  * const result = await actionBridge.onTaskCompleted(task);
  * if (result.rejected) {
- *   // Task was moved back to in_progress/blocked by the bridge
+ *   // Task was sent back to working/blocked by the bridge
  * }
  * ```
  *
@@ -153,12 +155,12 @@ export class ActionBridge {
     engine: WorkflowEngine;
     /** Board control for rejecting tasks. Optional — if null, rejections are reported but not enacted. */
     boardControl?: BoardControl | null;
-    /** Where to send rejected tasks (default: 'in_progress') */
+    /** Where to send rejected tasks (default: 'working') */
     rejectionStrategy?: RejectionStrategy;
   }) {
     this.engine = config.engine;
     this.boardControl = config.boardControl ?? null;
-    this.rejectionStrategy = config.rejectionStrategy ?? 'in_progress';
+    this.rejectionStrategy = config.rejectionStrategy ?? 'working';
   }
 
   // ==========================================================================
@@ -166,7 +168,7 @@ export class ActionBridge {
   // ==========================================================================
 
   /**
-   * Called when a board task is completed (moved to 'review' or 'done').
+   * Called when a task node is completed (entered 'review' or 'done').
    *
    * If the task has a `workflowExecutionId`:
    * 1. Extract the output data from the task
@@ -175,9 +177,9 @@ export class ActionBridge {
    * 4. If the engine advances successfully → return the result
    *
    * If the task has no `workflowExecutionId`, this is a no-op (the task is
-   * not workflow-linked, so the board handles it normally).
+   * not workflow-linked, so the tree handles it normally).
    *
-   * @param event - The task completion event from the board
+   * @param event - The task completion event from the tree
    * @returns Result describing what happened
    */
   async onTaskCompleted(event: TaskCompletionEvent): Promise<TaskCompletedResult> {
@@ -187,7 +189,7 @@ export class ActionBridge {
     }
 
     // Defense-in-depth: only 'review' and 'done' represent task completion.
-    // Other statuses (e.g., 'in_progress', 'blocked', 'todo') mean the task
+    // Other states (e.g., 'working', 'blocked', 'pending') mean the task
     // is still being worked on — advancing the workflow would be premature
     // and could duplicate Split branches if advanceExecution is called
     // again when the task is actually completed.
@@ -253,7 +255,7 @@ export class ActionBridge {
    *
    * @param node - The workflow node that created the task
    * @param executionId - The workflow execution ID
-   * @param taskId - The board task ID that was created
+   * @param taskId - The ID of the task node that was created
    * @returns The task creation result
    */
   async onTaskCreated(
@@ -273,8 +275,8 @@ export class ActionBridge {
   // ==========================================================================
 
   /**
-   * Reject a task by moving it back to in_progress or blocked,
-   * and adding a progress note explaining why.
+   * Reject a task by sending it back to working or blocked,
+   * and adding a log entry explaining why.
    */
   private async rejectTask(taskId: string, errors: string[]): Promise<void> {
     if (!this.boardControl) {
@@ -287,21 +289,21 @@ export class ActionBridge {
     }
 
     try {
-      const targetSlug = this.rejectionStrategy === 'blocked' ? 'blocked' : 'in_progress';
-      const moved = await this.boardControl.moveTaskBySlug(taskId, targetSlug);
+      const targetState: RejectionStrategy = this.rejectionStrategy === 'blocked' ? 'blocked' : 'working';
+      const noteText =
+        `⚠️ Workflow output rejected: ${errors.join('; ')}. ` +
+        `Please revise the output to match the expected gate and complete the task again.`;
+      const moved = await this.boardControl.setTaskState(taskId, targetState, noteText);
 
       if (!moved) {
         console.error(
-          `[ActionBridge] Failed to move rejected task ${taskId} to '${targetSlug}'`,
+          `[ActionBridge] Failed to send rejected task ${taskId} back to '${targetState}'`,
         );
         return;
       }
 
-      // Add a progress note explaining the rejection (if supported)
+      // Add a log entry explaining the rejection (if supported)
       if (this.boardControl.addProgressNote) {
-        const noteText =
-          `⚠️ Workflow output rejected: ${errors.join('; ')}. ` +
-          `Please revise the output to match the expected gate and complete the task again.`;
         await this.boardControl.addProgressNote(taskId, noteText);
       }
     } catch (err) {

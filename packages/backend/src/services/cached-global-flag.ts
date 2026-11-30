@@ -14,6 +14,7 @@
  * Reused by F3b for `observability.latitude-export-content`.
  */
 
+import { getFeatureFlagDefinition } from "@teros/shared"
 import type { FeatureFlagService } from "./feature-flag-service.js"
 
 export interface CachedFlag {
@@ -28,6 +29,7 @@ export function createCachedGlobalFlag(
   key: string,
   opts: { intervalMs?: number; onError?: (err: unknown) => void } = {},
 ): CachedFlag {
+  if (!getFeatureFlagDefinition(key)) return { get: () => false, stop: () => {} }
   let value = false
 
   const refresh = async (): Promise<void> => {

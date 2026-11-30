@@ -9,7 +9,6 @@ import {
   controlRequestText,
   isOwnText,
   lifecycleLabel,
-  needsLoginText,
   noAccessText,
   resolveKey,
   screenChanges,
@@ -91,29 +90,43 @@ describe("commandOutput", () => {
     expect(out.text.split("\n")[0]).toBe("[10 earlier lines not shown]")
     expect(out.text.endsWith("line 309")).toBe(true)
   })
-})
 
-describe("statusLine", () => {
-  it("names the program and the agent state, or the login screen it shows", () => {
-    expect(
-      statusLine({
-        terminalId: "term_1",
-        command: "claude",
-        agentState: { state: "blocked", message: "Claude needs your permission to use Bash" },
-      }),
-    ).toBe("term_1 · running claude · agent blocked (Claude needs your permission to use Bash)")
-    expect(statusLine({ terminalId: "term_1", command: "claude", needsAuth: "claude" })).toBe(
-      "term_1 · running claude · Claude Code shows its login screen",
+  it("drops a pasted multi-line command that bash echoed twice (highlighted, then redrawn)", () => {
+    const command = "apt-get update -qq\napt-get install -y gh\ngh --version"
+    const log = [
+      "root@x:/workspace# apt-get update -qq",
+      "apt-get install -y gh",
+      "gh --version",
+      "apt-get install -y gh",
+      "gh --version",
+      "Setting up gh (2.23.0+dfsg1-1) ...",
+      "gh version 2.23.0 (2023-02-03)",
+      "root@x:/workspace# ",
+    ].join("\n")
+    expect(commandOutput(log, command).text).toBe(
+      "Setting up gh (2.23.0+dfsg1-1) ...\ngh version 2.23.0 (2023-02-03)",
     )
   })
 
-  it("[SPACE-AC-19] says which space the session is in, so an agent looking at a screen never has to guess", () => {
-    expect(statusLine({ terminalId: "term_1", command: "bash", space: "shared" })).toBe(
-      "term_1 · shared terminal (the workspace's machine) · running bash",
-    )
-    expect(statusLine({ terminalId: "term_1", command: "bash", space: "personal" })).toBe(
-      "term_1 · a person's personal terminal · running bash",
-    )
+  it("a pasted command echoed once loses only its own lines", () => {
+    const command = "echo one\necho two"
+    const log = "root@x:/workspace# echo one\necho two\none\ntwo\nroot@x:/workspace# "
+    expect(commandOutput(log, command).text).toBe("one\ntwo")
+  })
+})
+
+describe("statusLine", () => {
+  it("names the program by its command and its state", () => {
+    expect(
+      statusLine({
+        terminalId: "term_1",
+        command: "mytool",
+        agentState: { state: "blocked", message: "Overwrite config.json? [y/N]" },
+      }),
+    ).toBe("term_1 · running mytool · blocked (Overwrite config.json? [y/N])")
+  })
+
+  it("[TOM-AC-12] names no space: every session is in the workspace's one machine", () => {
     expect(statusLine({ terminalId: "term_1", command: "bash" })).toBe("term_1 · running bash")
   })
 })
@@ -203,7 +216,7 @@ describe("controlNote", () => {
         driver: { kind: "human", id: "u1", name: "Iria", since: Date.UTC(2026, 9, 21, 10, 47) },
       }),
     ).toBe(
-      'Iria is typing in this session (since 10:47 UTC): your keys are refused until they have typed nothing for 60 s. Ask for control with terminal-request-control (they get "Allow" / "Keep off"), or wait: terminal-wait returns when control changes.\n',
+      'Iria is typing in this session (since 10:47 UTC): your keys are refused until they have typed nothing for 60 s. Ask for control with terminal-request-control (they get a notice and allow it by switching that session\'s "Agent" on), or wait: terminal-wait returns when control changes.\n',
     )
   })
 
@@ -214,7 +227,7 @@ describe("controlNote", () => {
       allow: "Allow",
       keepOff: "Keep off",
     })
-    expect(controlButtons()).toBe('"Allow" / "Keep off"')
+    expect(controlButtons()).toBe('a notice and allow it by switching that session\'s "Agent" on')
   })
 
   it("any tool whose backend call carried the person's note starts its answer with it, once", async () => {
@@ -238,7 +251,7 @@ describe("controlNote", () => {
 
   it("a refused write keeps the backend's one next step and adds no stale advice", () => {
     const text = refusedWriteText(
-      'Iria is typing in this session. Ask for control with terminal-request-control (they get "Allow" / "Keep off"), or wait: terminal-wait returns when control changes. (Rex\'s keys were not sent.)',
+      'Iria is typing in this session. Ask for control with terminal-request-control (they get a notice and allow it by switching that session\'s "Agent" on), or wait: terminal-wait returns when control changes. (Rex\'s keys were not sent.)',
     )
     expect(text).toEndWith("Nothing was typed.")
     expect(text.match(/terminal-request-control/g)).toHaveLength(1)
@@ -258,28 +271,8 @@ describe("noAccessText", () => {
     expect(text).toContain('"Agent off"')
     expect(text).toContain('switch it to "Agent"')
     expect(text).toContain("that session's Terminal window")
-    expect(text).toContain("personal terminal or a shared one")
+    expect(text).not.toMatch(/personal|shared terminal|\bspace\b/)
     expect(text).not.toContain("terminal-request-control")
-  })
-})
-
-describe("needsLoginText", () => {
-  it("[TW-AC-23] Claude Code on its login screen: stop, name the API-key provider and the person's own Terminal", () => {
-    const text = needsLoginText("claude", "term_1")
-    expect(text).toStartWith("Claude Code shows its login screen")
-    expect(text).toContain("Stop here")
-    expect(text).toContain("API key of the workspace owner's Anthropic provider")
-    expect(text).toContain("Providers")
-    expect(text).toContain("their own Terminal and sign in there by themselves")
-    expect(text).toContain("Teros never asks for, stores or shares that sign-in")
-    expect(text).not.toMatch(/card|share their|\/login/)
-  })
-
-  it("another coding agent: stop and tell the user, no Anthropic provider advice", () => {
-    const text = needsLoginText("codex", "term_1")
-    expect(text).toStartWith("Codex shows its login screen")
-    expect(text).toContain("Stop here")
-    expect(text).not.toContain("Anthropic")
   })
 })
 
@@ -293,7 +286,7 @@ describe("sessionLine", () => {
 
   it("[TW-AC-16] an agent's session: opened by an agent, visible to the workspace's members", () => {
     expect(sessionLine({ ...base, openedBy: "agent", agentControl: true })).toBe(
-      '- term_1  "Fix login" · claude · agent working · shared terminal (the workspace\'s machine; its members see it), opened by an agent · "Agent" on',
+      '- term_1  "Fix login" · claude · agent working · opened by an agent · "Agent" on',
     )
   })
 
@@ -308,29 +301,27 @@ describe("sessionLine", () => {
     expect(line).toContain("Iria is typing")
   })
 
-  it("[SPACE-AC-19] a person's session says which space it is in: their personal terminal, or a shared one", () => {
-    const mine = sessionLine({ ...base, openedBy: "person", agentControl: true, space: "personal" })
-    expect(mine).toContain("personal terminal of a person (their own machine and logins)")
-    expect(mine).not.toContain("may watch")
-    const watched = sessionLine({ ...base, openedBy: "person", agentControl: true, space: "personal", watchable: true })
-    expect(watched).toContain("personal terminal of a person (their own machine and logins; the workspace may watch it)")
-    const shared = sessionLine({ ...base, openedBy: "person", agentControl: true, space: "shared" })
-    expect(shared).toContain("shared terminal (the workspace's machine; its members see it), opened by a person")
+  it("[TOM-AC-12] a person's session says who opened it and names no space", () => {
+    const line = sessionLine({ ...base, openedBy: "person", agentControl: true })
+    expect(line).toContain("opened by a person")
+    expect(line).not.toMatch(/personal|shared|watch it|\bspace\b/)
   })
 
-  it("falls back on createdBy when the backend sends no openedBy, and shows the login screen and sleep", () => {
+  it("falls back on createdBy when the backend sends no openedBy, and shows the state and sleep", () => {
     const line = sessionLine(
       {
         terminalId: "term_2",
         createdBy: "agent:atlas",
-        needsAuth: "claude",
+        command: "mytool",
+        agentState: { state: "blocked", message: "Select login method:" },
         lifecycle: "frozen",
         watchers: [{ id: "u1", kind: "human", name: "Iria" }],
       },
       Date.parse("2026-10-20T12:00:00Z"),
     )
     expect(line).toContain("opened by an agent")
-    expect(line).toContain("Claude Code shows its login screen")
+    expect(line).toContain("mytool")
+    expect(line).toContain("blocked (Select login method:)")
     expect(line).toContain("watched by Iria")
     expect(line).toContain("frozen (idle; wakes when used)")
   })
@@ -338,6 +329,10 @@ describe("sessionLine", () => {
 
 describe("what the MCA publishes agrees with itself", () => {
   const read = (p: string) => readFileSync(join(import.meta.dir, "..", p), "utf8")
+  it("the manifest's description fits the 500 characters the MCA sync accepts", () => {
+    expect(JSON.parse(read("manifest.json")).description.length).toBeLessThanOrEqual(500)
+  })
+
   it("the health check's VERSION is the manifest's version", () => {
     const manifest = JSON.parse(read("manifest.json"))
     expect(read("src/index.ts")).toContain(`const VERSION = "${manifest.version}"`)
@@ -400,11 +395,10 @@ describe("what the MCA publishes agrees with itself", () => {
     const { tools } = await import("../tools.json")
     const of = (name: string) =>
       tools.find((t: { name: string }) => t.name === name)?.description ?? ""
-    expect(of("terminal-request-control")).toContain('"Allow" / "Keep off"')
+    expect(of("terminal-request-control")).toContain('switching that session\'s "Agent" on')
     expect(of("terminal-release-control")).toContain('"Agent off"')
     expect(of("terminal-list")).toContain('"Agent off"')
-    expect(of("terminal-list")).toContain("their personal terminal or a shared one")
-    expect(of("terminal-create")).toContain("API key of the workspace owner's Anthropic provider")
+    expect(of("terminal-create")).toContain("the workspace's Teros providers in its environment")
     expect(of("terminal-create")).toContain("the workspace's members can see it")
     expect(of("terminal-destroy")).toContain('"End session"')
   })
@@ -440,9 +434,11 @@ describe("controlRequestText", () => {
 
   it("pending: the request is on their screen with the buttons they really see; call again", () => {
     const text = controlRequestText("pending", "t1")
-    expect(text).toContain('"Allow" / "Keep off"')
+    expect(text).toContain('switching that session\'s "Agent" on')
     expect(text).not.toContain("Approve")
     expect(text).toContain("terminal-request-control again")
+    expect(text).toContain("notices")
+    expect(text).not.toContain("in the chat")
   })
 
   it("busy: another agent asked first; nothing was sent, wait or say in chat what you need", () => {
@@ -491,19 +487,38 @@ describe("controlRequestText", () => {
   )
 })
 
-describe("what agents are told about the two spaces", () => {
+describe("what agents are told about the terminal", () => {
   const read = (p: string) => readFileSync(join(import.meta.dir, "..", p), "utf8")
-  it("[SPACE-AC-19] terminal-create says the session an agent opens is a shared terminal, never a personal one", () => {
-    const { tools } = JSON.parse(read("tools.json"))
-    const create = tools.find((t: { name: string }) => t.name === "terminal-create").description
-    expect(create).toContain("It is a shared terminal")
-    expect(create).toContain("never in a person's personal terminal")
+  const toolsOf = (file: string): Array<{ name: string; description: string }> => {
+    const parsed = JSON.parse(read(file))
+    if (Array.isArray(parsed.tools)) return parsed.tools
+    return Object.entries(parsed.tools).map(([name, t]) => ({
+      name,
+      description: (t as { description: string }).description,
+    }))
+  }
+  const of = (file: string, name: string) =>
+    toolsOf(file).find((t) => t.name === name)?.description ?? ""
+  it("[TOM-AC-12] terminal-create says there is a terminal, root, no sudo, apt install stays, and to open one instead of saying it cannot", () => {
+    const create = of("tools.json", "terminal-create")
+    expect(create).toContain("Debian machine")
+    expect(create).toContain("You are root")
+    expect(create).toContain("do not use sudo")
+    expect(create).toContain("apt install")
+    expect(create).toContain("stay installed across restarts")
+    expect(create).toContain("instead of saying you cannot")
+    expect(of("tools.json", "terminal-run")).toContain("You are root")
   })
-  it("[SPACE-AC-19] terminal-list says each line carries the space, and that both kinds are closed while Agent is off", () => {
-    const { tools } = JSON.parse(read("tools.json"))
-    const list = tools.find((t: { name: string }) => t.name === "terminal-list").description
-    expect(list).toContain("which space it is in")
-    expect(list).toContain("their personal terminal or a shared one")
-    expect(list).not.toContain("private to them")
+  it("[TOM-AC-12] no tool text speaks of personal or shared terminals or spaces", () => {
+    for (const file of ["tools.json", "i18n/en.json", "i18n/es.json"]) {
+      const text = toolsOf(file)
+        .map((t) => t.description)
+        .join("\n")
+      expect(text).not.toMatch(/personal terminal|shared terminal|which space|terminal personal|terminal compartido/)
+    }
+  })
+  it("[TOM-AC-12] the English catalogue says what tools.json says", () => {
+    for (const name of ["terminal-create", "terminal-list", "terminal-run"])
+      expect(of("i18n/en.json", name)).toBe(of("tools.json", name))
   })
 })

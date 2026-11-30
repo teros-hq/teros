@@ -17,7 +17,7 @@ export const TriggerInputSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('once'), at: z.string().min(1), timezone: z.string().optional(), locale: z.enum(['en', 'es']).optional() }),
   z.object({ type: z.literal('webhook') }),
-  z.object({ type: z.literal('event'), topic: z.string().min(1).max(200), filters: z.array(z.record(z.unknown())).optional() }),
+  z.object({ type: z.literal('event'), topic: z.string().min(1).max(200), filters: z.array(z.record(z.string(), z.unknown())).optional() }),
 ]);
 
 export const ActionInputSchema = z.discriminatedUnion('type', [
@@ -54,7 +54,7 @@ export const ActionInputSchema = z.discriminatedUnion('type', [
     type: z.literal('start-flow'),
     flowId: z.string().min(1),
     projectId: z.string().min(1),
-    inputMapping: z.record(z.string()).optional(),
+    inputMapping: z.record(z.string(), z.string()).optional(),
   }),
 ]);
 

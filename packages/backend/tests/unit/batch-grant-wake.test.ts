@@ -365,6 +365,7 @@ describe('MessageHandler — grant and deny rewrite the history, never wake (PER
     const stub: any = {
       channelManager: {
         getChannel: async () => ({ agentId: 'agent_1', workspaceId: 'work_1', userId: undefined }),
+        getMessage: async () => null,
       },
       getToolExecutor: async () => ({ getAppIdForTool: () => 'app_x' }),
       db: { collection: () => ({ updateOne: async () => ({}), findOne: async () => null }) },

@@ -5,9 +5,11 @@
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import type { Db } from 'mongodb'
+import { COLLECTIONS, collection } from '../../../db'
 import { requireSystemAdmin } from '../../../auth/auth-helpers'
 import { buildAvatarUrl } from '../../../lib/avatar-url'
 import type { ModelService } from '../../../services/model-service'
+import { assertModelInCatalog } from './assert-model-in-catalog'
 
 interface UpdateCoreData {
   coreId: string
@@ -36,6 +38,11 @@ export function createUpdateCoreHandler(db: Db, modelService: ModelService) {
 
     const data = rawData as UpdateCoreData
     const { coreId, updates } = data
+
+    if (updates?.modelId !== undefined) {
+      const existing = await collection(db, COLLECTIONS.agentCores).findOne({ coreId })
+      await assertModelInCatalog((id) => modelService.getModel(id), updates.modelId, existing?.modelId)
+    }
 
     const updatedCore = await modelService.updateAgentCore(coreId, updates)
 

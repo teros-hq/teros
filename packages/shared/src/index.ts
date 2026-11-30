@@ -18,6 +18,8 @@ export * from './llm-providers';
 export * from './monitoring-thresholds';
 export * from './mca/endpoints';
 export * from './mca-health';
+export * from './setup';
+export * from './local-service';
 export * from './mca-streams';
 export * from './mca-manifest';
 export * from './mca-protocol';

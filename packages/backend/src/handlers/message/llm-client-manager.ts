@@ -8,8 +8,9 @@
  */
 
 import { type ILLMClient, LLMClientFactory } from '@teros/core';
+import { isCloudEdition } from '@teros/shared';
 import type { EffectiveLLMConfig } from '../../services/model-service';
-import { PROVIDER_TYPES_WITHOUT_SECRETS } from '../../services/provider-service';
+import { modelSettingFor, PROVIDER_TYPES_WITHOUT_SECRETS } from '../../services/provider-service';
 import { secrets } from '../../secrets/secrets-manager';
 import { TerosFallbackClient } from '../../services/teros-fallback-client';
 import { TerosLaneClient, TerosRouterClient } from '../../services/teros-router-client';
@@ -143,7 +144,15 @@ export function createLLMClientManager(options: LLMClientManagerOptions = {}) {
       }
 
       // Cache key: providerId:modelString
-      const cacheKey = `${resolvedCredentials.providerId}:${config.modelString}`;
+      const compatibleTemperature =
+        resolvedCredentials.providerType === 'openai-compatible'
+          ? modelSettingFor(config.providerConfig, config.modelString)?.temperature ??
+            (isCloudEdition() ? undefined : config.temperatureUserOverride)
+          : undefined;
+      const cacheKey =
+        `${resolvedCredentials.providerId}:${config.modelString}` +
+        (compatibleTemperature !== undefined ? `:t=${compatibleTemperature}` : '') +
+        (config.reasoningEffort !== undefined ? `:r=${config.reasoningEffort}` : '');
       if (llmClientCache.has(cacheKey)) {
         return llmClientCache.get(cacheKey)!;
       }
@@ -245,6 +254,9 @@ export function createLLMClientManager(options: LLMClientManagerOptions = {}) {
                   apiKey: apiKey,
                   customHeaders: config.providerConfig?.customHeaders,
                   maxTokens: config.maxTokens,
+                  temperature: compatibleTemperature,
+                  supportsVision: isCloudEdition() ? undefined : config.capabilities?.vision === true,
+                  reasoningEffort: config.reasoningEffort,
                 }
               : undefined,
           minimax:

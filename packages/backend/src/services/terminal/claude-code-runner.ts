@@ -19,9 +19,11 @@ import type { WsHandlerContext } from "@teros/shared"
 import type { Db } from "mongodb"
 import type { WebSocket } from "ws"
 import { createApiToken } from "../../auth/api-tokens"
+import { COLLECTIONS, collection } from "../../db"
 import {
   type NodeIO,
   type NodeState,
+  projectOfNode,
   TODO_NODES_COLLECTION,
   type TodoNode,
   writeNode,
@@ -30,16 +32,13 @@ import {
 import type { LogActor, LogEntry } from "../../mca-actions/todo-log"
 import type { WsRouter } from "../../ws-framework/WsRouter"
 import { buildTodoInitialMessage } from "../todo-autoplay-service"
+import { claudeLaunchCommand, claudeSetupScript, claudeWakeLine } from "./claude-code-setup"
+import { isProgramCommand } from "./agent-wait"
 import type { LaunchOptions } from "./launch-options"
-import { isAgentCommand } from "./agent-wait"
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
 /** A task token lives a week: long enough for any session, short enough to forget (CCR-REQ-3). */
-/** A pane this young is still booting (claude not yet foreground): reuse it -
- * concurrent scheduler passes must not spawn a herd of terminals. */
-const TERMINAL_BOOT_GRACE_MS = 3 * 60_000
-
 export const TASK_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 /**
  * The single boot cwd of every runner session (Pablo, 2-nov): all Claude
@@ -79,14 +78,25 @@ export function agentSessionFromStatus(res: unknown): string | null {
 }
 
 const SESSION_ID_WAIT_MS = 30_000
+const RESUME_CONFIRM_MS = 3_000
+const RESUME_BOOT_EXIT_MS = 15_000
 /** Consecutive transient wait failures the watch rides out before giving up. */
 export const WATCH_MAX_TRANSIENT_ERRORS = 5
 export const WATCH_RETRY_MS = 5_000
+
+async function pauseAfterQuickWait(waitStarted: number): Promise<void> {
+  if (Date.now() - waitStarted >= WATCH_RETRY_MS) return
+  await new Promise((res) => setTimeout(res, WATCH_RETRY_MS))
+}
 
 /** The terminal host no longer knows the terminal: the watch has nothing left to watch. */
 export function isTerminalGone(err: unknown): boolean {
   const m = err instanceof Error ? err.message : String(err)
   return /TERMINAL_NOT_FOUND/.test(m)
+}
+
+export function isWheelHeld(err: unknown): boolean {
+  return /WHEEL_HELD/.test(err instanceof Error ? err.message : String(err))
 }
 
 /**
@@ -347,7 +357,21 @@ interface WaitResult {
   alive: boolean
   command: string | null
   agentState: { state: string; message?: string } | null
-  needsAuth: string | null
+  screen?: { lines: string[] } | null
+}
+
+const CLAUDE_SIGN_IN: RegExp[] = [
+  /select login method/i,
+  /claude account with subscription/i,
+  /not logged in\s*·?\s*run \/login/i,
+  /invalid api key/i,
+  /please run \/login/i,
+  /paste code here if prompted/i,
+  /opening browser to sign in/i,
+]
+
+export function claudeSignInShown(lines: readonly string[]): boolean {
+  return lines.some((l) => CLAUDE_SIGN_IN.some((p) => p.test(l)))
 }
 
 /**
@@ -361,13 +385,21 @@ export function readyVerdict(ready: WaitResult): {
   personDrove: boolean
   error: string | null
 } {
+  if (claudeSignInShown(ready.screen?.lines ?? []))
+    return {
+      ok: false,
+      personDrove: false,
+      error:
+        "Claude Code needs a sign-in in the terminal — the workspace owner needs an Anthropic API-key provider in Teros",
+    }
   if (ready.met) return { ok: true, personDrove: false, error: null }
   if (ready.reason === "driver")
     return { ok: true, personDrove: true, error: null }
-  const error = ready.needsAuth
-    ? `Claude Code needs a sign-in in the terminal (${ready.needsAuth}) — the workspace owner needs an Anthropic API-key provider in Teros`
-    : `Claude Code did not become ready (${ready.reason}${ready.message ? `: ${ready.message}` : ""})`
-  return { ok: false, personDrove: false, error }
+  return {
+    ok: false,
+    personDrove: false,
+    error: `Claude Code did not become ready (${ready.reason}${ready.message ? `: ${ready.message}` : ""})`,
+  }
 }
 
 interface Watch {
@@ -377,6 +409,8 @@ interface Watch {
   terminalId: string
   agentId: string
   ctx: WsHandlerContext
+  kickoff?: string
+  held?: string
 }
 
 export class ClaudeCodeRunner {
@@ -385,8 +419,8 @@ export class ClaudeCodeRunner {
   /**
    * Opens in progress, keyed by `workspaceId:nodeId:kind`. `runner.terminalId`
    * is only written once the session is ready (up to READY_WAIT_MS later), so
-   * during that window a second open (an autoplay retry, a manual start-node
-   * after a client timeout) cannot see the first one's terminal and used to
+   * during that window a second open (an autoplay retry, a second
+   * cycle) cannot see the first one's terminal and used to
    * create another. A concurrent open for the same session joins the one in
    * flight instead (CCR-REQ-2).
    */
@@ -460,17 +494,25 @@ export class ClaudeCodeRunner {
     }
     // Gone (or never had one): reopen on the previous conversation when there
     // is one, fresh otherwise — the same path the runner itself resumes by.
-    const updated = await this.open(
+    const key = `${workspaceId}:${node.nodeId}:${kind}`
+    const joined = this.inflight.has(key)
+    const finished = node.state === "review" || node.state === "done" || node.state === "cancelled"
+    const opening = this.open(
       kind,
       workspaceId,
       node,
       agentId,
       billingUserId,
       // A person clicked: the session is for watching, not for a new kick-off.
-      { kickoff: sessionId ? "resume-note" : "none", reveal: true },
+      { kickoff: sessionId && !finished ? "resume-note" : "none", reveal: true, watch: !finished },
     )
-    const fresh = (updated as TodoNode & { runner?: TaskRunnerRecord }).runner
-    return { terminalId: fresh?.terminalId ?? terminalId ?? "", resumed: Boolean(sessionId) }
+    const opened = opening.then(
+      (updated) => (updated as TodoNode & { runner?: TaskRunnerRecord }).runner?.terminalId ?? terminalId ?? "",
+    )
+    opened.catch((err) => console.error(`[ClaudeCodeRunner] reopen of ${node.nodeId} failed:`, err))
+    const id = await Promise.race([this.createdIds.get(key) ?? opened, opened])
+    if (joined) await this.call(ctx, "terminal.reveal", { terminalId: id }).catch(() => undefined)
+    return { terminalId: id, resumed: Boolean(sessionId) }
   }
 
   /**
@@ -483,17 +525,25 @@ export class ClaudeCodeRunner {
     node: TodoNode,
     agentId: string,
     billingUserId: string,
-    opts: { kickoff?: "brief" | "resume-note" | "none"; reveal?: boolean } = {},
+    opts: { kickoff?: "brief" | "resume-note" | "none"; reveal?: boolean; watch?: boolean } = {},
   ): Promise<TodoNode> {
     const key = `${workspaceId}:${node.nodeId}:${kind}`
     const running = this.inflight.get(key)
     if (running) return running
-    const p = this.openOnce(kind, workspaceId, node, agentId, billingUserId, opts).finally(() => {
-      if (this.inflight.get(key) === p) this.inflight.delete(key)
-    })
+    let created: (id: string) => void = () => {}
+    this.createdIds.set(key, new Promise<string>((resolve) => (created = resolve)))
+    const p = this.openOnce(kind, workspaceId, node, agentId, billingUserId, { ...opts, onCreated: created }).finally(
+      () => {
+        if (this.inflight.get(key) !== p) return
+        this.inflight.delete(key)
+        this.createdIds.delete(key)
+      },
+    )
     this.inflight.set(key, p)
     return p
   }
+
+  private readonly createdIds = new Map<string, Promise<string>>()
 
   private async openOnce(
     kind: RunnerKind,
@@ -501,7 +551,13 @@ export class ClaudeCodeRunner {
     node: TodoNode,
     agentId: string,
     billingUserId: string,
-    opts: { kickoff?: "brief" | "resume-note" | "none"; reveal?: boolean; fresh?: boolean } = {},
+    opts: {
+      kickoff?: "brief" | "resume-note" | "none"
+      reveal?: boolean
+      fresh?: boolean
+      watch?: boolean
+      onCreated?: (terminalId: string) => void
+    } = {},
   ): Promise<TodoNode> {
     // Autoplay sessions boot hidden: revealing them lets the person's Terminal
     // window attach and steal the wheel mid-boot, which used to abort the
@@ -560,28 +616,39 @@ export class ClaudeCodeRunner {
       await this.call(ctx, "terminal.create", {
         terminalId,
         appId: bashAppId,
-        preset: "claude",
         title,
         cwd: RUNNER_CWD,
         agentId,
-        launch,
+        launch: {
+          ...launch,
+          command: claudeLaunchCommand(),
+          setup: claudeSetupScript(RUNNER_CWD),
+          wake: claudeWakeLine(),
+        },
         subscribe: false,
         reveal,
       })
     }
+    opts.onCreated?.(terminalId)
 
+    let typedKickoff: string | undefined
+    let heldKickoff: string | undefined
     try {
       // (CCR-REQ-2 c) ready, then the kick-off. A wheel change mid-boot is not
       // fatal: re-seat and wait again (up to READY_DRIVER_RETRIES times) — only
       // timeout/ended/needs-login fail the open.
       let verdict: ReturnType<typeof readyVerdict> | null = null
       for (let attempt = 0; attempt <= READY_DRIVER_RETRIES; attempt++) {
-        const ready = await this.call<WaitResult>(ctx, "terminal.wait", {
+        const readyCall = this.call<WaitResult>(ctx, "terminal.wait", {
           terminalId,
           until: "ready",
           timeoutMs: READY_WAIT_MS,
           agentId,
         })
+        readyCall.catch(() => undefined)
+        const ready = resuming
+          ? await Promise.race([readyCall, this.exitedWithin(ctx, terminalId, agentId, RESUME_BOOT_EXIT_MS)])
+          : await readyCall
         verdict = readyVerdict(ready)
         if (verdict.ok || ready.reason !== "driver") break
         // Re-seat: any agent write goes through beforeInput -> noteInput, which
@@ -590,6 +657,15 @@ export class ClaudeCodeRunner {
       }
       const finalVerdict = verdict!
       if (!finalVerdict.ok) throw new Error(finalVerdict.error!)
+      if (resuming) {
+        const after = await this.call<WaitResult>(ctx, "terminal.wait", {
+          terminalId,
+          until: "exit",
+          timeoutMs: RESUME_CONFIRM_MS,
+          agentId,
+        })
+        if (after.reason === "exited") throw new Error("Claude Code exited right after --resume")
+      }
       const path = await this.pathOf(workspaceId, node)
       if (kickoff !== "none" && !finalVerdict.personDrove) {
         const message =
@@ -601,14 +677,27 @@ export class ClaudeCodeRunner {
                   toolPrefix: TOOL_PREFIX,
                   notes: (node.log ?? []).slice(-15),
                 })
-              : buildTodoInitialMessage(node, { path, toolPrefix: TOOL_PREFIX })
-        await this.call(ctx, "terminal.write", {
+              : buildTodoInitialMessage(node, {
+                  path,
+                  toolPrefix: TOOL_PREFIX,
+                  // UTT-REQ-5: no conversation prompt here — the brief carries the project's context.
+                  project: await projectOfNode(this.deps.db, workspaceId, node),
+                })
+        const typed = await this.call(ctx, "terminal.write", {
           terminalId,
           data: message,
           sendEnter: true,
           paste: true,
           agentId,
-        })
+        }).then(
+          () => true,
+          (err) => {
+            if (isWheelHeld(err)) return false
+            throw err
+          },
+        )
+        if (typed) typedKickoff = message
+        else heldKickoff = message
       }
     } catch (err) {
       if (!reuse) await this.call(ctx, "terminal.destroy", { terminalId }).catch(() => undefined)
@@ -620,7 +709,7 @@ export class ClaudeCodeRunner {
         )
         return this.openOnce(kind, workspaceId, node, agentId, billingUserId, {
           ...opts,
-          kickoff: "brief",
+          kickoff: opts.kickoff === "none" ? "none" : "brief",
           fresh: true,
         })
       }
@@ -630,7 +719,8 @@ export class ClaudeCodeRunner {
     // (CCR-REQ-8) the session id Claude Code itself reports (its hooks write
     // it to the pane; terminal.status surfaces it). Polled briefly: the id
     // arrives with the first hook event, usually before the kick-off answer.
-    const sessionId = await this.captureSessionId(ctx, terminalId)
+    const typedNothing = !reuse && !resuming && typedKickoff === undefined && heldKickoff === undefined
+    const sessionId = typedNothing ? undefined : await this.captureSessionId(ctx, terminalId)
 
     // (CCR-REQ-2 d, CCR-REQ-8) the record on the task.
     const now = Date.now()
@@ -692,17 +782,25 @@ export class ClaudeCodeRunner {
 
     // (TODOAP-REQ-20 parity) the kick-off starts a turn: light the row's working
     // dot exactly like an agent turn does for a conversation task.
-    const turnStarted = kind === "task" && kickoff !== "none"
+    const turnStarted = kind === "task" && typedKickoff !== undefined
     if (turnStarted) {
       await this.setRunning(workspaceId, node.nodeId, true).catch(() => undefined)
     }
 
     // (CCR-REQ-6) the watch — in the background, never awaited by the caller.
-    void this.watch({ kind, workspaceId, nodeId: node.nodeId, terminalId, agentId, ctx }).catch(
-      (err) => {
-        console.error(`[ClaudeCodeRunner] watch of ${terminalId} failed:`, err)
-      },
-    )
+    if (opts.watch === false) return updated
+    void this.watch({
+      kind,
+      workspaceId,
+      nodeId: node.nodeId,
+      terminalId,
+      agentId,
+      ctx,
+      kickoff: typedKickoff,
+      held: heldKickoff,
+    }).catch((err) => {
+      console.error(`[ClaudeCodeRunner] watch of ${terminalId} failed:`, err)
+    })
     return updated
   }
 
@@ -739,16 +837,11 @@ export class ClaudeCodeRunner {
   private async terminalAlive(ctx: WsHandlerContext, terminalId: string): Promise<boolean> {
     try {
       const { status } = await this.call<{
-        status: { lifecycle: string; command: string | null; createdAt: number | Date }
+        status: { lifecycle: string; command: string | null }
       }>(ctx, "terminal.status", { terminalId })
       if (!status) return false
-      if (isAgentCommand(status.command)) return true
       if (status.lifecycle === "sleeping") return true
-      // Young pane still on bash = boot in progress, not a dead pane: reuse.
-      // Without this, every scheduler pass during the ~30s boot spawned a new
-      // terminal (the 1-nov herd: five same-titled terminals in one minute).
-      const created = new Date(status.createdAt).getTime()
-      return Date.now() - created < TERMINAL_BOOT_GRACE_MS
+      return isProgramCommand(status.command)
     } catch {
       return false
     }
@@ -761,22 +854,49 @@ export class ClaudeCodeRunner {
    * @spec CCR-REQ-6
    */
   private async watch(w: Watch): Promise<void> {
-    if (w.kind === "task") this.watching.add(w.nodeId)
+    if (this.watchedTerminals.has(w.terminalId)) return
+    this.watchedTerminals.add(w.terminalId)
+    if (w.kind === "task") this.watching.set(w.nodeId, w.terminalId)
     try {
       await this.watchLoop(w)
     } finally {
+      this.watchedTerminals.delete(w.terminalId)
       if (w.kind === "task") {
-        this.watching.delete(w.nodeId)
+        if (this.watching.get(w.nodeId) === w.terminalId) this.watching.delete(w.nodeId)
         // The watch is over (finished, superseded, session gone): no live turn.
         await this.setRunning(w.workspaceId, w.nodeId, false, w.terminalId).catch(() => undefined)
       }
+      await this.closeIfFinished(w).catch(() => undefined)
     }
   }
 
+  private exitedWithin(ctx: WsHandlerContext, terminalId: string, agentId: string, timeoutMs: number): Promise<WaitResult> {
+    return this.call<WaitResult>(ctx, "terminal.wait", { terminalId, until: "exit", timeoutMs, agentId }).then(
+      (r) => (r.reason === "exited" ? { ...r, met: false } : new Promise<WaitResult>(() => {})),
+      () => new Promise<WaitResult>(() => {}),
+    )
+  }
+
+  private async closeIfFinished(w: Watch): Promise<void> {
+    const node = await collection<TodoNode>(this.deps.db, COLLECTIONS.todoNodes).findOne({
+      workspaceId: w.workspaceId,
+      nodeId: w.nodeId,
+    })
+    const state = node?.state ?? "pending"
+    const finished =
+      w.kind === "review" ? state !== "review" : state === "review" || state === "done" || state === "cancelled"
+    if (!node || finished) await this.close(w.ctx, w.terminalId)
+  }
+
   /** Task ids with a live watch in this process (a `running` flag without one is a zombie). */
-  private readonly watching = new Set<string>()
+  private readonly watching = new Map<string, string>()
+  private readonly watchedTerminals = new Set<string>()
   hasWatch(nodeId: string): boolean {
     return this.watching.has(nodeId)
+  }
+
+  holds(workspaceId: string, nodeId: string): boolean {
+    return this.watching.has(nodeId) || this.inflight.has(`${workspaceId}:${nodeId}:task`)
   }
 
   /**
@@ -801,14 +921,52 @@ export class ClaudeCodeRunner {
     const nodes = db.collection<TodoNode>(TODO_NODES_COLLECTION)
 
     let transientErrors = 0
+    let unsent: string | null = w.kickoff !== undefined ? "the kick-off" : null
+    let held = w.held ?? null
+    let sinceNow = false
     while (Date.now() < deadline) {
       let r: WaitResult
+      const waitStarted = Date.now()
+      if (held !== null) {
+        const now = await nodes.findOne({ workspaceId: w.workspaceId, nodeId: w.nodeId })
+        if (now?.state !== (w.kind === "review" ? "review" : "working")) held = null
+        else {
+          const sent = await this.call(w.ctx, "terminal.write", {
+            terminalId: w.terminalId,
+            data: held,
+            sendEnter: true,
+            paste: true,
+            agentId: w.agentId,
+          }).then(
+            () => "sent",
+            (err) =>
+              isWheelHeld(err)
+                ? "held"
+                : isTerminalGone(err)
+                  ? "Claude Code session ended"
+                  : `Claude Code session watch stopped: ${err instanceof Error ? err.message : String(err)}`,
+          )
+          if (sent !== "sent" && sent !== "held") {
+            await this.note(w, sent, actor)
+            return
+          }
+          if (sent === "held") {
+            await new Promise((res) => setTimeout(res, WATCH_RETRY_MS))
+            continue
+          }
+          held = null
+          unsent = "the kick-off"
+          if (w.kind === "task") await this.setRunning(w.workspaceId, w.nodeId, true).catch(() => undefined)
+        }
+      }
+      const pause = () => pauseAfterQuickWait(waitStarted)
       try {
         r = await this.call<WaitResult>(w.ctx, "terminal.wait", {
           terminalId: w.terminalId,
           until: "turn",
           timeoutMs: WAIT_MS,
           agentId: w.agentId,
+          ...(sinceNow ? { sinceNow: true } : {}),
         })
         transientErrors = 0
       } catch (err) {
@@ -832,6 +990,8 @@ export class ClaudeCodeRunner {
       const mine = w.kind === "review" ? current?.reviewTerminalId : current?.terminalId
       if (mine !== w.terminalId) return // superseded by a newer session
       const state = (node.state ?? "pending") as NodeState
+      const repeat = sinceNow
+      sinceNow = false
 
       // Marker hygiene (reminder-loop fix, 1-nov): the watch's block marker
       // is only meaningful while the block it recorded stands. The task back
@@ -848,14 +1008,33 @@ export class ClaudeCodeRunner {
 
       if (
         !r.alive ||
-        r.reason === "exit" ||
+        r.reason === "exited" ||
         r.reason === "ended" ||
-        (r.command !== null && r.command !== "claude")
+        (r.command !== null && !isProgramCommand(r.command))
       ) {
         await this.note(w, "Claude Code session ended", actor)
         return
       }
-      if (r.reason === "timeout" || r.reason === "driver") continue
+      if (w.kind === "task" && (state === "pending" || state === "planning")) {
+        await this.note(w, `Claude Code session watch ended: the task is ${state}`, actor)
+        return
+      }
+      if (r.reason === "not-started" && unsent) {
+        if (!(await this.type(w, ""))) {
+          await pause()
+          continue
+        }
+        await this.note(w, `Claude Code did not take ${unsent}; pressed Enter`, actor)
+        unsent = null
+        continue
+      }
+      const turnEnded = r.reason === "done" || (r.reason === "not-started" && state !== "blocked")
+      if (!turnEnded && r.reason !== "blocked") {
+        sinceNow = state === "blocked"
+        await pause()
+        continue
+      }
+      unsent = null
       // The turn ended (done / blocked): the working dot stops.
       if (w.kind === "task") await this.setRunning(w.workspaceId, w.nodeId, false, w.terminalId).catch(() => undefined)
 
@@ -869,12 +1048,18 @@ export class ClaudeCodeRunner {
           return
         }
         if (r.reason === "blocked") {
-          await this.note(w, `Claude Code (reviewer) is waiting: ${questionOf(r)}`, actor)
+          if (!repeat) await this.note(w, `Claude Code (reviewer) is waiting: ${questionOf(r)}`, actor)
+          sinceNow = true
+          await pause()
           continue
         }
         if (reminders === 0) {
+          if (!(await this.type(w, REMINDER_MESSAGE))) {
+            await pause()
+            continue
+          }
           reminders++
-          await this.remind(w)
+          unsent = "the reminder"
           await this.note(w, "Reminder sent: the review turn ended without a decision", actor)
           continue
         }
@@ -912,10 +1097,11 @@ export class ClaudeCodeRunner {
             if (marked) await this.deps.broadcast(w.workspaceId, marked, "claude-code-runner")
             await this.deps.broadcast(w.workspaceId, blocked, "claude-code-runner")
           }
-        }
+        } else await pause()
+        sinceNow = true
         continue
       }
-      if (r.reason === "done") {
+      if (turnEnded) {
         // A turn ended with the task blocked. The watch lifts exactly one
         // block: its own (the terminal question it recorded when it blocked
         // — the person answered in the terminal, CCR-REQ-6). Any other
@@ -951,8 +1137,12 @@ export class ClaudeCodeRunner {
         }
         if (node2.state === "working") {
           if (reminders === 0) {
+            if (!(await this.type(w, REMINDER_MESSAGE))) {
+              await pause()
+              continue
+            }
             reminders++
-            await this.remind(w)
+            unsent = "the reminder"
             await this.setRunning(w.workspaceId, w.nodeId, true).catch(() => undefined)
             await this.note(
               w,
@@ -970,19 +1160,47 @@ export class ClaudeCodeRunner {
         }
         // mine but the unblock raced (the task changed under us): re-read and
         // re-evaluate on the next turn — never remind into someone else's change.
+        await pause()
       }
     }
     await this.note(w, "Claude Code session watch ended (time limit)", actor)
   }
 
-  private async remind(w: Watch): Promise<void> {
-    await this.call(w.ctx, "terminal.write", {
+  async closeSessions(workspaceId: string, node: TodoNode, agentId: string, billingUserId: string): Promise<void> {
+    const rec = (node as TodoNode & { runner?: TaskRunnerRecord }).runner
+    const open = [rec?.terminalId, rec?.reviewTerminalId].filter(
+      (id): id is string => Boolean(id) && !this.watchedTerminals.has(id!),
+    )
+    if (open.length === 0) return
+    const ctx = bridgeContext(await this.bashAppOf(workspaceId), workspaceId, agentId, billingUserId)
+    for (const terminalId of open) await this.close(ctx, terminalId)
+  }
+
+  private async close(ctx: WsHandlerContext, terminalId: string): Promise<void> {
+    const res = await this.call<{ status?: { driver?: { kind?: string } | null; viewers?: number } }>(
+      ctx,
+      "terminal.status",
+      { terminalId },
+    ).catch(() => null)
+    const status = res?.status
+    if (!status || status.driver?.kind === "human" || (status.viewers ?? 0) > 0) return
+    await this.call(ctx, "terminal.destroy", { terminalId }).catch(() => undefined)
+  }
+
+  private async type(w: Watch, data: string): Promise<boolean> {
+    return this.call(w.ctx, "terminal.write", {
       terminalId: w.terminalId,
-      data: REMINDER_MESSAGE,
+      data,
       sendEnter: true,
-      paste: true,
+      paste: data !== "",
       agentId: w.agentId,
-    }).catch((err) => console.warn(`[ClaudeCodeRunner] reminder to ${w.terminalId} failed:`, err))
+    }).then(
+      () => true,
+      (err) => {
+        console.warn(`[ClaudeCodeRunner] write to ${w.terminalId} refused:`, err)
+        return false
+      },
+    )
   }
 
   private async note(w: Watch, text: string, actor: LogActor): Promise<void> {

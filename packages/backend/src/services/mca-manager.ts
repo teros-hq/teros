@@ -36,7 +36,7 @@ import type { McaConnectionManager } from './mca-connection-manager';
 import type { RemoteDeviceGateway } from './remote-device-gateway';
 import type { RemoteOfflineNotifier } from './remote-offline-notifier';
 import { McaContainerManager, envPositiveInt } from './mca-container-manager';
-import { KubernetesContainerBackend } from './kubernetes-container-backend';
+import { KubernetesContainerBackend, requireKubernetesNamespace } from './kubernetes-container-backend';
 import { RemoteContainerBackend } from './remote-container-backend';
 import { McaHttpClient } from './mca-http-client';
 import { McaService } from './mca-service';
@@ -131,7 +131,7 @@ export class McaManager {
 
     let containerBackend;
     if (containerProvider === 'kubernetes') {
-      const namespace = process.env.KUBERNETES_NAMESPACE || 'dev';
+      const namespace = requireKubernetesNamespace();
       const image = process.env.MCA_RUNTIME_IMAGE || 'teros/mca-runtime:latest';
       const backendServiceHost =
         process.env.BACKEND_SERVICE_HOST || `teros-backend.${namespace}.svc.cluster.local`;
@@ -140,7 +140,8 @@ export class McaManager {
         defaultImage: image,
         backendServiceHost,
         backendPort: this.config.serverPort,
-        imagePullSecret: process.env.IMAGE_PULL_SECRET || 'artifact-registry',
+        // Unset or empty: nodes pull with their own identity (no pull secret).
+        imagePullSecret: process.env.IMAGE_PULL_SECRET || undefined,
       });
     } else if (containerProvider === 'docker') {
       // Removed 2026-07-05 (simplification backlog item 1): the backend no
@@ -165,7 +166,7 @@ export class McaManager {
     this.containerManager = new McaContainerManager({ backend: containerBackend });
 
     if (containerProvider === 'kubernetes') {
-      const namespace = process.env.KUBERNETES_NAMESPACE || 'dev';
+      const namespace = requireKubernetesNamespace();
       this.containerBackendHost =
         process.env.BACKEND_SERVICE_HOST || `teros-backend.${namespace}.svc.cluster.local`;
       this.containerMongoHost =

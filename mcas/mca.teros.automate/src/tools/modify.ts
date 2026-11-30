@@ -26,8 +26,8 @@ import { ActionInputSchema, TriggerInputSchema } from './schemas';
 const UpdateSchema = z.object({
   automationId: IdSchema,
   name: z.string().min(1).max(120).optional(),
-  trigger: z.record(z.unknown()).optional(),
-  action: z.record(z.unknown()).optional(),
+  trigger: z.record(z.string(), z.unknown()).optional(),
+  action: z.record(z.string(), z.unknown()).optional(),
   enabled: z.boolean().optional(),
 });
 
@@ -173,7 +173,7 @@ export const regenerateWebhookUrl: AutomateTool = {
 // test-webhook
 // ---------------------------------------------------------------------------
 
-const TestSchema = z.object({ automationId: IdSchema, payload: z.record(z.unknown()) });
+const TestSchema = z.object({ automationId: IdSchema, payload: z.record(z.string(), z.unknown()) });
 
 export const testWebhook: AutomateTool = {
   description: 'Fire a webhook automation with a test payload, exactly as an external POST would (dedupe, audit, stats). The action really runs.',

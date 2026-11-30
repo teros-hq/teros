@@ -61,7 +61,7 @@ describe("toJsonSchema", () => {
   })
 
   it("throws on types it cannot mirror", () => {
-    expect(() => toJsonSchema(z.record(z.string()))).toThrow("unsupported")
+    expect(() => toJsonSchema(z.record(z.string(), z.string()))).toThrow("unsupported")
   })
 })
 
@@ -74,7 +74,7 @@ describe("generated validators (migration 20261017_011)", () => {
 
   it("every document schema is passthrough (extra fields are never a violation)", () => {
     for (const schema of Object.values(DOC_SCHEMAS)) {
-      expect(schema._def.unknownKeys).toBe("passthrough")
+      expect(schema.def.catchall?.def.type).toBe("unknown")
     }
   })
 })

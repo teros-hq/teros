@@ -62,6 +62,9 @@ const MIN_COLS = 10
 const MIN_ROWS = 3
 const MAX_COLS = 500
 const MAX_ROWS = 200
+const AGENT_MIN_COLS = 80
+const AGENT_MIN_ROWS = 24
+const REDRAW_AFTER_RESIZE_MS = 250
 
 const KIND_OUTPUT = 1
 const KIND_SNAPSHOT = 2
@@ -342,18 +345,6 @@ export class TerminalStreamServer {
         // auto-focused pane "types" without anyone touching a key. They are
         // not keystrokes — never written, never wheel-moving.
         if (msg.d === "\x1b[I" || msg.d === "\x1b[O") return
-        if (this.viewOnly(a)) {
-          this.sendText(
-            viewer,
-            JSON.stringify({
-              t: "err",
-              id,
-              code: "TERMINAL_VIEW_ONLY",
-              msg: "This is someone's personal terminal: you can watch it, your keys were not sent.",
-            }),
-          )
-          return
-        }
         const driver = this.ptyManager.driver?.(id)
         if (driver?.kind === "agent") {
           const who = driver.name || "The agent"
@@ -389,14 +380,9 @@ export class TerminalStreamServer {
         a.cols = clampCols(msg.cols)
         a.rows = clampRows(msg.rows)
         const last = this.ptyManager.lastInput(id)
-        // Follow this viewer if it is the one typing (or nobody is). A
-        // spectator (someone else at the wheel) never resizes the pane.
-        const driver = this.ptyManager.driver?.(id)
-        const spectator =
-          this.viewOnly(a) ||
-          (!!driver && driver.kind !== "none" && !(driver.kind === "human" && driver.id === viewer.userId))
-        if (!spectator && (!last || last.kind === "agent" || last.id === viewer.userId))
-          this.applySize(id, a.cols, a.rows)
+        const size = this.sizeFor(viewer, id, a.cols, a.rows)
+        if (size && (!last || last.kind === "agent" || last.id === viewer.userId))
+          this.applySize(id, size.cols, size.rows)
         return
       }
       case "ack": {
@@ -438,20 +424,6 @@ export class TerminalStreamServer {
       { userId: viewer.userId, bridge: false },
       workspaceId,
     )
-    const before = this.ptyManager.describe(terminalId)
-    const asleep = !!before?.lifecycle && before.lifecycle !== "awake"
-    if (asleep && before && !mayReachSession(before, workspaceId, principal, "use")) {
-      this.sendText(
-        viewer,
-        JSON.stringify({
-          t: "err",
-          id: terminalId,
-          code: "TERMINAL_ASLEEP",
-          msg: "This terminal is asleep: only its person can wake it",
-        }),
-      )
-      return
-    }
     // A person opening a frozen or sleeping session wakes it (pty-manager.ts lifecycle).
     let woke: string | null = null
     try {
@@ -506,18 +478,15 @@ export class TerminalStreamServer {
     // typing in it right now — or someone else holds the wheel (viewing is
     // read-only, and that includes the pane's size).
     const last = this.ptyManager.lastInput(terminalId)
-    const driver = this.ptyManager.driver?.(terminalId)
-    const spectator =
-      this.viewOnly(a) ||
-      (!!driver && driver.kind !== "none" && !(driver.kind === "human" && driver.id === viewer.userId))
+    const size = this.sizeFor(viewer, terminalId, cols, rows)
     if (
-      !spectator &&
+      size &&
       (!last ||
         last.kind === "agent" ||
         last.id === viewer.userId ||
         Date.now() - last.at > 30_000)
     ) {
-      this.applySize(terminalId, cols, rows)
+      this.applySize(terminalId, size.cols, size.rows)
     }
     const session = this.ptyManager.describe(terminalId)
     this.sendText(
@@ -526,7 +495,6 @@ export class TerminalStreamServer {
         t: "attached",
         id: terminalId,
         session: this.crewSession(terminalId, session),
-        viewOnly: this.viewOnly(a),
         woke,
         typing: this.ptyManager.lastInput(terminalId),
         watchers: this.watchers(terminalId),
@@ -537,13 +505,6 @@ export class TerminalStreamServer {
     // A new face among the watchers: the workspace's lists and the other viewers.
     if (newWatcher) this.ptyManager.announce?.(terminalId, "watchers")
     else for (const other of set) if (other !== viewer) this.notifyState(terminalId, session)
-  }
-
-  private viewOnly(a: Attachment): boolean {
-    const session = this.ptyManager.describe(a.terminalId)
-    const workspaceId = this.ptyManager.ownerOf(a.terminalId)
-    if (!session || !workspaceId) return true
-    return !mayReachSession(session, workspaceId, a.principal, "use")
   }
 
   private detach(viewer: Viewer, terminalId: string): void {
@@ -561,13 +522,37 @@ export class TerminalStreamServer {
       this.ptyManager.announce?.(terminalId, "watchers")
   }
 
+  private sizeFor(
+    viewer: Viewer,
+    terminalId: string,
+    cols: number,
+    rows: number,
+  ): { cols: number; rows: number } | null {
+    const driver = this.ptyManager.driver?.(terminalId)
+    if (driver?.kind === "human" && driver.id !== viewer.userId) return null
+    if (driver?.kind === "agent")
+      return { cols: Math.max(cols, AGENT_MIN_COLS), rows: Math.max(rows, AGENT_MIN_ROWS) }
+    return { cols, rows }
+  }
+
   private applySize(terminalId: string, cols: number, rows: number): void {
     const size = this.ptyManager.size(terminalId)
     if (!size || (size.cols === cols && size.rows === rows)) return
     this.ptyManager.resize(terminalId, cols, rows)
     const msg = JSON.stringify({ t: "size", id: terminalId, cols, rows })
     for (const v of this.byTerminal.get(terminalId) ?? []) this.sendText(v, msg)
+    const pending = this.redraws.get(terminalId)
+    if (pending) clearTimeout(pending)
+    this.redraws.set(
+      terminalId,
+      setTimeout(() => {
+        this.redraws.delete(terminalId)
+        this.resync(terminalId)
+      }, REDRAW_AFTER_RESIZE_MS),
+    )
   }
+
+  private readonly redraws = new Map<string, ReturnType<typeof setTimeout>>()
 
   // ── Output path ───────────────────────────────────────────────────────────
 

@@ -22,6 +22,25 @@ export interface ProviderModel {
     thinking?: boolean
     reasoningLevel?: number
   }
+  context?: { maxTokens: number; maxOutputTokens: number }
+  kind?: "chat" | "embedding" | "transcription" | "speech" | "rerank" | "image" | "other"
+  kindSource?: "endpoint" | "probe"
+  detected?: { tools?: boolean; vision?: boolean; context?: boolean }
+  gone?: boolean
+}
+
+export interface ModelSettingInput {
+  model: string
+  temperature?: number | null
+  contextWindow?: number | null
+  maxOutputTokens?: number | null
+}
+
+export interface DiscoveredModels {
+  ok: boolean
+  models: ProviderModel[]
+  otherModels: ProviderModel[]
+  error?: string
 }
 
 export interface ProviderData {
@@ -30,6 +49,7 @@ export interface ProviderData {
   displayName: string
   config?: Record<string, any>
   models: ProviderModel[]
+  otherModels?: ProviderModel[]
   defaultModelId?: string
   /** If true, this is the user's default provider (used when agents have no explicit provider configured) */
   isDefault: boolean
@@ -97,6 +117,10 @@ export class ProviderApi {
     error?: string
     /** Text of the real completion when `probe` was requested (ONB-REQ-8). */
     reply?: string
+    otherModels?: ProviderModel[]
+    testedModel?: string
+    defaultModelId?: string
+    errorCode?: "model_rejected"
   }> {
     return this.transport.request(
       "provider.test",
@@ -116,6 +140,7 @@ export class ProviderApi {
       defaultModelId?: string | null
       /** Mark this provider as the user's default (clears isDefault from others) */
       isDefault?: boolean
+      modelSetting?: ModelSettingInput
     },
   ): Promise<{ providerId: string } & typeof updates> {
     return this.transport.request("provider.update", {
@@ -164,6 +189,15 @@ export class ProviderApi {
     isUpdate: boolean
   }> {
     return this.transport.request('provider.complete-oauth', { verifier, callbackUrl }, { timeout: 60_000 })
+  }
+
+  discover(data: {
+    providerType: "openai-compatible"
+    baseUrl: string
+    apiKey?: string
+    customHeaders?: Record<string, string>
+  }): Promise<DiscoveredModels> {
+    return this.transport.request("provider.discover", data as Record<string, unknown>, { timeout: 30_000 })
   }
 
   /** List available LLM models */

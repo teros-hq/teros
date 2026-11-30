@@ -243,8 +243,8 @@ export async function persistToolStatusFields(
 
 /**
  * Observer notification layer — emits `channel_permission` event to the parent
- * channel when the executing channel has an `originChannelId` (delegate-task,
- * voice worker, etc.). Errors are logged but never propagate (fire-and-forget).
+ * channel when the executing channel has an `originChannelId` (a conversation
+ * created by delegation before APO-REQ-3; no new channel gets one). Errors are logged but never propagate (fire-and-forget).
  */
 export async function notifyObserverPermission(args: {
   channelManager: ChannelManager;

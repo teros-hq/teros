@@ -3,8 +3,7 @@
  *
  * Admin window for proactive degradation detection of LLM providers: per-
  * `actualProvider×modelId` latency/TTFT percentiles, error-rate by kind and
- * throughput. Complements `AgentUsageWindow` (activity/quota) and `UsageWindow`
- * (cost) — this one is reliability-centric.
+ * throughput.
  *
  * Backend action consumed: admin-api.agent-usage-model-health
  * Auth: requireSystemAdmin enforced server-side (users.role ∈ admin|super).
@@ -24,6 +23,7 @@ export type { ModelHealthWindowProps }
 export const modelHealthWindowDefinition: WindowTypeDefinition<ModelHealthWindowProps> = {
   type: "model-health",
   audience: "admin",
+  edition: "cloud",
   displayName: "Model Health",
   icon: Gauge,
   phIcon: "heartbeat",

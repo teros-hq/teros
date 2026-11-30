@@ -27,6 +27,7 @@ import {
 } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { GITHUB_PALETTE, GitHubToolShell, actionLabel, noun } from './shared';
+import i18n from "i18next"
 
 // =============================================================================
 // git-status
@@ -109,7 +110,7 @@ export function GitStatusRenderer({ toolName, status, output, error, duration }:
   }
 
   return (
-    <GitHubToolShell toolName={toolName} status={status} duration={duration} description={data ? actionLabel(toolName, status, data.branch ?? 'working tree', `${data.totalChanges} cambios`) : actionLabel(toolName, status, 'estado del repo')}>
+    <GitHubToolShell toolName={toolName} status={status} duration={duration} description={data ? actionLabel(toolName, status, data.branch ?? 'working tree', i18n.t("mca.github.changes", { n: data.totalChanges })) : actionLabel(toolName, status, i18n.t("mca.github.repoStatus"))}>
       {error && <ErrorBlock error={error} />}
       {!error && data && (
         <YStack gap={8}>

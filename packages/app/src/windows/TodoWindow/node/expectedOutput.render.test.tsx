@@ -48,8 +48,8 @@ const APP = "app1"
 
 function detail(id: string, extra: Partial<NodeDetail> = {}): NodeDetail {
   return {
-    nodeId: id, parentId: null, text: "Factura Q3", description: "", instructions: "", kind: "task", state: "working",
-    blockedReason: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output: null,
+    nodeId: id, parentId: null, text: "Factura Q3", description: "", instructions: "", kind: "task", project: null, context: null, tags: [], state: "working",
+    blockedReason: null, blockedFrom: null, allowedTransitions: [], progress: null, reportedProgress: null, input: null, output: null,
     hasInput: false, hasOutput: false, plannedFor: null, dayOrder: null, plannedTime: null,
     assignee: { kind: "user", id: "u1" }, assignedAt: null, completed: false, collapsed: false, position: 0, log: [],
     createdAt: 0, updatedAt: 0, ...extra,

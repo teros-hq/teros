@@ -11,6 +11,7 @@ import { lazyWithRetry } from "../../lib/lazyWithRetry"
 const AgentsListWindowContent = lazyWithRetry(() =>
   import("./AgentsListWindowContent").then((m) => ({ default: m.AgentsListWindowContent })),
 )
+const AgentsWidget = lazyWithRetry(() => import("./AgentsWidget").then((m) => ({ default: m.AgentsWidget })))
 
 export interface AgentsListWindowProps {
   workspaceId?: string
@@ -32,6 +33,8 @@ export const agentsListWindowDefinition: WindowTypeDefinition<AgentsListWindowPr
   getKey: (props) => `agents:${props.workspaceId ?? ""}`,
   serialize: (props) => ({ workspaceId: props.workspaceId }),
   deserialize: (data) => ({ workspaceId: data.workspaceId }),
+  /** @spec NAV-REQ-22 — the workspace's agents as navbar v1's Agents section lists them. */
+  widget: AgentsWidget,
   /** @spec NAV-REQ-21 */
   portable: () => ({}),
 }

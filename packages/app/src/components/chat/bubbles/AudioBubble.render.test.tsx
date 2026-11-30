@@ -34,6 +34,6 @@ describe('AudioBubble — render', () => {
     const { getByText } = renderWithTamagui(
       <AudioBubble url="blob:x" status="failed" timestamp={new Date(0)} showTimestamp={false} />,
     )
-    expect(getByText(/Error al enviar/)).toBeTruthy()
+    expect(getByText(/Couldn't send/)).toBeTruthy()
   })
 })

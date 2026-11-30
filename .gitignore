@@ -21,6 +21,9 @@ playwright-report/
 # Deploy state (written by deploy-server.sh on the prod working tree, TER-519)
 .last-good-sha
 
+# Self-hosted Compose install: keeps MongoDB and Qdrant off the host (docker/db-ports.sh)
+/docker-compose.override.yml
+
 # Terraform secrets — never commit actual values
 # ⚠️ CRITICAL: These files contain real secrets - never commit them
 infra/terraform/terraform.tfvars
@@ -90,3 +93,9 @@ node_modules
 # Marketing media, not served by the app (removed from the index 2026-11-08; the files stay on disk)
 packages/backend/static/teros-shorts/
 packages/backend/static/Neon_Circuit_Launch-*.mp3
+
+# Uncle Bob quality-gate tools (crapper, dryer, mutator): snapshots and mutation scratch dirs
+.metrics/
+**/target/mutation-workers/
+**/target/mutator-backup/
+/.teros-images

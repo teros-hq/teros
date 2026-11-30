@@ -18,7 +18,7 @@
  */
 
 import type { InputMark, WaitView } from "../pty-manager"
-import { AGENT_COMMANDS, detectBlocked, detectMenu } from "./agent-heuristics"
+import { detectBlocked, detectMenu } from "./agent-heuristics"
 
 export const WAIT_UNTIL = ["turn", "ready", "quiet", "text", "exit"] as const
 export type WaitUntil = (typeof WAIT_UNTIL)[number]
@@ -40,8 +40,8 @@ export function isShellCommand(command: string | null): boolean {
   return command === null || command === "" || SHELLS.has(command)
 }
 
-export function isAgentCommand(command: string | null): boolean {
-  return command !== null && AGENT_COMMANDS.has(command)
+export function isProgramCommand(command: string | null): boolean {
+  return !isShellCommand(command)
 }
 
 /**
@@ -81,29 +81,25 @@ export function makeWaitCheck(
   const now = opts.now ?? Date.now
   const quietMs = opts.quietMs ?? 1500
   let sawWorking = false
-  let sawAgent = false
   let sawNonShell = false
   let lastScreenSeq = -1
   let lastScreenAt = 0
+  const waitStarted = now()
 
   return async (view) => {
     if (view.ended) return { reason: "ended" }
     const state = view.agentState
     const fresh = view.stateSeq > opts.mark.stateSeq
-    if (isAgentCommand(view.command)) sawAgent = true
     if (!isShellCommand(view.command)) sawNonShell = true
     if (fresh && state?.state === "working") sawWorking = true
     const msg = state?.message ? { message: state.message } : {}
 
     switch (opts.until) {
       case "turn": {
-        if (view.needsAuth) return { reason: "needs-login" }
-        if (sawAgent && !isAgentCommand(view.command) && isShellCommand(view.command))
-          return { reason: "exited" }
+        if (sawNonShell && isShellCommand(view.command)) return { reason: "exited" }
         if (!state || !fresh || (state.state === "idle" && !sawWorking)) {
-          // No agent running at all: nothing will ever end a turn.
           if (
-            !isAgentCommand(view.command) &&
+            isShellCommand(view.command) &&
             now() - opts.mark.at > 3000 &&
             quietFor(view, now) > 3000
           )
@@ -114,7 +110,8 @@ export function makeWaitCheck(
             return (await pendingQuestion(view)) ?? { reason: "not-started" }
           return null
         }
-        if (state.state !== "done" && state.state !== "blocked") return null
+        const over = state.state === "done" || (state.state === "idle" && sawWorking)
+        if (!over && state.state !== "blocked") return null
         if (!sawWorking && !stateIsAfter(state.at, opts.mark)) return null
         // Let the screen settle: the agent draws its answer (or a dialog) after the hook.
         if (quietFor(view, now) < SETTLE_MS) return null
@@ -123,8 +120,7 @@ export function makeWaitCheck(
         return question ?? { reason: "done", ...msg }
       }
       case "ready": {
-        if (view.needsAuth) return { reason: "needs-login" }
-        if (!isAgentCommand(view.command)) return null
+        if (isShellCommand(view.command)) return null
         if (state && state.state === "blocked")
           return withScreenQuestion(state.message, await pendingQuestion(view))
         // A live agent already working is ready: the session booted and is
@@ -141,10 +137,8 @@ export function makeWaitCheck(
       }
       case "quiet":
         // Settled after the mark: its own output (an echo, a redraw) must not count as quiet.
-        if (quietFor(view, now) < quietMs) return null
-        return view.lastOutputAt >= opts.mark.at || now() - opts.mark.at >= quietMs
-          ? { reason: "quiet" }
-          : null
+        if (quietFor(view, now) < quietMs || now() - waitStarted < quietMs) return null
+        return { reason: "quiet" }
       case "exit":
         if (!isShellCommand(view.command)) return null
         // The foreground command is polled about once a second: a fast
@@ -200,7 +194,7 @@ async function endsOnPrompt(view: WaitView): Promise<boolean> {
 /** The hook's words ("Claude needs your permission") plus what the screen asks, when it says more. */
 function withScreenQuestion(hook: string | undefined, screen: WaitOutcome | null): WaitOutcome {
   const asked = screen?.message
-  const message = hook && asked ? `${hook} — ${asked}` : (hook ?? asked)
+  const message = hook && asked && hook !== asked ? `${hook} — ${asked}` : (hook ?? asked)
   return message ? { reason: "blocked", message } : { reason: "blocked" }
 }
 

@@ -11,7 +11,6 @@ import {
   type AutomateTool,
   CHANNEL_ID_REGEX,
   createStarter,
-  cronQuotaWarning,
   defaultAgentId,
   defaultChannelId,
   requireWorkspace,
@@ -20,6 +19,7 @@ import {
   toToolError,
   validateInput,
 } from './_shared';
+import { scheduleWarning } from './cloud';
 
 // ---------------------------------------------------------------------------
 // Shared schemas
@@ -47,7 +47,7 @@ const TRIGGER_JSON_SCHEMA = {
 const ACTION_JSON_SCHEMA = {
   type: 'object',
   description:
-    'What happens. {type:"create-todo-item", parentId?, assignee?, state?, plannedDay?, plannedTime?, textTemplate, descriptionTemplate?, instructionsTemplate?} (creates a task in the to-do list / Tasks tree — parent group optional, assignee {kind:"agent"|"user", id}, plannedDay "YYYY-MM-DD") | {type:"create-task", projectId, agentId?, columnId?, titleTemplate, instructionsTemplate, descriptionTemplate?} (creates a task on a project board) | {type:"channel-event", channelId?, agentId?, messageTemplate} (defaults: current channel and agent) | {type:"start-flow", flowId, projectId, inputMapping?}. Templates: {{field}} / {{payload.field}} / {{topic}} / {{payload}} (JSON) / {{a || b || "literal"}} (first non-empty wins); nothing else ({{#if}} etc. is rejected). Required templates (title/instructions/message/text) must not render empty; the trigger payload becomes the task input artifact.',
+    'What happens. {type:"create-todo-item", parentId?, assignee?, state?, plannedDay?, plannedTime?, textTemplate, descriptionTemplate?, instructionsTemplate?} (creates a task in the to-do list / Tasks tree — parent group optional, assignee {kind:"agent"|"user", id}, plannedDay "YYYY-MM-DD") | {type:"create-task", projectId, agentId?, columnId?, titleTemplate, instructionsTemplate, descriptionTemplate?} (creates a task in the Tasks tree under a project; columnId is a task state) | {type:"channel-event", channelId?, agentId?, messageTemplate} (defaults: current channel and agent) | {type:"start-flow", flowId, projectId, inputMapping?}. Templates: {{field}} / {{payload.field}} / {{topic}} / {{payload}} (JSON) / {{a || b || "literal"}} (first non-empty wins); nothing else ({{#if}} etc. is rejected). Required templates (title/instructions/message/text) must not render empty; the trigger payload becomes the task input artifact.',
   properties: {
     type: { type: 'string', enum: ['create-todo-item', 'create-task', 'channel-event', 'start-flow'] },
     parentId: { type: 'string', description: 'create-todo-item: parent group node ID (omit for root). Get IDs with the todo-list get-tree tool.' },
@@ -58,7 +58,7 @@ const ACTION_JSON_SCHEMA = {
     textTemplate: { type: 'string', description: 'create-todo-item (required): task title, e.g. "Responder a {{payload.fromName}}". Must not render empty.' },
     projectId: { type: 'string' },
     agentId: { type: 'string', description: 'Defaults to the agent running the tool.' },
-    columnId: { type: 'string', description: 'create-task: board column (default: To Do).' },
+    columnId: { type: 'string', description: 'create-task: the state the task is created in — planning, pending, working, review or done; a default column slug (backlog, todo, in_progress) names its state (default: pending).' },
     titleTemplate: { type: 'string', description: 'create-task (required): task title, e.g. "Lead: {{fromName || fromId}}". Must not render empty.' },
     instructionsTemplate: { type: 'string', description: 'create-task (required): what the agent has to do. Must not render empty. The payload is also available to the agent as the task input artifact.' },
     descriptionTemplate: { type: 'string', description: 'create-task (optional): one-line human summary; empty render → no description.' },
@@ -253,7 +253,7 @@ export const createAutomation: AutomateTool = {
         trigger.type === 'event'
           ? await describeEventTopic(context, trigger as { eventPattern: string; filters?: Array<Record<string, unknown>> }, action)
           : {};
-      const warning = trigger.type === 'scheduler' ? await cronQuotaWarning(context, String(trigger.cronExpression)) : undefined;
+      const warning = trigger.type === 'scheduler' ? await scheduleWarning(context, String(trigger.cronExpression)) : undefined;
       return structured({
         action: result.existing ? ('existing' as const) : ('created' as const),
         automation: result.automation,
@@ -372,7 +372,7 @@ export const createRecurringTask: AutomateTool = {
         },
         timezone,
       );
-      const warning = await cronQuotaWarning(context, parsed.cron);
+      const warning = await scheduleWarning(context, parsed.cron);
       return structured({
         action: result.existing ? ('existing' as const) : ('created' as const),
         automation: result.automation,

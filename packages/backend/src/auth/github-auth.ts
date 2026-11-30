@@ -290,3 +290,7 @@ export function initGitHubAuth(db: Db, config: GitHubOAuthConfig): GitHubAuth {
 export function getGitHubAuth(): GitHubAuth | null {
   return githubAuthInstance;
 }
+
+export function clearGitHubAuth(): void {
+  githubAuthInstance = null;
+}

@@ -33,7 +33,7 @@ Send a user message to a conversation and receive an AI response with property s
 ```typescript
 const result = await kelify_send_message({
   conversation_id: "550e8400-e29b-41d4-a716-446655440000",
-  message: "Busco un piso de 2 habitaciones en Madrid por menos de 3000 euros"
+  message: "Looking for a 2-bedroom flat in Madrid under 3000 euros"
 });
 ```
 
@@ -50,34 +50,18 @@ const conversation = await kelify_get_conversation({
 });
 ```
 
-## Installation
-
-1. Install dependencies:
-```bash
-npm install
-```
-
-2. Build the project:
-```bash
-npm run build
-```
-
-3. Set environment variables:
-```bash
-export KELIFY_API_KEY="your_api_key_here"
-export KELIFY_API_BASE_URL="https://api.kelify.com"  # optional
-```
-
 ## Configuration
 
-The MCA requires the following configuration:
+The app runs in the Teros per-app HTTP container. Set the system secret
+`KELIFY_API_KEY` (optional `KELIFY_API_BASE_URL`, defaults to
+https://api.kelify.com) in `.secrets/mcas/mca.kelify/credentials.json`:
 
-### Environment Variables
-- `KELIFY_API_KEY` (required): Your Kelify API key
-- `KELIFY_API_BASE_URL` (optional): Base URL for the API (defaults to https://api.kelify.com)
-
-### Required Secrets
-- `api_key`: Kelify API key for authentication
+```json
+{
+  "KELIFY_API_KEY": "your_api_key_here",
+  "KELIFY_API_BASE_URL": "https://api.kelify.com"
+}
+```
 
 ## Usage Examples
 
@@ -89,7 +73,7 @@ const conversation = await kelify_create_conversation();
 // Search for properties
 const results = await kelify_send_message({
   conversation_id: conversation.conversation_id,
-  message: "Busco un piso de 2 habitaciones en Madrid centro con parking"
+  message: "Looking for a 2-bedroom flat in central Madrid with parking"
 });
 
 console.log(`Found ${results.search_results.count} properties`);
@@ -188,24 +172,16 @@ Please refer to the Kelify API documentation for current rate limits and usage p
 
 ## Development
 
-### Build
-```bash
-npm run build
-```
+Standalone development only; in Teros the app runs from `./src/index.ts`:
 
-### Development Mode
 ```bash
-npm run dev
-```
-
-### Clean Build
-```bash
-npm run clean
+bun run --cwd mcas/mca.kelify build
+bun run --cwd mcas/mca.kelify dev
 ```
 
 ## License
 
-MIT License - see LICENSE file for details.
+See the repository LICENSE.md.
 
 ## Support
 

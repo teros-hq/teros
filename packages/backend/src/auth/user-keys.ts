@@ -45,7 +45,11 @@ function systemKeys(): SystemKeys {
   return { current, byVersion };
 }
 
-function systemKey(version: number): Buffer {
+export function currentSystemKeyVersion(): number {
+  return systemKeys().current;
+}
+
+export function systemKey(version: number): Buffer {
   const key = systemKeys().byVersion.get(version);
   if (!key) throw new Error(`encryption secret: no system key for version ${version}`);
   return key;

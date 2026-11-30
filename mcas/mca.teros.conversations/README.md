@@ -4,10 +4,14 @@ Access and search past conversations and messages from the Teros database.
 
 ## Overview
 
-This MCA provides agents with the ability to access conversation history, enabling them to:
+This MCA gives agents access to conversation history and lets them work on it,
+enabling them to:
 - Search for information mentioned in past conversations
 - Remember context from previous discussions
 - Find decisions or agreements made earlier
+- Open a conversation, send a message and rename it
+- Import a chat-uploaded file into the agent workspace
+- Redact text by value across conversations
 
 ## Tools
 
@@ -57,6 +61,26 @@ Get a quick summary of a conversation without all messages.
 }
 ```
 
+### create-conversation
+
+Create a new conversation with an agent.
+
+### send-message
+
+Send a message to an existing conversation.
+
+### rename-channel
+
+Rename a conversation.
+
+### import-attachment
+
+Copy a chat-uploaded file into the agent workspace volume.
+
+### redact-by-value
+
+Replace a value wherever it appears in past messages.
+
 ## Security
 
 - Only accesses conversations owned by the authenticated user
@@ -66,7 +90,7 @@ Get a quick summary of a conversation without all messages.
 ## Architecture
 
 ```
-Agent → MCA (MCP/stdio) → Backend (WebSocket) → MongoDB
+Agent → MCA (HTTP) → Backend (WebSocket) → MongoDB
 ```
 
 The MCA communicates with the backend via WebSocket using the `query_conversations` message type. The backend validates ownership and performs the actual database queries.
@@ -77,6 +101,7 @@ This is a system MCA that requires no user configuration. It uses the WebSocket 
 
 Environment variables (set by runtime):
 - `MCA_APP_ID` - The app instance ID
-- `MCA_CHANNEL_ID` - Current channel (excluded from results)
-- `MCA_WS_ENABLED` - Enable WebSocket communication
 - `MCA_WS_URL` - WebSocket URL for backend connection
+
+When the runtime also provides `MCA_CHANNEL_ID`, that channel is excluded from
+the results to prevent recursion.

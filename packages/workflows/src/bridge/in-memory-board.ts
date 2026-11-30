@@ -1,7 +1,7 @@
 /**
  * In-Memory Board Bridge — Test implementation of BoardBridge.
  *
- * Stores tasks in a Map. No MongoDB or board-service required.
+ * Stores tasks in a Map. No MongoDB required.
  * Tests can use `completeTask()` to simulate task completion with output data.
  *
  * Usage in tests:
@@ -27,7 +27,7 @@ export class InMemoryBoardBridge implements BoardBridge {
     const taskId = `task_${++this.counter}`;
     this.tasks.set(taskId, {
       taskId,
-      status: 'backlog',
+      status: 'planning',
       params,
     });
     return { taskId };

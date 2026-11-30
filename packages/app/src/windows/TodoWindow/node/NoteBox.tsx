@@ -1,6 +1,6 @@
 /**
  * The note card shared by the blocked task's reply and the send-back from
- * review (TODOAP-REQ-10, TODOAP-REQ-21): a header with a state dot, a serif
+ * review (TODOAP-REQ-36, TODOAP-REQ-21): a header with a state dot, a serif
  * line, a text field with its primary button, and a footer. A violet cloud
  * sits behind the card (live box).
  *

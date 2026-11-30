@@ -8,6 +8,7 @@
 
 import { createHash, randomBytes } from 'crypto';
 import type { Db } from 'mongodb';
+import { COLLECTIONS, collection } from '../db';
 
 /** New tokens expire after a year (SEC-4). Tokens created before have no expiry. */
 const API_TOKEN_TTL_MS = 365 * 24 * 60 * 60 * 1000;
@@ -81,7 +82,7 @@ export async function createApiToken(
     label: params.label || undefined,
     createdAt: new Date(now).toISOString(),
   };
-  await db.collection<ApiTokenDoc>('api_tokens').insertOne(doc);
+  await collection<ApiTokenDoc>(db, COLLECTIONS.apiTokens).insertOne(doc);
   return { token, doc };
 }
 
@@ -95,15 +96,16 @@ export async function createApiToken(
 export async function resolveApiToken(db: Db, rawToken: string | null | undefined): Promise<ApiTokenDoc | null> {
   if (!rawToken) return null;
 
-  const tokens = db.collection<ApiTokenDoc>('api_tokens');
+  const tokens = collection<ApiTokenDoc>(db, COLLECTIONS.apiTokens);
   const tokenHash = hashApiToken(rawToken);
   const tokenDoc = await tokens.findOne({ tokenHash });
   if (!tokenDoc) return null;
   if (tokenDoc.expiresAt && new Date(tokenDoc.expiresAt).getTime() <= Date.now()) return null;
 
-  const user = await db
-    .collection('users')
-    .findOne({ userId: tokenDoc.userId, deletedAt: { $exists: false } }, { projection: { status: 1 } });
+  const user = await collection<{ userId: string; status?: string }>(db, COLLECTIONS.users).findOne(
+    { userId: tokenDoc.userId, deletedAt: { $exists: false } },
+    { projection: { status: 1 } },
+  );
   if (!user || user.status === 'suspended') return null;
 
   // intentional: lastUsedAt is informational — a failed write must not fail auth
@@ -117,6 +119,6 @@ export async function resolveApiToken(db: Db, rawToken: string | null | undefine
  * Returns how many were removed.
  */
 export async function revokeUserApiTokens(db: Db, userId: string): Promise<number> {
-  const result = await db.collection('api_tokens').deleteMany({ userId });
+  const result = await collection<ApiTokenDoc>(db, COLLECTIONS.apiTokens).deleteMany({ userId });
   return result.deletedCount;
 }

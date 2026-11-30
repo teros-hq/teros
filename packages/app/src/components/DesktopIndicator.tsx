@@ -3,6 +3,7 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native
 import { useTilingStore, MAX_DESKTOPS } from "../store/tilingStore"
 import { useColors } from "./mca/primitives/useColors"
 import { colors as semanticColors } from "./mca/primitives/colors"
+import i18n from "i18next"
 
 interface DesktopIndicatorProps {
   /** Whether to show in collapsed mode (vertical layout) */
@@ -170,7 +171,7 @@ export function DesktopIndicator({ collapsed = false }: DesktopIndicatorProps) {
               <TouchableOpacity
                 testID={`desktop-remove-${index}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Eliminar ${desktop.name ?? `Desktop ${index + 1}`}`}
+                accessibilityLabel={i18n.t("desktops.removeNamed", { name: desktop.name ?? `Desktop ${index + 1}` })}
                 style={[styles.closeBtn, isActive && styles.closeBtnActive]}
                 onPress={() => {
                   removeDesktop(index)
@@ -191,7 +192,7 @@ export function DesktopIndicator({ collapsed = false }: DesktopIndicatorProps) {
       <TouchableOpacity
         testID="desktop-add"
         accessibilityRole="button"
-        accessibilityLabel="Nuevo desktop"
+        accessibilityLabel={i18n.t("desktops.new")}
         accessibilityState={{ disabled: atCap }}
         style={[styles.addTile, atCap && styles.addTileDisabled]}
         onPress={() => {
@@ -211,7 +212,7 @@ export function DesktopIndicator({ collapsed = false }: DesktopIndicatorProps) {
         <TouchableOpacity
           testID="desktop-edit-exit"
           accessibilityRole="button"
-          accessibilityLabel="Salir del modo edición"
+          accessibilityLabel={i18n.t("desktops.exitEdit")}
           style={styles.editExitBtn}
           onPress={() => setEditMode(false)}
           activeOpacity={0.7}

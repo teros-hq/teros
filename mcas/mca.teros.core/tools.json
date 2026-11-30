@@ -123,6 +123,17 @@
           "context": {
             "type": "string",
             "description": "Agent-specific context that gets injected into the system prompt. Use this to provide agent-specific instructions, guidelines, or knowledge. Supports markdown."
+          },
+          "runner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "claude-code",
+              null
+            ],
+            "description": "Claude Code runner (CCR). 'claude-code' makes this agent have no LLM core of its own: every To Do task assigned to it is worked by a Claude Code session in the workspace's terminal host, reporting back through the tasks MCP endpoint. null turns it back into a normal LLM-backed agent. Omit the field to leave the flag untouched."
           }
         },
         "required": [

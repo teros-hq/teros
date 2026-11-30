@@ -1,13 +1,16 @@
 /**
- * Board Bridge — Abstraction layer between the Workflow Engine and the Teros Board.
+ * Board Bridge — Abstraction layer between the Workflow Engine and the Tasks tree.
  *
- * The engine uses this interface to create tasks on the board and retrieve their
- * status/output. This decouples the engine from the concrete board implementation.
+ * The engine uses this interface to create task nodes and retrieve their
+ * state/output. This decouples the engine from the concrete tree implementation.
+ * The names (BoardBridge, BoardControl) date from when tasks lived on a board;
+ * a task is now a node of the workspace's Tasks tree, under its project node.
  *
- * - InMemoryBoardBridge — for unit tests (no MongoDB or board-service needed)
- * - A production implementation would wrap the board-service createTask/getTask calls
+ * - InMemoryBoardBridge — for unit tests (no MongoDB needed)
+ * - The backend's TreeTaskBridge (services/workflow-bridge.ts) — production
  *
  * Design doc: /opt/teros/docs/workflows/DESIGN.md
+ * @spec UTTX-REQ-2
  */
 
 import type { Gate, ArtifactSchema } from '../models/types';
@@ -17,10 +20,8 @@ import type { Gate, ArtifactSchema } from '../models/types';
 // ============================================================================
 
 /**
- * Parameters for creating a task on the board via the bridge.
- *
- * Maps to the board-service CreateTaskInput, including the workflow extension
- * fields added in WF2 (workflowInputGate, workflowOutputGate, etc.).
+ * Parameters for creating a task node via the bridge, including the workflow
+ * extension fields (workflowInputGate, workflowOutputGate, etc.).
  */
 /**
  * A typed value attached to a task (its input or its deliverable). Owned by the
@@ -36,7 +37,7 @@ export interface TaskArtifact {
 }
 
 export interface CreateTaskParams {
-  /** Project board to create the task on */
+  /** Project node the task is created under */
   projectId: string;
 
   /** Task title (typically the node's label) */
@@ -48,9 +49,6 @@ export interface CreateTaskParams {
   /** Detailed instructions (interpolated with {{variables}} from input data) */
   instructions: string;
 
-  /** Task priority */
-  priority: 'urgent' | 'high' | 'medium' | 'low';
-
   /** Tags for categorization (engine adds workflow-related tags) */
   tags: string[];
 
@@ -58,11 +56,13 @@ export interface CreateTaskParams {
   assignedAgentId?: string;
 
   /**
-   * Target column ID for the created task.
-   * If not set or invalid, the board defaults to its first column (Backlog).
-   * Read from node.data.targetColumn by the action handler.
+   * Where the created task lands: a task state (`planning`, `pending`,
+   * `working`, `review`, `done`) or the slug of one of the six default board
+   * columns, which names its state (`backlog`, `todo`, `in_progress`,
+   * `review`, `done`). If not set, the task is created in `planning` (the
+   * former Backlog). Read from node.data.targetColumn by the action handler.
    */
-  targetColumnId?: string;
+  targetColumn?: string;
 
   // --- Workflow extension fields (from WF2: WorkflowTaskExtensions) ---
 
@@ -90,12 +90,12 @@ export interface CreateTaskParams {
 // ============================================================================
 
 /**
- * Information about a board task, returned by the bridge.
+ * Information about a task node, returned by the bridge.
  */
 export interface TaskInfo {
   taskId: string;
 
-  /** Task status on the board (e.g., 'backlog', 'in_progress', 'review', 'done') */
+  /** State of the task node (e.g., 'planning', 'working', 'review', 'done') */
   status: string;
 
   /** Output data produced by the task (the deliverable) */
@@ -107,21 +107,21 @@ export interface TaskInfo {
 // ============================================================================
 
 /**
- * Board Bridge — the interface the Workflow Engine uses to interact with the board.
+ * Board Bridge — the interface the Workflow Engine uses to interact with the Tasks tree.
  *
  * Methods:
- * - createTask: Create a task on the board for a workflow action node
- * - getTask: Retrieve a task's status and output data
+ * - createTask: Create a task node for a workflow action node
+ * - getTask: Retrieve a task's state and output data
  */
 export interface BoardBridge {
   /**
-   * Create a task on the board.
-   * @returns The created task's ID
+   * Create a task node under the project node.
+   * @returns The created task's ID (its node id)
    */
   createTask(params: CreateTaskParams): Promise<{ taskId: string }>;
 
   /**
-   * Get a task's current status and output data.
+   * Get a task's current state and output data.
    * @returns Task info, or null if the task doesn't exist
    */
   getTask(taskId: string): Promise<TaskInfo | null>;

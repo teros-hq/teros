@@ -12,7 +12,7 @@
     "@teros/mca-sdk": "0.1.0",
     "chrono-node": "^2.7.7",
     "croner": "^9.1.0",
-    "zod": "^3.23.8",
+    "zod": "^4.6.7",
     "@teros/shared": "2.0.0"
   },
   "devDependencies": {

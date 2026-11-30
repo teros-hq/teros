@@ -1,5 +1,7 @@
 import { Slot, useRouter } from "expo-router"
 import { windowRegistry } from "../src/services/windowRegistry"
+import { currentWindowViewer } from "../src/hooks/useWindowViewer"
+import { installEditionMemory } from "../src/config/edition"
 import { StatusBar } from "expo-status-bar"
 import { useEffect, useRef } from "react"
 import { Platform } from "react-native"
@@ -15,6 +17,8 @@ import { surface } from "../src/components/mca/primitives/colors"
 import { getTerosClient } from "../src/services/terosClientSingleton"
 import { useAuthStore } from "../src/store/authStore"
 import { getResolvedFlag, useFeatureFlagsStore } from "../src/store/featureFlagsStore"
+import { useSetupStore } from "../src/store/setupStore"
+import { isAdminRole } from "../src/services/windowRegistry"
 import { useTilingStore } from "../src/store/tilingStore"
 import { useNavbarStore } from "../src/store/navbarStore"
 import { useUiPreferencesStore } from "../src/store/uiPreferencesStore"
@@ -26,6 +30,7 @@ import { registerAllWindowTypes } from "../src/windows"
 import config from "../tamagui.config"
 import { installOsEffects } from "../src/styles/osEffects"
 import { wsUrl } from "../src/config/runtime"
+import { subscribeFeatureFlags } from "../src/services/featureFlagsSync"
 
 // Initialize Sentry as early as possible
 initSentry()
@@ -58,10 +63,8 @@ registerFileOpenHandler("markdown", openMarkdownViewer)
 configurePersistedDriver(() => useWorkspaceStore.getState().activeWorkspaceId ?? null)
 
 // Window audience gate (every platform): the registry asks who is looking.
-windowRegistry.setViewer(() => ({
-  role: useAuthStore.getState().user?.role,
-  devtools: !!getResolvedFlag<boolean>(useFeatureFlagsStore.getState(), "devtools.enabled"),
-}))
+windowRegistry.setViewer(currentWindowViewer)
+installEditionMemory()
 
 export default function RootLayout() {
   const router = useRouter()
@@ -164,6 +167,10 @@ export default function RootLayout() {
     }
   }, [theme])
 
+  // Feature flags follow every authentication, whatever started the session
+  // (restored, sign-in form, dev auto-login): subscribed before any connect.
+  useEffect(() => subscribeFeatureFlags(getTerosClient()), [])
+
   // Initialize session from persisted storage, then connect WebSocket
   useEffect(() => {
     const client = getTerosClient()
@@ -234,6 +241,7 @@ export default function RootLayout() {
           // CSUM-REQ-3: the new-conversation summary preference.
           updates.conversationSummary = profile.conversationSummary
           updateProfile(updates)
+          useSetupStore.getState().setCapabilities(profile.capabilities)
         } catch (err) {
           console.warn("[Layout] Failed to sync profile from backend:", err)
         } finally {
@@ -241,23 +249,11 @@ export default function RootLayout() {
           setProfileSynced()
         }
       }
-      // ── Feature flags initialization ──────────────────────────────────────
-      // Fetch all resolved flags for the AUTHENTICATED context. This used to
-      // run from onConnected, which on an email/password sign-in fires before
-      // the auth frame (no session token yet) — the fetch ran anonymous and
-      // every user-scoped flag stayed at its default until a reload. The
-      // transport emits `authenticated` on every auth_success (token restore
-      // and credentials alike), so this is the one place to load them.
-      const onAuthenticated = async () => {
-        try {
-          useFeatureFlagsStore.getState().setLoading(true)
-          const flags = await client.featureFlags.getAll()
-          useFeatureFlagsStore.getState().setFlags(flags.flags)
-          console.log("🏳️ Feature flags loaded:", Object.keys(flags.flags ?? {}).length)
-        } catch (err) {
-          console.warn("[Layout] Failed to load feature flags:", err)
-          useFeatureFlagsStore.getState().setError("Failed to load feature flags")
-        }
+      // Feature flags (load on `authenticated`, `featureFlags.changed`) are
+      // subscribed on mount by subscribeFeatureFlags, for every session.
+      const onAuthenticated = () => {
+        const authUser = useAuthStore.getState().user
+        if (authUser?.edition !== "cloud" || isAdminRole(authUser?.role)) void useSetupStore.getState().refresh()
       }
       const onDisconnected = () => console.log("❌ Disconnected from Teros")
 
@@ -302,21 +298,10 @@ export default function RootLayout() {
         setSentryUser(null)
         router.replace("/(auth)/login")
       }
-      const onFeatureFlagsChanged = (data: any) => {
-        const changes = data?.changes as
-          | Array<{ flagKey: string; value: unknown; source: string }>
-          | undefined
-        if (changes && changes.length > 0) {
-          useFeatureFlagsStore.getState().updateFlags(changes)
-          console.log("🏳️ Feature flags updated:", changes.map((c) => c.flagKey).join(", "))
-        }
-      }
-
       client.on("connected", onConnected)
       client.on("authenticated", onAuthenticated)
       client.on("disconnected", onDisconnected)
       client.on("auth_failed", onAuthFailed)
-      client.on("featureFlags.changed", onFeatureFlagsChanged)
       client.on("client.refresh", onClientRefresh)
 
       cleanupRef.current = () => {
@@ -324,7 +309,6 @@ export default function RootLayout() {
         client.off("authenticated", onAuthenticated)
         client.off("disconnected", onDisconnected)
         client.off("auth_failed", onAuthFailed)
-        client.off("featureFlags.changed", onFeatureFlagsChanged)
         client.off("client.refresh", onClientRefresh)
         if (refreshTimer) clearTimeout(refreshTimer)
       }

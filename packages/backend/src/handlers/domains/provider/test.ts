@@ -36,6 +36,10 @@ export function createTestProviderHandler(providerService: ProviderService) {
       models: result.models,
       error: result.error,
       ...(result.reply !== undefined ? { reply: result.reply } : {}),
+      ...(result.otherModels ? { otherModels: result.otherModels } : {}),
+      ...(result.testedModel ? { testedModel: result.testedModel } : {}),
+      ...(result.defaultModelId ? { defaultModelId: result.defaultModelId } : {}),
+      ...(result.errorCode ? { errorCode: result.errorCode } : {}),
     }
   }
 }

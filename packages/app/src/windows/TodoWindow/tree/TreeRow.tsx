@@ -9,6 +9,10 @@
  * while open, crisp at 100 %, purple in review. Done rows keep a transparent
  * background — no fill — with dimmed struck-through text (Pablo, 2026-10-24);
  * the mint sweep still plays when it turns done.
+ *
+ * A project (UTT-REQ-2) is drawn apart from a group: the kanban glyph in the
+ * dot slot and its name in the serif face at any depth. Project and section
+ * rows offer "Open", which makes that node the Tasks window's scope (TASKW-REQ-7).
  */
 import React, { memo, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
@@ -19,11 +23,12 @@ import { ConversationIcon } from "../autoplay/Conversation"
 import { TerminalIcon } from "../autoplay/Terminal"
 import { PersonAvatar } from "../node/AssignChip"
 import type { VisibleRow } from "../model/tree"
-import { DepMark, hasDependencies, isWaitingOnDeps } from "../ui/DepMark"
+import { DepLock } from "../ui/DepLock"
 import { Dot, Tx } from "../ui/kit"
 import { replayAttr, tdx, useRowHover, web } from "../ui/todoFx"
 import { progressFill } from "../ui/rowFill"
 import { useTd } from "../ui/tokens"
+import { canComplete } from "../scope/taskGestures"
 
 export interface RowCounts {
   blocked: number
@@ -50,7 +55,7 @@ interface Props {
   assignee?: Person
   /** A group row's "+" shows the New task / New group menu (rendered by the tree). */
   addMenu?: React.ReactNode
-  /** Opens the task's linked conversation (TODOAP-REQ-13). */
+  /** Opens the task's linked conversation (TODOAP-REQ-35). */
   onOpenConversation: (channelId: string) => void
   /** Opens the task's runner terminal (CCR-REQ-8) — the terminal wins over the conversation. */
   onOpenTerminal: (nodeId: string) => void
@@ -58,6 +63,10 @@ interface Props {
   beat?: { n: number; strong: boolean }
   /** Archive / unarchive this node (set-archived); absent hides the action. */
   onArchive?: (id: string, archived: boolean) => void
+  /** @spec TASKW-REQ-7 "Open" on a project or section row: the window's scope becomes that node. */
+  onOpenScope: (id: string) => void
+  /** @spec TASKW-REQ-16 Completing the task from its row (offered while done is an allowed next state). */
+  onComplete: (id: string) => void
 }
 
 export const TreeRow = memo(function TreeRow({
@@ -79,11 +88,14 @@ export const TreeRow = memo(function TreeRow({
   onOpenTerminal,
   beat,
   onArchive,
+  onOpenScope,
+  onComplete,
 }: Props) {
   const td = useTd()
   const { t } = useTranslation()
   const n = row.node
-  const isTask = n.kind !== "group"
+  const isTask = n.kind === "task"
+  const isProject = n.kind === "project"
   const isRoot = !isTask && row.depth === 0
   const p = isTask ? Math.max(0, Math.min(100, n.progress ?? 0)) : 0
   const full = p >= 100
@@ -99,7 +111,7 @@ export const TreeRow = memo(function TreeRow({
   const archived = !!n.archived
   const depth = Math.min(row.depth, 7)
   const h = phone ? 40 : isRoot ? (phone ? 42 : 36) : 32
-  const stateLabel = isTask && n.state ? t(`todo.state.${n.state}`) : t("todo.row.group")
+  const stateLabel = isTask && n.state ? t(`todo.state.${n.state}`) : isProject ? t("todo.row.project") : t("todo.row.group")
   const a11y = `${n.text} · ${stateLabel}${isTask && p > 0 && p < 100 ? ` · ${p}%` : ""}`
   const fx = ["row", celebrating ? "cele" : "", flashing ? "flash" : ""].filter(Boolean).join(" ")
 
@@ -130,7 +142,7 @@ export const TreeRow = memo(function TreeRow({
           marginTop: isRoot ? 6 : 0,
           marginLeft: depth * 16,
           paddingLeft: 4,
-          paddingRight: 60,
+          paddingRight: isTask ? 60 : 92,
           borderRadius: 9,
           position: "relative",
           zIndex: addMenu ? 30 : undefined,
@@ -212,19 +224,21 @@ export const TreeRow = memo(function TreeRow({
           ) : (
             <View style={{ width: 22, marginLeft: -2, marginRight: -6 }} />
           )}
-          {isTask ? <Dot state={n.state} running={n.running} /> : null}
-          {/* TODODEP: the semaforo + lock, ONLY with dependencies (zero noise
-              otherwise); hover/tap shows "Espera a: X (estado)". */}
-          {isTask && hasDependencies(n) ? (
-            <DepMark
-              status={n.blockStatus ?? "red"}
-              waiting={isWaitingOnDeps(n)}
+          {isTask ? <Dot state={n.state} running={n.running} reviewing={n.reviewRunning} /> : null}
+          {isProject ? <Ph name="kanban" size={14} color={td.accent} /> : null}
+          {/* Dependencies: a single red lock, ONLY while a blocker is still
+              unresolved (Pablo, 17-nov — no more colour dots). Hover/tap
+              names the blocker ("Espera a: X"). */}
+          {isTask ? (
+            <DepLock
+              dependencies={n.dependencies}
               blockers={n.blockers}
+              blockStatus={n.blockStatus}
               reasonPrefix={t("todo.dep.waitsOn")}
             />
           ) : null}
           <View style={{ flex: 1, minWidth: 40 }}>
-            {isRoot ? (
+            {isRoot || isProject ? (
               <Tx
                 f="serif"
                 s={16}
@@ -300,6 +314,26 @@ export const TreeRow = memo(function TreeRow({
               {counts.right}
             </Tx>
           ) : null}
+          {!isTask ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("tasks.tree.openLabel", { title: n.text })}
+              testID={`tree-open-${n.nodeId}`}
+              {...({ tabIndex: -1 } as Record<string, unknown>)}
+              onPress={(e: any) => {
+                e?.stopPropagation?.()
+                onOpenScope(n.nodeId)
+              }}
+              style={({ hovered: h }: any) => [
+                { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: h ? td.iBg : "transparent", flexShrink: 0 },
+                web({ cursor: "pointer" }) as ViewStyle,
+              ]}
+            >
+              <Tx s={12} lh={16} c={td.accent}>
+                {t("tasks.tree.open")}
+              </Tx>
+            </Pressable>
+          ) : null}
           <View
             style={{
               position: "absolute",
@@ -313,6 +347,7 @@ export const TreeRow = memo(function TreeRow({
             }}
             pointerEvents={hovered || selected || addMenu || Platform.OS !== "web" ? "auto" : "none"}
           >
+            {canComplete(n) ? <RowAction icon="check-circle" label={t("tasks.complete", { title: n.text })} onPress={() => onComplete(n.nodeId)} /> : null}
             <RowAction
               icon={focused ? "eye-slash" : "eye"}
               on={focused}

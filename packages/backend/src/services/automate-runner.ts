@@ -24,7 +24,8 @@
  *     the creator (quota counter) and `refused` when a guard stopped it.
  *
  * Action handling:
- *   - create-task: boardService.createTask on the action's project/column.
+ *   - create-task: a task node under the action's project node, in the
+ *     state the action's column names (tree-task-port, UTTX-REQ-2).
  *   - channel-event: eventHandler.handleScheduledEvent injects the message
  *     into the channel and wakes the agent.
  *   - start-flow: WorkflowActionBridgeManager.getEngine(projectId)
@@ -36,8 +37,6 @@
  */
 
 import type { Db } from 'mongodb'
-import type { BoardService } from './board-service'
-import type { PubSubService } from './pubsub-service'
 import { getDotPath, renderTemplate as renderSharedTemplate, type TemplateNowContext } from '@teros/shared'
 import { resolveEventArtifact } from './event-artifact-types'
 import { LEADER_LOCKS, type LeaderElectionService } from './leader-election'
@@ -65,6 +64,7 @@ import {
   emitTaskCreated,
   emitTaskPlanned,
 } from './todo-event-emitters'
+import { addTaskLogEntry, createProjectTask, findProjectNode, findTaskNode } from './tree-task-port'
 
 const TICK_INTERVAL_MS = 60_000
 
@@ -84,7 +84,6 @@ export interface AutomateGateResult {
 export interface AutomateRunnerDeps {
   db: Db
   model: AutomateModel
-  boardService: BoardService
   /** Event handler — injects messages into channels and wakes agents. */
   handleScheduledEvent: (event: ScheduledEvent) => Promise<{ success: boolean; error?: string }>
   /** Workflow bridge — resolves project-scoped engines to start flows. */
@@ -93,8 +92,6 @@ export interface AutomateRunnerDeps {
   leaderElection?: LeaderElectionService
   /** Pre-execution gate: billing (may the agent consume hours?) + daily execution quota. */
   canExecute?: (starter: AutomateStarter) => Promise<AutomateGateResult>
-  /** Real-time fan-out to board windows (`board:<boardId>` topic), like every other task writer. */
-  pubSubService?: Pick<PubSubService, 'broadcastToTopic'> | null
   /**
    * Called after every execution is recorded (ran or refused) — the live
    * feed behind the Automate window (quota strip, stats, run history).
@@ -439,16 +436,15 @@ export class AutomateRunner {
   }
 
   /**
-   * Append a webhook payload as a progress note on an existing task
-   * (discriminator dedupe path used by the HTTP ingestion route).
+   * Append a webhook payload as a log entry on an existing task node of the
+   * starter's workspace (discriminator dedupe path used by the HTTP ingestion
+   * route). False when the task is gone or archived.
+   * @spec UTTX-REQ-2
    */
-  async appendPayloadNote(taskId: string, noteText: string, agentId: string): Promise<boolean> {
-    const existingTask = await this.deps.boardService.getTask(taskId)
-    if (!existingTask || existingTask.archived) return false
-    const updated = await this.deps.boardService.addProgressNote(taskId, noteText, agentId)
-    if (updated) {
-      this.deps.pubSubService?.broadcastToTopic(`board:${updated.boardId}`, { type: 'board_task_updated', task: updated })
-    }
+  async appendPayloadNote(workspaceId: string, taskId: string, noteText: string, agentId: string): Promise<boolean> {
+    const existingTask = await findTaskNode(this.deps.db, workspaceId, taskId)
+    if (!existingTask || existingTask.archived === true) return false
+    await addTaskLogEntry(this.deps.db, workspaceId, taskId, noteText, { kind: 'agent', id: agentId })
     return true
   }
 
@@ -458,9 +454,9 @@ export class AutomateRunner {
     payload: Record<string, unknown>,
     ctx: TriggerContext,
   ): Promise<AutomateExecutionResult> {
-    const board = await this.deps.boardService.getBoardByProject(action.projectId)
-    if (!board) {
-      return { starterId: starter.starterId, actionType: 'create-task', ok: false, error: `Board not found for project ${action.projectId}` }
+    const project = await findProjectNode(this.deps.db, starter.workspaceId, action.projectId)
+    if (!project) {
+      return { starterId: starter.starterId, actionType: 'create-task', ok: false, error: `Project not found: ${action.projectId}` }
     }
 
     // No fallbacks (docs/specs/tasks/artifacts.md §4): title and instructions
@@ -482,27 +478,23 @@ export class AutomateRunner {
       ? { schemaId: eventType.schemaId, schema: eventType.schema as unknown as Record<string, unknown>, data: payload }
       : { schemaId: null, data: payload }
 
-    const task = await this.deps.boardService.createTask(board.boardId, action.agentId, {
+    // The task is a node of the Tasks tree under the project node; the
+    // action's column names its state (UTTX-REQ-2).
+    const task = await createProjectTask(this.deps.db, {
+      workspaceId: starter.workspaceId,
+      projectId: action.projectId,
       title,
-      ...(description ? { description } : {}),
+      description,
       instructions,
-      columnId: action.targetColumnId || undefined,
-      priority: 'medium',
+      column: action.targetColumnId,
       tags: [`automate:${starter.type}`, ...(ctx.topic ? [`event:${ctx.topic}`] : [])],
       assignedAgentId: action.agentId,
       input,
+      createdLog: `Created by automation "${starter.name}"`,
     })
 
-    // Board windows learn about the task the same way they do for every other
-    // writer (WS handlers, MCA board tools): a broadcast on the board topic.
-    this.deps.pubSubService?.broadcastToTopic(`board:${board.boardId}`, {
-      type: 'board_task_created',
-      task,
-      boardId: board.boardId,
-    })
-
-    console.log(`[AutomateRunner] starter ${starter.starterId} created task ${task.taskId}`)
-    return { starterId: starter.starterId, actionType: 'create-task', ok: true, taskId: task.taskId }
+    console.log(`[AutomateRunner] starter ${starter.starterId} created task ${task.nodeId}`)
+    return { starterId: starter.starterId, actionType: 'create-task', ok: true, taskId: task.nodeId }
   }
 
   /**
@@ -587,6 +579,14 @@ export class AutomateRunner {
       progress: state === 'done' ? 100 : null,
       output: null,
       input: null,
+      // Read as required on every task node (UTT-REQ-6, UTT-REQ-23).
+      tags: [] as string[],
+      unarchivedAt: null,
+      // APO-REQ-6: written on every node (no review conversation yet).
+      reviewChannelId: null,
+      reviewPending: false,
+      // APO-REQ-8: written on every node (not blocked).
+      blockedFrom: null,
       ...(action.assignee ? { assignee: action.assignee, assignedAt: now } : {}),
       ...(action.plannedDay ? { plannedFor: action.plannedDay, dayOrder, plannedTime: action.plannedTime ?? null } : {}),
     }

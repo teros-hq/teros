@@ -10,6 +10,7 @@ import { Platform, Pressable, ScrollView, View, type ViewStyle } from "react-nat
 import { useColors } from "../../mca/primitives/useColors"
 import { Ph } from "./Icon"
 import { T } from "./Text"
+import i18n from "i18next"
 
 export interface PTabItem<K extends string = string> {
   key: K
@@ -171,7 +172,7 @@ export function PTabs<K extends string = string>({
         ) : null}
         {it.soon ? (
           <T step="codenote" tone="text3">
-            · pronto
+            · {i18n.t("common.soonInline")}
           </T>
         ) : null}
       </>

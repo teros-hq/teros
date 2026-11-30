@@ -28,9 +28,6 @@
  * workspace (layoutRestoredForWorkspace) — never report a stale layout mid
  * workspace-switch (the restore race the tilingStore documents).
  *
- * Mount once, globally: `useUiSync()` in the workspace layout (the
- * useBillingRealtimeSync pattern). Module-level single-wiring guards make a
- * double mount harmless.
  */
 
 import { useEffect } from "react"

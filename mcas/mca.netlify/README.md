@@ -80,7 +80,6 @@ Netlify allows ~3 deploys/min per account. Each user authenticates with their ow
 
 ## Notes
 
-- **Icon:** `static/icon.png` is a placeholder copied from `mca.teros.webfetch` — replace with the official Netlify logo before release.
 - **No build step:** this MCA deploys pre-built static assets. It does not run a build (no `package.json` install / framework build); generate the site in the workspace first, then deploy the output directory.
 
 ## Development

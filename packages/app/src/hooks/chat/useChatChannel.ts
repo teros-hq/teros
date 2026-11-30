@@ -18,6 +18,7 @@ import { useChatStore } from "../../store/chatStore"
 import { useAuthStore } from "../../store/authStore"
 import type { Message } from "../../store/chatStore"
 import type { ToolCall } from "../../components/chat/bubbles/types"
+import { displayChannelName } from "../../lib/channelTitle"
 
 // ============================================
 // TYPES
@@ -283,7 +284,7 @@ export function useChatChannel(
         const conv: Conversation = {
           sessionId: ch.channelId,
           channelId: ch.channelId,
-          title: chAny.metadata?.name || i18n.t('conversation.chatWith', { name: ch.agentId || i18n.t('conversation.agent') }),
+          title: displayChannelName(chAny.metadata?.name) || i18n.t('conversation.chatWith', { name: ch.agentId || i18n.t('conversation.agent') }),
           transport: chAny.metadata?.transport || "web",
           sessionImage: null,
           participants: ch.agentId ? [{ agentId: ch.agentId, role: "agent" }] : [],
