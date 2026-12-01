@@ -4,19 +4,19 @@ import { T } from "../../ui/ds/Text"
 import { useColors } from "./useColors"
 
 interface EntityRowProps {
-  /** Slot izquierdo (Avatar, IconTile, StatusDot, etc). */
+  /** Left slot (Avatar, IconTile, StatusDot, etc). */
   leading?: React.ReactNode
-  /** Línea principal (sans 13). */
+  /** Main line (sans 13). */
   title: string
-  /** Línea secundaria opcional, mono 11 text3. */
+  /** Optional secondary line, mono 11 text3. */
   subtitle?: React.ReactNode
-  /** Array de chips/badges a la derecha del title (p.ej. role, category). */
+  /** Array of chips/badges to the right of the title (e.g. role, category). */
   badges?: React.ReactNode
-  /** Meta a la derecha del row (timestamp, count). */
+  /** Meta to the right of the row (timestamp, count). */
   meta?: React.ReactNode
-  /** Callback al clickear la fila. Si se pasa, añade pressStyle. */
+  /** Callback on clicking the row. If passed, it adds pressStyle. */
   onPress?: () => void
-  /** Trailing slot (ChevronRight para expandir, etc.). */
+  /** Trailing slot (ChevronRight to expand, etc.). */
   trailing?: React.ReactNode
 }
 

@@ -9,7 +9,7 @@
  *     when channel has originChannelId, errors are swallowed.
  *
  * `updateToolStatus` (the orchestrator) is covered by integration tests
- * (permission-manager-hardening + headless-observer-chain ejercitan el flow
+ * (permission-manager-hardening + headless-observer-chain exercise the flow
  * completo end-to-end).
  */
 
@@ -313,6 +313,7 @@ function makeHelpers() {
     channelId: 'ch_1',
     agentId: 'agent_1',
     broadcastToChannel: (cid: string, msg: any) => broadcasts.push({ cid, msg }),
+    announceUnread: async () => {},
     // biome-ignore lint/suspicious/noExplicitAny: minimal deps for the unit
   } as any)
   return { state, helpers, broadcasts, persisted, persistedFields, channelManager }
@@ -369,6 +370,7 @@ describe('updateToolStatus — streamState desync resilience (TER-369)', () => {
       channelId: 'ch_worker',
       agentId: 'agent_1',
       broadcastToChannel: (cid: string, msg: any) => broadcasts.push({ cid, msg }),
+      announceUnread: async () => {},
       eventHandler: { handleScheduledEvent },
       // biome-ignore lint/suspicious/noExplicitAny: minimal deps for the unit
     } as any)
@@ -447,6 +449,7 @@ function makeStatefulHelpers() {
     channelId: 'ch_1',
     agentId: 'agent_1',
     broadcastToChannel: (cid: string, msg: any) => broadcasts.push({ cid, msg }),
+    announceUnread: async () => {},
     // biome-ignore lint/suspicious/noExplicitAny: minimal deps for the unit
   } as any)
   state.activeToolCalls.set('tc_42', {
@@ -521,11 +524,11 @@ describe('completeToolMessage — permission marker on a pending_permission tool
     expect(broadcasts[0].msg.message.content.status).toBe('completed')
   })
 
-  it('[PERMB-AC-2] a normal output on a tool settles as completed (no marker, no lookup)', async () => {
-    const { helpers, messages, channelManager } = makeStatefulHelpers()
+  it('[PERMB-AC-2] a normal output on a tool settles as completed (no marker)', async () => {
+    const { helpers, messages, broadcasts } = makeStatefulHelpers()
     await helpers.updateToolStatus('running', { toolCallId: 'tc_42' })
     await helpers.completeToolMessage({ toolCallId: 'tc_42', status: 'completed', output: 'not json' })
     expect(messages.get('msg_tool').content.status).toBe('completed')
-    expect(channelManager.getMessage).not.toHaveBeenCalled()
+    expect(broadcasts.at(-1)?.msg.message.content.status).toBe('completed')
   })
 })

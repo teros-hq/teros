@@ -67,7 +67,7 @@ import type { GuardEvaluation, TerosGuardService } from './teros-guard-service';
 import type { McaManager, McaStatus, ToolDefinition } from './mca-manager';
 import type { McaService } from './mca-service';
 import type { ToolExecutionService, ToolExecutionHandle } from './tool-execution-service';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import {
   PROXY_TOOL_EXECUTE,
   PROXY_TOOL_LIST_APPS,
@@ -157,7 +157,7 @@ const DEFAULT_GUARD_APPS = [
   'mca.teros.gmail',
   'mca.teros.web-fetch',
   'mca.teros.replicate',
-  'mca.teros.holded',
+  'mca.holded',
 ];
 
 /**
@@ -308,7 +308,7 @@ export class McaToolExecutor implements IToolExecutor {
   private hasObserverChannel = false;
 
 
-  /** 🛡️ Teros Guard — optional review service over allowed calls (design Fase 1). Wired post-construction. */
+  /** 🛡️ Teros Guard — optional review service over allowed calls (design Phase 1). Wired post-construction. */
   private terosGuard?: TerosGuardService;
   /** Global rollout flag for the guard (`tools.teros-guard`, cached-global-flag). Wired post-construction. */
   private terosGuardFlag?: { get(): boolean };
@@ -638,7 +638,10 @@ export class McaToolExecutor implements IToolExecutor {
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err));
         console.error('[McaToolExecutor] Failed to register app ' + appId + ' - skipping:', error.message);
-        captureException(error, { context: 'McaToolExecutor.initialize', appId, agentId: this.agentId });
+        reportError(error, {
+          area: 'McaToolExecutor.initialize',
+          extra: { appId, agentId: this.agentId },
+        });
       }
     }
 
@@ -695,7 +698,10 @@ export class McaToolExecutor implements IToolExecutor {
         } catch (err) {
           const error = err instanceof Error ? err : new Error(String(err));
           console.error('[McaToolExecutor] Failed to register app ' + appId + ' - skipping:', error.message);
-          captureException(error, { context: 'McaToolExecutor.updateToolCache', appId, agentId: this.agentId });
+          reportError(error, {
+            area: 'McaToolExecutor.updateToolCache',
+            extra: { appId, agentId: this.agentId },
+          });
         }
       }
     }
@@ -1152,7 +1158,7 @@ export class McaToolExecutor implements IToolExecutor {
       if (guardResult.result) return { permCheck, result: guardResult.result };
       if (guardResult.permission === 'ask') {
         // Guard forced the ask: same flow as a configured 'ask', but the
-        // request payload carries guardReason so the UI can show WHY (Fase 2
+        // request payload carries guardReason so the UI can show WHY (Phase 2
         // renders it; the field is already on the wire).
         return this.runAskPermissionFlow(toolName, input, options, permCheck, guardResult.reason);
       }

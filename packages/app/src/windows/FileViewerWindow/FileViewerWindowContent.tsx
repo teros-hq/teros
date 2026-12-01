@@ -4,7 +4,7 @@
  * Previously "the HTML file viewer": now a common toolbar (connection dot,
  * mono path, "updated Ns ago" ticker, and the FULL action set icon-only in
  * mirror of the chat widget — Descargar · Pantalla completa · Compartir ·
- * Refrescar (spec v1.3.0; "Abrir en FileViewer" is omitted because you are
+ * "Refrescar" (spec v1.3.0; "Abrir en FileViewer" is omitted because you are
  * already here and its slot is taken by Refresh) — and a body delegated to
  * the single render table (FileTypeBody), same one the chat bubble uses.
  *

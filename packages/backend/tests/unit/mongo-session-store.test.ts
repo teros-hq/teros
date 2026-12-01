@@ -1,12 +1,12 @@
 /**
- * MongoSessionStore — contract contra Mongo REAL (TER-454).
+ * MongoSessionStore — contract against a REAL Mongo (TER-454).
  *
- * Es el ÚNICO SessionStore de producción (DI container + migrate-messages +
- * TestServer); InMemorySessionStore tiene 0 instanciaciones (→ TER-478).
- * Cubre el boundary de compaction de getMessagesForLLM (la ventana que ve el
- * LLM), el upsert de streaming de writePart y los touch implícitos.
+ * It is the ONLY production SessionStore (DI container + migrate-messages +
+ * TestServer); InMemorySessionStore has 0 instantiations (→ TER-478).
+ * Covers the compaction boundary of getMessagesForLLM (the window the
+ * LLM sees), the streaming upsert of writePart and the implicit touches.
  *
- * Requiere el Mongo efímero de test en :27019 (bun test carga .env.test):
+ * Requires the ephemeral test Mongo on :27019 (bun test loads .env.test):
  *   docker run --rm -d --name teros-mongodb-test -p 127.0.0.1:27019:27017 --tmpfs /data/db mongo:7
  */
 
@@ -77,7 +77,7 @@ afterAll(async () => {
 })
 
 // ============================================================================
-// Sesiones
+// Sessions
 // ============================================================================
 
 describe("writeSession / getSession", () => {
@@ -85,8 +85,8 @@ describe("writeSession / getSession", () => {
     const session = makeSession()
     await store.writeSession(session)
     const read = await store.getSession(SID)
-    // El doc vuelve con el _id del driver — los consumers no lo declaran en
-    // el tipo Session pero viaja; fijado aquí para que un cambio sea visible.
+    // The doc comes back with the driver's _id — consumers do not declare it in
+    // the Session type but it travels; pinned here so a change is visible.
     const { _id, ...clean } = read as any
     expect(_id).toBeDefined()
     expect(clean).toEqual(session)
@@ -234,7 +234,7 @@ describe("updateUserMessageQueueState / listPendingQueueMessages", () => {
 })
 
 // ============================================================================
-// Compaction boundary — la ventana que ve el LLM
+// Compaction boundary — the window the LLM sees
 // ============================================================================
 
 describe("getMessagesForLLM + compaction", () => {
@@ -261,11 +261,11 @@ describe("getMessagesForLLM + compaction", () => {
     expect(result.summary).toBe("resumen de lo viejo")
     expect(result.messages.map((m) => m.info.id)).toEqual(["message_new"])
 
-    // getMessagesWithParts (interfaz legacy) respeta el MISMO boundary
+    // getMessagesWithParts (legacy interface) respects the SAME boundary
     const withParts = await store.getMessagesWithParts(SID)
     expect(withParts.map((m) => m.info.id)).toEqual(["message_new"])
 
-    // pero getAllMessages (migración) sigue viendo la historia completa
+    // but getAllMessages (migration) still sees the full history
     const all = await store.getAllMessages(SID)
     expect(all.map((m) => m.info.id)).toEqual(["message_old1", "message_old2", "message_new"])
   })
@@ -304,13 +304,13 @@ describe("getMessagesForLLM + compaction", () => {
     expect(await store.getCompactionSummary(SID)).toBe("el resumen")
   })
 
-  // REGRESIÓN CTX-002 (pérdida silenciosa de contexto): la compactación resume
-  // solo los mensajes VIEJOS y protege los recientes; el boundary debe quedar en
-  // el último COMPACTADO, no en el último de la sesión. Con el bug, el boundary
-  // caía en el último mensaje → getMessagesForLLM (_id > boundary) devolvía los
-  // protegidos ausentes del summary Y de la recarga = perdidos. Verificado en
-  // datos reales: una compactación real perdió 51 mensajes protegidos.
-  // Este test MUERDE: con el código viejo el expected [p1,p2] daba [] (rojo).
+  // CTX-002 REGRESSION (silent context loss): compaction summarizes
+  // only the OLD messages and protects the recent ones; the boundary must sit at
+  // the last COMPACTED one, not at the session's last one. With the bug, the boundary
+  // fell on the last message → getMessagesForLLM (_id > boundary) returned the
+  // protected ones missing from the summary AND from the reload = lost. Verified on
+  // real data: a real compaction lost 51 protected messages.
+  // This test BITES: with the old code the expected [p1,p2] gave [] (red).
   it("CTX-002: preserva los mensajes recientes protegidos (no compactados)", async () => {
     await store.writeSession(makeSession())
     // 3 viejos (se resumen) + 2 recientes PROTEGIDOS (no van en compactedIds)
@@ -320,7 +320,7 @@ describe("getMessagesForLLM + compaction", () => {
     await store.writeMessage(userMsg("message_p1", 400))
     await store.writeMessage(userMsg("message_p2", 500))
 
-    // La compactación resume SOLO los 3 viejos (como hace splitMessages).
+    // Compaction summarizes ONLY the 3 old ones (as splitMessages does).
     await store.updateCompactionSummary(SID, "resumen de c1..c3", [
       "message_c1",
       "message_c2",
@@ -329,7 +329,7 @@ describe("getMessagesForLLM + compaction", () => {
 
     const result = await store.getMessagesForLLM(SID)
     expect(result.summary).toBe("resumen de c1..c3")
-    // Los 2 protegidos DEBEN sobrevivir (con el bug se perdían).
+    // The 2 protected ones MUST survive (with the bug they were lost).
     expect(result.messages.map((m) => m.info.id)).toEqual(["message_p1", "message_p2"])
   })
 

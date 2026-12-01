@@ -42,6 +42,7 @@ export interface Model {
    * - 'teros': Teros official provider via Fireworks AI (Zero Data Retention, OpenAI-compatible API, system secret)
    * - 'cloudflare': User-owned Cloudflare Workers AI (OpenAI-compatible API, user secret)
    * - 'helmcode': Helmcode (EU private inference, open-weight, flat-rate, BYOK, OpenAI-compatible)
+   * - 'nan-builders': NaN Builders (OpenAI-compatible BYOK endpoint, https://api.nan.builders/v1)
 
    */
   provider:
@@ -63,6 +64,7 @@ export interface Model {
     | 'fireworks'
     | 'together'
     | 'helmcode'
+    | 'nan-builders'
 
 
   /** Human-readable name */
@@ -569,7 +571,7 @@ export interface McpCatalogEntry {
     type: 'oauth2' | 'apikey' | 'none' | 'github-app' | 'agent';
     provider?: string;
     // --- Agent-managed auth specific fields ---
-    /** Texto mostrado al usuario explicando cómo conectar (pedírselo al agente). */
+    /** Text shown to the user explaining how to connect (ask the agent for it). */
     instructions?: string;
     // --- OAuth2 specific fields ---
     authorizeUrl?: string;
@@ -677,7 +679,7 @@ export interface McpCatalogEntry {
   /** WsRouter actions the MCA may invoke through the WS bridge (manifest `backend.actions`). */
   backendActions?: string[];
   /**
-   * Context prehook (Fase 2 — app context in the prompt, manifest `contextPrehook`):
+   * Context prehook (Phase 2 — app context in the prompt, manifest `contextPrehook`):
    * how this app contributes environment context to the system prompt of agents
    * that have it installed. Consumed by model-service.buildSystemPrompt().
    */
@@ -2001,7 +2003,8 @@ export interface LLMUsage {
     | 'ollama'
     | 'ollama-cloud'
     | 'openai-compatible'
-    | 'helmcode';
+    | 'helmcode'
+    | 'nan-builders';
 
   /** Model ID in our system (e.g., 'deepseek-v3', 'claude-sonnet-4-5') */
   modelId: string;

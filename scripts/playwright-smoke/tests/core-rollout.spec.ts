@@ -41,7 +41,7 @@ test.describe("agent-core rollout @admin", () => {
     const superUserId = seed.user3.userId
     expect(superUserId, "userId del super (seed.user3)").toBeTruthy()
 
-    // Resolver el modelId/defaultApps del core estable y el workspace privado del super.
+    // Resolve the stable core's modelId/defaultApps and the super's private workspace.
     const ctx = await evalTeros(superPage, async () => {
       const cores = (await window.teros.agent.listCores()).cores
       const stable = cores.find((c: { coreId: string }) => c.coreId === "agent")
@@ -60,7 +60,7 @@ test.describe("agent-core rollout @admin", () => {
     let testAgentId = ""
 
     try {
-      // 1. Crear el core experimental (mismo modelo/apps que el estable → reversible sin drift).
+      // 1. Create the experimental core (same model/apps as the stable one → reversible without drift).
       const created = await evalTeros(
         superPage,
         async (a: { expCoreId: string; modelId: string; defaultApps: string[] }) =>
@@ -80,7 +80,7 @@ test.describe("agent-core rollout @admin", () => {
       expect(created.status, "create-core nace active").toBe("active")
       expect(created.coreType).toBe("agent")
 
-      // 2. Crear un agente de prueba del super (workspace-scoped → nace en el core canónico 'agent').
+      // 2. Create a test agent for the super (workspace-scoped → it is born in the canonical 'agent' core).
       testAgentId = await evalTeros(
         superPage,
         async (wsId: string) =>
@@ -108,7 +108,7 @@ test.describe("agent-core rollout @admin", () => {
         )
       expect(await coreIdOf(testAgentId), "el agente nace en el core canónico").toBe("agent")
 
-      // 3. Forzar SOLO los agentes del super al experimental (override por user → blast radius acotado).
+      // 3. Force ONLY the super's agents onto the experimental one (per-user override → bounded blast radius).
       await evalTeros(
         superPage,
         (a: { key: string; uid: string; core: string }) =>
@@ -116,12 +116,12 @@ test.describe("agent-core rollout @admin", () => {
         { key: FLAG, uid: superUserId, core: expCoreId },
       )
 
-      // 4. Aplicar → el agente del super migra; los de otros owners quedan unchanged.
+      // 4. Apply → the super's agent migrates; other owners' stay unchanged.
       const up = await evalTeros(superPage, () => window.teros.admin.applyCoreRollout("agent"))
       expect(up.migrated, "apply migró al menos el agente del super").toBeGreaterThanOrEqual(1)
       expect(await coreIdOf(testAgentId), "el agente quedó en el core experimental").toBe(expCoreId)
 
-      // 5. Quitar el override + aplicar → vuelve al canónico.
+      // 5. Remove the override + apply → it goes back to the canonical one.
       await evalTeros(
         superPage,
         (a: { key: string; uid: string }) =>
@@ -132,7 +132,7 @@ test.describe("agent-core rollout @admin", () => {
       expect(down.reverted, "apply revirtió al menos el agente del super").toBeGreaterThanOrEqual(1)
       expect(await coreIdOf(testAgentId), "el agente volvió al core canónico").toBe("agent")
 
-      // 6. Camino del % puro: set 50% → leer del flag → clear → leído sin rollout.
+      // 6. Pure % path: set 50% → read from the flag → clear → read without a rollout.
       await evalTeros(
         superPage,
         (a: { key: string; core: string }) =>
@@ -158,7 +158,7 @@ test.describe("agent-core rollout @admin", () => {
       )
       expect(cleared ?? null, "clear-rollout dejó el flag sin rollout").toBeNull()
     } finally {
-      // Cleanup — dejar la DB como estaba para los demás specs (workers:1).
+      // Cleanup — leave the DB as it was for the other specs (workers:1).
       await evalTeros(
         superPage,
         async (a: { key: string; uid: string; agentId: string; core: string }) => {
@@ -223,9 +223,9 @@ test.describe("agent-core rollout @admin", () => {
   test("render: AgentCoresWindow carga para super sin errores JS ni i18n crudo", async ({
     superPage,
   }) => {
-    // Abrir la ventana como un usuario real: el item "Agent Cores" del Navbar
-    // (sección Admin). Navegar por URL no dispara openWindow en el tiling manager.
-    // El botón "Create core" se acepta en los 3 locales (el del browser puede variar).
+    // Open the window like a real user: the Navbar's "Agent Cores" item
+    // (Admin section). Navigating by URL does not trigger openWindow in the tiling manager.
+    // The "Create core" button is accepted in the 3 locales (the browser's may vary).
     const CREATE_RE = /Create core|Crear core|코어 생성/
     await superPage.getByText("Agent Cores", { exact: true }).first().click()
     await superPage

@@ -815,18 +815,18 @@ describe("the window becomes what it shows", () => {
   it("[TASKW-AC-20] dragging the tab of a window on a project to the navbar anchors it with the project's name; the anchor opens that project on the same view", async () => {
     const { todoWindowDefinition } = await import("../definition")
     const { windowRegistry } = await import("../../../services/windowRegistry")
-    const { openProps, pinInputFromWindow } = await import("../../../components/navbarV2/pinModel")
+    const { openProps, pinInputFromWindow } = await import("../../../components/navbar/pinModel")
     if (!windowRegistry.has("todo")) windowRegistry.register(todoWindowDefinition)
     const { r } = await dock("w_pin", { workspaceId: "ws1", scopeId: "proj_1" })
     pickView(r, en("tasks.view.board"))
     await waitFor(() => expect(shownView(r)).toBe("board"))
 
-    // The rail's drop (useRailDrop → NavbarV2 onDrop) anchors pinInputFromWindow(window).
+    // The rail's drop (useRailDrop → Navbar onDrop) anchors pinInputFromWindow(window).
     const input = pinInputFromWindow(h.tiling.windows.w_pin, ((k: string) => en(k)) as any)
     expect(input.label).toBe("Website")
     expect(input.window).toEqual({ type: "todo", props: { workspaceId: "ws1", scopeId: "proj_1", view: "board" } })
 
-    // Opening the anchor (NavbarV2 openPin → openWindow(type, openProps(pin))).
+    // Opening the anchor (Navbar openPin → openWindow(type, openProps(pin))).
     cleanup()
     const opened = await dock("w_from_pin", openProps({ window: JSON.parse(JSON.stringify(input.window)) }))
     await waitFor(() => expect(crumbs(opened.r)).toEqual([en("tasks.workspace"), "Product", "◆ Website"]))

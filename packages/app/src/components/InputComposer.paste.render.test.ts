@@ -7,12 +7,12 @@ import {
 } from "./InputComposer.paste"
 
 /**
- * Tests de la lógica pura del paste de imágenes del composer (extraída de
- * InputComposer.web para testear sin el grafo de UI, igual que
+ * Tests for the pure image paste logic of the composer (extracted from
+ * InputComposer.web to test without the UI graph, like
  * InputComposer.dnd.render.test.ts).
  */
 
-/** File fake con tipo configurable. */
+/** Fake File with a configurable type. */
 const file = (name: string, type: string) => new File(["x"], name, { type })
 
 /** ClipboardItem fake. */
@@ -24,7 +24,7 @@ function fakeItem(kind: string, type: string, f?: File) {
   } as unknown as DataTransferItem
 }
 
-/** ClipboardEvent fake con items y/o files configurables. */
+/** Fake ClipboardEvent with configurable items and/or files. */
 function fakeClipboardEvent(opts: {
   items?: DataTransferItem[]
   files?: File[]

@@ -1,8 +1,8 @@
 /**
  * Slack Canvas API helpers (feature 2024+, experimental).
  *
- * Canvases son documentos rich-text colaborativos. La API expone CRUD básico
- * + un modelo de "changes" para edits parciales (insert/replace/delete).
+ * Canvases are collaborative rich-text documents. The API exposes basic CRUD
+ * + a "changes" model for partial edits (insert/replace/delete).
  */
 
 import { tsToIso } from "./_helpers"

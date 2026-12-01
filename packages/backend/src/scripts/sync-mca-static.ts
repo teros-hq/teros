@@ -21,7 +21,7 @@
  * 4. Removes broken symlinks whose target no longer exists (removed MCAs)
  * 5. Never touches real files/directories — only warns about them
  *
- * Wired into `yarn workspace @teros/backend sync` (package.json), which
+ * Wired into `pnpm --filter @teros/backend sync` (package.json), which
  * deploy-server.sh runs on every deploy — new MCAs get their symlink before
  * the backend restarts. Safe to run manually at any time.
  *

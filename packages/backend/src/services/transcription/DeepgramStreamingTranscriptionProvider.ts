@@ -17,7 +17,7 @@
  *   boundary that enters the pipeline (persistence + Teros agent turn),
  *   carrying the WHOLE utterance (stablePrefix + the last window).
  * - Endpointing (ms of silence that close an utterance) is configurable —
- *   the Spanish turn-taking risk knob from the spec (§Fase 1 riesgo).
+ *   the Spanish turn-taking risk knob from the spec (§Phase 1 risk).
  *
  * API key: `.secrets/system/deepgram.json` → `{ "apiKey": "..." }`
  * (auto-discovered by SecretsManager). Explicit apiKey in the constructor

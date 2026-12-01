@@ -17,6 +17,7 @@ import { Avatar } from "../Avatar"
 import { useColors } from "../mca/primitives/useColors"
 import { Ph } from "../ui/ds"
 import { TAB_MARKS_YIELD } from "./tabStrip"
+import { FONT_SANS } from "../mca/primitives/fonts"
 
 const WEB = Platform.OS === "web"
 const CHROME_IN = "teros-chrome-in 180ms ease-out"
@@ -144,7 +145,7 @@ export function TabMarks({
                   </View>
                 ))}
                 {faces.length > MAX_FACES ? (
-                  <Text fontSize={10} fontFamily="Saans" color={color}>
+                  <Text fontSize={10} fontFamily={FONT_SANS} color={color}>
                     +{faces.length - MAX_FACES}
                   </Text>
                 ) : null}
@@ -153,7 +154,7 @@ export function TabMarks({
               <>
                 <Ph name={mark.icon} size={12} color={color} />
                 {count > 0 ? (
-                  <Text fontSize={10} fontFamily="Saans" color={color}>
+                  <Text fontSize={10} fontFamily={FONT_SANS} color={color}>
                     {count}
                   </Text>
                 ) : null}
@@ -245,22 +246,22 @@ function EntryRow({ entry, onDone }: { entry: WindowMenuEntry; onDone: () => voi
         <View style={{ width: 14 }} />
       )}
       <YStack flex={1} minWidth={0}>
-        <Text fontSize={13} color={fg} fontFamily="Saans" numberOfLines={1}>
+        <Text fontSize={13} color={fg} fontFamily={FONT_SANS} numberOfLines={1}>
           {entry.label}
         </Text>
         {entry.detail ? (
-          <Text fontSize={11} color={c.text3} fontFamily="Saans">
+          <Text fontSize={11} color={c.text3} fontFamily={FONT_SANS}>
             {entry.detail}
           </Text>
         ) : null}
       </YStack>
       {entry.trailing ? (
-        <Text fontSize={12} color={entry.checked ? c.accent : c.text3} fontFamily="Saans">
+        <Text fontSize={12} color={entry.checked ? c.accent : c.text3} fontFamily={FONT_SANS}>
           {entry.trailing}
         </Text>
       ) : null}
       {entry.shortcut ? (
-        <Text fontSize={11} color={c.text3} fontFamily="Saans" marginLeft={6}>
+        <Text fontSize={11} color={c.text3} fontFamily={FONT_SANS} marginLeft={6}>
           {entry.shortcut}
         </Text>
       ) : null}
@@ -287,7 +288,7 @@ export function WindowMenuSection({
         <Text
           flex={1}
           fontSize={11}
-          fontFamily="Saans"
+          fontFamily={FONT_SANS}
           fontWeight="600"
           color={c.text2}
           numberOfLines={1}
@@ -295,7 +296,7 @@ export function WindowMenuSection({
           {title}
         </Text>
         {menu.caption ? (
-          <Text fontSize={11} fontFamily="Saans" color={c.text3} numberOfLines={1}>
+          <Text fontSize={11} fontFamily={FONT_SANS} color={c.text3} numberOfLines={1}>
             {menu.caption}
           </Text>
         ) : null}
@@ -499,7 +500,7 @@ export function TabTitleInput({
             borderWidth: 1,
             borderColor: c.borderAccent,
             color: c.text,
-            fontFamily: "Saans",
+            fontFamily: FONT_SANS,
             fontSize: 13,
           },
           WEB ? ({ outlineStyle: "none" } as object) : null,

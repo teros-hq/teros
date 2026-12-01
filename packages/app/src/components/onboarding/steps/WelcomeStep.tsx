@@ -10,6 +10,7 @@
 import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { Animated, Easing, Image, View } from "react-native"
+import { nativeDriver } from "../../../lib/nativeDriver"
 import { TerosLogo } from "../../TerosLogo"
 import { useColors } from "../../mca/primitives/useColors"
 import { Badge, SectionLabel, T } from "../../ui/ds"
@@ -30,14 +31,14 @@ function useFadeSlide(delayMs: number, trigger: boolean) {
         duration: 420,
         delay: delayMs,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: nativeDriver,
       }),
       Animated.timing(translateY, {
         toValue: 0,
         duration: 420,
         delay: delayMs,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: nativeDriver,
       }),
     ])
     anim.start()

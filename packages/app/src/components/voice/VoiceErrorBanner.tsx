@@ -1,15 +1,15 @@
 /**
  * VoiceErrorBanner — the catalog with an action (ui-evolution.md §3.3) ⭐
  *
- * Nada se rompe en silencio: every typed error is SEEN, HEARD (the context
+ * Nothing breaks in silence: every typed error is SEEN, HEARD (the context
  * fires the error earcon) and has a WAY OUT — a primary action per code
  * (UX §7.2). Zero generic Alert modals (AC-UX4): the error lives on the
  * voice surface, speaks human, and offers the action that resolves it.
  *
  * Anatomy (UX §7.1, in the OS prototype's vocabulary — a card on the sheet,
  * red-tinted icon tile, pill buttons, amber badge for the countdown):
- *   [icon] mensaje humano (qué pasó + qué hacer, nunca jerga)
- *   [acción primaria ≥44px] — per code:
+ *   [icon] human message (what happened + what to do, never jargon)
+ *   [primary action ≥44px] — per code:
  *     auth              → "Iniciar sesión"
  *     flag_disabled     → "Solicitar acceso"
  *     elevenlabs_signed_url / server_error → "Reintentar" (auto 10 s)
@@ -19,17 +19,17 @@
  *     bad_request       → "Reintentar"
  *     stt_error/tts_error → "Reintentar"
  *     unknown           → "Reintentar" + "Copiar código"
- *   [código técnico en mono pequeño] — for support, not to read
+ *   [technical code in small mono] — for support, not to read
  *   [auto-retry countdown visible + cancelable] — for transient codes
  *
- * Transient errors auto-retry with a VISIBLE countdown ("Reintentando en
- * 3 s…", UX §7.1) — the system keeps trying and the user knows it. With
+ * Transient errors auto-retry with a VISIBLE countdown ("Reintentando en 3 s…",
+ * UX §7.1) — the system keeps trying and the user knows it. With
  * prefers-reduced-motion the countdown is a static label (AC-UX12).
  *
  * mic_permission (AC-UX5): emitted client-side after a denied getUserMedia
  * (VoiceSessionContext §2.1.3). Its button opens the OS/browser permission
  * settings — web: re-queries the permission; native: expo-linking
- * Linking.openSettings (iOS: Ajustes → Teros → Micrófono).
+ * Linking.openSettings (iOS: Settings → Teros → Microphone).
  *
  * Where it lives: where the legacy inline error panel was (bottom of the
  * message area, above the composer/orb) — mounted by ChatView, flag-gated
@@ -355,7 +355,7 @@ export function VoiceErrorBanner({ error, agentName, onRetry, onLogin }: VoiceEr
  * Open the OS/browser microphone permission settings.
  *
  * - native (iOS/Android): expo-linking Linking.openSettings → the app's
- *   system settings page (iOS: Ajustes → Teros → Micrófono).
+ *   system settings page (iOS: Settings → Teros → Microphone).
  * - web: browsers do not let JS open chrome://settings — the honest best
  *   is to re-query the Permissions API (some browsers re-prompt on query
  *   after a denial was reset) and fall back to a visible hint. The banner

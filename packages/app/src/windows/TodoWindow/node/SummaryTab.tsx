@@ -427,9 +427,9 @@ export function Children({
             >
               {p > 0 && !full ? (
                 <View
-                  pointerEvents="none"
                   {...tdx(`kfill${full ? " full" : ""}`)}
                   style={{
+                    pointerEvents: "none",
                     position: "absolute",
                     left: 0,
                     top: 0,

@@ -1,23 +1,23 @@
 /**
- * Contract de la capa de procesamiento VIVA de shared/memory (TER-486).
+ * Contract for the LIVE processing layer of shared/memory (TER-486).
  *
- * Re-censo: el único consumidor externo es mca.teros.memory → lo VIVO es
- * context.ts (getRelevantContext + formatContextForPrompt, producción vía
- * memory-get-context-for-query) y tasks.searchTasks (llamada por
+ * Re-census: the only external consumer is mca.teros.memory → what is LIVE is
+ * context.ts (getRelevantContext + formatContextForPrompt, production via
+ * memory-get-context-for-query) and tasks.searchTasks (called by
  * getRelevantContext). memory-processor / agent-integration /
- * knowledge-extractor / consolidation tienen 0 callers (filas en TER-478;
- * consolidation "Dreaming" es probablemente el target aspiracional de
- * TER-370) — NO se testean (regla feedback_dead_code_accumulative_issue).
+ * knowledge-extractor / consolidation have 0 callers (rows in TER-478;
+ * consolidation "Dreaming" is probably the aspirational target of
+ * TER-370) — they are NOT tested (feedback_dead_code_accumulative_issue rule).
  *
- * FakeQdrantClient + embeddings deterministas copiados del PR #179
- * (qdrant-memory.test.ts, rama TER-470) — unificar en un helper compartido
- * cuando ambos PRs estén en dev.
+ * FakeQdrantClient + deterministic embeddings copied from PR #179
+ * (qdrant-memory.test.ts, TER-470 branch) — unify into a shared helper
+ * once both PRs are on dev.
  */
 
 import { afterAll, beforeAll, describe, expect, it, mock } from 'bun:test';
 
 // ---------------------------------------------------------------------------
-// Fake del boundary Qdrant (superficie exacta que consume shared/memory)
+// Fake of the Qdrant boundary (exact surface that shared/memory consumes)
 // ---------------------------------------------------------------------------
 
 interface FakePoint {
@@ -88,14 +88,15 @@ class FakeQdrantClient {
     for (const p of args.points) col.points.set(p.id, p);
   }
 
-  async search(name: string, args: { vector: number[]; limit: number; filter?: QdrantFilter }) {
+  async query(name: string, args: { query: number[]; limit: number; filter?: QdrantFilter }) {
     const col = this.collections.get(name);
     if (!col) throw new Error(`Collection ${name} not found`);
-    return [...col.points.values()]
+    const points = [...col.points.values()]
       .filter((p) => matchesFilter(p.payload, args.filter))
-      .map((p) => ({ id: p.id, score: cosine(args.vector, p.vector), payload: p.payload }))
+      .map((p) => ({ id: p.id, score: cosine(args.query, p.vector), payload: p.payload }))
       .sort((a, b) => b.score - a.score)
       .slice(0, args.limit);
+    return { points };
   }
 
   async scroll(name: string, args: { limit: number; filter?: QdrantFilter }) {
@@ -108,8 +109,8 @@ class FakeQdrantClient {
     };
   }
 
-  // searchKnowledge actualiza last_accessed tras cada search — sin setPayload
-  // en el fake, el TypeError caía al catch defensivo y devolvía [] (falso 0).
+  // searchKnowledge updates last_accessed after every search — without setPayload
+  // in the fake, the TypeError fell into the defensive catch and returned [] (false 0).
   async setPayload(
     name: string,
     args: { points: Array<string | number>; payload: Record<string, unknown> },
@@ -123,7 +124,7 @@ class FakeQdrantClient {
   }
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: passthrough del módulo real
+// biome-ignore lint/suspicious/noExplicitAny: passthrough of the real module
 const realQdrantModule = { ...(await import('@qdrant/js-client-rest')) } as any;
 
 mock.module('@qdrant/js-client-rest', () => ({
@@ -131,8 +132,8 @@ mock.module('@qdrant/js-client-rest', () => ({
   QdrantClient: FakeQdrantClient,
 }));
 
-// Embeddings deterministas: mismo texto → mismo vector (coseno 1.0); textos
-// distintos → cosenos lejos de 1 (componentes con signo).
+// Deterministic embeddings: same text → same vector (cosine 1.0); different
+// texts → cosines far from 1 (components with sign).
 function fakeEmbedding(text: string): number[] {
   const v = Array.from({ length: 8 }, (_, i) => {
     let acc = 1;
@@ -165,7 +166,7 @@ const AGENT = 'agent_ctx0011223344ff';
 
 beforeAll(async () => {
   initializeQdrant({ url: 'http://fake:6333', apiKey: 'k' });
-  // Seed real por las funciones vivas
+  // Real seed through the live functions
   await saveConversation('cómo desplegar a prod', 'usa deploy-server.sh', {
     agentId: AGENT,
     importance: 0.8,
@@ -173,9 +174,9 @@ beforeAll(async () => {
   await saveKnowledge(AGENT, 'el backend corre en :10001', 'test', 'project_data', {
     confidence: 0.9,
   });
-  // saveTask es dead code (solo lo llamaba agent-integration, también dead) —
-  // se siembra la colección de tasks directo al fake con el shape TaskMemory
-  // para ejercitar el path VIVO searchTasks → getRelevantContext.
+  // saveTask is dead code (only agent-integration called it, also dead) —
+  // the tasks collection is seeded straight into the fake with the TaskMemory shape
+  // to exercise the LIVE path searchTasks → getRelevantContext.
   const fake = getQdrant() as unknown as FakeQdrantClient;
   const tasksCol = getAgentCollection(AGENT, COLLECTION_TYPES.TASKS);
   if (!fake.collections.has(tasksCol)) await fake.createCollection(tasksCol, {});
@@ -183,7 +184,7 @@ beforeAll(async () => {
     points: [
       {
         id: 'task-1',
-        // mismo embedding que la query combinada del test happy-path
+        // same embedding as the combined query of the happy-path test
         vector: fakeEmbedding('User: cómo desplegar a prod\nAssistant: usa deploy-server.sh'),
         payload: {
           id: 'task-1',
@@ -212,8 +213,8 @@ beforeAll(async () => {
 
 describe('getRelevantContext — lo VIVO de producción', () => {
   it('query idéntica al seed → los 3 tipos con mapping snake→camel exacto', async () => {
-    // saveConversation embebe el COMBINADO `User: X\nAssistant: Y` — la query
-    // con coseno 1.0 es ese string exacto (verificado en conversation.ts:65)
+    // saveConversation embeds the COMBINED `User: X\nAssistant: Y` — the query
+    // with cosine 1.0 is that exact string (verified in conversation.ts:65)
     const ctx = await getRelevantContext(
       AGENT,
       'User: cómo desplegar a prod\nAssistant: usa deploy-server.sh',

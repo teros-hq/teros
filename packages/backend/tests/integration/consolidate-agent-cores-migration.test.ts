@@ -9,7 +9,7 @@
  * scripts/test-integration.sh). Never touches the shared :27017 instance.
  * Skips silently if Mongo is unreachable.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
 import { type Db, MongoClient } from 'mongodb';
 import { dirname, join } from 'path';
@@ -36,9 +36,13 @@ beforeAll(async () => {
     available = true;
   } catch {
     console.warn('[migration test] Mongo unreachable — skipping');
-    return;
+    if (process.env.CI) throw new Error('MongoDB is unreachable: in CI this suite must run, not skip');
   }
+});
 
+beforeEach(async () => {
+  if (!available) return;
+  await db.dropDatabase();
   await db.collection('agent_cores').insertMany([
     { coreId: 'alice', name: 'Alice', status: 'active' },
     { coreId: 'iria', name: 'Iria', status: 'active' },
@@ -110,6 +114,7 @@ describe('consolidate_agent_cores migration', () => {
 
   it('up: backfills the required status field on legacy agents, preserving explicit values', async () => {
     if (!available) return;
+    await migration.up(db);
     // Agent that had no status → backfilled to 'active'.
     const noStatus = await db.collection('agents').findOne({ agentId: 'agent_nostatus' });
     expect(noStatus?.status).toBe('active');
@@ -125,6 +130,7 @@ describe('consolidate_agent_cores migration', () => {
   it('up: is idempotent (no duplicate cores on re-run)', async () => {
     if (!available) return;
     await migration.up(db);
+    await migration.up(db);
     const count = await db.collection('agent_cores').countDocuments({ coreId: 'agent' });
     expect(count).toBe(1);
     const globalAgent = await db.collection('agents').findOne({ agentId: 'agent_global' });
@@ -133,6 +139,7 @@ describe('consolidate_agent_cores migration', () => {
 
   it('down: refuses while agents still reference the internal cores (anti-orphan guard)', async () => {
     if (!available) return;
+    await migration.up(db);
     // After up(), every seeded agent points at 'agent'/'super-agent'. Deleting
     // those cores now would orphan them, so down() must throw instead.
     expect(await db.collection('agents').countDocuments({ coreId: { $in: ['agent', 'super-agent'] } })).toBeGreaterThan(0);
@@ -143,6 +150,7 @@ describe('consolidate_agent_cores migration', () => {
 
   it('down: reactivates legacy cores and removes the internal cores once no agent references them', async () => {
     if (!available) return;
+    await migration.up(db);
     // Re-point every agent away from the internal cores (what a real rollback
     // would do first), then down() is safe.
     await db.collection('agents').updateMany(

@@ -91,6 +91,10 @@ function resolveOpenAIApiKey(
     return openaiSecret.apiKey
   }
 
+  if (config?.baseUrl && !/^https?:\/\/api\.openai\.com(\/|$)/i.test(config.baseUrl)) {
+    return ""
+  }
+
   throw new Error(
     "No OpenAI API key available for Whisper transcription.\n" +
       "Configure it in .secrets/system/openai.json:\n" +

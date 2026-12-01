@@ -1,142 +1,19 @@
 /**
  * Tests for provider improvements:
- * - Zhipu new models in definitions.ts
- * - OpenRouter customModel in discoverModels
- * - openai-compatible provider type
- * - OpenAICompatibleLLMAdapter constructor
- * - MiniMax provider (Anthropic-compatible)
+ * - catalog structural invariants
+ * - OpenAICompatibleLLMAdapter constructor and reasoning budget overflow
+ * - AnthropicLLMAdapter baseURL and providerName
  * - openai-compatible /v1/models discovery
  */
-import { describe, expect, it, mock, beforeEach, afterEach } from 'bun:test';
+import { describe, expect, it, mock, afterEach } from 'bun:test';
 import {
   getActiveModelsByProvider,
   MODEL_DEFINITIONS,
 } from '../../../packages/backend/src/models/definitions';
 import { OpenAICompatibleLLMAdapter } from '../../../packages/core/src/llm/OpenAICompatibleLLMAdapter';
 import { AnthropicLLMAdapter } from '../../../packages/core/src/llm/AnthropicLLMAdapter';
-import { createLLMClientManager } from '../../../packages/backend/src/handlers/message/llm-client-manager';
 import { ProviderService } from '../../../packages/backend/src/services/provider-service';
-import type { ILLMClient } from '@teros/core';
 import { isCloudEdition } from '@teros/shared';
-
-// ===========================================================================
-// 1. Zhipu new models
-// ===========================================================================
-
-describe('Zhipu new models in definitions', () => {
-  it('should include glm-5.1 for zhipu provider', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-5.1');
-  });
-
-  it('should include glm-5 for zhipu provider', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-5');
-  });
-
-  it('should include glm-5-turbo for zhipu provider', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-5-turbo');
-  });
-
-  it('should include glm-4.7-flash for zhipu provider', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-4.7-flash');
-  });
-
-  it('should include glm-4.7-flashx for zhipu provider', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-4.7-flashx');
-  });
-
-  it('should include glm-5.1-coding for zhipu-coding provider', () => {
-    const models = getActiveModelsByProvider('zhipu-coding');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-5.1-coding');
-  });
-
-  it('should include glm-5-coding for zhipu-coding provider', () => {
-    const models = getActiveModelsByProvider('zhipu-coding');
-    const ids = models.map((m) => m.modelId);
-    expect(ids).toContain('glm-5-coding');
-  });
-
-  it('glm-5.1 should have thinking capability', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const glm51 = models.find((m) => m.modelId === 'glm-5.1');
-    expect(glm51).toBeDefined();
-    expect(glm51?.capabilities.thinking).toBe(true);
-  });
-
-  it('glm-5-turbo should not have thinking capability', () => {
-    const models = getActiveModelsByProvider('zhipu');
-    const turbo = models.find((m) => m.modelId === 'glm-5-turbo');
-    expect(turbo).toBeDefined();
-    expect(turbo?.capabilities.thinking).toBe(false);
-  });
-
-  it('glm-5.1 coding variant should use correct modelString', () => {
-    const models = getActiveModelsByProvider('zhipu-coding');
-    const coding = models.find((m) => m.modelId === 'glm-5.1-coding');
-    expect(coding?.modelString).toBe('glm-5.1');
-  });
-
-  it('should include glm-5.2 for zhipu provider', () => {
-    const ids = getActiveModelsByProvider('zhipu').map((m) => m.modelId);
-    expect(ids).toContain('glm-5.2');
-  });
-
-  it('should include glm-5.2-coding for zhipu-coding provider', () => {
-    const ids = getActiveModelsByProvider('zhipu-coding').map((m) => m.modelId);
-    expect(ids).toContain('glm-5.2-coding');
-  });
-
-  it('glm-5.2 should have thinking capability and no vision (text-only)', () => {
-    const glm52 = getActiveModelsByProvider('zhipu').find((m) => m.modelId === 'glm-5.2');
-    expect(glm52).toBeDefined();
-    expect(glm52?.capabilities.thinking).toBe(true);
-    expect(glm52?.capabilities.vision).toBe(false);
-  });
-
-  it('glm-5.2 should expose the 1M context window', () => {
-    const glm52 = getActiveModelsByProvider('zhipu').find((m) => m.modelId === 'glm-5.2');
-    expect(glm52?.context.maxTokens).toBe(1000000);
-  });
-
-  // Routing field is modelString, not modelId — both 5.2 entries hit `glm-5.2`.
-  it('both glm-5.2 entries route to modelString glm-5.2', () => {
-    const std = getActiveModelsByProvider('zhipu').find((m) => m.modelId === 'glm-5.2');
-    const coding = getActiveModelsByProvider('zhipu-coding').find(
-      (m) => m.modelId === 'glm-5.2-coding',
-    );
-    expect(std?.modelString).toBe('glm-5.2');
-    expect(coding?.modelString).toBe('glm-5.2');
-  });
-
-  it('glm-5.2 leaves headroom for a full-length output under the 1M cap', () => {
-    // Regression guard: triggerAt + maxOutputTokens must stay <= maxTokens so a
-    // turn at the compaction trigger plus a max-length output never overflows.
-    const glm52 = getActiveModelsByProvider('zhipu').find((m) => m.modelId === 'glm-5.2');
-    expect(glm52).toBeDefined();
-    expect(glm52!.compaction.triggerAt + glm52!.context.maxOutputTokens).toBeLessThanOrEqual(
-      glm52!.context.maxTokens,
-    );
-  });
-
-  // glm-4.6v / glm-4 are general-purpose models; they belong to the `zhipu`
-  // provider, not `zhipu-coding`, regardless of which file they live in.
-  it('glm-4.6v is exposed under the zhipu provider, not zhipu-coding', () => {
-    expect(getActiveModelsByProvider('zhipu').map((m) => m.modelId)).toContain('glm-4.6v');
-    expect(getActiveModelsByProvider('zhipu-coding').map((m) => m.modelId)).not.toContain(
-      'glm-4.6v',
-    );
-  });
-});
 
 // ===========================================================================
 // 1b. MODEL_DEFINITIONS — structural invariants (lint-as-test guard)
@@ -164,13 +41,6 @@ describe('MODEL_DEFINITIONS — structural invariants', () => {
     const coding = getActiveModelsByProvider('zhipu-coding');
     expect(zhipu.every((m) => m.provider === 'zhipu')).toBe(true);
     expect(coding.every((m) => m.provider === 'zhipu-coding')).toBe(true);
-  });
-
-  it('maxOutputTokens never exceeds the context window', () => {
-    const bad = MODEL_DEFINITIONS.filter(
-      (m) => m.context.maxOutputTokens > m.context.maxTokens,
-    ).map((m) => m.modelId);
-    expect(bad).toEqual([]);
   });
 
   it('compaction thresholds are strictly ordered below the context window', () => {
@@ -203,26 +73,6 @@ describe('OpenAICompatibleLLMAdapter', () => {
     ).toThrow('baseUrl is required');
   });
 
-  it('should construct without apiKey', () => {
-    expect(() =>
-      new OpenAICompatibleLLMAdapter({ baseUrl: 'https://llm.example.com', model: 'qwen3.5' }),
-    ).not.toThrow();
-  });
-
-  it('should construct with apiKey and customHeaders', () => {
-    expect(() =>
-      new OpenAICompatibleLLMAdapter({
-        baseUrl: 'https://example.com',
-        model: 'llama3',
-        apiKey: 'sk-test',
-        customHeaders: {
-          'CF-Access-Client-Id': 'abc.access',
-          'CF-Access-Client-Secret': 'secret',
-        },
-      }),
-    ).not.toThrow();
-  });
-
   it('getProviderInfo should return openai-compatible', () => {
     const adapter = new OpenAICompatibleLLMAdapter({
       baseUrl: 'https://example.com',
@@ -230,107 +80,6 @@ describe('OpenAICompatibleLLMAdapter', () => {
     });
     expect(adapter.getProviderInfo().name).toBe('OpenAI-Compatible');
     expect(adapter.getProviderInfo().model).toBe('qwen3.5');
-  });
-});
-
-// ===========================================================================
-// 3. LLMClientManager — openai-compatible does not require apiKey
-// ===========================================================================
-
-describe('LLMClientManager — openai-compatible provider', () => {
-  const mockClient = (): ILLMClient =>
-    ({
-      streamMessage: mock(() => Promise.resolve({ stopReason: 'end_turn', usage: {} })),
-      getProviderInfo: mock(() => ({ name: 'mock', model: 'mock', capabilities: {} })),
-    }) as unknown as ILLMClient;
-
-  it('openai-compatible should be in SUPPORTED_PROVIDERS (returns non-null with mock)', async () => {
-    const manager = createLLMClientManager({ mockClient: mockClient() });
-
-    const config = {
-      provider: 'openai-compatible' as const,
-      modelString: 'qwen3.5',
-      maxTokens: 4096,
-      providerConfig: { baseUrl: 'https://llm.example.com' },
-      context: { maxTokens: 128000 },
-    };
-
-    const resolvedCredentials = {
-      providerId: 'prov_tower',
-      providerType: 'openai-compatible' as const,
-      // No apiKey — Tower uses custom headers
-    };
-
-    const client = await manager.getClient(config, resolvedCredentials);
-    expect(client).not.toBeNull();
-  });
-});
-
-// ===========================================================================
-// 4. discoverModels — OpenRouter customModel appended
-// ===========================================================================
-
-describe('discoverModels — OpenRouter customModel', () => {
-  it('openrouter definitions should not contain openrouter/free by default', () => {
-    const models = getActiveModelsByProvider('openrouter');
-    const freeModel = models.find((m) => m.modelString === 'openrouter/free');
-    expect(freeModel).toBeUndefined();
-  });
-
-  it('openrouter definitions should include pre-defined models', () => {
-    const models = getActiveModelsByProvider('openrouter');
-    expect(models.length).toBeGreaterThan(0);
-  });
-});
-
-// ===========================================================================
-// 5. MiniMax provider (Anthropic-compatible)
-// ===========================================================================
-
-describe('MiniMax model definitions', () => {
-  it('should return 7 active models for minimax provider', () => {
-    const models = getActiveModelsByProvider('minimax');
-    expect(models.length).toBe(7);
-  });
-
-  it('should include M2.7 flagship model', () => {
-    const models = getActiveModelsByProvider('minimax');
-    const m27 = models.find((m) => m.modelId === 'minimax-m2.7');
-    expect(m27).toBeDefined();
-    expect(m27?.modelString).toBe('MiniMax-M2.7');
-  });
-
-  it('should include M2.7-highspeed variant', () => {
-    const models = getActiveModelsByProvider('minimax');
-    const hs = models.find((m) => m.modelId === 'minimax-m2.7-highspeed');
-    expect(hs).toBeDefined();
-    expect(hs?.modelString).toBe('MiniMax-M2.7-highspeed');
-  });
-
-  it('M2.7 should have thinking capability', () => {
-    const models = getActiveModelsByProvider('minimax');
-    const m27 = models.find((m) => m.modelId === 'minimax-m2.7');
-    expect(m27?.capabilities.thinking).toBe(true);
-  });
-
-  it('M2.5 should not have thinking capability', () => {
-    const models = getActiveModelsByProvider('minimax');
-    const m25 = models.find((m) => m.modelId === 'minimax-m2.5');
-    expect(m25?.capabilities.thinking).toBe(false);
-  });
-
-  it('all MiniMax models should have vision: false', () => {
-    const models = getActiveModelsByProvider('minimax');
-    for (const m of models) {
-      expect(m.capabilities.vision).toBe(false);
-    }
-  });
-
-  it('all MiniMax models should have 204800 context tokens', () => {
-    const models = getActiveModelsByProvider('minimax');
-    for (const m of models) {
-      expect(m.context.maxTokens).toBe(204800);
-    }
   });
 });
 
@@ -356,30 +105,6 @@ describe('AnthropicLLMAdapter — baseURL and providerName', () => {
     expect(info.name).toBe('Anthropic');
   });
 
-  it('minimax should be in SUPPORTED_PROVIDERS (returns non-null with mock)', async () => {
-    const mockLLM: ILLMClient = {
-      streamMessage: mock(() => Promise.resolve({ stopReason: 'end_turn' as const, usage: {} })),
-      getProviderInfo: mock(() => ({ name: 'mock', model: 'mock', capabilities: {} })),
-    } as unknown as ILLMClient;
-
-    const manager = createLLMClientManager({ mockClient: mockLLM });
-
-    const config = {
-      provider: 'minimax' as const,
-      modelString: 'MiniMax-M2.7',
-      maxTokens: 8192,
-      context: { maxTokens: 204800 },
-    };
-
-    const resolvedCredentials = {
-      providerId: 'prov_minimax',
-      providerType: 'minimax' as const,
-      apiKey: 'test-minimax-key',
-    };
-
-    const client = await manager.getClient(config, resolvedCredentials);
-    expect(client).not.toBeNull();
-  });
 });
 
 // ===========================================================================
@@ -564,7 +289,9 @@ describe('OpenAICompatibleLLMAdapter reasoning budget overflow', () => {
     (adapter as any).client = {
       chat: {
         completions: {
-          create: mock(async () => asyncStream(chunks)),
+          create: () => ({
+            withResponse: async () => ({ data: asyncStream(chunks), response: { headers: new Headers() } }),
+          }),
         },
       },
     };

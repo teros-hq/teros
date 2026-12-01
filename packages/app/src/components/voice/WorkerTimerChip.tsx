@@ -1,12 +1,12 @@
 /**
- * WorkerTimerChip — la espera legible (ui-evolution.md §3.8) ⭐
+ * WorkerTimerChip — the readable wait (ui-evolution.md §3.8) ⭐
  *
- * Cronómetro vivo mientras el worker trabaja: "Jordan · 12 s" → "1:05".
- * La espera es legible, no un spinner eterno (AC-UX3).
+ * Live stopwatch while the worker works: "Jordan · 12 s" → "1:05".
+ * The wait is readable, not an eternal spinner (AC-UX3).
  *
- * Dónde vive: junto al orbe (PresenceOrb popover) y en el campo de estado
- * del bloom (VoiceControls) — y en las filas de delegación del hilo
- * (VoiceThreadSection) mientras el worker más reciente no termina.
+ * Where it lives: next to the orb (PresenceOrb popover) and in the bloom's
+ * status field (VoiceControls) — and in the thread's delegation rows
+ * (VoiceThreadSection) while the most recent worker has not finished.
  *
  * Look (OS prototype): an amber `Badge` pill — the "working" tone of the
  * language ("the agent is working" is one concept, one colour, everywhere
@@ -14,10 +14,10 @@
  * emphasis is the ticking itself. The inline `ElapsedTimer` (used by the
  * delegation rows) stays plain text: mono, amber, no box.
  *
- * El tiempo corre desde el frame `channel_started` del worker más reciente
- * (el VoiceSessionContext lo expone como `workerStartedAt`). Si no hay
- * timestamp, muestra solo el nombre — nunca un cronómetro falso (AC-UX2:
- * ninguna animación simula lo inexistente; un timer sin origen es teatro).
+ * Time runs from the `channel_started` frame of the most recent worker
+ * (VoiceSessionContext exposes it as `workerStartedAt`). If there is no
+ * timestamp, it shows only the name — never a fake stopwatch (AC-UX2:
+ * no animation simulates what does not exist; a timer without an origin is theatre).
  *
  * Gated by the voice.mode-ui feature flag (mounted only by v2 surfaces).
  */
@@ -46,14 +46,14 @@ export function formatElapsedSeconds(totalSeconds: number): string {
 /**
  * The live elapsed seconds alone — "12 s" ticking, amber, mono. The ticking
  * heart of the chip, exported so the delegation rows can ride the same
- * seconds without duplicating the interval ("Jordan empezó a trabajar ·
+ * seconds without duplicating the interval ("Jordan started working ·
  * 12 s"). Renders null without a start time — no fake timer (AC-UX2).
  */
 export function ElapsedTimer({ startedAt }: { startedAt?: number | null }) {
   const c = useColors()
   const [, forceTick] = useState(0)
 
-  // Live cronómetro — one tick per second while a start time exists.
+  // Live stopwatch — one tick per second while a start time exists.
   useEffect(() => {
     if (startedAt == null) return
     const id = setInterval(() => forceTick((n) => n + 1), TICK_MS)

@@ -48,18 +48,9 @@ globalThis.requestAnimationFrame = (() => 0) as unknown as typeof requestAnimati
 globalThis.cancelAnimationFrame = (() => {}) as unknown as typeof cancelAnimationFrame
 
 // Native-only modules with no jsdom/web equivalent → stub by PACKAGE NAME
-// (unambiguous regardless of importer location). Expo/Sentry/native modules
+// (unambiguous regardless of importer location). Expo/native modules
 // build a Proxy over the native binding, which is undefined in jsdom →
 // "Cannot create proxy with a non-object".
-vi.mock('@sentry/react-native', () => ({
-  init: vi.fn(),
-  captureException: vi.fn(),
-  captureMessage: vi.fn(),
-  setUser: vi.fn(),
-  setTag: vi.fn(),
-  addBreadcrumb: vi.fn(),
-  wrap: (c: unknown) => c,
-}))
 vi.mock('expo-constants', () => ({
   default: { expoConfig: { extra: {} }, executionEnvironment: 'storeClient' },
 }))

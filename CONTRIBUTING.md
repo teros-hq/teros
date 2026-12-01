@@ -14,9 +14,13 @@ A bot will automatically prompt you to sign the CLA when you open your first pul
 
 ## License
 
-Teros is licensed under the [Functional Source License 1.1, Apache 2.0 Future License](./LICENSE.md) (FSL-1.1-Apache-2.0).
+Teros is open source under the [GNU Affero General Public License v3](./LICENSE.md) (AGPL-3.0-only), with the additional terms in [NOTICE.md](./NOTICE.md): products built on Teros must keep the "Based on Teros" attribution, and the Teros name and logos are covered by the [Trademark Policy](./TRADEMARKS.md).
 
-By contributing to this repository, you agree that your contributions will be licensed under the same terms, and that Teros AI, S.L. (CIF ESB88787445) and its successors and assigns may use your contributions in any product or service, including the Teros cloud offering.
+By contributing to this repository, you agree that your contributions will be licensed under the same terms, and, through the CLA, that Teros AI, S.L. (CIF ESB88787445) and its successors and assigns may use your contributions in any product or service, including the Teros cloud offering and commercially licensed editions.
+
+## Contributors
+
+Everyone who contributes is credited in [CONTRIBUTORS.md](./CONTRIBUTORS.md). Add yourself in the same pull request as your first contribution.
 
 ## How to Contribute
 

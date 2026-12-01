@@ -115,3 +115,12 @@ export function isAvailableInEdition(
   if (availability === undefined || availability === 'all') return true;
   return edition === availability;
 }
+
+/**
+ * Whether an MCA whose manifest lists `editions` is offered on `edition`.
+ * No list means every edition.
+ * @spec CADM-REQ-1
+ */
+export function isOfferedInEdition(editions: readonly TerosEdition[] | undefined, edition: TerosEdition): boolean {
+  return !editions || editions.includes(edition);
+}

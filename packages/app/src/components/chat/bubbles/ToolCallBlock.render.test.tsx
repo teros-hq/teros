@@ -4,19 +4,19 @@ import { ToolCallBlock } from './ToolCallBlock'
 import type { ToolCall } from './types'
 
 /**
- * TER-461 — ToolCallBlock es el dispatcher: resuelve el renderer por (mcaId, toolName)
- * vía McaRegistry y le reenvía el contrato COMPLETO del tool, derivando `appIcon` del
- * mcaId. Pinamos ese contrato porque ya driftó antes (un build dejó de pasar
- * attachments/appIcon/irreversible → el badge de irreversibilidad desaparecía, Renderer
+ * TER-461 — ToolCallBlock is the dispatcher: it resolves the renderer by (mcaId, toolName)
+ * through McaRegistry and forwards the COMPLETE tool contract to it, deriving `appIcon` from
+ * the mcaId. We pin that contract because it has drifted before (one build stopped passing
+ * attachments/appIcon/irreversible → the irreversibility badge disappeared, Renderer
  * UX v2 §8).
  *
- * Mockeamos el barrel `../../mca` (que registra eagerly todos los renderers MCA — un
- * grafo enorme Flow-typed) para cargar solo la lógica de mapeo del dispatcher y
- * mantenernos en scope de plataforma: resolver el renderer concreto es trabajo de
- * McaRegistry (cubierto en #224). El mock devuelve un renderer-espía que captura props.
+ * We mock the `../../mca` barrel (which eagerly registers every MCA renderer — a
+ * huge Flow-typed graph) to load only the dispatcher's mapping logic and
+ * stay in platform scope: resolving the concrete renderer is the job of
+ * McaRegistry (covered in #224). The mock returns a spy renderer that captures props.
  *
- * `formatToolCallText` (mismo archivo) NO se testea: sin consumidor vivo en el repo
- * (solo el barrel + bundles compilados) → dead code, registrado en TER-478.
+ * `formatToolCallText` (same file) is NOT tested: no live consumer in the repo
+ * (only the barrel + compiled bundles) → dead code, tracked in TER-478.
  */
 const h = vi.hoisted(() => {
   const captured: { props?: Record<string, unknown> } = {}
@@ -97,10 +97,10 @@ describe('ToolCallBlock — dispatcher', () => {
   })
 
   it('execute-tool sin tunelar (resolución fallida) también se oculta — es ruido interno del agente', () => {
-    // Las llamadas resolubles llegan tuneladas al nombre de la tool objetivo
-    // backend-side, así que todo bloque execute-tool que llega a la UI es una
-    // llamada unresolvable (typo del modelo). El agente se autocorrige con el
-    // error; el usuario solo debe ver la llamada final correcta.
+    // Resolvable calls arrive tunnelled to the target tool name
+    // backend-side, so every execute-tool block that reaches the UI is an
+    // unresolvable call (model typo). The agent self-corrects from the
+    // error; the user should only see the final, correct call.
     const tool: ToolCall = { toolCallId: 'tc_e', toolName: 'execute-tool', status: 'failed', error: 'boom' }
     renderWithTamagui(<ToolCallBlock tool={tool} />)
 

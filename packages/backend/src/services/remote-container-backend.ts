@@ -14,7 +14,7 @@
  * throw; isActuallyRunning() returns false when the agent is unreachable.
  */
 
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import type {
   ContainerInfo,
   ContainerStartOptions,
@@ -112,7 +112,7 @@ export class RemoteContainerBackend implements IContainerBackend {
       // Best-effort like the local backend: a failed stop must not break the
       // caller's cleanup path. The agent's own orphan cleanup will catch up.
       console.warn(`[RemoteBackend] stop(${containerName}) failed:`, error);
-      captureException(error, { context: 'remote-backend-stop', containerName });
+      reportError(error, { area: 'remote-backend-stop', extra: { containerName } });
     }
   }
 

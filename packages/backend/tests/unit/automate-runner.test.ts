@@ -1,13 +1,13 @@
 /**
- * Unit — AutomateRunner: ejecución de actions para los 3 triggers.
+ * Unit — AutomateRunner: action execution for the 3 triggers.
  *
- * Cubre:
- *   1. create-task: crea tarea con template {{payload.xxx}}.
- *   2. channel-event: inyecta mensaje con template y despierta al agente.
- *   3. start-flow: llama al engine con inputMapping aplicado.
- *   4. Scheduler tick: claim atómico, nextRunAt avanzado, cron inválido → disable.
- *   5. Event matching: wildcards, filtros, starters deshabilitados.
- *   6. Helpers puros: renderTemplate, getDotPath, topicMatches, filtersMatch.
+ * Covers:
+ *   1. create-task: creates a task with the {{payload.xxx}} template.
+ *   2. channel-event: injects a message with the template and wakes the agent.
+ *   3. start-flow: calls the engine with inputMapping applied.
+ *   4. Scheduler tick: atomic claim, advanced nextRunAt, invalid cron → disable.
+ *   5. Event matching: wildcards, filters, disabled starters.
+ *   6. Pure helpers: renderTemplate, getDotPath, topicMatches, filtersMatch.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -335,7 +335,7 @@ describe('trigger scheduler (tick)', () => {
     const updated = await model.getStarterById(starter.starterId)
     expect(updated!.trigger).toMatchObject({ totalExecutions: 1 })
     expect((updated!.trigger as any).nextRunAt).toBeDefined()
-    // nextRunAt avanzó al futuro
+    // nextRunAt moved into the future
     expect(new Date((updated!.trigger as any).nextRunAt).getTime()).toBeGreaterThan(Date.now() - 1000)
   })
 
@@ -450,16 +450,16 @@ describe('trigger event', () => {
     })
     await db.collection('channels').insertOne({ channelId: 'ch_other_ws', workspaceId: 'work_other', agentId: AGENT })
 
-    // Otro workspace → no casa aunque el topic coincida.
+    // Another workspace → no match even if the topic matches.
     expect(await runner.onEventDispatched({ topic: 'telegram.message.received', payload: { workspaceId: 'work_other' } }))
       .toEqual({ matched: 0, executed: 0 })
-    // Sin workspaceId pero con channelId de otro workspace → se resuelve y no casa.
+    // Without workspaceId but with a channelId from another workspace → it resolves and does not match.
     expect(await runner.onEventDispatched({ topic: 'telegram.message.received', payload: { channelId: 'ch_other_ws' } }))
       .toEqual({ matched: 0, executed: 0 })
-    // Sin nada que identifique el tenant → ignorado (fail closed).
+    // With nothing identifying the tenant → ignored (fail closed).
     expect(await runner.onEventDispatched({ topic: 'telegram.message.received', payload: {} }))
       .toEqual({ matched: 0, executed: 0 })
-    // Con el workspace correcto → dispara.
+    // With the right workspace → it fires.
     expect(await runner.onEventDispatched({ topic: 'telegram.message.received', payload: { workspaceId: WS } }))
       .toEqual({ matched: 1, executed: 1 })
     await db.collection('channels').deleteMany({ channelId: 'ch_other_ws' })
@@ -489,7 +489,7 @@ describe('trigger once', () => {
     expect((after!.trigger as any).firedAt).toBeDefined()
     expect((after!.trigger as any).totalExecutions).toBe(1)
 
-    // Un segundo tick no lo vuelve a disparar.
+    // A second tick does not fire it again.
     await runner.runTick()
     expect(injectedEvents).toHaveLength(1)
   })
@@ -544,7 +544,7 @@ describe('guards', () => {
       createdBy: 'u1',
       workspaceId: WS,
       trigger: { type: 'event', eventPattern: 'x.y' },
-      // Proyecto inexistente → create-task falla de forma controlada en cada ejecución.
+      // Nonexistent project → create-task fails in a controlled way on every run.
       action: { type: 'create-task', projectId: 'proj_sin_board', agentId: AGENT, targetColumnId: '', titleTemplate: 'x', instructionsTemplate: 'y' },
     })
     // A refused gate counts as a failed execution.
@@ -566,7 +566,7 @@ describe('guards', () => {
     }
     let s = await model.getStarterById(starter.starterId)
 
-    // Re-activar limpia el presupuesto de fallos.
+    // Re-enabling clears the failure budget.
     await model.setStarterEnabled(starter.starterId, true)
     s = await model.getStarterById(starter.starterId)
     expect(s!.consecutiveFailures).toBeUndefined()

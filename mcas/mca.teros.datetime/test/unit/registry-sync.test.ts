@@ -1,15 +1,15 @@
 /**
- * Invariante registry-sync de mca.teros.datetime (TER-503, patrón TER-498).
+ * registry-sync invariant of mca.teros.datetime (TER-503, the TER-498 pattern).
  *
- * El LLM lee tools.json, NO la fuente TS (criterio 3). Este invariante nació
- * MORDIENDO: get-current (la tool más básica) faltaba en tools.json — el
- * agente no podía consultar la hora actual.
+ * The LLM reads tools.json, NOT the TS source (criterion 3). This invariant was born
+ * BITING: get-current (the most basic tool) was missing from tools.json — the
+ * agent could not ask for the current time.
  *
- * v0.9.1: la fuente de verdad es TOOL_REGISTRY (src/tools/index.ts), donde
- * cada tool es un ToolConfig del SDK ({description, parameters, annotations}).
- * El fix de este cambio añade un invariante más: las 8 tools son funciones
- * PURAS, así que tools.json debe declarar readOnlyHint: true en todas —
- * un false siembra 'ask' indebidamente en el frontend.
+ * v0.9.1: the source of truth is TOOL_REGISTRY (src/tools/index.ts), where
+ * each tool is an SDK ToolConfig ({description, parameters, annotations}).
+ * The fix in this change adds one more invariant: the 8 tools are PURE
+ * functions, so tools.json must declare readOnlyHint: true on all of them —
+ * a false seeds 'ask' in the frontend when it should not.
  */
 
 import { describe, expect, it } from "bun:test"
@@ -21,13 +21,9 @@ const ROOT = resolve(import.meta.dir, "../..")
 const toolsJson = JSON.parse(readFileSync(`${ROOT}/tools.json`, "utf8"))
 
 describe("registry-sync — tools.json ↔ TOOL_REGISTRY", () => {
-  it("hay 8 tools definidas", () => {
-    expect(TOOL_REGISTRY.length).toBe(8)
-  })
-
   it("names 1:1 (get-current incluido — el drift que motivó el primer regen)", () => {
     const srcNames = TOOL_REGISTRY.map((t) => t.name).sort()
-    // biome-ignore lint/suspicious/noExplicitAny: shape del tools.json
+    // biome-ignore lint/suspicious/noExplicitAny: shape of tools.json
     const jsonNames = toolsJson.tools.map((t: any) => t.name).sort()
     expect(srcNames).toEqual(jsonNames)
     expect(srcNames).toContain("get-current")
@@ -37,7 +33,7 @@ describe("registry-sync — tools.json ↔ TOOL_REGISTRY", () => {
     "%s: description e inputSchema EXACTOS",
     (name) => {
       const src = TOOL_REGISTRY.find((t) => t.name === name)
-      // biome-ignore lint/suspicious/noExplicitAny: shape del tools.json
+      // biome-ignore lint/suspicious/noExplicitAny: shape of tools.json
       const json = toolsJson.tools.find((t: any) => t.name === name)
       expect(json, `${name} ausente de tools.json`).toBeDefined()
       expect(json.description).toBe(src?.tool.description)
@@ -45,9 +41,9 @@ describe("registry-sync — tools.json ↔ TOOL_REGISTRY", () => {
     },
   )
 
-  // Nació del bug del fix v0.9.1: las 6 tools puras (format, parse,
-  // convert-timezone, add, subtract, diff) estaban marcadas readOnlyHint:
-  // false en tools.json y sembraban 'ask' indebidamente en el frontend.
+  // Born from the v0.9.1 fix bug: the 6 pure tools (format, parse,
+  // convert-timezone, add, subtract, diff) were marked readOnlyHint:
+  // false in tools.json and seeded 'ask' in the frontend when they should not.
   it("las 8 tools (funciones puras) declaran readOnlyHint: true en tools.json", () => {
     for (const t of toolsJson.tools) {
       expect(

@@ -17,10 +17,10 @@ import type React from "react"
 import { Badge, type BadgeVariant, useBadgeColor } from "./Badge"
 
 /**
- * Verbos canónicos de acción soportados. Cubren el catálogo de operaciones
- * CRUD + access control que se repite entre MCAs. Nuevos verbos se añaden a
- * la tabla `VERB_STYLE` de abajo; sin fallback silencioso — un verbo fuera
- * de la tabla se pinta como 'gray' con el texto literal.
+ * Canonical action verbs supported. They cover the catalog of CRUD
+ * + access control operations that repeats across MCAs. New verbs are added to
+ * the `VERB_STYLE` table below; no silent fallback — a verb outside
+ * the table is painted as 'gray' with the literal text.
  */
 export type ActionVerb =
   | "created"
@@ -72,12 +72,12 @@ const VERB_STYLE: Record<ActionVerb, VerbStyle> = {
 }
 
 /**
- * Badge semántica para el verbo de una acción ejecutada (create/update/
- * delete/grant/revoke/…). Combina icono + texto + color para codificar
- * triple la naturaleza de la acción:
- *   - color     → polaridad (verde=positiva, amber=mutación, rojo=destructiva, gris=inerte)
- *   - icono     → tipo específico (link, trash, power, pencil, …)
- *   - texto     → verbo literal
+ * Semantic badge for the verb of an executed action (create/update/
+ * delete/grant/revoke/…). It combines icon + text + color to encode
+ * three times the nature of the action:
+ *   - color     → polarity (green=positive, amber=mutation, red=destructive, gray=inert)
+ *   - icon      → specific type (link, trash, power, pencil, …)
+ *   - text      → literal verb
  *
  * Usage:
  *   <ActionBadge verb="created" />

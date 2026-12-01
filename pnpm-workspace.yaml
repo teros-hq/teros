@@ -1,0 +1,77 @@
+# pnpm workspace (replaces Yarn 1 workspaces). See docs in README "Install".
+packages:
+  - "packages/*"
+  - "mcas/*"
+
+# Flat node_modules, the same layout Yarn 1 produced: Expo/Metro, the Docker images
+# and code that imports hoisted transitive dependencies keep working unchanged.
+nodeLinker: hoisted
+
+# Internal packages are referenced by version ("@teros/mca-sdk": "0.1.0"), not
+# "workspace:"; link them from the repo instead of looking them up on npm.
+linkWorkspacePackages: true
+
+# Missing peer dependencies are reported, not installed on their own (Yarn 1 behaviour).
+autoInstallPeers: false
+
+# Install scripts: true runs them (native modules, downloaded binaries), false skips
+# them (theirs do nothing). A package with scripts not listed here fails the install.
+allowBuilds:
+  "@google/genai": false
+  "@vscode/ripgrep": true
+  bcrypt: true
+  esbuild: true
+  node-pty: true
+  protobufjs: true
+  tesseract.js: false
+
+# Running a script never installs first (pnpm 11+ defaults to installing when the
+# dependencies look outdated): installs happen only where they did with Yarn, never
+# as a side effect of `pnpm start` in an image or `pnpm sync` during a deploy.
+verifyDepsBeforeRun: false
+
+# Forced versions (were "resolutions" under Yarn; "a>b" = b when required by a).
+overrides:
+  "@expo/vector-icons": "15.0.3"
+  "expo": "54.0.29"
+  "expo-constants": "18.0.12"
+  "expo-font": "14.0.10"
+  "expo-linking": "8.0.10"
+  "expo-router": "6.0.19"
+  "expo-secure-store": "15.0.8"
+  "react": "19.1.0"
+  "react-dom": "19.1.0"
+  "react-native": "0.81.5"
+  "send>mime": "1.6.0"
+  "metro": "0.83.3"
+  "metro-babel-transformer": "0.83.3"
+  "metro-cache": "0.83.3"
+  "metro-cache-key": "0.83.3"
+  "metro-config": "0.83.3"
+  "metro-core": "0.83.3"
+  "metro-file-map": "0.83.3"
+  "metro-minify-terser": "0.83.3"
+  "metro-resolver": "0.83.3"
+  "metro-runtime": "0.83.3"
+  "metro-source-map": "0.83.3"
+  "metro-symbolicate": "0.83.3"
+  "metro-transform-plugins": "0.83.3"
+  "metro-transform-worker": "0.83.3"
+  "@tamagui/web": "1.138.6"
+  "discord.js>undici": "6.29.1"
+  "@discordjs/rest>undici": "6.29.1"
+  "@qdrant/js-client-rest>undici": "7.30.2"
+  "@expo/metro-config>postcss": "^8.5.23"
+  "refractor>prismjs": "~1.30.0"
+  "@expo/cli>minimatch": "^11.0.1"
+  "@expo/fingerprint>minimatch": "^11.0.1"
+  "@expo/metro-config>minimatch": "^11.0.1"
+  "@expo/cli>glob": "^14.0.2"
+  "@expo/fingerprint>glob": "^14.0.2"
+  "@expo/metro-config>glob": "^14.0.2"
+  "@expo/config>glob": "^14.0.2"
+  "@expo/config-plugins>glob": "^14.0.2"
+  "@cucumber/cucumber>glob": "^14.0.2"
+  "gaxios>uuid": "^11.1.1"
+  "googleapis-common>uuid": "^11.1.1"
+  "officeparser>pdfjs-dist": "6.2.108"

@@ -1,14 +1,14 @@
 /**
  * VoicePresenceBlock — Alice's presence, anchored in the navbar (PoC 2026-10-31)
  *
- * Pablo: "el bubble que está flotando debería estar en la navbar, justo
- * encima de Pablo Pérez Torres, entre el usuario y los desktops, para que
- * podamos tenerla siempre escuchando independientemente de en qué interfaz
- * estemos". The presence belongs to the PERSON in the workspace, not to a
+ * Pablo: "the floating bubble should be in the navbar, right
+ * above Pablo Pérez Torres, between the user and the desktops, so that
+ * we can have her always listening regardless of which interface
+ * we are in". The presence belongs to the PERSON in the workspace, not to a
  * conversation — so it lives next to the person.
  *
  *   off        → dim mic + "Iria · Voz apagada · Activar"; the row starts
- *                the session (super-agent, presence thread) in Disponible.
+ *                the session (super-agent, presence thread) in "Disponible".
  *   connecting → "Conectando…".
  *   on         → the PresenceOrb (its popover is the control surface: modes,
  *                mute, jump to the thread, hang up) + name + "Modo · actividad"

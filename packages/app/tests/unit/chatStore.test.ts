@@ -12,7 +12,7 @@
  * `setState()`. Reset the slice at the start of every test so the
  * registry-shared singleton doesn't leak between cases.
  */
-import { describe, expect, it, beforeEach } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { useChatStore } from '../../src/store/chatStore';
 import type { Message } from '../../src/store/chatStore';

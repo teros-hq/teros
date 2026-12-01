@@ -5,7 +5,7 @@
  * scrollable container, accent green (Figma's COMPONENT colour).
  */
 
-import { Component, Layers } from "@tamagui/lucide-icons"
+import { phIcon } from "../../../ui/ds/phIcon"
 import { useTranslation } from "react-i18next"
 import { ScrollView } from "react-native"
 import { Text, YStack } from "tamagui"
@@ -30,6 +30,10 @@ import {
   truncate,
   unwrapList,
 } from "./shared"
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const Component = phIcon("puzzle-piece")
+const Layers = phIcon("stack")
 
 // ============================================================================
 // get-components

@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next"
 import { YStack } from "tamagui"
 import { T } from "../../ui/ds/Text"
 import { useToolDetails } from "../../../hooks/mca/useToolDetails"
-import { captureException } from "../../../lib/sentry"
+import { reportError } from "../../../lib/observability"
 import { AnnotatedParamsTable } from "./AnnotatedParamsTable"
 import { CapabilityBadges } from "./CapabilityBadges"
 import { resolveIntent } from "./permission-intent"
@@ -65,7 +65,7 @@ export function PermissionDetail({
     // boundary between it and the chat root, so a throw must be reported here
     // rather than propagated.
     onOverrideError: (error, context) =>
-      captureException(error, { source: "PermissionDetail.resolveIntent", ...context }),
+      reportError(error, { area: "PermissionDetail.resolveIntent", extra: { ...context } }),
   })
 
   return (

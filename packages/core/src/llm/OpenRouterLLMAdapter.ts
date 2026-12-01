@@ -482,7 +482,7 @@ export class OpenRouterLLMAdapter implements ILLMClient {
 
     // Determine if the model supports vision
     const modelString = requestedModel || this.defaultModel
-    const supportsVision = this.imagePipeline.supportsVision(modelString)
+    const supportsVision = this.imagePipeline.supportsVision('openrouter', modelString)
 
     for (const msg of messages) {
       const role = msg.info.role === "user" ? "user" : "assistant"
@@ -536,7 +536,7 @@ export class OpenRouterLLMAdapter implements ILLMClient {
               if (processed) documentEmbeddedImages.push(processed)
             }
           } else if (flat.length > 0) {
-            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images')
+            this.imagePipeline.reportDroppedImages('openrouter', this.defaultModel, flat.length, 'embedded document images')
           }
         } catch (error: any) {
           log.error("OpenRouterLLM", "Failed to extract documents for message", undefined, {
@@ -930,7 +930,7 @@ export class OpenRouterLLMAdapter implements ILLMClient {
         streaming: true,
         tools: true,
         thinking: false,
-        vision: this.imagePipeline.supportsVision(this.defaultModel),
+        vision: this.imagePipeline.supportsVision('openrouter', this.defaultModel),
         autoRouting: this.defaultModel === "openrouter/auto",
       },
       routingStrategy: this.config.routingStrategy,

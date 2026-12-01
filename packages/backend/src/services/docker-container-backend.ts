@@ -9,7 +9,7 @@
 
 import { spawn, spawnSync } from 'child_process';
 import { createServer } from 'net';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import type {
   ContainerInfo,
   ContainerStartOptions,
@@ -621,7 +621,7 @@ export class DockerContainerBackend implements IContainerBackend {
       // failed or health never came up) — return it to the pool. Single-host
       // mode allocates no port (workspace isolation, Capa A).
       if (publishedPort) this.releasePort(publishedPort);
-      captureException(error, { context: 'docker-backend-start', mcaId, containerName });
+      reportError(error, { area: 'docker-backend-start', extra: { mcaId, containerName } });
       throw error;
     }
   }

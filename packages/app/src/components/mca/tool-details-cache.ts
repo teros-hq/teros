@@ -28,9 +28,9 @@ export type ToolDetailsFetcher = (
 ) => Promise<ToolDetailsResponse>
 
 /**
- * Failure reporter. Injected rather than calling `lib/sentry` here, because
- * importing it would pull `@sentry/react-native` into this module and break
- * `bun test` parsing — the same reason the fetcher is injected.
+ * Failure reporter. Injected rather than calling `lib/observability` here, so this
+ * module imports nothing of the app and stays parseable by `bun test` — the same
+ * reason the fetcher is injected.
  */
 export type ToolDetailsErrorReporter = (
   error: unknown,

@@ -16,7 +16,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native"
-import { Ph, WorkingDot } from "../../../components/ui/ds"
+import { Ph, PTabs, WorkingDot } from "../../../components/ui/ds"
 import type { NodeState } from "../model/types"
 import { tdx, web } from "./todoFx"
 import { F, type TodoTokens, useTd } from "./tokens"
@@ -342,6 +342,10 @@ export function FilterChip({
   )
 }
 
+/**
+ * @spec TODODH-REQ-1 The detail's tabs are the design system's tabs (PTabs),
+ * so they share its look and its rubber thumb with every other window.
+ */
 export function PanelTabs<K extends string>({
   items,
   value,
@@ -353,54 +357,9 @@ export function PanelTabs<K extends string>({
   onChange: (k: K) => void
   wide?: boolean
 }) {
-  const td = useTd()
   return (
-    <View
-      accessibilityRole="tablist"
-      style={{
-        flexDirection: "row",
-        backgroundColor: td.wash2,
-        borderRadius: 12,
-        padding: 3,
-        gap: 4,
-        marginTop: 18,
-        marginBottom: 6,
-        maxWidth: wide ? undefined : 420,
-      }}
-    >
-      {items.map((it) => {
-        const on = it.key === value
-        return (
-          <Pressable
-            key={it.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            onPress={() => onChange(it.key)}
-            style={[
-              {
-                flex: 1,
-                height: 30,
-                borderRadius: 9,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                backgroundColor: on ? td.card : "transparent",
-              },
-              web({ cursor: "pointer", boxShadow: on ? td.cardShadow : undefined }) as ViewStyle,
-            ]}
-          >
-            <Tx s={12.5} lh={16} c={on ? td.text : td.text2}>
-              {it.label}
-            </Tx>
-            {it.count ? (
-              <Tx f="mono" s={10} lh={12} c={td.txs}>
-                {String(it.count)}
-              </Tx>
-            ) : null}
-          </Pressable>
-        )
-      })}
+    <View accessibilityRole="tablist" style={{ marginTop: 18, marginBottom: 6, maxWidth: wide ? undefined : 420 }}>
+      <PTabs<K> full value={value} onChange={onChange} items={items.map((it) => ({ key: it.key, label: it.label, count: it.count || undefined }))} />
     </View>
   )
 }

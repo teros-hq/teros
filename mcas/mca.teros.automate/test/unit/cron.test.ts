@@ -15,14 +15,14 @@ describe('isValidCronExpression', () => {
     ['0 9 * * *', true],
     ['*/15 * * * *', true],
     ['0 10-22 * * 1-5', true],
-    ['0   9   *   *   *', true], // espacios extra colapsan a 5 campos
+    ['0   9   *   *   *', true], // extra spaces collapse into 5 fields
     ['', false],
     ['not-a-cron', false],
     ['60 25 32 13 8', false],
-    // 6 campos = forma con SEGUNDOS de croner → sub-minuto, rechazada.
+    // 6 fields = croner's SECONDS form → sub-minute, rejected.
     ['*/30 * * * * *', false],
     ['0 0 12 * * 1', false],
-    // Nicknames también rechazados (no son 5 campos).
+    // Nicknames are also rejected (they are not 5 fields).
     ['@daily', false],
     ['@hourly', false],
   ])('expression %p → %p', (expr, expected) => {

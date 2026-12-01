@@ -70,14 +70,14 @@ if (RESET) {
 }
 
 // Ensure a minimal agent core exists so we can attach default agents to it.
-// modelId es OBLIGATORIO: sin él, getEffectiveAgentConfig lanza "Could not resolve config for
-// agent" y el turno termina sin llamar al LLM → todos los specs @llm fallan (incident: el @llm
-// env quedaba roto). teros-l es el tamaño L del provider `teros` — su default (TPROV-REQ-1).
-// Desde TPROV (2026-11-03, migración 20261103_001_teros_sizes) los únicos modelos ACTIVE del
-// provider son los tamaños teros-l / teros-m / teros-s; teros-kimi-k3 y el resto de ids legacy
-// quedaron deprecated, y agent.setModel (helpers/provider.ts) valida el pin contra los ACTIVE
-// del provider → MODEL_NOT_SERVED con un id legacy (CI run 41562797422).
-// Upsert (no insert-if-absent) para reparar cores ya sembrados sin modelId.
+// modelId is MANDATORY: without it, getEffectiveAgentConfig throws "Could not resolve config for
+// agent" and the turn ends without calling the LLM → every @llm spec fails (incident: the @llm
+// env was left broken). teros-l is the L size of the `teros` provider — its default (TPROV-REQ-1).
+// Since TPROV (2026-11-03, migration 20261103_001_teros_sizes) the only ACTIVE models of the
+// provider are the teros-l / teros-m / teros-s sizes; teros-kimi-k3 and the rest of the legacy ids
+// were left deprecated, and agent.setModel (helpers/provider.ts) validates the pin against the ACTIVE
+// ones of the provider → MODEL_NOT_SERVED with a legacy id (CI run 41562797422).
+// Upsert (not insert-if-absent) to repair cores already seeded without a modelId.
 const TEST_CORE_ID = 'core:pw-test'
 await agentCores.updateOne(
   { coreId: TEST_CORE_ID },

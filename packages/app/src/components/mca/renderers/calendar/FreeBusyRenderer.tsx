@@ -1,12 +1,12 @@
 /**
  * Calendar Renderer — `get-free-busy`.
  *
- * Renderiza una visión compacta por calendario:
- *   - cabecera con resumen ("3 slots" / "free" / "errors").
- *   - lista de slots como chips horizontales (start–end + minutos).
+ * Renders a compact per-calendar view:
+ *   - header with a summary ("3 slots" / "free" / "errors").
+ *   - slot list as horizontal chips (start–end + minutes).
  *
- * El backend ya devuelve los slots curados con `durationMinutes`. Este
- * renderer no calcula nada — solo compone.
+ * The backend already returns the curated slots with `durationMinutes`. This
+ * renderer computes nothing — it only composes.
  */
 
 import type React from "react"

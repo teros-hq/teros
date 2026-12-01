@@ -126,7 +126,7 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
   private apiBaseUrl: string
   /** Catalogue says, else the pipeline's name patterns (TPROV-REQ-7). */
   private modelSeesImages(): boolean {
-    return this.supportsVision ?? this.imagePipeline.supportsVision(this.defaultModel)
+    return this.supportsVision ?? this.imagePipeline.supportsVision(this.actualProvider, this.defaultModel)
   }
   private documentExtractor = new DocumentExtractor()
 
@@ -735,7 +735,7 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
               if (processed) documentEmbeddedImages.push(processed)
             }
           } else if (flat.length > 0) {
-            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images', this.modelSeesImages())
+            this.imagePipeline.reportDroppedImages(this.actualProvider, this.defaultModel, flat.length, 'embedded document images', this.modelSeesImages())
           }
         } catch (error: any) {
           log.error("OpenAICompatibleLLM", "Failed to extract documents for message", undefined, {
@@ -756,7 +756,7 @@ export class OpenAICompatibleLLMAdapter implements ILLMClient {
         const images = toolResultImages(state)
         if (images.length === 0) return output
         if (!this.modelSeesImages()) {
-          this.imagePipeline.reportDroppedImages(this.defaultModel, images.length, 'tool result', this.modelSeesImages())
+          this.imagePipeline.reportDroppedImages(this.actualProvider, this.defaultModel, images.length, 'tool result', this.modelSeesImages())
           return `${output}\n[${images.length} image(s) returned by this tool were not shown: the current model (${this.defaultModel}) has no vision]`
         }
         const kept = images.filter((img) => recentToolImages.has(img))

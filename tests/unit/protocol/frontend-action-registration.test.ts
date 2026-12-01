@@ -35,8 +35,8 @@ function walk(dir: string, acc: string[] = []): string[] {
       (e.name.endsWith('.ts') || e.name.endsWith('.tsx')) &&
       !/\.(test|spec)\.tsx?$/.test(e.name)
     ) {
-      // Exclude test files: declaran acciones de fixture (ws-transport.test.ts emite
-      // a.first/a.second) que no son tráfico real frontend→backend.
+      // Exclude test files: they declare fixture actions (ws-transport.test.ts emits
+      // a.first/a.second) that are not real frontend→backend traffic.
       acc.push(p);
     }
   }

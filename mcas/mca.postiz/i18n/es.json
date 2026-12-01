@@ -1,0 +1,151 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Comprobación interna de salud. Verifica la presencia de la API key de Postiz y la conectividad."
+    },
+    "list-channels": {
+      "name": "list-channels",
+      "description": "Lista los canales sociales (integraciones) conectados de la organización de Postiz, opcionalmente filtrados por grupo de clientes. Devuelve { total, channels: [{ id, name, identifier, picture, disabled, profile, group }] }. Llámala primero para descubrir los ids de los canales donde publicar.",
+      "params": {
+        "group": "Id de grupo de clientes opcional para filtrar (de list-groups)."
+      }
+    },
+    "list-groups": {
+      "name": "list-groups",
+      "description": "Lista los grupos de clientes de la organización de Postiz (para organizar canales). Devuelve { total, groups: [{ id, name }] }."
+    },
+    "list-media": {
+      "name": "list-media",
+      "description": "Lista la biblioteca de media de la organización de Postiz (imágenes/vídeos ya subidos), página a página. Devuelve { pages, total, media: [{ id, name, originalName, path, createdAt }] }.",
+      "params": {
+        "page": "Número de página, base 0 (por defecto 0).",
+        "search": "Búsqueda opcional por nombre."
+      }
+    },
+    "upload-media": {
+      "name": "upload-media",
+      "description": "Sube un archivo del volumen del workspace a la biblioteca de media de Postiz (POST /public/v1/upload multipart). Devuelve la entrada de media creada ({ id, name, path, ... }) — pasa id+path a create-post como media. Consulta media-status hasta que el media esté listo antes de publicar.",
+      "params": {
+        "path": "Ruta del archivo en el volumen del workspace (p. ej. \"/workspace/banner.png\" o ruta relativa desde /workspace).",
+        "adjust": "Deja que Postiz ajuste/normalice el media (por defecto false)."
+      }
+    },
+    "upload-media-from-url": {
+      "name": "upload-media-from-url",
+      "description": "Sube media a la biblioteca de Postiz desde una URL pública — Postiz descarga el archivo en el servidor (sin descarga local). Devuelve la entrada de media creada ({ id, name, path, ... }). Consulta media-status hasta que el media esté listo antes de publicar.",
+      "params": {
+        "url": "URL pública de la imagen/vídeo a subir (https, pública — la descarga Postiz).",
+        "adjust": "Deja que Postiz ajuste/normalice el media (por defecto false)."
+      }
+    },
+    "media-status": {
+      "name": "media-status",
+      "description": "Estado de procesamiento de un media subido (\"uploaded\" → \"processing\" → \"ready\"/\"error\"). Devuelve el objeto de estado en crudo.",
+      "params": {
+        "id": "Id del media (de upload-media / upload-media-from-url / list-media)."
+      }
+    },
+    "create-post": {
+      "name": "create-post",
+      "description": "Crea una publicación de Postiz en uno o más canales conectados: guárdala como borrador, prográmala en una fecha o publícala ahora. El mismo contenido (y media opcional) va a todos los canales. Devuelve { created, post } con el id del post. El media debe subirse antes (upload-media o upload-media-from-url) y referenciarse con id y path.",
+      "params": {
+        "type": "\"draft\" lo guarda sin fecha; \"schedule\" lo programa en \"date\"; \"now\" lo publica inmediatamente (date = ahora).",
+        "channels": "Ids de los canales donde publicar (de list-channels), p. ej. [\"cm8x...\"].",
+        "content": "Texto del post. Obligatorio salvo que se pase media (los posts solo-imagen se permiten).",
+        "media": "Media opcional a adjuntar (el mismo media a todos los canales).",
+        "date": "Fecha de publicación (ISO 8601). Obligatoria para \"schedule\"; para \"now\"/\"draft\" se rellena sola.",
+        "shortLink": "Acortar los enlaces del contenido (por defecto false).",
+        "group": "Id de grupo opcional para vincular los posts por canal (de list-groups).",
+        "tags": "Etiquetas opcionales para el dashboard."
+      }
+    },
+    "list-posts": {
+      "name": "list-posts",
+      "description": "Lista los posts de la organización de Postiz entre dos fechas (ambas incluidas, datetimes ISO completos). Devuelve { posts: [...] } — cada post lleva id, contenido, fecha, estado e info de integración.",
+      "params": {
+        "startDate": "Inicio del rango (ISO 8601, p. ej. \"2026-12-01T00:00:00.000Z\").",
+        "endDate": "Fin del rango (ISO 8601, p. ej. \"2026-12-31T23:59:59.999Z\").",
+        "customer": "Id de grupo de clientes opcional para filtrar (de list-groups)."
+      }
+    },
+    "get-post": {
+      "name": "get-post",
+      "description": "Obtiene un post de Postiz con su cadena completa (las copias por canal de un post multi-canal). Devuelve { post } o un error NOT_FOUND.",
+      "params": {
+        "id": "Id del post (de list-posts o create-post)."
+      }
+    },
+    "delete-post": {
+      "name": "delete-post",
+      "description": "Elimina un post de Postiz — pasa id (se elimina también el grupo completo de un post multi-canal) o group (elimina todos los posts de un grupo). Devuelve las filas eliminadas.",
+      "params": {
+        "id": "Id del post a eliminar (su grupo completo va con él).",
+        "group": "Id del grupo cuyos posts eliminar."
+      }
+    },
+    "find-slot": {
+      "name": "find-slot",
+      "description": "Obtiene el siguiente hueco libre de publicación de la organización de Postiz (respetando los límites diarios y el espaciado). Devuelve { date } — un datetime ISO, o null si no hay nada en cola.",
+      "params": {
+        "integrationId": "Id de canal opcional para buscar el hueco (de list-channels)."
+      }
+    },
+    "change-post-status": {
+      "name": "change-post-status",
+      "description": "Mueve un post de Postiz entre borrador y programado (\"schedule\" hace que un borrador salga en su fecha). Devuelve { ok, result }.",
+      "params": {
+        "id": "Id del post (de list-posts).",
+        "status": "Estado destino: \"draft\" lo saca del calendario, \"schedule\" lo encola."
+      }
+    },
+    "get-notifications": {
+      "name": "get-notifications",
+      "description": "Lista las notificaciones de la organización de Postiz (posts fallidos, problemas de canales, …), página a página. Devuelve { notifications: [...] }.",
+      "params": {
+        "page": "Número de página, base 0 (por defecto 0)."
+      }
+    },
+    "get-analytics": {
+      "name": "get-analytics",
+      "description": "Obtiene analíticas de un canal (integración) o de un post: seguidores, likes, comentarios, clics… Pasa exactamente uno de integrationId o postId. Devuelve { analytics }.",
+      "params": {
+        "integrationId": "Id del canal (de list-channels) — analíticas del canal.",
+        "postId": "Id del post (de list-posts) — analíticas del post.",
+        "date": "Día a consultar como AAAAMMDD (por defecto: hoy)."
+      }
+    },
+    "get-integration-settings": {
+      "name": "get-integration-settings",
+      "description": "Reglas de publicación del proveedor de un canal: reglas de contenido, longitud máxima, schema de ajustes y tools del proveedor disponibles. Úsalo antes de create-post para respetar los límites.",
+      "params": {
+        "integrationId": "Id del canal (de list-channels)."
+      }
+    },
+    "trigger-integration-tool": {
+      "name": "trigger-integration-tool",
+      "description": "Llama a una tool del proveedor en un canal conectado (las tools que lista get-integration-settings), p. ej. un upvote de Reddit o una función de YouTube. Devuelve { output }.",
+      "params": {
+        "integrationId": "Id del canal (de list-channels).",
+        "methodName": "MethodName de la tool tal cual lo lista get-integration-settings.",
+        "data": "Argumentos que espera la tool (ver su definición)."
+      }
+    }
+  },
+  "name": "Postiz",
+  "description": "Programador de redes sociales Postiz - sube media, crea y programa publicaciones en X, LinkedIn, Instagram, Facebook, TikTok, YouTube y más, y consulta canales, media, posts y notificaciones.",
+  "uiResources": {
+    "post-calendar": {
+      "name": "Calendario de posts",
+      "description": "Posts programados y publicados agrupados por día, como árbol de calendario."
+    },
+    "post-detail": {
+      "name": "Detalle del post",
+      "description": "Detalle completo de un post: resumen, contenido y copias por canal."
+    },
+    "media-library": {
+      "name": "Biblioteca de media",
+      "description": "La biblioteca de media de la organización de Postiz como árbol navegable."
+    }
+  }
+}

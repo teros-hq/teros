@@ -30,9 +30,9 @@ test.describe("composer @composer", () => {
       `PWsend${Date.now()}`,
     )
 
-    // Texto FIJO (sin Date.now()): el canal es fresco, así que la unicidad para
-    // la UI ya está; y el replay @llm hashea el texto del mensaje → debe ser
-    // determinista para hacer match con la cassette. TER-563.
+    // FIXED text (no Date.now()): the channel is fresh, so uniqueness for
+    // the UI is already there; and the @llm replay hashes the message text → it must be
+    // deterministic to match the cassette. TER-563.
     const msg = "PW PING"
     const input = composerInput(terosPage, channelId)
     await input.fill(msg)
@@ -41,8 +41,8 @@ test.describe("composer @composer", () => {
     await input.press("Enter")
 
     // the user's message bubble renders in the chat, and the composer clears
+    await expect(input).toHaveValue("", { timeout: 10_000 })
     await expect(terosPage.getByText(msg, { exact: false })).toBeVisible({ timeout: 10_000 })
-    await expect(input).toHaveValue("")
 
     // it really went through the WS (not just an optimistic bubble)
     const sent = await evalTeros(
@@ -149,7 +149,7 @@ test.describe("composer @composer", () => {
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)
   })
 
-  // ── Corner cases (donde viven los bugs) ──────────────────────────────────────
+  // ── Corner cases (where the bugs live) ──────────────────────────────────────
 
   test("texto en blanco no envía ni ofrece Send", async ({ terosPage }) => {
     test.setTimeout(60_000)
@@ -161,13 +161,13 @@ test.describe("composer @composer", () => {
       `PWblank${Date.now()}`,
     )
     const input = composerInput(terosPage, channelId)
-    await input.fill("   ") // solo espacios → hasText=false (trim)
+    await input.fill("   ") // spaces only → hasText=false (trim)
 
-    // send no se ofrece: queda deshabilitado (hasInputContent = trim-based)
+    // send is not offered: it stays disabled (hasInputContent = trim-based)
     await expect(composer(terosPage, channelId).getByTestId("composer-send")).toBeDisabled()
     await input.press("Enter")
 
-    // no se envió nada al canal
+    // nothing was sent to the channel
     await terosPage.waitForTimeout(1500)
     const userMsgs = await evalTeros(
       terosPage,
@@ -196,7 +196,7 @@ test.describe("composer @composer", () => {
     await input.press("Shift+Enter")
     await input.type("linea dos")
 
-    // el composer conserva el texto multilínea (no se vació) y NO envió
+    // the composer keeps the multiline text (it was not cleared) and did NOT send
     await expect(input).toHaveValue("linea uno\nlinea dos")
     await terosPage.waitForTimeout(1200)
     const userMsgs = await evalTeros(
@@ -209,7 +209,7 @@ test.describe("composer @composer", () => {
     )
     expect(userMsgs, "Shift+Enter no debe enviar el mensaje").toBe(0)
 
-    // limpiar el borrador que dejó el texto
+    // clear the draft the text left behind
     await input.fill("")
     await terosPage.waitForTimeout(700)
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)
@@ -226,10 +226,10 @@ test.describe("composer @composer", () => {
       label,
     )
     const input = composerInput(terosPage, channelId)
-    await input.fill("enviar y olvidar") // texto fijo para el replay @llm (TER-563)
-    await terosPage.waitForTimeout(900) // el borrador se persiste (debounce)
+    await input.fill("enviar y olvidar") // fixed text for the @llm replay (TER-563)
+    await terosPage.waitForTimeout(900) // the draft persists (debounce)
     await input.press("Enter")
-    await expect(input).toHaveValue("", { timeout: 10_000 }) // enviado → composer vacío
+    await expect(input).toHaveValue("", { timeout: 10_000 }) // sent → composer empty
 
     await terosPage.reload({ waitUntil: "networkidle" })
     await terosPage.waitForTimeout(2500)
@@ -242,7 +242,7 @@ test.describe("composer @composer", () => {
       .catch(() => null)
     const input2 = composerInput(terosPage, channelId)
     await input2.waitFor({ state: "visible", timeout: 15_000 })
-    // el borrador NO debe reaparecer: al enviar se borró del storage
+    // the draft must NOT come back: it was removed from storage on send
     await expect(input2, "el borrador enviado no reaparece tras recargar").toHaveValue("")
 
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)
@@ -261,11 +261,11 @@ test.describe("composer @composer", () => {
     await input.fill("Cuenta del 1 al 40 despacio, un número por línea.")
     await input.press("Enter")
 
-    // mientras el agente genera, el StopButton (aria-label, lib/i18n src/locales) está visible
+    // while the agent generates, the StopButton (aria-label, lib/i18n src/locales) is visible
     const stop = terosPage.getByLabel(/stop agent response|detener respuesta del agente/i)
     await expect(stop, "aparece Stop durante la generación").toBeVisible({ timeout: 15_000 })
 
-    // cortar (soft stop) → el turno termina y Stop desaparece
+    // cutting (soft stop) → the turn ends and Stop disappears
     await stop.click()
     await expect(stop, "tras cortar, Stop desaparece").toBeHidden({ timeout: 20_000 })
 
@@ -288,14 +288,14 @@ test.describe("composer @composer", () => {
     await chooser.setFiles(FIXTURE)
     await expect(composer(terosPage, channelId).getByTestId("composer-send")).toBeEnabled({ timeout: 10_000 })
 
-    // enviar con el adjunto → upload + onSend; el composer se vacía (send deshabilitado)
+    // send with the attachment → upload + onSend; the composer clears (send disabled)
     await composer(terosPage, channelId).getByTestId("composer-send").click()
     await expect(
       composer(terosPage, channelId).getByTestId("composer-send"),
       "el composer se vacía tras enviar",
     ).toBeDisabled({ timeout: 20_000 })
 
-    // el mensaje del usuario quedó persistido en el canal
+    // the user's message was persisted in the channel
     const userMsgs = await evalTeros(
       terosPage,
       (cid) =>
@@ -326,7 +326,7 @@ test.describe("composer @composer", () => {
     await expect(terosPage.getByTestId("composer-attach-chip")).toHaveCount(1)
     await expect(composer(terosPage, channelId).getByTestId("composer-send")).toBeEnabled()
 
-    // quitar el adjunto → el chip desaparece y send se deshabilita (sin contenido)
+    // remove the attachment → the chip disappears and send is disabled (no content)
     await terosPage.getByTestId("composer-attach-remove").first().click()
     await expect(terosPage.getByTestId("composer-attach-chip")).toHaveCount(0)
     await expect(composer(terosPage, channelId).getByTestId("composer-send")).toBeDisabled()
@@ -368,17 +368,17 @@ test.describe("composer @composer", () => {
       terosPage.waitForEvent("filechooser"),
       composer(terosPage, channelId).getByTestId("composer-attach").click(),
     ])
-    // MIME en la blacklist de validateFile (application/x-msdownload)
+    // MIME in validateFile's blacklist (application/x-msdownload)
     await chooser.setFiles({
       name: "evil.exe",
       mimeType: "application/x-msdownload",
       buffer: Buffer.from("MZ fake exe"),
     })
 
-    // la validación lo rechaza: NO se añade ningún chip…
+    // the validation rejects it: NO chip is added…
     await expect(terosPage.getByTestId("composer-attach-chip")).toHaveCount(0)
-    // …y el error se muestra (antes era un rechazo silencioso: el mensaje vivía dentro
-    // de `{hasFileAttachment && …}` y no se renderizaba con 0 archivos válidos).
+    // …and the error is shown (it used to be a silent rejection: the message lived inside
+    // `{hasFileAttachment && …}` and did not render with 0 valid files).
     await expect(terosPage.getByText(/file type not allowed/i)).toBeVisible({ timeout: 10_000 })
 
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)
@@ -394,12 +394,12 @@ test.describe("composer @composer", () => {
       `PWvoice${Date.now()}`,
     )
 
-    // sin contenido, el botón primario es el mic
+    // with no content, the primary button is the mic
     await expect(composer(terosPage, channelId).getByTestId("composer-mic")).toBeVisible()
     await composer(terosPage, channelId).getByTestId("composer-mic").click()
 
-    // arranca la grabación (getUserMedia con fake device). Degradable: si el entorno
-    // no expone un micrófono fake, saltar en vez de fallar.
+    // it starts recording (getUserMedia with a fake device). Degradable: if the environment
+    // does not expose a fake microphone, skip instead of failing.
     const started = await composer(terosPage, channelId)
       .getByTestId("composer-recording")
       .waitFor({ state: "visible", timeout: 8000 })
@@ -407,8 +407,8 @@ test.describe("composer @composer", () => {
       .catch(() => false)
     test.skip(!started, "getUserMedia/fake mic no disponible en el entorno")
 
-    await terosPage.waitForTimeout(1200) // graba un momento
-    // descartar (X = primer botón de la barra de grabación) → vuelve a idle (mic reaparece)
+    await terosPage.waitForTimeout(1200) // records for a moment
+    // discard (X = first button on the recording bar) → back to idle (the mic reappears)
     await composer(terosPage, channelId).getByTestId("composer-recording").getByRole("button").first().click()
     await expect(composer(terosPage, channelId).getByTestId("composer-mic")).toBeVisible({ timeout: 8000 })
 
@@ -434,19 +434,19 @@ test.describe("composer @composer", () => {
     // bring back a layout WITHOUT this chat window (seen in CI run 41804272203).
     await terosPage.waitForTimeout(2500)
 
-    // desconectar el WS (manual, sin auto-reconnect). Guardar la url para reconectar.
+    // disconnect the WS (manual, without auto-reconnect). Save the url to reconnect.
     const wsUrl = await terosPage.evaluate(() => {
       const url = window.teros.transport?.url ?? null
       window.teros.disconnect()
       return url
     })
 
-    // el composer se deshabilita sin conexión (guard: no enviar mensajes que se perderían)
+    // the composer is disabled while offline (guard: do not send messages that would be lost)
     // Not editable = disabled OR readonly: since 2aaed3228 the textarea goes readOnly
     // (RN-web `editable={false}`) instead of carrying the `disabled` attribute.
     await expect(input, "el input se deshabilita sin conexión").not.toBeEditable({ timeout: 10_000 })
 
-    // reconectar para restaurar la sesión, y el composer se rehabilita
+    // reconnect to restore the session, and the composer is re-enabled
     await terosPage.evaluate((url) => {
       if (url) window.teros.connect(url)
     }, wsUrl)

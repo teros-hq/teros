@@ -529,7 +529,7 @@ export async function runGit(
     // Another git (bash/terminal, which do not take the repo lock) holds one of
     // git's own lockfiles. Git fails instead of waiting — wait for it here.
     const delay = LOCK_RETRY_DELAYS_MS[attempt];
-    await new Promise((r) => setTimeout(r, delay + Math.floor(Math.random() * (delay / 2))));
+    await clock.sleep(delay + Math.floor(Math.random() * (delay / 2)));
   }
 }
 
@@ -538,6 +538,10 @@ const LEASE_MARGIN_MS = 10_000;
 
 /** Backoff between retries when git reports lockfile contention (~4 s total). */
 export const LOCK_RETRY_DELAYS_MS = [250, 500, 1_000, 2_000] as const;
+
+export const clock = {
+  sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 
 /**
  * git's own lockfile contention: `Unable to create '<path>.lock': File

@@ -1,12 +1,12 @@
 /**
- * Helpers de mca.teros.playwright contra chromium REAL (TER-506, batch B
- * 10/N — última pieza). Sin red externa: páginas data: URLs deterministas.
+ * mca.teros.playwright helpers against a REAL chromium (TER-506, batch B
+ * 10/N — the last piece). No external network: deterministic data: URL pages.
  *
- * findElementByRef es LA pieza crítica del MCA: resolución multi-estrategia
- * (aria-ref del snapshot → CSS → texto → role+"name") usada por click/type/
- * hover/drag/etc. El singleton ensureBrowser/closeBrowser y el filtrado de
- * console quedan acoplados a estado module-level del index (reasignaciones)
- * — anotado en el ticket; extraerlos exigiría refactor de ~50 call sites.
+ * findElementByRef is THE critical piece of the MCA: multi-strategy resolution
+ * (aria-ref from the snapshot → CSS → text → role+"name") used by click/type/
+ * hover/drag/etc. The ensureBrowser/closeBrowser singleton and the console
+ * filtering stay coupled to the index's module-level state (reassignments)
+ * — noted in the ticket; extracting them would require refactoring ~50 call sites.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
@@ -41,10 +41,10 @@ afterAll(async () => {
 })
 
 describe("getAccessibilitySnapshot — chromium real", () => {
-  // @fixme nira - 2026.11.01 : preexistente (no relacionado con fb_caf71ae2958c312a) —
-  // el snapshot de Playwright >=1.55 imprime "button: \"Guardar cambios\"" (dos puntos
-  // tras el role) y este test espera el formato viejo sin dos puntos; actualizar la
-  // aserción (y la regex de findElementByRef) al formato nuevo.
+  // @fixme nira - 2026.11.01 : pre-existing (unrelated to fb_caf71ae2958c312a) —
+  // the Playwright >=1.55 snapshot prints "button: \"Guardar cambios\"" (a colon
+  // after the role) and this test expects the old format without the colon; update the
+  // assertion (and the findElementByRef regex) to the new format.
   it.todo(
     'bug: snapshot nuevo formato "role: name" rompe aserciones de formato viejo — actualizar aserciones y regex de refs',
   )
@@ -62,16 +62,16 @@ describe("getAccessibilitySnapshot — chromium real", () => {
     expect(snap).toContain("# Page Accessibility Snapshot")
     expect(snap).toContain('button: "Guardar cambios"')
     expect(snap).toContain("Title: TER-506")
-    // jerarquía visible: los hijos van indentados (gap P10 del hunt — el LLM
-    // pierde la estructura del árbol sin la indentación)
+    // visible hierarchy: the children are indented (gap P10 of the hunt — the LLM
+    // loses the tree structure without the indentation)
     expect(snap).toMatch(/\n\s{2,}- /)
   })
 })
 
 describe("findElementByRef — resolución multi-estrategia", () => {
-  // @fixme nira - 2026.11.01 : preexistente (no relacionado con fb_caf71ae2958c312a) —
-  // misma causa raíz: la regex busca 'button "Guardar cambios" [ref=...]' del formato
-  // viejo del snapshot; con el formato nuevo ("button: ...") no matchea. Actualizar regex.
+  // @fixme nira - 2026.11.01 : pre-existing (unrelated to fb_caf71ae2958c312a) —
+  // same root cause: the regex looks for 'button "Guardar cambios" [ref=...]' from the snapshot's
+  // old format; with the new format ("button: ...") it does not match. Update the regex.
   it.todo("bug: regex de refs depende del formato viejo del snapshot — actualizar al formato nuevo")
   it.skip("estrategia 1: aria-ref de un snapshot REAL resuelve el elemento", async () => {
     const snap = await getAccessibilitySnapshot(page)
@@ -109,7 +109,7 @@ describe("findElementByRef — resolución multi-estrategia", () => {
     const start = Date.now()
     const el = await findElementByRef(page, "e9999", 0)
     expect(el).toBeNull()
-    // pre-fix: getByText sin timeout esperaba 30s → ~33s total
+    // pre-fix: getByText without a timeout waited 30s → ~33s total
     expect(Date.now() - start).toBeLessThan(12000)
   }, 15000)
 
@@ -122,11 +122,11 @@ describe("findElementByRef — resolución multi-estrategia", () => {
 })
 
 describe("regex de refs del snapshot", () => {
-  // El formato de _snapshotForAI: "e3", "e78", "s1e3"
+  // The _snapshotForAI format: "e3", "e78", "s1e3"
   it.each(["e3", "e78", "s1e3", "s12e345"])("%s ES un aria-ref válido", async (ref) => {
-    // verificable solo por comportamiento: con formato válido intenta aria-ref
-    // primero (waitFor attached con timeout) — un ref válido inexistente tarda
-    // ~3s; uno con formato inválido salta directo a CSS y falla rápido.
+    // only verifiable by behaviour: with a valid format it tries aria-ref
+    // first (waitFor attached with a timeout) — a valid but nonexistent ref takes
+    // ~3s; an invalid-format one jumps straight to CSS and fails fast.
     expect(/^(s\d+)?e\d+$/.test(ref)).toBe(true)
   })
 

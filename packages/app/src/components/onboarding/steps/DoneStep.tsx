@@ -54,7 +54,6 @@ export function DoneStep({
   const isAdmin = useAuthStore((s) => isAdminRole(s.user?.role))
   const setupStatus = useSetupStore((s) => s.status)
   const refreshSetup = useSetupStore((s) => s.refresh)
-  const [setupLater, setSetupLater] = useState(false)
 
   useEffect(() => {
     if (isAdmin && edition !== "cloud") void refreshSetup()
@@ -117,9 +116,20 @@ export function DoneStep({
       specialCta: {
         label: t("onboarding.startChatting"),
         onPress: handleStartChatting,
+        secondary:
+          pendingSetup.length > 0
+            ? {
+                label: t("setup.actions.openSetup"),
+                icon: "wrench",
+                onPress: async () => {
+                  await handleStartChatting()
+                  openWindow("setup", {})
+                },
+              }
+            : undefined,
       },
     })
-  }, [completed, defaultAgentId, t])
+  }, [completed, defaultAgentId, t, pendingSetup.length])
 
   const firstName = userName?.split(" ")[0]?.trim() || "there"
 
@@ -197,28 +207,12 @@ export function DoneStep({
         </View>
       )}
 
-      {pendingSetup.length > 0 && !setupLater ? (
+      {pendingSetup.length > 0 ? (
         <View testID="onboarding-setup-pending" style={{ width: "100%", gap: 10 }}>
           <T step="sm" tone="text2" center>
             {t("setup.onboarding.line", { count: pendingSetup.length })}
           </T>
           <RequirementList items={pendingSetup} compact style={{ backgroundColor: c.nest, boxShadow: "none" }} />
-          <View style={{ flexDirection: "row", justifyContent: "center", gap: 10 }}>
-            <Btn
-              size="sm"
-              variant="sec"
-              icon="wrench"
-              onPress={async () => {
-                await handleStartChatting()
-                openWindow("setup", {})
-              }}
-            >
-              {t("setup.actions.openSetup")}
-            </Btn>
-            <Btn size="sm" variant="ghost" onPress={() => setSetupLater(true)}>
-              {t("setup.actions.later")}
-            </Btn>
-          </View>
         </View>
       ) : null}
 

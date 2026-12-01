@@ -1,13 +1,13 @@
 /**
  * AgentError tests (TER-469).
  *
- * Red de la jerarquía de errores + regression del bug retry-after:
- * `LLMError.fromAnthropicError` leía `headers["retry-after"]` con bracket
- * access, pero el SDK de Anthropic (≥0.30, aquí 0.71) pasa un `Headers`
- * nativo donde eso es SIEMPRE undefined → el branch del mensaje con tiempo
- * de recuperación y todo el context de rate-limit estaban muertos en
- * producción. Los tests del 429 usan `APIError.generate` REAL del SDK con
- * `new Headers()` (mock fiel al boundary — lección TER-369).
+ * Safety net for the error hierarchy + regression of the retry-after bug:
+ * `LLMError.fromAnthropicError` read `headers["retry-after"]` with bracket
+ * access, but the Anthropic SDK (≥0.30, 0.71 here) passes a native `Headers`
+ * where that is ALWAYS undefined → the recovery-time message branch and all
+ * the rate-limit context were dead in production. The 429 tests use the REAL
+ * SDK's `APIError.generate` with `new Headers()` (mock faithful to the
+ * boundary — TER-369 lesson).
  */
 
 import { APIError } from '@anthropic-ai/sdk';
@@ -22,11 +22,11 @@ import {
 } from './AgentError';
 
 /**
- * Construye el error EXACTAMENTE como lo emite el SDK de Anthropic:
- * `client.js` pasa el body JSON COMPLETO (envelope `{type:'error', error:…}`)
- * como `errorResponse` y `message=undefined` cuando el body parsea, de modo
- * que `apiError.error` es el envelope y `apiError.message` acaba siendo
- * `"<status> <JSON del envelope>"` (vía `makeMessage`).
+ * Builds the error EXACTLY as the Anthropic SDK emits it:
+ * `client.js` passes the COMPLETE JSON body (envelope `{type:'error', error:…}`)
+ * as `errorResponse` and `message=undefined` when the body parses, so
+ * that `apiError.error` is the envelope and `apiError.message` ends up being
+ * `"<status> <envelope JSON>"` (via `makeMessage`).
  */
 function sdkError(
   status: number,
@@ -94,7 +94,7 @@ describe('AgentError (base)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LLMError.fromAnthropicError — 429 rate limit (regression del bug Headers)
+// LLMError.fromAnthropicError — 429 rate limit (Headers bug regression)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('LLMError.fromAnthropicError — 429 with native Headers (regression)', () => {
@@ -111,7 +111,7 @@ describe('LLMError.fromAnthropicError — 429 with native Headers (regression)',
     expect(err.context.source).toBe('Claude');
     expect(err.context.statusCode).toBe(429);
     expect(err.context.errorType).toBe('rate_limit_error');
-    // resetAt ≈ now + 120s (tolerancia 5s por el reloj del test)
+    // resetAt ≈ now + 120s (5s tolerance for the test clock)
     expect(Math.abs(err.context.resetAt - (Date.now() + 120_000))).toBeLessThan(5_000);
   });
 
@@ -172,7 +172,7 @@ describe('LLMError.fromAnthropicError — 429 with native Headers (regression)',
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LLMError.fromAnthropicError — resto de status codes
+// LLMError.fromAnthropicError — remaining status codes
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('LLMError.fromAnthropicError — other statuses', () => {
@@ -196,13 +196,13 @@ describe('LLMError.fromAnthropicError — other statuses', () => {
     expect(err.userMessage).toBe(
       'The conversation has grown too long (215000 tokens, max 200000). Auto-compaction will be triggered automatically.',
     );
-    // Exacto: verifica que errorMessage es el literal del provider (extraído
-    // del envelope anidado), no el JSON serializado del body completo.
+    // Exact: checks that errorMessage is the provider literal (extracted
+    // from the nested envelope), not the serialized JSON of the whole body.
     expect(err.message).toBe(
       'Anthropic API prompt too long: prompt is too long: 215000 tokens > 200000 maximum',
     );
-    // CTX-007: flag estructural para que TurnDriver.isPromptTooLongError lo
-    // detecte sin depender del wording.
+    // CTX-007: structural flag so that TurnDriver.isPromptTooLongError
+    // detects it without depending on the wording.
     expect(err.context.isContextLengthError).toBe(true);
   });
 
@@ -232,10 +232,10 @@ describe('LLMError.fromAnthropicError — other statuses', () => {
       sdkError(400, { type: 'invalid_request_error', message: 'bad field' }),
     );
     expect(err.userMessage).toBe('There was a problem with your message. Try rephrasing it.');
-    // CTX-007: se preserva el mensaje raw del provider en vez de colapsarlo al
-    // string fijo "Anthropic API bad request".
+    // CTX-007: the provider raw message is preserved instead of collapsing it into the
+    // fixed string "Anthropic API bad request".
     expect(err.message).toBe('Anthropic API bad request: bad field');
-    // Un 400 no-overflow NO debe disparar compactación.
+    // A non-overflow 400 must NOT trigger compaction.
     expect(err.context.isContextLengthError).toBeFalsy();
   });
 
@@ -287,11 +287,11 @@ describe('LLMError.fromAnthropicError — other statuses', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // LLMError.fromAnthropicError — CTX-007 overflow detection for Zhipu/MiniMax
 //
-// Zhipu y MiniMax pasan por este mismo chokepoint (ambos usan @anthropic-ai/sdk
-// contra su endpoint Anthropic-compatible). Su wording de overflow NO es el de
-// Anthropic ("prompt is too long"/"tokens >"), así que antes caían al else →
-// "Anthropic API bad request" sin flag → TurnDriver nunca recuperaba → fallo
-// duro. El detector estructural compartido debe reconocerlos igual.
+// Zhipu and MiniMax go through this same chokepoint (both use @anthropic-ai/sdk
+// against their Anthropic-compatible endpoint). Their overflow wording is NOT the
+// Anthropic one ("prompt is too long"/"tokens >"), so they used to fall to the else →
+// "Anthropic API bad request" with no flag → TurnDriver never recovered → hard
+// failure. The shared structural detector must recognize them just the same.
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('LLMError.fromAnthropicError — CTX-007 overflow (non-Anthropic wording)', () => {
@@ -303,7 +303,7 @@ describe('LLMError.fromAnthropicError — CTX-007 overflow (non-Anthropic wordin
     );
     expect(err.context.isContextLengthError).toBe(true);
     expect(err.userMessage).toContain('too long');
-    // Regresión: el mensaje raw del provider se preserva, NO se colapsa.
+    // Regression: the provider raw message is preserved, NOT collapsed.
     expect(err.message).toBe(`Anthropic API prompt too long: ${zhipuMsg}`);
     expect(err.message).not.toBe('Anthropic API bad request');
   });

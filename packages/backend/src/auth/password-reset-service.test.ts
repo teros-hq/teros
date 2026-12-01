@@ -12,7 +12,7 @@ import { describe, expect, it, beforeEach, afterEach } from "bun:test"
 import { MongoClient, type Db } from "mongodb"
 import { PasswordResetService } from "./password-reset-service"
 
-const MONGO_URL = process.env.MONGO_URL || "mongodb://localhost:27017"
+const URI = process.env.MONGODB_URI || "mongodb://localhost:27017"
 const DB_NAME = "teros-test-password-reset"
 
 describe("PasswordResetService", () => {
@@ -21,7 +21,7 @@ describe("PasswordResetService", () => {
   let service: PasswordResetService
 
   beforeEach(async () => {
-    client = new MongoClient(MONGO_URL)
+    client = new MongoClient(URI)
     await client.connect()
     db = client.db(DB_NAME)
     service = new PasswordResetService(db)

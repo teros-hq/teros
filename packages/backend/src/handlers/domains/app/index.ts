@@ -80,7 +80,7 @@ export interface AppDomainDeps {
   mcaManager?: McaManager | null
   workspaceService?: WorkspaceService | null
   pubSubService?: PubSubService | null
-  handlePermissionResponse: (requestId: string, granted: boolean) => Promise<void>
+  handlePermissionResponse: (requestId: string, granted: boolean, userId: string) => Promise<void>
   /**
    * Resolve the pending permission requests of one app tool after its
    * permission was persisted ("Allow always" / "Deny always"). Optional so

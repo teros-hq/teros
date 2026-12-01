@@ -9,6 +9,8 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { extractSecretForMask, maskSecret, type Message } from '@teros/shared';
+import { redactMessageForViewer } from '../auth/redact-messages';
 import { uploadDir } from '../lib/static-paths';
 import { assertCanCreateChannel } from './channel-authz';
 import type { ActiveConnection, QueryHandlerContext } from './mca-connection-manager.types';
@@ -64,6 +66,27 @@ async function assertCallerCanReadChannel(
   }
 }
 
+async function readMessagesForAgent(
+  ctx: QueryHandlerContext,
+  channelId: string,
+  limit: number,
+  before?: string,
+): Promise<{ messages: Message[]; hasMore: boolean }> {
+  const { messages, hasMore } = await ctx.channelManager!.getMessages(channelId, limit, before);
+  return { messages: messages.map(agentView), hasMore };
+}
+
+function agentView(message: Message): Message {
+  if (!message.redacted) return message;
+  const c = message.content as { type: string; input?: unknown; output?: unknown; error?: unknown };
+  const secret =
+    c.type === 'tool_execution'
+      ? (extractSecretForMask(c.input) ?? extractSecretForMask(c.output) ?? extractSecretForMask(c.error))
+      : undefined;
+  const text = secret ? `[redacted: ${maskSecret(secret)}]` : '[redacted]';
+  return { ...redactMessageForViewer(message, false), content: { type: 'text', text } } as Message;
+}
+
 /**
  * Handle conversation/channel query actions.
  * `create_channel` creates a normal conversation in the calling conversation's
@@ -116,6 +139,7 @@ case 'list_channels': {
   const listResult = await ctx.channelManager!.listUserChannels(userId, status, {
     limit,
     workspaceId: connection!.currentWorkspaceId,
+    viewerKind: 'agent',
   });
 
   let channels = listResult.channels;
@@ -170,7 +194,7 @@ case 'get_channel_messages': {
   // Caller-scope gate: a 'shared' caller must not read the owner's personal history.
   await assertCallerCanReadChannel(ctx, params, connection, channel.scope);
 
-  const result = await ctx.channelManager!.getMessages(channelId, limit, before);
+  const result = await readMessagesForAgent(ctx, channelId, limit, before);
 
   // Filter to text-only if requested
   let messages = result.messages;
@@ -218,12 +242,12 @@ case 'get_channel_summary': {
   await assertCallerCanReadChannel(ctx, params, connection, channel.scope);
 
   // Get first and last messages
-  const { messages: recentMessages } = await ctx.channelManager!.getMessages(channelId, 1);
+  const { messages: recentMessages } = await readMessagesForAgent(ctx, channelId, 1);
   const lastMessage = recentMessages[0];
 
   // Get message count (approximate by getting all and counting)
   // TODO: Add a count method to ChannelManager for efficiency
-  const { messages: allMessages } = await ctx.channelManager!.getMessages(channelId, 1000);
+  const { messages: allMessages } = await readMessagesForAgent(ctx, channelId, 1000);
   const messageCount = allMessages.length;
 
   // Find first message (oldest)
@@ -491,7 +515,7 @@ case 'import_channel_attachment': {
     s.replace(/[[\]()]/g, '_').trim().normalize('NFC').toLowerCase();
   const target = normalize(filename);
   const { messages } = await ctx.channelManager!.getMessages(channelId, 200);
-  const matches = messages.filter((m) => {
+  const named = messages.filter((m) => {
     const c = m.content as { type?: string; url?: string; filename?: string };
     return (
       c?.type === 'file' &&
@@ -501,6 +525,10 @@ case 'import_channel_attachment': {
       (messageId ? m.messageId === messageId : true)
     );
   });
+  const matches = named.filter((m) => !m.redacted);
+  if (matches.length === 0 && named.length > 0) {
+    throw new Error(`Attachment "${filename}" is redacted; only the conversation owner can un-redact it`);
+  }
   if (matches.length === 0) {
     // Diagnostic: log what we searched and what we found, to identify the root cause.
     const fileMessages = messages.filter((m) => {

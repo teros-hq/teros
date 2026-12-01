@@ -149,6 +149,23 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
 }
 
+async function withCyclesSettled<T>(work: () => Promise<T>): Promise<T> {
+  const started: Promise<void>[] = [];
+  const schedule = svc.scheduleAgentTasks;
+  svc.scheduleAgentTasks = (workspaceId: string, agentId: string) => {
+    const cycle = schedule.call(svc, workspaceId, agentId);
+    started.push(cycle);
+    return cycle;
+  };
+  try {
+    const out = await work();
+    await Promise.all(started);
+    return out;
+  } finally {
+    svc.scheduleAgentTasks = schedule;
+  }
+}
+
 function topicsOf(type: string): string[] {
   return pubSub.broadcastToTopic.mock.calls.filter((c) => c[1]?.type === type).map((c) => c[0]);
 }
@@ -2166,7 +2183,9 @@ describe('autoplay only — no manual start, a moved task waits first in the que
     await agentTask('t_first', ATLAS, day(0), { dayOrder: 0 });
     // The moved task is planned for a later day: the queue order would never pick it today.
     await agentTask('t_moved', ATLAS, day(3), { dayOrder: 5 });
-    const res = await call('set-state', { nodeId: 't_moved', state: 'working', callerUserId: WRITER });
+    const res = await withCyclesSettled(() =>
+      call('set-state', { nodeId: 't_moved', state: 'working', callerUserId: WRITER }),
+    );
     expect(res.transition).toEqual({ from: 'pending', to: 'pending' });
     expect(res.node.state).toBe('pending');
     const node = await raw('t_moved');

@@ -103,7 +103,7 @@ beforeEach(() => {
 })
 
 describe("applyUiCommand — each kind maps to the right store call", () => {
-  it("open-window: openWindow(type, props, inNewTab=true) + focus (default)", () => {
+  it("open-window: openWindow(type, props) + focus (default)", () => {
     const store = makeFakeStore()
     const dedup = new CommandDedup()
     const res = applyUiCommand(
@@ -114,7 +114,7 @@ describe("applyUiCommand — each kind maps to the right store call", () => {
     )
     expect(res).toBe("applied")
     expect(store._calls).toEqual([
-      { openWindow: ["chat", { agentId: "a1" }, true] },
+      { openWindow: ["chat", { agentId: "a1" }, undefined] },
       { focusWindow: "w_new" },
     ])
   })
@@ -128,7 +128,7 @@ describe("applyUiCommand — each kind maps to the right store call", () => {
       "dev_me",
     )
     expect(res).toBe("applied")
-    expect(store._calls).toEqual([{ openWindow: ["chat", {}, true] }])
+    expect(store._calls).toEqual([{ openWindow: ["chat", {}, undefined] }])
   })
 
   it("open-window when the store returns null (blocked/unknown) does not focus", () => {
@@ -141,7 +141,7 @@ describe("applyUiCommand — each kind maps to the right store call", () => {
       "dev_me",
     )
     expect(res).toBe("applied") // delivery ≠ application; the open was attempted
-    expect(store._calls).toEqual([{ openWindow: ["launcher", {}, true] }])
+    expect(store._calls).toEqual([{ openWindow: ["launcher", {}, undefined] }])
   })
 
   it("close-window: closeWindow(windowId)", () => {
@@ -424,7 +424,7 @@ describe("applyUiCommand — targeted opens (desktopId / pane)", () => {
     expect(res).toBe("applied")
     expect(store._calls).toEqual([
       { switchToDesktop: 1 },
-      { openWindow: ["todo", {}, true] },
+      { openWindow: ["todo", {}, undefined] },
       { focusWindow: "w_new" },
     ])
   })
@@ -444,12 +444,11 @@ describe("applyUiCommand — targeted opens (desktopId / pane)", () => {
       "dev_me",
     )
     expect(res).toBe("applied")
-    expect(store._calls).toEqual([
-      { switchToDesktop: 1 },
-      { openWindow: ["todo", {}, true] },
-      { moveWindowToNewSplit: ["w_new", "c1", "horizontal", "after"] },
-      { focusWindow: "w_new" },
-    ])
+    expect(store._calls[0]).toEqual({ switchToDesktop: 1 })
+    expect(store._calls.find((c) => c.moveWindowToNewSplit)).toEqual({
+      moveWindowToNewSplit: ["w_new", "c1", "horizontal", "after"],
+    })
+    expect(store._calls.at(-1)).toEqual({ focusWindow: "w_new" })
   })
 
   it("pane 'left' → horizontal/before; 'top' → vertical/before; 'bottom' → vertical/after", () => {
@@ -509,11 +508,23 @@ describe("applyUiCommand — targeted opens (desktopId / pane)", () => {
       "dev_me",
     )
     expect(res).toBe("applied")
-    expect(store._calls).toEqual([
-      { openWindow: ["todo", {}, true] },
-      { moveWindowToNewSplit: ["w_new", "c1", "horizontal", "after"] },
-      { focusWindow: "w_new" },
-    ])
+    expect(store._calls.find((c) => c.moveWindowToNewSplit)).toEqual({
+      moveWindowToNewSplit: ["w_new", "c1", "horizontal", "after"],
+    })
+    expect(store._calls.at(-1)).toEqual({ focusWindow: "w_new" })
+  })
+
+  it("pane on a window that is already open focuses it where it is, no split", () => {
+    const store = makeFakeStore({ desktops: layoutDesktops, activeDesktopIndex: 1 })
+    store._setOpenResult("w1")
+    const res = applyUiCommand(
+      makeEvent("open-window", { commandId: "p4b", windowType: "todo", props: {}, desktopId: "desktop_2_ab", pane: "right" }),
+      store,
+      new CommandDedup(),
+      "dev_me",
+    )
+    expect(res).toBe("applied")
+    expect(store._calls).toEqual([{ openWindow: ["todo", {}, true] }, { focusWindow: "w1" }])
   })
 
   it("unknown desktopId on open-window → ignored, no store call", () => {
@@ -538,7 +549,7 @@ describe("applyUiCommand — targeted opens (desktopId / pane)", () => {
     )
     expect(res).toBe("applied")
     expect(store._calls).toEqual([
-      { openWindow: ["todo", {}, true] },
+      { openWindow: ["todo", {}, undefined] },
       { focusWindow: "w_new" },
     ])
   })

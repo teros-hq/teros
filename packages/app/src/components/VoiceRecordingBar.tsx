@@ -65,7 +65,7 @@ function PulsingDot() {
         width: 8,
         height: 8,
         borderRadius: 4,
-        backgroundColor: colors.red,
+        backgroundColor: "#FFFFFF",
         opacity,
       }}
     />
@@ -111,11 +111,11 @@ function Waveform({
         // Determine bar color
         let backgroundColor: string
         if (isEmptySlot) {
-          // Empty slots (not yet recorded) - on the left during recording
-          backgroundColor = c.borderStrong
+          // Empty slots (not yet recorded) - on the left during recording, faint on the violet pill
+          backgroundColor = isRecording ? "rgba(255,255,255,0.25)" : c.borderStrong
         } else if (isRecording) {
-          // Recording mode - all filled bars are red
-          backgroundColor = colors.red
+          // Recording mode - white bars on the violet voice pill
+          backgroundColor = "#FFFFFF"
         } else if (progressBarIndex >= 0 && index <= progressBarIndex) {
           // Playback mode - already played bars are indigo (Teros accent)
           backgroundColor = c.accent
@@ -311,8 +311,9 @@ export function VoiceRecordingBar({
       paddingVertical={10}
       alignItems="center"
       gap={12}
-      borderRadius={16}
-      backgroundColor={isRecordingMode ? c.tint.r.bg : c.bgStep}
+      // Recording is the violet voice pill (as on web), not a red alarm.
+      borderRadius={isRecordingMode ? 999 : 16}
+      backgroundColor={isRecordingMode ? colors.purple300 : c.bgStep}
     >
       {/* Left: Pulsing dot (recording) or Play button (preview) */}
       {isRecordingMode ? (
@@ -339,7 +340,7 @@ export function VoiceRecordingBar({
 
       {/* Duration */}
       <XStack alignItems="center" gap="$2" minWidth={50} justifyContent="flex-end">
-        <Text fontSize={13} fontFamily="$mono" color={isRecordingMode ? colors.red : c.accent}>
+        <Text fontSize={13} fontFamily="$mono" color={isRecordingMode ? "rgba(255,255,255,0.88)" : c.accent}>
           {formatDuration(duration)}
         </Text>
       </XStack>
@@ -351,10 +352,10 @@ export function VoiceRecordingBar({
         padding={0}
         borderRadius={100}
         backgroundColor="transparent"
-        borderWidth={1}
+        borderWidth={isRecordingMode ? 0 : 1}
         borderColor={c.borderStrong}
         onPress={onDiscard}
-        icon={<Ph name="x" size={16} color={c.text2} />}
+        icon={<Ph name="x" size={16} color={isRecordingMode ? "rgba(255,255,255,0.72)" : c.text2} />}
       />
     </XStack>
   )

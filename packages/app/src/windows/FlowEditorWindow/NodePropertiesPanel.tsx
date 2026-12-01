@@ -68,6 +68,7 @@ export function NodePropertiesPanel({
   onCreateArtifact,
 }: NodePropertiesPanelProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const s = usePanelStyles()
   const isDrawer = variant === "drawer"
 
@@ -77,8 +78,8 @@ export function NodePropertiesPanel({
         <div style={s.emptyState}>
           <EmptyState
             icon="crosshair"
-            title="Nothing selected"
-            text="Select a node to edit its properties"
+            title={tr("flowEditor.node.emptyTitle")}
+            text={tr("flowEditor.node.emptyText")}
           />
         </div>
       </div>
@@ -125,15 +126,15 @@ export function NodePropertiesPanel({
       <div style={s.header}>
         <Tile xs icon={meta.phIcon} />
         <T step="sm" ellipsis style={{ flex: 1 }}>
-          {meta.label} Properties
+          {tr("flowEditor.node.properties", { label: meta.label })}
         </T>
         {meta.canDuplicate && (
-          <IconBtn icon="copy" plain sm onPress={onDuplicate} title="Duplicate node" />
+          <IconBtn icon="copy" plain sm onPress={onDuplicate} title={tr("flowEditor.node.duplicate")} />
         )}
         {meta.canDelete && (
-          <IconBtn icon="trash" plain sm danger onPress={onDelete} title="Delete node" />
+          <IconBtn icon="trash" plain sm danger onPress={onDelete} title={tr("flowEditor.node.delete")} />
         )}
-        {isDrawer && onClose && <IconBtn icon="x" plain sm onPress={onClose} title="Close" />}
+        {isDrawer && onClose && <IconBtn icon="x" plain sm onPress={onClose} title={tr("common.close")} />}
       </div>
 
       <div
@@ -148,24 +149,24 @@ export function NodePropertiesPanel({
       >
         {/* Label */}
         <div>
-          <label style={s.label}>Label</label>
+          <label style={s.label}>{tr("flowEditor.node.label")}</label>
           <input
             type="text"
             value={nodeData.label}
             onChange={(e) => onChange({ label: e.target.value })}
             style={s.input}
-            placeholder="Node label"
+            placeholder={tr("flowEditor.node.labelPlaceholder")}
           />
         </div>
 
         {/* Description */}
         <div>
-          <label style={s.label}>Description</label>
+          <label style={s.label}>{tr("flowEditor.node.description")}</label>
           <textarea
             value={nodeData.description}
             onChange={(e) => onChange({ description: e.target.value })}
             style={s.textarea}
-            placeholder="What does this node do?"
+            placeholder={tr("flowEditor.node.descriptionPlaceholder")}
           />
         </div>
 
@@ -181,12 +182,12 @@ export function NodePropertiesPanel({
         {/* Instructions (only for action nodes) */}
         {meta.createsTask && (
           <div>
-            <label style={s.label}>Instructions</label>
+            <label style={s.label}>{tr("flowEditor.node.instructions")}</label>
             <textarea
               value={nodeData.instructions}
               onChange={(e) => onChange({ instructions: e.target.value })}
               style={s.code}
-              placeholder="Instructions sent to the agent. Supports Markdown and {{variable}} interpolation."
+              placeholder={tr("flowEditor.node.instructionsPlaceholder", { token: "{{variable}}" })}
             />
           </div>
         )}
@@ -194,23 +195,20 @@ export function NodePropertiesPanel({
         {/* Project override (only for action nodes) */}
         {meta.createsTask && (
           <div>
-            <label style={s.label}>Project (override)</label>
+            <label style={s.label}>{tr("flowEditor.node.projectOverride")}</label>
             <select
               value={nodeData.projectId ?? ""}
               onChange={(e) => onChange({ projectId: e.target.value || undefined })}
               style={s.input}
             >
-              <option value="">Use flow default</option>
+              <option value="">{tr("flowEditor.node.useFlowDefault")}</option>
               {projects.map((p) => (
                 <option key={p.nodeId} value={p.nodeId}>
                   {p.name}
                 </option>
               ))}
             </select>
-            <div style={s.help}>
-              Override which project board this node's task goes to. Leave empty to use the flow's
-              default.
-            </div>
+            <div style={s.help}>{tr("flowEditor.node.projectHelp")}</div>
           </div>
         )}
 
@@ -225,34 +223,29 @@ export function NodePropertiesPanel({
         {/* Function code (only for function nodes) */}
         {nodeData.nodeType === "function" && (
           <div>
-            <label style={s.label}>Function Code</label>
+            <label style={s.label}>{tr("flowEditor.node.functionCode")}</label>
             <textarea
               value={String(nodeData.data?.code || "")}
               onChange={(e) => onChange({ data: { ...nodeData.data, code: e.target.value } })}
               style={s.code}
-              placeholder="// JavaScript function code"
+              placeholder={tr("flowEditor.node.functionPlaceholder")}
             />
-            <div style={s.help}>
-              Function nodes execute code automatically. In Phase 1, they pass data through
-              unchanged.
-            </div>
+            <div style={s.help}>{tr("flowEditor.node.functionHelp")}</div>
           </div>
         )}
 
         {/* Integration config (only for integration nodes) */}
         {nodeData.nodeType === "integration" && (
           <div>
-            <label style={s.label}>Integration MCA</label>
+            <label style={s.label}>{tr("flowEditor.node.integrationMca")}</label>
             <input
               type="text"
               value={String(nodeData.data?.mcaId || "")}
               onChange={(e) => onChange({ data: { ...nodeData.data, mcaId: e.target.value } })}
               style={s.input}
-              placeholder="e.g. mca.teros.gmail"
+              placeholder={tr("flowEditor.node.integrationPlaceholder")}
             />
-            <div style={s.help}>
-              The MCA to execute. In Phase 1, integration nodes pass data through unchanged.
-            </div>
+            <div style={s.help}>{tr("flowEditor.node.integrationHelp")}</div>
           </div>
         )}
 
@@ -268,15 +261,15 @@ export function NodePropertiesPanel({
         <div>
           <div style={s.sectionHeader}>
             <span style={{ color: t.tint.a.tx, display: "flex", alignItems: "center", gap: 6 }}>
-              <Ph name="arrow-left" size={12} color={t.warning} /> Input Gates
+              <Ph name="arrow-left" size={12} color={t.warning} /> {tr("flowEditor.node.inputGates")}
             </span>
             <span style={{ flex: 1 }} />
             <button onClick={addInputGate} style={s.addButton}>
-              <Ph name="plus" size={11} color={t.text2} /> Add
+              <Ph name="plus" size={11} color={t.text2} /> {tr("flowEditor.node.addGate")}
             </button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-            {nodeData.inputs.length === 0 && <div style={s.emptyGates}>No input gates</div>}
+            {nodeData.inputs.length === 0 && <div style={s.emptyGates}>{tr("flowEditor.node.noInputGates")}</div>}
             {nodeData.inputs.map((gate, index) => (
               <GateEditor
                 key={gate.gateId}
@@ -299,15 +292,15 @@ export function NodePropertiesPanel({
         <div>
           <div style={s.sectionHeader}>
             <span style={{ color: t.tint.g.tx, display: "flex", alignItems: "center", gap: 6 }}>
-              Output Gates <Ph name="arrow-right" size={12} color={t.success} />
+              {tr("flowEditor.node.outputGates")} <Ph name="arrow-right" size={12} color={t.success} />
             </span>
             <span style={{ flex: 1 }} />
             <button onClick={addOutputGate} style={s.addButton}>
-              <Ph name="plus" size={11} color={t.text2} /> Add
+              <Ph name="plus" size={11} color={t.text2} /> {tr("flowEditor.node.addGate")}
             </button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-            {nodeData.outputs.length === 0 && <div style={s.emptyGates}>No output gates</div>}
+            {nodeData.outputs.length === 0 && <div style={s.emptyGates}>{tr("flowEditor.node.noOutputGates")}</div>}
             {nodeData.outputs.map((gate, index) => (
               <GateEditor
                 key={gate.gateId}
@@ -342,6 +335,7 @@ interface AssigneeSelectorProps {
 
 function AssigneeSelector({ value, workspaceMembers, onChange }: AssigneeSelectorProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const s = usePanelStyles()
   // Build sorted list: agents first, then humans, alphabetically within each group
   const memberEntries = Object.entries(workspaceMembers)
@@ -358,11 +352,11 @@ function AssigneeSelector({ value, workspaceMembers, onChange }: AssigneeSelecto
 
   return (
     <div>
-      <label style={s.label}>Assignee (who executes this)</label>
+      <label style={s.label}>{tr("flowEditor.node.assignee.label")}</label>
       <select value={value} onChange={(e) => onChange(e.target.value)} style={s.input}>
-        <option value="">— Select assignee —</option>
+        <option value="">{tr("flowEditor.node.assignee.placeholder")}</option>
         {agents.length > 0 && (
-          <optgroup label="Agents">
+          <optgroup label={tr("flowEditor.node.assignee.agents")}>
             {agents.map(([id, entry]) => (
               <option key={id} value={id}>
                 {entry.name}
@@ -371,7 +365,7 @@ function AssigneeSelector({ value, workspaceMembers, onChange }: AssigneeSelecto
           </optgroup>
         )}
         {humans.length > 0 && (
-          <optgroup label="Humans">
+          <optgroup label={tr("flowEditor.node.assignee.humans")}>
             {humans.map(([id, entry]) => (
               <option key={id} value={id}>
                 {entry.name}
@@ -419,17 +413,21 @@ function AssigneeSelector({ value, workspaceMembers, onChange }: AssigneeSelecto
                 color: selectedType === "human" ? t.tint.m.tx : t.accent,
               }}
             >
-              {selectedType}
+              {selectedType === "human"
+                ? tr("flowEditor.node.assignee.typeHuman")
+                : selectedType === "agent"
+                  ? tr("flowEditor.node.assignee.typeAgent")
+                  : selectedType}
             </span>
           </div>
         </div>
       )}
       {value && !selectedEntry && (
         <div style={{ ...s.help, color: t.tint.a.tx }}>
-          Assignee "{value}" not found in workspace — it may have been removed
+          {tr("flowEditor.node.assignee.notFound", { id: value })}
         </div>
       )}
-      {!value && <div style={s.help}>Select an agent or human to assign this task</div>}
+      {!value && <div style={s.help}>{tr("flowEditor.node.assignee.hint")}</div>}
     </div>
   )
 }
@@ -591,7 +589,7 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
     <div>
       <div style={s.sectionHeader}>
         <span style={{ color: t.accent, display: "flex", alignItems: "center", gap: 6 }}>
-          <Ph name="clock" size={12} color={t.accent} /> Trigger
+          <Ph name="clock" size={12} color={t.accent} /> {tr("flowEditor.node.trigger.title")}
         </span>
       </div>
 
@@ -599,15 +597,30 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
         {(
           [
-            ["manual", "Manual", "hand-tap", () => updateTrigger("manual")],
+            [
+              "manual",
+              tr("flowEditor.node.trigger.manual"),
+              "hand-tap",
+              () => updateTrigger("manual"),
+            ],
             [
               "schedule",
-              "Schedule",
+              tr("flowEditor.node.trigger.schedule"),
               "clock",
               () => updateTrigger("schedule", { cronExpression: "" }),
             ],
-            ["webhook", "Webhook", "webhooks-logo", () => updateTrigger("webhook", { secret: "" })],
-            ["event", "Event", "lightning", () => updateTrigger("event", { topic: "" })],
+            [
+              "webhook",
+              tr("flowEditor.node.trigger.webhook"),
+              "webhooks-logo",
+              () => updateTrigger("webhook", { secret: "" }),
+            ],
+            [
+              "event",
+              tr("flowEditor.node.trigger.event"),
+              "lightning",
+              () => updateTrigger("event", { topic: "" }),
+            ],
           ] as [TriggerType, string, string, () => void][]
         ).map(([type, label, icon, onPick]) => {
           const on = triggerType === type
@@ -622,13 +635,13 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
 
       {/* Manual trigger info */}
       {triggerType === "manual" && (
-        <div style={s.help}>The flow can only be executed manually via the Execute button.</div>
+        <div style={s.help}>{tr("flowEditor.node.trigger.manualHelp")}</div>
       )}
 
       {/* Schedule trigger config */}
       {triggerType === "schedule" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
-          <label style={s.label}>Cron Expression</label>
+          <label style={s.label}>{tr("flowEditor.node.trigger.cronExpression")}</label>
           <input
             type="text"
             value={String(value?.config?.cronExpression ?? "")}
@@ -636,40 +649,35 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
             placeholder="*/5 * * * *"
             style={{ ...s.input, fontFamily: t.fontMono, fontSize: 12 }}
           />
-          <div style={s.help}>
-            Format: min hour day month weekday (5-field cron). Save and activate to enable.
-          </div>
+          <div style={s.help}>{tr("flowEditor.node.trigger.cronHelp")}</div>
         </div>
       )}
 
       {/* Webhook trigger config */}
       {triggerType === "webhook" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
-          <label style={s.label}>Secret (optional)</label>
+          <label style={s.label}>{tr("flowEditor.node.trigger.secret")}</label>
           <input
             type="text"
             value={String(value?.config?.secret ?? "")}
             onChange={(e) => updateConfig({ secret: e.target.value })}
-            placeholder="Optional auth secret"
+            placeholder={tr("flowEditor.node.trigger.secretPlaceholder")}
             style={s.input}
           />
-          <div style={s.help}>
-            Send POST requests to the webhook URL with JSON body. If a secret is set, include it in
-            the x-webhook-secret header. The URL is generated after saving and activating.
-          </div>
+          <div style={s.help}>{tr("flowEditor.node.trigger.webhookHelp")}</div>
         </div>
       )}
 
       {/* Event trigger config */}
       {triggerType === "event" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
-          <label style={s.label}>Event Topic</label>
+          <label style={s.label}>{tr("flowEditor.node.trigger.eventTopic")}</label>
           <select
             value={String(value?.config?.topic ?? "")}
             onChange={(e) => updateConfig({ topic: e.target.value })}
             style={{ ...s.input, fontFamily: t.fontMono, fontSize: 12 }}
           >
-            <option value="">Select an event…</option>
+            <option value="">{tr("flowEditor.node.trigger.selectEvent")}</option>
             {/* The events recorded for tasks of the tree (UTTX-REQ-4). */}
             <optgroup label={tr("flowEditor.taskEvents.group")}>
               {TASK_EVENT_TOPICS.map((topic) => (
@@ -679,25 +687,36 @@ function TriggerConfig({ value, onChange }: TriggerConfigProps) {
               ))}
             </optgroup>
             <optgroup label="Gmail">
-              <option value="gmail.email_received">Email Received</option>
+              <option value="gmail.email_received">
+                {tr("flowEditor.node.trigger.events.emailReceived")}
+              </option>
             </optgroup>
-            <optgroup label="Scheduler">
-              <option value="scheduler.reminder">Reminder Triggered</option>
-              <option value="scheduler.recurring_task">Recurring Task</option>
+            <optgroup label={tr("flowEditor.node.trigger.groups.scheduler")}>
+              <option value="scheduler.reminder">
+                {tr("flowEditor.node.trigger.events.reminder")}
+              </option>
+              <option value="scheduler.recurring_task">
+                {tr("flowEditor.node.trigger.events.recurringTask")}
+              </option>
             </optgroup>
-            <optgroup label="Workflows">
-              <option value="workflow.execution_completed">Execution Completed</option>
-              <option value="workflow.execution_failed">Execution Failed</option>
+            <optgroup label={tr("flowEditor.node.trigger.groups.workflows")}>
+              <option value="workflow.execution_completed">
+                {tr("flowEditor.node.trigger.events.executionCompleted")}
+              </option>
+              <option value="workflow.execution_failed">
+                {tr("flowEditor.node.trigger.events.executionFailed")}
+              </option>
             </optgroup>
-            <optgroup label="Channel">
-              <option value="channel:turn_start">Conversation Turn Start</option>
-              <option value="channel:turn_end">Conversation Turn End</option>
+            <optgroup label={tr("flowEditor.node.trigger.groups.channel")}>
+              <option value="channel:turn_start">
+                {tr("flowEditor.node.trigger.events.turnStart")}
+              </option>
+              <option value="channel:turn_end">
+                {tr("flowEditor.node.trigger.events.turnEnd")}
+              </option>
             </optgroup>
           </select>
-          <div style={s.help}>
-            The flow will execute automatically when this event fires. Wildcards supported: todo.*
-            matches all task events. Save and activate to enable.
-          </div>
+          <div style={s.help}>{tr("flowEditor.node.trigger.eventHelp")}</div>
         </div>
       )}
     </div>

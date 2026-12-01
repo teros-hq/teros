@@ -7,7 +7,6 @@
  * SYSTEM_CONFIG_MISSING, DEPENDENCY_UNAVAILABLE.
  */
 
-import { CheckCircle2, XCircle } from "@tamagui/lucide-icons"
 import { useTranslation } from "react-i18next"
 import { Text, YStack } from "tamagui"
 import {
@@ -24,6 +23,7 @@ import {
 } from "../../primitives"
 import type { ToolCallRendererProps } from "../../types"
 import { FIGMA_PALETTE, FigmaToolShell } from "./shared"
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // Types (local copy — health-check shape is SDK-stable)
@@ -130,9 +130,9 @@ export function HealthCheckRenderer({
               accent={accent}
               icon={
                 healthy ? (
-                  <CheckCircle2 size={16} color={accent} />
+                  <Ph name="check-circle" size={16} color={accent} />
                 ) : (
-                  <XCircle size={16} color={accent} />
+                  <Ph name="x-circle" size={16} color={accent} />
                 )
               }
               size={28}

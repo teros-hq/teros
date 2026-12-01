@@ -98,7 +98,7 @@ const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     description: 'Enable voice input and output features',
     category: 'voice',
   },
-  // Voice Mode v2 (spec v1.1.0 §Fase 1): engine selector. `elevenlabs` keeps the
+  // Voice Mode v2 (spec v1.1.0 §Phase 1): engine selector. `elevenlabs` keeps the
   // legacy ConvAI proxy (voice-handler.ts); `native` switches to the new
   // voice-loop.ts (STT + Teros turn + TTS + barge-in). The UI (F3a) works over
   // both — it translates legacy frames to the 3 axes at the boundary.
@@ -122,7 +122,7 @@ const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
       'Voice Mode v2 presence UI: PresenceOrb (the agent body), ModePicker (3 modes), PresenceDot in the navbar, and bloom/collapse replacing the composer swap. Off = legacy voice UI, zero regression. Requires voice.enabled to be meaningful.',
     category: 'voice',
   },
-  // Voice Mode v2 (F3b — hilo unificado): dev-only mock for REQ-9 overheard.
+  // Voice Mode v2 (F3b — unified thread): dev-only mock for REQ-9 overheard.
   // The legacy engine never flags heard-but-not-addressed speech; the native
   // loop (F2b) will. Until then, this flag marks user speech in
   // passive as overheard so the tenue rows render and the contract
@@ -284,6 +284,17 @@ const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
 
   // What's New (WNEW-REQ-1): off for everyone. A new user has seen no entry,
   // so the modal opened with the whole changelog right after onboarding.
+  // Read by the window registry (useWindowViewer, the launcher): an admin with this flag
+  // on sees the `dev` audience windows outside development builds. It was read but never
+  // registered, so every read warned "Unregistered flag key" in the console.
+  'devtools.enabled': {
+    key: 'devtools.enabled',
+    type: 'boolean',
+    defaultValue: false,
+    description: "Show the developer windows (audience 'dev', e.g. UI test) to admins outside development builds.",
+    category: 'devtools',
+  },
+
   'whats-new.enabled': {
     key: 'whats-new.enabled',
     type: 'boolean',
@@ -338,22 +349,11 @@ const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     category: 'voice',
   },
 
-  // Navbar v2 (rail with 3 zones, pinnable windows). Off = the current Navbar
-  // renders exactly as today — zero regression. On = NavbarV2 at the shell.
-  'navbar_v2': {
-    key: 'navbar_v2',
-    type: 'boolean',
-    defaultValue: false,
-    description:
-      'Navbar v2: left rail 64↔272px with 3 zones (fixed / workspace / personal), pinnable windows and drag-to-pin. Off = the current navbar, unchanged.',
-    category: 'navbar',
-  },
-
-  // Environment context in the system prompt (Fase 1 — activate the dormant
+  // Environment context in the system prompt (Phase 1 — activate the dormant
   // SystemPromptBuilder/tree-generator scaffolding inside the live path).
   // Off = prompts byte-identical to today. On = model-service.buildSystemPrompt()
   // appends an <environment> block (workspace cwd, platform, git state and a
-  // capped project file tree) to the stable prefix. Fase 2 (app context
+  // capped project file tree) to the stable prefix. Phase 2 (app context
   // prehooks, manifest `contextPrehook`) reuses the same slot.
   'prompt.environment-context': {
     key: 'prompt.environment-context',

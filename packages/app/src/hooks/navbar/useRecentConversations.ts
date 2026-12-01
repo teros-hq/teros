@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next"
 import { belongsInWorkspaceList } from "@teros/shared"
 import { displayChannelName } from "../../lib/channelTitle"
 import { getTerosClient } from "../../services/terosClientSingleton"
+import { useChatStore } from "../../store/chatStore"
 import { useNavbarStore } from "../../store/navbarStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import type { NavbarRealtimeConversation } from "./useNavbarRealtimeSync"
@@ -26,12 +27,37 @@ export interface RecentConversation {
   agentName?: string
   agentAvatarUrl?: string
   lastMessageAt?: string
+  /** Unread messages, as the Conversations window counts them. */
+  unreadCount?: number
 }
 
 export interface ConversationTotals {
   active: number
   inactive: number
   archived: number
+}
+
+/**
+ * Puts the list's waiting state into the chat store, which every "needs you"
+ * mark reads: set where the server says a conversation waits, cleared where it
+ * says it no longer does.
+ * @spec ATTN-REQ-5
+ */
+export function syncWaiting(
+  channels: Array<{ channelId: string; agentId?: string; externalActionRequested?: boolean }>,
+): void {
+  const store = useChatStore.getState()
+  for (const ch of channels) {
+    if (typeof ch.externalActionRequested !== "boolean") continue
+    const known = store.channels[ch.channelId]
+    if (ch.externalActionRequested === (known?.externalActionRequested ?? false)) continue
+    // A channel the store does not hold yet also takes its agent: the browser tab
+    // counts waiting conversations by their agent's workspace (ATTN-REQ-4).
+    store.updateChannel(ch.channelId, {
+      externalActionRequested: ch.externalActionRequested,
+      ...(!known?.agentId && ch.agentId ? { agentId: ch.agentId } : {}),
+    })
+  }
 }
 
 export function useRecentConversations() {
@@ -78,6 +104,10 @@ export function useRecentConversations() {
     const activeChannels = nonClosedChannels.filter(isActive)
     const inactiveChannels = nonClosedChannels.filter((ch: any) => !isActive(ch))
 
+    // What waits for the person comes with the list, so it shows right after a page
+    // load, before any conversation is opened (ATTN-REQ-5).
+    syncWaiting(nonClosedChannels)
+
     setTotalActiveConvs(activeChannels.length)
     setTotalInactiveConvs(inactiveChannels.length)
     setTotalArchivedConvs(archivedChannels.length)
@@ -106,6 +136,7 @@ export function useRecentConversations() {
           agentName: agent?.name,
           agentAvatarUrl: agent?.avatarUrl,
           lastMessageAt: ch.lastMessageAt || ch.lastMessage?.timestamp || ch.updatedAt,
+          unreadCount: ch.unreadCount || 0,
         }
       }),
     )
@@ -158,6 +189,16 @@ export function useRecentConversations() {
             agentName: payload.agentName ?? prevEntry?.agentName ?? agent?.name,
             agentAvatarUrl: payload.agentAvatarUrl ?? prevEntry?.agentAvatarUrl ?? agent?.avatarUrl,
             lastMessageAt: payload.lastMessageAt ?? prevEntry?.lastMessageAt,
+            // The server's exact count when it sends one (CHAN-REQ-5); otherwise a read event
+            // clears and an unread one makes it at least 1.
+            unreadCount:
+              payload.unreadCount !== undefined
+                ? payload.unreadCount
+                : payload.hasUnread === undefined
+                ? prevEntry?.unreadCount
+                : payload.hasUnread
+                  ? Math.max(prevEntry?.unreadCount ?? 0, 1)
+                  : 0,
           },
           ...next,
         ]

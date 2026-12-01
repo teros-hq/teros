@@ -38,7 +38,7 @@ describe("resolveDevAutologin — boot guards", () => {
     })
   })
 
-  it("enabled with NODE_ENV unset (plain `yarn dev`) and on a LAN address", () => {
+  it("enabled with NODE_ENV unset (plain `pnpm dev`) and on a LAN address", () => {
     expect(
       resolveDevAutologin({ ...ON, SERVER_BASE_URL: "http://192.168.1.20:3000" }).enabled,
     ).toBe(true)

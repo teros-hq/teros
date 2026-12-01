@@ -5,6 +5,6 @@
   "main": "src/index.ts",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
-    "@teros/mca-sdk": "file:../../packages/mca-sdk"
+    "@teros/mca-sdk": "0.1.0"
   }
 }

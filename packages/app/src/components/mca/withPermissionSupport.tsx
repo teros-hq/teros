@@ -158,6 +158,7 @@ function PendingPermissionSurface({
   children,
 }: PendingPermissionSurfaceProps) {
   const label = humanToolLabel(safeToolName)
+  const [confirm, setConfirm] = useState<{ allow: string; deny: string } | undefined>(undefined)
 
   const detail = (
     <PermissionDetail
@@ -184,6 +185,7 @@ function PendingPermissionSurface({
         forceExpand: true,
         detail,
         claimDetailSlot,
+        setConfirm,
       }}
     >
       {children}
@@ -206,6 +208,7 @@ function PendingPermissionSurface({
         permissionRequestId={permissionRequestId}
         appId={appId}
         toolName={safeToolName}
+        confirm={confirm}
       />
     </PermissionControlsContext.Provider>
   )

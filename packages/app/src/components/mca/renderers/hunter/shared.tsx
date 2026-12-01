@@ -1,14 +1,14 @@
 /**
  * mca.hunter — shared building blocks
  *
- * Patrón TER-281 zero-local-components: este módulo SOLO exporta constantes,
- * tipos, helpers de datos y helpers de props para primitivos globales. La
- * única excepción es `HunterToolShell`, un wrapper compose-only sobre
+ * TER-281 zero-local-components pattern: this module ONLY exports constants,
+ * types, data helpers and props helpers for global primitives. The
+ * only exception is `HunterToolShell`, a compose-only wrapper over
  * `ToolCallCard`.
  *
- * Identidad de marca por el logo oficial vía `iconUri`; la señal de estado va
- * exclusivamente por `BadgeVariant` + tokens semánticos (green/amber/red). No se
- * usan acentos de marca hardcoded como señal semántica.
+ * Brand identity through the official logo via `iconUri`; the status signal goes
+ * exclusively through `BadgeVariant` + semantic tokens (green/amber/red). No
+ * hardcoded brand accents are used as a semantic signal.
  */
 
 import type React from 'react';
@@ -17,7 +17,7 @@ import { parseOutput, ToolCallCard } from '../../primitives';
 import type { ToolStatus } from '../../types';
 
 // ────────────────────────────────────────────────────────────────────────────
-// Tipos del output (mirror del backend mcas/mca.hunter/src/tools/*.ts)
+// Output types (mirror of the backend mcas/mca.hunter/src/tools/*.ts)
 // ────────────────────────────────────────────────────────────────────────────
 
 export interface DomainSearchEmail {
@@ -85,7 +85,7 @@ export interface HealthCheckOutput {
 // Constantes + palette oficial
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Verbos imperativos por shortToolName (el primitivo compone el tense). */
+/** Imperative verbs per shortToolName (the primitive composes the tense). */
 export const TOOL_VERBS: Record<string, string> = {
   'domain-search': 'Find emails',
   'email-finder': 'Find email',
@@ -93,23 +93,23 @@ export const TOOL_VERBS: Record<string, string> = {
   '-health-check': 'Health check',
 };
 
-/** Tools cuyo output justifica auto-expansión (alta señal). */
+/** Tools whose output justifies auto-expansion (high signal). */
 export const DEFAULT_EXPANDED_TOOLS = new Set<string>([
   'domain-search',
   'email-finder',
   'email-verifier',
 ]);
 
-/** Cap visual para la lista de emails de domain-search. */
+/** Visual cap for the domain-search email list. */
 export const LIST_RENDER_CAP = 50;
 
 // ────────────────────────────────────────────────────────────────────────────
-// Helpers de datos
+// Data helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-/** El backend devuelve datos planos serializados — parseOutput basta.
- *  parseOutput (compartido) tiene firma `(string): T | string | null`: exige string
- *  y puede devolver el string crudo si no parsea. Normalizamos a `T | null`. */
+/** The backend returns plain serialized data — parseOutput is enough.
+ *  parseOutput (shared) has the signature `(string): T | string | null`: it requires a string
+ *  and may return the raw string if it cannot parse. We normalize to `T | null`. */
 export function unwrap<T>(output?: string): T | null {
   if (output == null) return null;
   const parsed = parseOutput<T>(output);
@@ -125,12 +125,12 @@ export function fullName(first: string | null, last: string | null): string {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Helpers de props para primitivos globales (signal-over-noise)
+// Prop helpers for global primitives (signal-over-noise)
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Badge de confianza (0-100). Verde ≥80, ámbar ≥50, gris <50. `null` si el
- * upstream no pobla el campo (ruido sin info).
+ * Confidence badge (0-100). Green ≥80, amber ≥50, gray <50. `null` if the
+ * upstream does not populate the field (noise without info).
  */
 export function confidenceChipProps(
   confidence: number | null,
@@ -140,7 +140,7 @@ export function confidenceChipProps(
   return { text: `${confidence}%`, variant };
 }
 
-/** Igual que confidence pero etiquetado como "score" (email-finder). */
+/** Same as confidence but labeled as "score" (email-finder). */
 export function scoreChipProps(score: number | null): { text: string; variant: BadgeVariant } | null {
   if (score === null || score === undefined) return null;
   const variant: BadgeVariant = score >= 80 ? 'success' : score >= 50 ? 'warning' : 'gray';
@@ -148,8 +148,8 @@ export function scoreChipProps(score: number | null): { text: string; variant: B
 }
 
 /**
- * Mapea el `result` del email-verifier (deliverable / risky / undeliverable) a
- * un BadgeVariant semántico. Cae a info para valores desconocidos.
+ * Maps the email-verifier `result` (deliverable / risky / undeliverable) to
+ * a semantic BadgeVariant. Falls back to info for unknown values.
  */
 export function verifierResultProps(
   result: string | null,
@@ -161,7 +161,7 @@ export function verifierResultProps(
   return { text: result, variant };
 }
 
-/** Mapea el `status` del verifier (valid/invalid/accept_all/webmail/disposable/unknown). */
+/** Maps the verifier's `status` (valid/invalid/accept_all/webmail/disposable/unknown). */
 export function verifierStatusProps(
   status: string | null,
 ): { text: string; variant: BadgeVariant } | null {
@@ -174,17 +174,17 @@ export function verifierStatusProps(
 
 /**
  * Boolean technical check (MX / SMTP / SMTP-check): green tick when present,
- * gray cross when absent. Props helper para `Badge` (patrón TER-281: cero
- * componentes locales en los sub-renderers).
+ * gray cross when absent. Props helper for `Badge` (TER-281 pattern: zero
+ * local components in the sub-renderers).
  */
 export function checkChipProps(label: string, on: boolean): { text: string; variant: BadgeVariant } {
   return { text: `${on ? '✓' : '✗'} ${label}`, variant: on ? 'success' : 'gray' };
 }
 
 /**
- * Enriquece un mensaje de error con title + hint accionable. Mapea los códigos
- * `[CODE]` del backend (y patrones heurísticos) a remediaciones. Siempre deja
- * guía visible, nunca un string desnudo.
+ * Enriches an error message with a title + actionable hint. Maps the backend's
+ * `[CODE]`s (and heuristic patterns) to remediations. Always leaves a visible
+ * guide, never a bare string.
  */
 export function hunterErrorProps(
   error: string | undefined,
@@ -226,7 +226,7 @@ interface HunterToolShellProps {
   toolName: string;
   status: ToolStatus;
   appIcon?: string;
-  /** Description estática del tool call. */
+  /** Static description of the tool call. */
   description: string;
   badge?: React.ReactNode;
   defaultExpanded?: boolean;

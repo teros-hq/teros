@@ -1,14 +1,9 @@
 import { describe, expect, it, afterEach } from "bun:test";
-import { mkdtempSync, existsSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-// client.ts resolves APP_DATA_DIR at module load; point it at a temp dir
-// BEFORE importing the module under test.
-const tmp = mkdtempSync(join(tmpdir(), 'mca-telegram-test-'));
-process.env.TELEGRAM_APP_DATA_DIR = tmp;
-
-const {
+import {
+  APP_DATA_DIR,
   getApiCredentials,
   loadSavedSession,
   saveSession,
@@ -22,7 +17,7 @@ const {
   serializeMessage,
   toToolError,
   runCatched,
-} = await import('../src/lib/client');
+} from '../src/lib/client';
 
 afterEach(() => {
   clearSession();
@@ -55,7 +50,7 @@ describe('session persistence', () => {
   it('saves and reloads the session string with 0600 perms', async () => {
     saveSession('test-session-string');
     expect(loadSavedSession()).toBe('test-session-string');
-    const stat = statSync(join(tmp, 'session.txt'));
+    const stat = statSync(join(APP_DATA_DIR, 'session.txt'));
     expect(stat.mode & 0o777).toBe(0o600);
   });
 
@@ -63,7 +58,7 @@ describe('session persistence', () => {
     saveSession('x');
     clearSession();
     expect(loadSavedSession()).toBeNull();
-    expect(existsSync(join(tmp, 'session.txt'))).toBe(false);
+    expect(existsSync(join(APP_DATA_DIR, 'session.txt'))).toBe(false);
   });
 });
 

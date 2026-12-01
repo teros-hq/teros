@@ -156,7 +156,7 @@ export function GettingStartedWidget({ onOpenWindow }: GettingStartedWidgetProps
           title={t("onboarding.gettingStarted")}
         />
         {pendingCount > 0 && (
-          <View style={{ position: "absolute", top: -4, right: -4 }} pointerEvents="none">
+          <View style={{ position: "absolute", top: -4, right: -4, pointerEvents: "none" }}>
             <CountPill n={pendingCount} />
           </View>
         )}

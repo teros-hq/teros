@@ -24,3 +24,4 @@ export { MODELS_FIREWORKS } from './fireworks';
 export { MODELS_TOGETHER } from './together';
 
 export { MODELS_HELMCODE } from './helmcode';
+export { MODELS_NAN_BUILDERS } from './nan-builders';

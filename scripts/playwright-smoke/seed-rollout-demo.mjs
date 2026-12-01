@@ -1,23 +1,23 @@
 #!/usr/bin/env node
 /**
- * Seed para la demo del despliegue gradual de cores (TER-412 / #132).
+ * Seed for the gradual core rollout demo (TER-412 / #132).
  *
- * Crea N usuarios fake, cada uno con varios super-agents GLOBALES (coreId
- * 'super-agent', sin workspaceId, con ownerId) para que el bucketing por ownerId
- * reparta de forma realista al mover el % en Agent Cores → Despliegue gradual.
+ * Creates N fake users, each with several GLOBAL super-agents (coreId
+ * 'super-agent', without a workspaceId, with an ownerId) so the bucketing by ownerId
+ * splits realistically when moving the % in Agent Cores → Gradual rollout.
  *
- * Todo lo sembrado lleva `seedTag: 'rollout-demo'` → limpieza quirúrgica con
- * --clean. NO toca usuarios/agentes reales. Para la DB local del stack (`teros`).
+ * Everything seeded carries `seedTag: 'rollout-demo'` → surgical cleanup with
+ * --clean. It does NOT touch real users/agents. For the stack's local DB (`teros`).
  *
- * Decisión de diseño: los usuarios NO llevan privateWorkspaceId a propósito. Así un
- * Apply real re-apunta el coreId (la distribución cambia, que es lo que se demuestra)
- * y omite el reaprovisionamiento de apps limpiamente — no hay workspace que resolver,
- * así que no falla contra workspaces inexistentes.
+ * Design decision: the users do NOT carry a privateWorkspaceId on purpose. That way a
+ * real Apply re-points the coreId (the distribution changes, which is the point of the demo)
+ * and skips the app re-provisioning cleanly — there is no workspace to resolve,
+ * so it does not fail against nonexistent workspaces.
  *
- * Uso:
- *   node scripts/playwright-smoke/seed-rollout-demo.mjs                  # 40 users, ≤3 agentes c/u
+ * Usage:
+ *   node scripts/playwright-smoke/seed-rollout-demo.mjs                  # 40 users, ≤3 agents each
  *   node scripts/playwright-smoke/seed-rollout-demo.mjs --users=60 --max-agents=2
- *   node scripts/playwright-smoke/seed-rollout-demo.mjs --clean          # borra SOLO lo sembrado
+ *   node scripts/playwright-smoke/seed-rollout-demo.mjs --clean          # deletes ONLY what was seeded
  */
 import { randomBytes } from 'node:crypto';
 import { MongoClient } from 'mongodb';
@@ -60,7 +60,7 @@ async function main() {
     return;
   }
 
-  // El rollout exige el core estable de super-agent: no sembramos huérfanos.
+  // The rollout requires the stable super-agent core: we do not seed orphans.
   const core = await db
     .collection('agent_cores')
     .findOne({ coreId: STABLE_CORE, coreType: 'super-agent', status: 'active' });
@@ -70,7 +70,7 @@ async function main() {
     process.exit(1);
   }
 
-  // Idempotente: borra lo sembrado antes y recrea (re-ejecutable sin acumular).
+  // Idempotent: deletes what was seeded before and recreates it (re-runnable without piling up).
   await users.deleteMany({ seedTag: SEED_TAG });
   await agents.deleteMany({ seedTag: SEED_TAG });
 
@@ -96,9 +96,9 @@ async function main() {
       const fullName = `${pick(FIRST)} ${pick(LAST)}`;
       agentDocs.push({
         agentId: `agent_${hex()}`,
-        coreId: STABLE_CORE, // nace en el core estable (como en producción)
-        ownerId: userId, // identidad de bucketing del rollout
-        // sin workspaceId: agente global (super-agent)
+        coreId: STABLE_CORE, // starts in the stable core (as in production)
+        ownerId: userId, // bucketing identity for the rollout
+        // without workspaceId: global agent (super-agent)
         name: fullName.split(' ')[0],
         fullName,
         role: pick(ROLES),

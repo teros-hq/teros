@@ -78,7 +78,7 @@ afterEach(() => {
 })
 
 describe('Agent Apps Login tab', () => {
-  it('self-hosted: a third tab lists the three sign-in rows, says what it is, and opens the Setup form', async () => {
+  it('self-hosted: a third tab lists the three sign-in rows, says what it is, and opens one page per provider', async () => {
     signIn('self-hosted')
     const view = renderWithTamagui(<McasWindow windowId="w1" />)
     fireEvent.click((await view.findAllByText(tabLogin()))[0])
@@ -88,11 +88,16 @@ describe('Agent Apps Login tab', () => {
       expect(view.getByTestId(`setup-row-${id}`)).toBeTruthy()
     }
     expect(view.queryByTestId('setup-row-email')).toBeNull()
-    fireEvent.click(view.getByText(i18n.t('setup.items.signin_google.title', { defaultValue: 'Sign in with Google' })))
+    fireEvent.click(view.getByTestId('setup-row-signin.google-action'))
     await waitFor(() => expect(view.getByTestId('setup-form-signin.google')).toBeTruthy())
+    expect(view.queryByTestId('setup-form-signin.github')).toBeNull()
+    expect(view.queryByTestId('setup-form-signin.microsoft')).toBeNull()
     expect((view.getByTestId('setup-field-REDIRECT_URI') as HTMLInputElement).value).toBe(
       'https://teros.example.net:10001/auth/google/callback',
     )
+    fireEvent.click(view.getByTestId('mcas-signin-back'))
+    await waitFor(() => expect(view.getByTestId('mcas-login')).toBeTruthy())
+    expect(view.queryByTestId('setup-form-signin.google')).toBeNull()
   })
 
   it('cloud: no Login tab and no Setup call', async () => {

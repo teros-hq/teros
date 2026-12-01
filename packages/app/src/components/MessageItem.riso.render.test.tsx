@@ -7,13 +7,13 @@ import { TamaguiProvider } from "tamagui"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import config from "../../tamagui.config"
 import i18n from "../i18n"
-import { captureException } from "../lib/sentry"
+import { reportError } from "../lib/observability"
 import { type Message, useChatStore } from "../store/chatStore"
 import { MessageItem } from "./MessageItem"
 
 const tr = (key: string) => i18n.t(key) as string
 
-vi.mock("../lib/sentry", () => ({ captureException: vi.fn() }))
+vi.mock("../lib/observability", () => ({ reportError: vi.fn() }))
 vi.mock("../hooks/useFeatureFlag", () => ({ useFeatureFlag: () => false }))
 vi.mock("expo-router", () => ({ useRouter: () => ({}), router: {} }))
 vi.mock("./voice/OverheardRow", () => ({ OverheardRow: () => null }))
@@ -90,8 +90,9 @@ describe("RISO — messages are isolated", () => {
 
   it("[RISO-AC-9] the report of a failed message carries no text of the message", () => {
     render(ui(<MessageItem messageId="m2" />))
-    expect(captureException).toHaveBeenCalledTimes(1)
-    const [error, context] = vi.mocked(captureException).mock.calls[0]
+    expect(reportError).toHaveBeenCalledTimes(1)
+    const [error, report] = vi.mocked(reportError).mock.calls[0]
+    const context = report?.extra
     expect((error as Error).message).toBe("bubble boom")
     expect(context).toMatchObject({ boundary: "message" })
     expect(context).not.toHaveProperty("mcaId")

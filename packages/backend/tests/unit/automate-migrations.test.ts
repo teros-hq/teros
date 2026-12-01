@@ -1,12 +1,12 @@
 /**
- * Unit — migraciones Automate v2.
+ * Unit — Automate v2 migrations.
  *
- *   20261013_001: convierte starters v1 (config plano) a trigger/action.
- *   20261013_002: importa scheduler_recurring_tasks como starters y BORRA las
- *                 originales. Idempotente (ya importadas → solo borra).
- *   20261014_001: correctivo — los starters importados con
- *                 trigger.lastExecutionChannelId eran heartbeats de canal, no
- *                 creadores de tareas: create-task → channel-event.
+ *   20261013_001: converts v1 starters (flat config) to trigger/action.
+ *   20261013_002: imports scheduler_recurring_tasks as starters and DELETES the
+ *                 originals. Idempotent (already imported → only deletes).
+ *   20261014_001: corrective — the starters imported with
+ *                 trigger.lastExecutionChannelId were channel heartbeats, not
+ *                 task creators: create-task → channel-event.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -138,7 +138,7 @@ describe('20261013_002_import_scheduler_legacy', () => {
 
     await migration002.up(db)
 
-    // Se importaron 2 starters con el formato v2.
+    // 2 starters were imported in the v2 format.
     const starters = await db.collection('automate_starters').find({}).toArray()
     expect(starters).toHaveLength(2)
 
@@ -151,7 +151,7 @@ describe('20261013_002_import_scheduler_legacy', () => {
     const s2 = starters.find((s) => s.trigger?.schedulerTaskId === '2')
     expect(s2!.enabled).toBe(false) // respeta el flag legacy
 
-    // Las originales se borraron.
+    // The originals were deleted.
     const legacyCount = await db.collection('scheduler_recurring_tasks').countDocuments({})
     expect(legacyCount).toBe(0)
   })
@@ -241,7 +241,7 @@ describe('20261013_002_import_scheduler_legacy', () => {
 
     await migration002.up(db)
 
-    // No se importó ni se borró.
+    // Nothing was imported and nothing was deleted.
     const starters = await db.collection('automate_starters').countDocuments({})
     expect(starters).toBe(0)
     const legacy = await db.collection('scheduler_recurring_tasks').countDocuments({})
@@ -278,9 +278,9 @@ describe('20261014_001_fix_scheduler_action_types', () => {
       agentId: AGENT,
       eventTemplate: 'Heartbeat: revisar el board',
     })
-    // El trigger no se toca.
+    // The trigger is left untouched.
     expect(doc!.trigger).toMatchObject({ type: 'scheduler', cronExpression: '0 9 * * *' })
-    // Backup para el down().
+    // Backup for down().
     expect(doc!.actionBackup).toMatchObject({ type: 'create-task', projectId: PROJECT, agentId: AGENT })
   })
 

@@ -10,7 +10,6 @@
  * - Title and notification syncing with chatStore
  */
 
-import { Columns, Rows } from "@tamagui/lucide-icons"
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import {
   type NativeScrollEvent,
@@ -53,6 +52,7 @@ import {
   tabStripReveal,
 } from "./tabStrip"
 import { CountPill, Ph, WorkingDot } from "../ui/ds"
+import { FONT_SANS } from "../mca/primitives/fonts"
 
 interface Props {
   container: ContainerNode
@@ -164,7 +164,7 @@ export function TilingContainer({ container }: Props) {
       } else if (y > height - vZone) {
         zone = "bottom"
       } else {
-        // Centro - solo si no es el mismo container de origen
+        // Centre - only if it is not the same source container
         if (dragState?.sourceContainerId !== container.id) {
           zone = "center"
         } else if (
@@ -406,11 +406,11 @@ export function TilingContainer({ container }: Props) {
           justifyContent="center"
           alignItems="center"
           gap={6}
-          pointerEvents="none"
+          style={{ pointerEvents: "none" }}
           zIndex={100}
         >
           <Ph name="picture-in-picture" size={22} color={TC.dropAccent} />
-          <Text color={TC.dropAccent} fontSize={12} fontFamily="Saans">
+          <Text color={TC.dropAccent} fontSize={12} fontFamily={FONT_SANS}>
             {t("windows.float.dropHere", { defaultValue: "Drop to float it here" })}
           </Text>
         </YStack>
@@ -441,10 +441,10 @@ export function TilingContainer({ container }: Props) {
             borderRadius={6}
             justifyContent="center"
             alignItems="center"
-            pointerEvents="none"
+            style={{ pointerEvents: "none" }}
             zIndex={100}
           >
-            <Columns size={24} color={TC.dropAccent} />
+            <Ph name="columns" size={24} color={TC.dropAccent} />
             <Text color={TC.dropAccent} fontSize={11} marginTop={4}>
               {t("windows.splitLeft")}
             </Text>
@@ -465,10 +465,10 @@ export function TilingContainer({ container }: Props) {
             borderRadius={6}
             justifyContent="center"
             alignItems="center"
-            pointerEvents="none"
+            style={{ pointerEvents: "none" }}
             zIndex={100}
           >
-            <Columns size={24} color={TC.dropAccent} />
+            <Ph name="columns" size={24} color={TC.dropAccent} />
             <Text color={TC.dropAccent} fontSize={11} marginTop={4}>
               {t("windows.splitRight")}
             </Text>
@@ -489,10 +489,10 @@ export function TilingContainer({ container }: Props) {
             borderRadius={6}
             justifyContent="center"
             alignItems="center"
-            pointerEvents="none"
+            style={{ pointerEvents: "none" }}
             zIndex={100}
           >
-            <Rows size={24} color={TC.dropAccent} />
+            <Ph name="rows" size={24} color={TC.dropAccent} />
             <Text color={TC.dropAccent} fontSize={11} marginTop={4}>
               {t("windows.splitBottom")}
             </Text>
@@ -511,7 +511,7 @@ export function TilingContainer({ container }: Props) {
             borderWidth={2}
             borderColor={TC.dropAccentBorder}
             borderRadius={4}
-            pointerEvents="none"
+            style={{ pointerEvents: "none" }}
             zIndex={100}
           />
         )}
@@ -530,7 +530,7 @@ export function TilingContainer({ container }: Props) {
             borderRadius={6}
             justifyContent="center"
             alignItems="center"
-            pointerEvents="none"
+            style={{ pointerEvents: "none" }}
             zIndex={100}
           >
             <XStack gap={8} alignItems="center">
@@ -653,8 +653,7 @@ export function TilingContainer({ container }: Props) {
               colors={[c.bgSheet, "transparent"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
-              style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: TAB_FADE, zIndex: 3 }}
-              pointerEvents="none"
+              style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: TAB_FADE, zIndex: 3, pointerEvents: "none" }}
             />
           )}
           {tabOverflow.right && (
@@ -662,8 +661,7 @@ export function TilingContainer({ container }: Props) {
               colors={["transparent", c.bgSheet]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
-              style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: TAB_FADE, zIndex: 3 }}
-              pointerEvents="none"
+              style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: TAB_FADE, zIndex: 3, pointerEvents: "none" }}
             />
           )}
         </View>
@@ -679,7 +677,7 @@ export function TilingContainer({ container }: Props) {
           hoverStyle={{ backgroundColor: c.wash }}
           pressStyle={{ scale: 0.96 }}
           accessibilityRole="button"
-          accessibilityLabel="Open launcher - new window"
+          accessibilityLabel={t("windows.openLauncher")}
           testID="tab-strip-new"
           onPress={() => openNewTab(activeWindow?.id)}
         >
@@ -715,7 +713,7 @@ export function TilingContainer({ container }: Props) {
                 cursor="pointer"
                 hoverStyle={{ backgroundColor: c.wash }}
                 accessibilityRole="button"
-                accessibilityLabel="Window options menu"
+                accessibilityLabel={t("windows.optionsMenu")}
               >
                 <Ph name="dots-three-vertical" size={14} color={c.text3} />
               </XStack>
@@ -800,10 +798,10 @@ export function TilingContainer({ container }: Props) {
       >
         {containerWindows.length === 0 ? (
           <YStack flex={1} justifyContent="center" alignItems="center" gap={8}>
-            <Text color={c.text3} fontSize={13} fontFamily="Saans">
+            <Text color={c.text3} fontSize={13} fontFamily={FONT_SANS}>
               {t("windows.emptyPane", { defaultValue: "Panel vacío" })}
             </Text>
-            <Text color={c.text3} fontSize={11} fontFamily="Saans" opacity={0.7}>
+            <Text color={c.text3} fontSize={11} fontFamily={FONT_SANS} opacity={0.7}>
               {t("windows.dragTabHere", { defaultValue: "Arrastra una pestaña aquí" })}
             </Text>
           </YStack>
@@ -932,7 +930,7 @@ function MenuItem({
       onPress={onPress}
     >
       <Ph name={icon} size={14} color={danger ? c.tint.r.tx : c.text2} />
-      <Text fontSize={13} color={fg} fontFamily="Saans">
+      <Text fontSize={13} color={fg} fontFamily={FONT_SANS}>
         {label}
       </Text>
     </XStack>
@@ -1032,7 +1030,7 @@ function DraggableTab({
           "border-radius:10px",
           "padding:6px 12px",
           "font-size:12px",
-          "font-family:Saans, system-ui, sans-serif",
+          "font-family:Geist, system-ui, sans-serif",
           `color:${TC.ghostText}`,
           "white-space:nowrap",
           "pointer-events:none",
@@ -1135,10 +1133,10 @@ function DraggableTab({
           flexBasis={TAB_TITLE_KEEP}
           minWidth={0}
           fontSize={13}
-          fontFamily="Saans"
+          fontFamily={FONT_SANS}
           color={fg}
           numberOfLines={1}
-          pointerEvents="none"
+          style={{ pointerEvents: "none" }}
         >
           {title}
         </Text>
@@ -1181,7 +1179,7 @@ function DraggableTab({
         hoverStyle={{ backgroundColor: on ? "rgba(111,39,255,0.12)" : c.wash2, opacity: 1 }}
         onPress={handleCloseClick}
         accessibilityRole="button"
-        accessibilityLabel="Close tab"
+        accessibilityLabel={t("windows.closeTab")}
       >
         <Ph name="x" size={12} color={fg} />
       </XStack>

@@ -18,7 +18,7 @@
  *   - kind 'tool'    → volatile (recomputed per request, token-budgeted)
  *   - kind 'static'  → cacheable (stable text next to <app_instructions>)
  *
- * Design: tn_s6sH8oSb9z4ub7hV (Fase 2 idea: Pablo). Failure of any single
+ * Design: tn_s6sH8oSb9z4ub7hV (Phase 2 idea: Pablo). Failure of any single
  * contribution degrades to its omission — never breaks the prompt.
  */
 
@@ -33,7 +33,7 @@ const execAsync = promisify(exec);
 /** Default token budget for a prehook tool output (heuristic 4 chars/token). */
 const DEFAULT_PREHOOK_TOKEN_BUDGET = 1500;
 
-/** Hard cap for the Fase 1 project tree (files listed). */
+/** Hard cap for the Phase 1 project tree (files listed). */
 const PROJECT_TREE_LIMIT = 200;
 
 /** Hard cap for the whole <environment> block, as a safety net. */

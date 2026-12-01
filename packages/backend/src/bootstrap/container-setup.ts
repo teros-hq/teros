@@ -88,9 +88,9 @@ export function registerDependencies(
   container.registerInstance(Tokens.SecretsManager, secretsManager)
   container.registerInstance(Tokens.AuthManager, authManager)
 
-  // Clock + IdGenerator inyectables. En modo determinista (TEROS_DETERMINISTIC, solo en el
-  // compose e2e/record) se congelan para que el [Current Context] y los channelId sean estables
-  // → el replay del LLM hace match por hash. En prod: reloj real + IDs aleatorios. TER-563.
+  // Injectable Clock + IdGenerator. In deterministic mode (TEROS_DETERMINISTIC, only in the
+  // e2e/record compose) they are frozen so the [Current Context] and the channelIds stay stable
+  // → the LLM replay matches by hash. In prod: real clock + random IDs. TER-563.
   {
     const deterministic = process.env.TEROS_DETERMINISTIC === '1'
     const seed = process.env.TEROS_TEST_SEED ?? 'teros-e2e'

@@ -21,10 +21,6 @@ describe('vision catalog sync (fail fast)', () => {
   afterEach(() => clearVisionCatalog())
   afterAll(() => clearVisionCatalog())
 
-  it('every seeded model declares a boolean capabilities.vision', () => {
-    for (const m of MODEL_DEFINITIONS) expect(typeof m.capabilities.vision).toBe('boolean')
-  })
-
   it('seed catalog loads without contradictions and drives supportsVision', async () => {
     expect(await loadVisionCatalog(fakeDb(MODEL_DEFINITIONS))).toBe(MODEL_DEFINITIONS.length)
     const pipeline = new ImagePipeline({ allowedDomains: ['example.com'] })

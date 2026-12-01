@@ -1,7 +1,7 @@
 /**
- * Invariante registry-sync de mca.trello (TER-507, patrón TER-498).
- * Valida el regen de TER-474 + el port del SDK: names 1:1 (incl.
- * -health-check inline) + description/inputSchema EXACTOS.
+ * registry-sync invariant of mca.trello (TER-507, the TER-498 pattern).
+ * Validates the TER-474 regen + the SDK port: names 1:1 (incl.
+ * the inline -health-check) + EXACT description/inputSchema.
  */
 
 import { describe, expect, it } from "bun:test"
@@ -24,10 +24,10 @@ const jsonByName = new Map<string, { description: string; inputSchema: unknown }
 const tools = await import("../../src/tools")
 
 describe("registry-sync — tools.json ↔ src", () => {
-  it("hay 19 tools con symbol + -health-check inline (20 total)", () => {
-    expect(registered.length).toBe(19)
-    const allNames = [...indexSource.matchAll(/server\.tool\('([^']+)'/g)].map((m) => m[1])
-    expect(allNames.length).toBe(20)
+  it("every tools.json tool except -health-check is registered with its config symbol", () => {
+    // biome-ignore lint/suspicious/noExplicitAny: shape del tools.json
+    const jsonNames = toolsJson.tools.map((t: any) => t.name).filter((n: string) => n !== "-health-check").sort()
+    expect(registered.map((r) => r.name).sort()).toEqual(jsonNames)
   })
 
   it("names 1:1 entre server.tool() y tools.json", () => {
@@ -40,7 +40,7 @@ describe("registry-sync — tools.json ↔ src", () => {
   it.each(registered.map((r) => [r.name, r.symbol] as const))(
     "%s: description y parameters EXACTOS",
     (name, symbol) => {
-      // biome-ignore lint/suspicious/noExplicitAny: acceso dinámico
+      // biome-ignore lint/suspicious/noExplicitAny: dynamic access
       const config = (tools as any)[symbol]
       expect(config, `${symbol} no se exporta desde src/tools`).toBeDefined()
       const json = jsonByName.get(name)

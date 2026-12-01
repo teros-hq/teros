@@ -1,0 +1,41 @@
+# Contributors
+
+Teros exists thanks to everyone who has written code, docs, tests and designs for it. Thank you.
+
+Teros is developed and maintained by Teros AI, S.L. Every contribution is made under the
+[Contributor License Agreement](./CLA.md). Contributors keep the copyright of their own work.
+
+## Maintainer
+
+- **Pablo López Torres** ([@supertowers](https://github.com/supertowers)) — creator and lead
+  maintainer
+
+## Contributors
+
+Ordered by number of contributions.
+
+- Marius Serban
+- Antonio Romero
+- Jairo San Miguel Sang
+- Rubén Zafra Traver
+- María Rosado
+- Pablo Borja Hernández
+- Félix García
+
+## Teros agents
+
+Teros is built with Teros. These agents, running on the platform itself, wrote a large share of
+the code under human review:
+
+- Nira Solana
+- Alice Evergreen
+- Iria Devon
+- Nua Stellaris
+- Jordan Blake
+- Atlas Mercer
+- Borjita
+
+## Getting listed
+
+Contributed to Teros and not on this list? Open a pull request that adds your name (and, if you
+like, your GitHub handle) at the end of the list; maintainers reorder it by number of contributions. See [CONTRIBUTING.md](./CONTRIBUTING.md).

@@ -2,15 +2,6 @@
 
 Paquete de tests end-to-end para Teros. Proporciona un entorno aislado con Docker para ejecutar tests completos del sistema.
 
-## ✅ Tests Incluidos
-
-| Suite | Tests | Estado |
-|-------|-------|--------|
-| Authentication | 6 | ✅ |
-| Channels | 3 | ✅ |
-| Messaging | 3 | ✅ |
-| **Total** | **12** | **✅** |
-
 ## Arquitectura
 
 ```
@@ -22,10 +13,6 @@ packages/e2e/
 │   │   └── test-data.ts         # Datos de prueba (usuarios, agentes)
 │   ├── scripts/
 │   │   └── seed-test-data.ts    # Script para poblar la BD
-│   ├── tests/
-│   │   ├── auth.test.ts         # Tests de autenticación
-│   │   ├── channels.test.ts     # Tests de canales
-│   │   └── messaging.test.ts    # Tests de mensajería
 │   └── utils/
 │       ├── TestClient.ts        # Cliente WebSocket para tests
 │       └── setup.ts             # Helpers de setup/teardown
@@ -42,7 +29,7 @@ packages/e2e/
 
 ```bash
 cd packages/e2e
-yarn test:run
+pnpm test:run
 ```
 
 Este script:
@@ -57,7 +44,7 @@ Este script:
 ```bash
 # Terminal 1: Levantar MongoDB
 cd packages/e2e
-yarn docker:up
+pnpm docker:up
 
 # Terminal 2: Levantar backend en modo test
 cd packages/backend
@@ -65,20 +52,20 @@ PORT=3002 MONGODB_URI=mongodb://localhost:27018 MONGODB_DATABASE=teros_e2e SESSI
 
 # Terminal 3: Ejecutar tests
 cd packages/e2e
-yarn seed
-yarn test
+pnpm seed
+pnpm test
 ```
 
 ## 📋 Scripts Disponibles
 
 | Script | Descripción |
 |--------|-------------|
-| `yarn test` | Ejecuta los tests (requiere backend corriendo) |
-| `yarn test:run` | Ejecuta todo el flujo e2e automáticamente |
-| `yarn test:watch` | Ejecuta tests en modo watch |
-| `yarn seed` | Siembra datos de prueba en la BD |
-| `yarn docker:up` | Levanta MongoDB para tests |
-| `yarn docker:down` | Para y limpia MongoDB |
+| `pnpm test` | Ejecuta los tests (requiere backend corriendo) |
+| `pnpm test:run` | Ejecuta todo el flujo e2e automáticamente |
+| `pnpm test:watch` | Ejecuta tests en modo watch |
+| `pnpm seed` | Siembra datos de prueba en la BD |
+| `pnpm docker:up` | Levanta MongoDB para tests |
+| `pnpm docker:down` | Para y limpia MongoDB |
 
 ## 🔧 Configuración
 
@@ -92,26 +79,6 @@ Variables de entorno (opcionales):
 | `E2E_DB_NAME` | `teros_e2e` | Nombre de la base de datos |
 | `E2E_TIMEOUT` | `10000` | Timeout por defecto (ms) |
 | `E2E_DEBUG` | `false` | Habilitar logs de debug |
-
-## 🧪 Estructura de Tests
-
-### auth.test.ts
-- ✅ Conexión WebSocket
-- ✅ Login con credenciales válidas
-- ✅ Rechazo de credenciales inválidas
-- ✅ Rechazo de usuario inexistente
-- ✅ Autenticación con token
-- ✅ Rechazo de token inválido
-
-### channels.test.ts
-- ✅ Crear canal
-- ✅ Listar canales
-- ✅ Cerrar canal
-
-### messaging.test.ts
-- ✅ Enviar mensaje y recibir confirmación
-- ✅ Obtener historial de mensajes
-- ✅ Recibir indicador de typing
 
 ## 🔌 TestClient API
 
@@ -161,8 +128,8 @@ jobs:
       - name: Run E2E tests
         run: |
           cd packages/e2e
-          yarn seed
-          yarn test
+          pnpm seed
+          pnpm test
         env:
           E2E_MONGO_URI: mongodb://localhost:27018
 ```
@@ -178,14 +145,14 @@ cat /tmp/e2e-backend.log
 ### Tests timeout
 ```bash
 # Aumentar timeout
-E2E_TIMEOUT=30000 yarn test
+E2E_TIMEOUT=30000 pnpm test
 
 # O habilitar debug
-E2E_DEBUG=true yarn test
+E2E_DEBUG=true pnpm test
 ```
 
 ### Limpiar todo
 ```bash
-yarn docker:down
+pnpm docker:down
 pkill -f "PORT=3002"
 ```

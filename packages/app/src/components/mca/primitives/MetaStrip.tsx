@@ -19,13 +19,13 @@ interface MetaStripProps {
 }
 
 /**
- * Horizontal strip of compact key-value pills. Sustituto editorial del
- * `KeyValueGrid` cuando los pares son pocos (≤6) y caben en una línea.
+ * Horizontal strip of compact key-value pills. Editorial substitute for
+ * the `KeyValueGrid` when the pairs are few (≤6) and fit on one line.
  *
- * Cada pill:  [• KEY] value     [• KEY] value     ...
+ * Each pill:  [• KEY] value     [• KEY] value     ...
  *
- * Wrap si overflow. No background sólido — la jerarquía la da el contraste
- * tipográfico (key codenote text3, value mono 12 text).
+ * Wraps on overflow. No solid background — the hierarchy comes from
+ * typographic contrast (key codenote text3, value mono 12 text).
  */
 export function MetaStrip({ items, valuesOnly }: MetaStripProps): React.ReactNode {
   if (!items || items.length === 0) return null

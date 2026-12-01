@@ -141,17 +141,17 @@ describe('isPlaywrightElevatedRisk', () => {
 });
 
 describe('isToolCallIrreversible — playwright / browserbase routing', () => {
-  it('routes playwright browser-run-code', () => {
+  it('routes browser browser-run-code', () => {
     expect(
-      isToolCallIrreversible('mca.teros.playwright', 'browser-run-code', {
+      isToolCallIrreversible('mca.teros.browser', 'browser-run-code', {
         code: 'localStorage.clear()',
       }),
     ).toBe(true);
   });
 
-  it('routes playwright browser-evaluate', () => {
+  it('routes browser browser-evaluate', () => {
     expect(
-      isToolCallIrreversible('mca.teros.playwright', 'browser-evaluate', {
+      isToolCallIrreversible('mca.teros.browser', 'browser-evaluate', {
         expression: 'sessionStorage.clear()',
       }),
     ).toBe(true);
@@ -167,9 +167,9 @@ describe('isToolCallIrreversible — playwright / browserbase routing', () => {
 });
 
 describe('isToolCallElevatedRisk — playwright / browserbase routing', () => {
-  it('routes playwright browser-run-code', () => {
+  it('routes browser browser-run-code', () => {
     expect(
-      isToolCallElevatedRisk('mca.teros.playwright', 'browser-run-code', {
+      isToolCallElevatedRisk('mca.teros.browser', 'browser-run-code', {
         code: "eval('alert(1)')",
       }),
     ).toBe(true);

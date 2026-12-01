@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { TamaguiProvider } from "tamagui"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import config from "../../../tamagui.config"
@@ -18,7 +18,7 @@ vi.mock("../../contexts/VoiceSessionContext", () => ({ useVoiceSession: () => nu
 vi.mock("../voice/VoicePresenceBlock", () => ({ VoicePresenceBlock: () => null }))
 vi.mock("../DesktopIndicator", () => ({ DesktopIndicator: () => null }))
 vi.mock("../NewConversationModal", () => ({ NewConversationModal: () => null }))
-vi.mock("../navbar/PermissionIndicator", () => ({ PermissionIndicator: () => null }))
+vi.mock("./PermissionIndicator", () => ({ PermissionIndicator: () => null }))
 vi.mock("../../services/terosClientSingleton", () => {
   const anything: any = new Proxy(() => anything, {
     get: (_t, prop) => (prop === "then" ? undefined : anything),
@@ -30,27 +30,12 @@ vi.mock("../../services/terosClientSingleton", () => {
 import { currentWindowViewer } from "../../hooks/useWindowViewer"
 import { windowRegistry } from "../../services/windowRegistry"
 import { useAuthStore } from "../../store/authStore"
-import { useNavbarStore } from "../../store/navbarStore"
 import { registerAllWindowTypes } from "../../windows"
-import { Navbar } from "../Navbar"
-import { UserMenu } from "../navbarV2/UserMenu"
+import { UserMenu } from "./UserMenu"
 import { ADMIN_NAV_TYPES, visibleAdminNavTypes } from "./adminNavTypes"
 
 registerAllWindowTypes()
 windowRegistry.setViewer(currentWindowViewer)
-
-const ALL_NINE = [
-  "nav.setup",
-  "nav.agentCores",
-  "nav.mcas",
-  "nav.users",
-  "Monitoring",
-  "Latitude Signals",
-  "nav.featureFlags",
-  "nav.terosProvider",
-]
-const BOTH_EDITIONS = ["nav.setup", "nav.mcas", "nav.users"]
-const CLOUD = ALL_NINE.filter((label) => label !== "nav.setup")
 
 function signIn(edition: "cloud" | "self-hosted") {
   useAuthStore.setState({
@@ -61,41 +46,6 @@ function signIn(edition: "cloud" | "self-hosted") {
 
 afterEach(() => {
   useAuthStore.setState({ user: null } as any)
-})
-
-function adminLabels(): string[] {
-  const head = screen.getByText("nav.admin")
-  let section: HTMLElement | null = head.parentElement
-  while (section && !within(section).queryByText("nav.users")) section = section.parentElement
-  if (!section) return []
-  const known = new Set([...ALL_NINE])
-  return Array.from(section.querySelectorAll("*"))
-    .filter((el) => el.children.length === 0 && known.has(el.textContent ?? ""))
-    .map((el) => el.textContent as string)
-}
-
-const mountNavbar = () => {
-  useNavbarStore.setState({ isExpanded: true, isMobileMenuOpen: true, isLoaded: true } as any)
-  return render(
-    <TamaguiProvider config={config} defaultTheme="dark">
-      <Navbar userName="Ada" userRole="admin" />
-    </TamaguiProvider>,
-  )
-}
-
-describe("sidebar Admin section per edition", () => {
-  it("self-hosted shows exactly Setup, Apps and Users", () => {
-    signIn("self-hosted")
-    mountNavbar()
-    expect(adminLabels()).toEqual(BOTH_EDITIONS)
-  })
-
-  it("cloud shows every entry but Setup", () => {
-    signIn("cloud")
-    mountNavbar()
-    expect(adminLabels()).toEqual(CLOUD)
-    expect(screen.queryByText("nav.setup")).toBeNull()
-  })
 })
 
 describe("user menu Administration group per edition", () => {

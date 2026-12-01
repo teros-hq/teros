@@ -82,7 +82,7 @@ export function CodeBoxes({
 
   return (
     <View style={{ position: "relative", opacity: disabled ? 0.6 : 1 }}>
-      <View style={{ flexDirection: "row", gap: 8 }} pointerEvents="none">
+      <View style={{ flexDirection: "row", gap: 8, pointerEvents: "none" }}>
         {Array.from({ length: RESET_CODE_LENGTH }).map((_, i) => {
           const current = focus && i === active
           return (

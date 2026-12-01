@@ -90,7 +90,7 @@ describe('SerialQueue', () => {
 
   it('a SYNCHRONOUSLY throwing fn rejects its own promise without poisoning the queue (TER-469)', async () => {
     const q = new SerialQueue();
-    // fn no-async que lanza antes de devolver una promesa: .then() lo captura.
+    // non-async fn that throws before returning a promise: .then() catches it.
     const p1 = q.add((() => {
       throw new Error('sync-boom');
     }) as unknown as () => Promise<never>);

@@ -1,15 +1,15 @@
 /**
- * MCA OAuth — persistencia de los scopes CONCEDIDos (handleCallback).
+ * MCA OAuth — persistence of the GRANTED scopes (handleCallback).
  *
- * Para apps multi-portal (HubSpot) los optional scopes que la cuenta no tiene se
- * descartan silenciosamente, así que el set concedido varía por portal. HubSpot
- * devuelve el `scope` realmente concedido en el token response; lo persistimos
- * como GRANTED_SCOPES para diagnóstico (qué autorizó cada portal) y para que la
- * UI pueda mostrarlo. Este test fija el contrato: el campo `scope` del token →
- * credentials.GRANTED_SCOPES, y se omite si el provider no lo devuelve.
+ * For multi-portal apps (HubSpot) the optional scopes the account does not have are
+ * silently dropped, so the granted set varies per portal. HubSpot
+ * returns the `scope` actually granted in the token response; we persist it
+ * as GRANTED_SCOPES for diagnosis (what each portal authorized) and so the
+ * UI can show it. This test pins the contract: the token's `scope` field →
+ * credentials.GRANTED_SCOPES, and it is omitted if the provider does not return it.
  *
- * Mock fiel del boundary: globalThis.fetch (lo que oauthHttpClient.fetchRaw
- * acaba llamando) — mismo patrón que mca-oauth-exchange-contract.test.ts.
+ * Faithful boundary mock: globalThis.fetch (what oauthHttpClient.fetchRaw
+ * ends up calling) — same pattern as mca-oauth-exchange-contract.test.ts.
  */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test';

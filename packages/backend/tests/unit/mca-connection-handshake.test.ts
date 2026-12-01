@@ -1,21 +1,21 @@
 /**
- * McaConnectionManager — handshake WS (TER-456).
+ * McaConnectionManager — WS handshake (TER-456).
  *
- * Red del protocolo de conexión MCA↔backend: pending connections con token
- * efímero, códigos de rechazo 4001-4005, replace de conexión, disconnect y
- * reconexión. Es el handshake cuyo fallo produce el cycle documentado
- * "Connection rejected: no pending connection" / Map stale de los smokes.
+ * Net over the MCA↔backend connection protocol: pending connections with an
+ * ephemeral token, rejection codes 4001-4005, connection replace, disconnect and
+ * reconnection. It is the handshake whose failure produces the documented
+ * "Connection rejected: no pending connection" / stale Map of the smokes.
  *
- * El fake de WebSocket es FIEL al boundary real de `ws`: readyState muta al
- * cerrar, close(code, reason) registra ambos, los handlers `on()` se disparan
- * con la signature real (`close` recibe reason como Buffer).
+ * The WebSocket fake is FAITHFUL to the real `ws` boundary: readyState mutates on
+ * close, close(code, reason) records both, the `on()` handlers fire
+ * with the real signature (`close` receives reason as a Buffer).
  */
 
 import { describe, expect, it } from 'bun:test';
 import { McaConnectionManager } from '../../src/services/mca-connection-manager';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Fakes fieles al boundary
+// Fakes faithful to the boundary
 // ─────────────────────────────────────────────────────────────────────────────
 
 class FakeWs {
@@ -39,7 +39,7 @@ class FakeWs {
     this.handlers.set(event, list);
   }
 
-  /** Dispara un evento como lo haría el socket real (close → reason Buffer). */
+  /** Fires an event as the real socket would (close → reason Buffer). */
   trigger(event: string, ...args: any[]): void {
     for (const cb of this.handlers.get(event) ?? []) cb(...args);
   }
@@ -71,7 +71,7 @@ function makeManager(opts?: { tokenExpiryMs?: number; grants?: Array<{ agentId: 
   });
 }
 
-/** Simula la conexión entrante como la dispara el WebSocketServer. */
+/** Simulates the incoming connection as the WebSocketServer fires it. */
 function connect(manager: McaConnectionManager, appId: string | null, token: string | null): FakeWs {
   const ws = new FakeWs();
   const params = new URLSearchParams();
@@ -110,7 +110,7 @@ describe('handshake — happy path', () => {
       serverTime: expect.any(Number),
     });
 
-    // El pending se consume: una segunda conexión con el MISMO token → 4002
+    // The pending is consumed: a second connection with the SAME token → 4002
     const ws2 = connect(manager, 'app_1', token);
     expect(ws2.closes).toEqual([{ code: 4002, reason: 'No pending connection' }]);
   });
@@ -161,7 +161,7 @@ describe('handshake — rejections', () => {
     const bad = connect(manager, 'app_1', 'wrong-token');
     expect(bad.closes).toEqual([{ code: 4003, reason: 'Invalid token' }]);
 
-    // El pending NO se consume con un token inválido — el bueno aún conecta.
+    // The pending is NOT consumed with an invalid token — the good one still connects.
     const good = connect(manager, 'app_1', token);
     expect(good.closes).toEqual([]);
     expect(manager.isConnected('app_1')).toBe(true);
@@ -194,7 +194,7 @@ describe('handshake — rejections', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Replace, disconnect y reconexión
+// Replace, disconnect and reconnection
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('replace and reconnection', () => {
@@ -212,11 +212,11 @@ describe('replace and reconnection', () => {
   });
 
   it('REGRESSION: the stale close of a REPLACED socket must not evict the live connection', () => {
-    // En ws real, close() dispara el evento 'close' de forma ASÍNCRONA: el
-    // close del socket A reemplazado llega DESPUÉS de registrar B. Si
-    // handleDisconnect borra por appId sin comprobar identidad del socket,
-    // B queda huérfana (Map stale: send() → false, setContext → no-op) con
-    // su WS perfectamente vivo.
+    // In real ws, close() fires the 'close' event ASYNCHRONOUSLY: the
+    // close of the replaced socket A arrives AFTER registering B. If
+    // handleDisconnect deletes by appId without checking socket identity,
+    // B is left orphaned (stale Map: send() → false, setContext → no-op) with
+    // its WS perfectly alive.
     const manager = makeManager();
     const disconnects: string[] = [];
     manager.on('mca:disconnected', (appId: string) => disconnects.push(appId));
@@ -226,10 +226,10 @@ describe('replace and reconnection', () => {
     const tokenB = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
     connect(manager, 'app_1', tokenB);
 
-    // Llega el close asíncrono del socket A (reemplazado)
+    // The async close of socket A arrives (replaced)
     wsA.trigger('close', 4005, Buffer.from('Replaced by new connection'));
 
-    // La conexión VIVA (B) debe seguir registrada y sin evento disconnected.
+    // The LIVE connection (B) must stay registered and with no disconnected event.
     expect(manager.isConnected('app_1')).toBe(true);
     expect(manager.send('app_1', { type: 'ping', serverTime: 1 } as any)).toBe(true);
     expect(disconnects).toEqual([]);
@@ -258,7 +258,7 @@ describe('replace and reconnection', () => {
     ws1.trigger('close', 1006, Buffer.from(''));
     expect(manager.isConnected('app_1')).toBe(false);
 
-    // El respawn registra un pending nuevo (handshake iniciado por el backend)
+    // The respawn registers a new pending (handshake started by the backend)
     const token2 = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
     const ws2 = connect(manager, 'app_1', token2);
     expect(ws2.closes).toEqual([]);
@@ -298,7 +298,7 @@ describe('incoming messages', () => {
     const token = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
     const ws = connect(manager, 'app_1', token);
 
-    // Shape REAL del protocolo (WsPongSchema): mcaTime es required.
+    // REAL protocol shape (WsPongSchema): mcaTime is required.
     ws.trigger(
       'message',
       Buffer.from(JSON.stringify({ type: 'pong', mcaTime: Date.now(), status: 'degraded' })),
@@ -326,7 +326,7 @@ describe('incoming messages', () => {
     const token = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
     const ws = connect(manager, 'app_1', token);
 
-    // Shape REAL del protocolo (WsMcaEventSchema): eventId/subscriptionId/data required.
+    // REAL protocol shape (WsMcaEventSchema): eventId/subscriptionId/data required.
     const event = {
       type: 'event',
       eventId: 'evt_1',

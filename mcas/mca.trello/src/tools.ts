@@ -1,15 +1,15 @@
 /**
- * Tools de mca.trello portadas al SDK real (TER-507).
+ * mca.trello tools ported to the real SDK (TER-507).
  *
- * El MCA importaba un '../mca-sdk-dist/index.js' fosilizado que NO existe
- * en el repo → el proceso moría al arrancar (Cannot find module) con
- * enabled: true en el manifest. Port mecánico de la firma vieja
- * (config, args) a HttpToolConfig con handler(args, context) +
- * context.getUserSecrets(). Los parameters JSON Schema vienen del fix de
- * TER-474 (PR #186, base de este stack).
+ * The MCA imported a fossilised '../mca-sdk-dist/index.js' that does NOT exist
+ * in the repo → the process died on startup (Cannot find module) with
+ * enabled: true in the manifest. Mechanical port of the old signature
+ * (config, args) to HttpToolConfig with handler(args, context) +
+ * context.getUserSecrets(). The JSON Schema parameters come from the
+ * TER-474 fix (PR #186, the base of this stack).
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: destructuring con defaults del port mecánico
+// biome-ignore-all lint/suspicious/noExplicitAny: destructuring with defaults from the mechanical port
 import type { HttpToolConfig as ToolConfig } from '@teros/mca-sdk';
 import { createTrelloClient, trelloRequest, type TrelloSecrets } from './client';
 

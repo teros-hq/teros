@@ -7,6 +7,7 @@ import {
   type SetupCapabilities,
   type SetupStatus,
   summarizeRequirements,
+  summarizeSections,
   TEROS_EDITION,
   type TerosEdition,
 } from '@teros/shared';
@@ -72,6 +73,13 @@ export const LOCAL_SERVICE_ROWS: Record<string, string> = { 'voice.notes': 'whis
 
 function operatorGapProvider(entry: McpCatalogEntry): string {
   return oauthApps([entry]).get(entry.mcaId)!.provider;
+}
+
+export function withModelDetail(features: Requirement[]): Requirement[] {
+  const background = features.find((r) => r.id === 'model.background');
+  return features.map((r) =>
+    r.id === 'model.default' && r.state === 'ready' && !r.detail && background?.detail ? { ...r, detail: background.detail } : r,
+  );
 }
 
 export class SetupError extends Error {
@@ -221,7 +229,7 @@ export class SetupService {
   }
 
   async status(userId: string, isAdmin: boolean): Promise<SetupStatus> {
-    const features = await this.featureRequirements(userId);
+    const features = withModelDetail(await this.featureRequirements(userId));
     const all = isAdmin ? [...features, ...(await this.appRequirements())] : features.filter((r) => r.who === 'person');
     const capabilities = {
       ...this.capabilities(),
@@ -235,7 +243,7 @@ export class SetupService {
       edition: this.edition(),
       isAdmin,
       requirements,
-      summary: summarizeRequirements(all),
+      summary: { ...summarizeRequirements(all), sections: summarizeSections(features) },
       capabilities,
     };
   }

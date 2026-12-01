@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { ImageBubble } from './ImageBubble'
 
-/** TER-461 — render de ImageBubble: caption visible. */
+/** TER-461 — ImageBubble render: visible caption. */
 describe('ImageBubble', () => {
   it('pinta el caption cuando se pasa', () => {
     const { getByText } = renderWithTamagui(

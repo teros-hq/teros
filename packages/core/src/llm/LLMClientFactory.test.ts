@@ -1,14 +1,14 @@
 /**
  * LLMClientFactory tests (TER-458).
  *
- * Verifica que cada provider construye el adapter correcto y que FALLA LOUD
- * (throw, no fallback silencioso) ante config incompleta: model ausente y
- * API key ausente. Principio "Fail Fast, Fail Loud" de ENGINEERING-PRINCIPLES.
+ * Verifies that every provider builds the right adapter and that it FAILS LOUD
+ * (throws, no silent fallback) on incomplete config: missing model and
+ * missing API key. "Fail Fast, Fail Loud" principle from ENGINEERING-PRINCIPLES.
  *
- * NO se testean los caminos de `anthropic`/`anthropic-oauth` SIN apiKey
- * porque resuelven contra el filesystem (Claude Code CLI creds /
- * hasOAuthTokens) → no deterministas en la máquina del dev. Sus guards de
- * "model required" (antes del filesystem) sí se cubren.
+ * The `anthropic`/`anthropic-oauth` paths WITHOUT an apiKey are NOT tested
+ * because they resolve against the filesystem (Claude Code CLI creds /
+ * hasOAuthTokens) → not deterministic on the dev machine. Their guards for
+ * "model required" (before the filesystem) ARE covered.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -25,7 +25,7 @@ import { ZhipuLLMAdapter } from './ZhipuLLMAdapter';
 const KEY = 'sk-test-key';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Construcción del adapter correcto por provider
+// Building the right adapter per provider
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('LLMClientFactory.create — correct adapter per provider', () => {

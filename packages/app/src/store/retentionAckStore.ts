@@ -14,7 +14,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
+import { registerSessionStore } from './session/createSessionStore';
 
 interface RetentionAckState {
   /** Keys (modelId / provider type) the user has acknowledged. */
@@ -59,9 +60,9 @@ export const useRetentionAckStore = create<RetentionAckState>()(
       partialize: (state) => ({ acked: state.acked }),
       onRehydrateStorage: () => (_state, error) => {
         if (error) {
-          captureException(error instanceof Error ? error : new Error(String(error)), {
-            source: 'retentionAckStore',
-            phase: 'rehydrate',
+          reportError(error instanceof Error ? error : new Error(String(error)), {
+            area: 'retentionAckStore',
+            extra: { phase: 'rehydrate' },
           });
         }
       },
@@ -69,14 +70,4 @@ export const useRetentionAckStore = create<RetentionAckState>()(
   ),
 );
 
-// ── Session lifecycle registration ──────────────────────────────────────────
-import { storeRegistry } from './session/StoreRegistry';
-
-storeRegistry.register('retentionAck', {
-  resetSession: () => {
-    useRetentionAckStore.getState().reset();
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem('teros-retention-ack');
-    }
-  },
-});
+registerSessionStore('retentionAck', useRetentionAckStore);

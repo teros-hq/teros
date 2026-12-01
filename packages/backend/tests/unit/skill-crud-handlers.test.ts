@@ -1,11 +1,11 @@
 /**
- * WS skill CRUD handlers — contract-boundary (TER-481, completa skill-handlers.test.ts).
+ * WS skill CRUD handlers — contract-boundary (TER-481, complements skill-handlers.test.ts).
  *
- * skill-handlers.test.ts ya cubre grant/revoke/set-enabled (que SÍ verificaban
- * authz). Este cubre create/list/get/update/delete/reorder/get-agent-skills,
- * que NO verificaban nada → cualquier usuario autenticado podía leer/editar/
- * borrar cualquier skill por ID o listar/crear en cualquier workspace
- * (SkillService opera por id/workspaceId sin scoping). El fix añade gates:
+ * skill-handlers.test.ts already covers grant/revoke/set-enabled (which DID verify
+ * authz). This one covers create/list/get/update/delete/reorder/get-agent-skills,
+ * which verified NOTHING → any authenticated user could read/edit/
+ * delete any skill by ID or list/create in any workspace
+ * (SkillService operates by id/workspaceId without scoping). The fix adds gates:
  *   - create/list  → canAccessWorkspace(workspaceId)
  *   - get/update/delete → load skill + canAccessWorkspace(skill.workspaceId)
  *   - reorder/get-agent-skills → canAccessAgent(agentId)
@@ -31,7 +31,7 @@ const AGENT_BOB = 'agent_bob';
 const ctx = (userId: string): WsHandlerContext =>
   ({ userId, sessionId: 'sess', connectionId: 'conn' }) as any;
 
-/** db fiel a canAccessWorkspace (workspaces.ownerId + workspace_members) y canAccessAgent (agents). */
+/** db faithful to canAccessWorkspace (workspaces.ownerId + workspace_members) and canAccessAgent (agents). */
 function makeDb() {
   return {
     collection: (name: string) => ({
@@ -187,7 +187,7 @@ describe('skill.get', () => {
 });
 
 // ---------------------------------------------------------------------------
-// skill.update — load + authz ANTES de mutar
+// skill.update — load + authz BEFORE mutating
 // ---------------------------------------------------------------------------
 
 describe('skill.update', () => {
@@ -252,7 +252,7 @@ describe('skill.update', () => {
 });
 
 // ---------------------------------------------------------------------------
-// skill.delete — load + authz ANTES de borrar
+// skill.delete — load + authz BEFORE deleting
 // ---------------------------------------------------------------------------
 
 describe('skill.delete', () => {

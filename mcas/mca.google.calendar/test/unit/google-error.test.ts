@@ -38,7 +38,8 @@ describe("classifyGoogleApiError", () => {
     const issue = classifyGoogleApiError(err)
     expect(issue.code).toBe("AUTH_INVALID")
     expect(issue.action.type).toBe("user_action")
-    expect(issue.action.description).toContain("revoke")
+    expect(issue.action.description).toContain("Revoke consent at https://myaccount.google.com/permissions")
+    expect(issue.action.description).toContain("reconnect")
     expect(issue.message).toBe("Request had insufficient authentication scopes.")
   })
 

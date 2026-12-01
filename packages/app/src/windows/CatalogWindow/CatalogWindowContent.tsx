@@ -12,6 +12,7 @@ import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Platform, Pressable, ScrollView, View } from "react-native"
 import { useTranslation } from "react-i18next"
+import i18n from "../../i18n"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useToast } from "../../components/Toast"
 import { FullscreenLoader } from "../../components/ui"
@@ -146,8 +147,8 @@ function deriveCatalogView(
   const ctxTitle = activeCat === "all" ? allTitle : labels.category(activeCat)
   const ctxStats =
     activeCat === "all"
-      ? `${filtered.length} Agent Apps · ${filteredCats} categories · ${filteredTools} tools`
-      : `${filtered.length} Agent Apps · ${filteredTools} tools`
+      ? i18n.t("catalog.statsAll", { apps: filtered.length, cats: filteredCats, tools: filteredTools })
+      : i18n.t("catalog.statsCategory", { apps: filtered.length, tools: filteredTools })
 
   const grouped = activeCat === "all" && !q
   const sections = grouped
@@ -503,7 +504,7 @@ function CatalogCard({
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 8 }}>
           {availChips.map((b) => (
             <Badge key={b.key} tone={AVAIL_TONE[b.tint]} sm pill>
-              {b.label}
+              {i18n.t(`catalog.availability.${b.key}`, { defaultValue: b.label })}
             </Badge>
           ))}
         </View>

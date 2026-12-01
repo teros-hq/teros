@@ -133,7 +133,7 @@ const AVAILABLE_PATTERNS: Array<{ id: string; phrases: string[] }> = [
 
 /**
  * Conversation ("Conversación — responde a todo"). UX: "modo conversación" /
- * "Alice, hablemos" / "hablemos". Default mode (decisión de Pablo #4).
+ * "Alice, hablemos" / "hablemos". Default mode (Pablo's decision #4).
  */
 const CONVERSATION_PATTERNS: Array<{ id: string; phrases: string[] }> = [
   {

@@ -11,10 +11,10 @@ interface ToolPermissionResponseData {
 }
 
 export function createToolPermissionResponseHandler(
-  handlePermissionResponse: (requestId: string, granted: boolean) => Promise<void>,
+  handlePermissionResponse: (requestId: string, granted: boolean, userId: string) => Promise<void>,
 ) {
   return async function toolPermissionResponse(
-    _ctx: WsHandlerContext,
+    ctx: WsHandlerContext,
     rawData: unknown,
   ) {
     const data = rawData as ToolPermissionResponseData
@@ -28,7 +28,7 @@ export function createToolPermissionResponseHandler(
       `[app.tool-permission-response] ${requestId} = ${granted ? 'granted' : 'denied'}`,
     )
 
-    await handlePermissionResponse(requestId, granted)
+    await handlePermissionResponse(requestId, granted, ctx.userId)
 
     return { requestId, granted }
   }

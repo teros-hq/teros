@@ -10,7 +10,7 @@
 
 import type { HealthIssue, HealthStatus as SharedHealthStatus } from '@teros/shared';
 import type { Db } from 'mongodb';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import { createLogger as createTerosLogger } from '../lib/logger';
 import { McaService } from './mca-service';
 import { normalizeToolName } from '../types/permissions';
@@ -128,7 +128,7 @@ export class AgentAppsBridge {
       }
     }).catch((err) => {
       log.error({ err }, 'Station initialization failed');
-      captureException(err, { context: 'AgentAppsBridge.initialize' });
+      reportError(err, { area: 'AgentAppsBridge.initialize' });
     });
   }
 
@@ -181,7 +181,7 @@ export class AgentAppsBridge {
       return this.buildManagedMca(appId, app.mcaId, app.name, converted.tools, converted.mapping, 'ready');
     } catch (error: any) {
       log.error({ err: error, appId }, 'Failed to register app via Agent Apps');
-      captureException(error, { context: 'AgentAppsBridge.registerApp', appId });
+      reportError(error, { area: 'AgentAppsBridge.registerApp', extra: { appId } });
       return null;
     }
   }
@@ -258,7 +258,7 @@ export class AgentAppsBridge {
       };
     } catch (error: any) {
       log.error({ err: error, toolName, appId }, 'Tool execution failed');
-      captureException(error, { context: 'AgentAppsBridge.executeTool', toolName, appId });
+      reportError(error, { area: 'AgentAppsBridge.executeTool', extra: { toolName, appId } });
       return {
         output: `Error executing tool '${toolName}': ${error.message}`,
         isError: true,

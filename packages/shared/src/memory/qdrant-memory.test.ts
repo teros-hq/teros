@@ -1,20 +1,20 @@
 /**
- * Contract — memoria vectorial per-agente sobre Qdrant (TER-470).
+ * Contract — per-agent vector memory on Qdrant (TER-470).
  *
- * Mock FIEL del boundary: un FakeQdrantClient in-memory con similitud coseno
- * REAL (search ordena por score de verdad) inyectado vía mock.module de
- * `@qdrant/js-client-rest` (con restore en afterAll — los module mocks de bun
- * persisten entre archivos). Embeddings deterministas: mismo texto → mismo
- * vector → coseno 1.0 (ejercita la deduplicación real).
+ * FAITHFUL mock of the boundary: an in-memory FakeQdrantClient with
+ * REAL cosine similarity (search sorts by score for real) injected via mock.module of
+ * `@qdrant/js-client-rest` (with restore in afterAll — bun's module mocks
+ * persist across files). Deterministic embeddings: same text → same
+ * vector → cosine 1.0 (exercises the real deduplication).
  *
- * El AISLAMIENTO per-agente es estructural (colección `agent_{id}_{type}`) —
- * el invariante se prueba con dos agentes reales sobre el mismo fake.
+ * The per-agent ISOLATION is structural (collection `agent_{id}_{type}`) —
+ * the invariant is tested with two real agents on the same fake.
  */
 
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 
 // ---------------------------------------------------------------------------
-// Fake del boundary Qdrant (superficie exacta que consume shared/memory)
+// Fake of the Qdrant boundary (exact surface that shared/memory consumes)
 // ---------------------------------------------------------------------------
 
 interface FakePoint {
@@ -92,17 +92,15 @@ class FakeQdrantClient {
     for (const p of args.points) col.points.set(p.id, p);
   }
 
-  async search(
-    name: string,
-    args: { vector: number[]; limit: number; filter?: QdrantFilter },
-  ) {
+  async query(name: string, args: { query: number[]; limit: number; filter?: QdrantFilter }) {
     const col = this.collections.get(name);
     if (!col) throw new Error(`Collection ${name} not found`);
-    return [...col.points.values()]
+    const points = [...col.points.values()]
       .filter((p) => matchesFilter(p.payload, args.filter))
-      .map((p) => ({ id: p.id, score: cosine(args.vector, p.vector), payload: p.payload }))
+      .map((p) => ({ id: p.id, score: cosine(args.query, p.vector), payload: p.payload }))
       .sort((a, b) => b.score - a.score)
       .slice(0, args.limit);
+    return { points };
   }
 
   async setPayload(name: string, args: { points: Array<string | number>; payload: Record<string, unknown> }) {
@@ -125,7 +123,7 @@ class FakeQdrantClient {
   }
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: passthrough del módulo real
+// biome-ignore lint/suspicious/noExplicitAny: passthrough of the real module
 const realQdrantModule = { ...(await import('@qdrant/js-client-rest')) } as any;
 
 mock.module('@qdrant/js-client-rest', () => ({
@@ -133,10 +131,10 @@ mock.module('@qdrant/js-client-rest', () => ({
   QdrantClient: FakeQdrantClient,
 }));
 
-// Embeddings deterministas: mismo texto → mismo vector (coseno 1.0). Las
-// componentes llevan SIGNO (sin) para que textos distintos den cosenos lejos
-// de 1 — con componentes todas positivas dos textos cualesquiera superaban el
-// umbral de dedup 0.95 y el segundo save se descartaba como duplicado.
+// Deterministic embeddings: same text → same vector (cosine 1.0). The
+// components carry SIGN (sine) so that different texts give cosines far
+// from 1 — with all-positive components any two texts crossed the
+// 0.95 dedup threshold and the second save was discarded as a duplicate.
 function fakeEmbedding(text: string): number[] {
   const v = Array.from({ length: 8 }, (_, i) => {
     let acc = 1;
@@ -181,10 +179,10 @@ function currentFake(): FakeQdrantClient {
 }
 
 // ===========================================================================
-// Inicialización — el invariante pre-init exige un módulo VIRGEN: otro
-// archivo de la suite (context.test.ts) inicializa el singleton en este
-// mismo proceso antes de que este archivo cargue, así que se prueba en un
-// proceso hijo con import fresco (independiente del orden de la suite).
+// Initialization — the pre-init invariant requires a VIRGIN module: another
+// file of the suite (context.test.ts) initializes the singleton in this
+// same process before this file loads, so it is tested in a
+// child process with a fresh import (independent of suite order).
 // ===========================================================================
 
 describe('initializeQdrant / getQdrant', () => {
@@ -213,13 +211,13 @@ describe('initializeQdrant / getQdrant', () => {
   });
 });
 
-// A partir de aquí cada test parte de una instancia fresca.
+// From here on every test starts from a fresh instance.
 beforeEach(() => {
   initializeQdrant({ url: 'http://qdrant.test:6333', apiKey: 'test-key' });
 });
 
 // ===========================================================================
-// getAgentCollection — el MECANISMO de aislamiento
+// getAgentCollection — the ISOLATION MECHANISM
 // ===========================================================================
 
 describe('getAgentCollection', () => {
@@ -234,14 +232,14 @@ describe('getAgentCollection', () => {
   });
 
   it('CHARACTERIZATION: la sanitización puede COLISIONAR ids distintos', () => {
-    // `agent:iria` y `agent_iria` mapean a la MISMA colección. Con los ids
-    // canónicos de producción (agent_<16-hex>, solo [0-9a-f]) no hay colisión
-    // posible, pero el riesgo existe para ids no canónicos. Documentado aquí;
-    // cambel mapeo exigiría migrar todas las colecciones existentes.
+    // `agent:iria` and `agent_iria` map to the SAME collection. With the
+    // canonical production ids (agent_<16-hex>, only [0-9a-f]) no collision is
+    // possible, but the risk exists for non-canonical ids. Documented here;
+    // changing the mapping would require migrating every existing collection.
     expect(getAgentCollection('agent:iria', 'knowledge')).toBe(
       getAgentCollection('agent_iria', 'knowledge'),
     );
-    // Los ids canónicos NUNCA colisionan entre sí (inyectividad en su dominio)
+    // Canonical ids NEVER collide with each other (injectivity on their domain)
     expect(getAgentCollection('agent_aaaa111122223333', 'knowledge')).not.toBe(
       getAgentCollection('agent_bbbb444455556666', 'knowledge'),
     );
@@ -264,8 +262,8 @@ describe('ensureAgentCollections', () => {
     ]);
 
     const conv = fake.collections.get('agent_aaaa111122223333_conversations')!;
-    // Literal 1536, NO la constante importada — assert con VECTOR_SIZE sería
-    // tautológico (gap Q4 del hunt: mutar la constante pasaba verde).
+    // Literal 1536, NOT the imported constant — an assert with VECTOR_SIZE would be
+    // tautological (hunt gap Q4: mutating the constant stayed green).
     expect(conv.config).toEqual({
       vectors: { size: 1536, distance: 'Cosine' },
       optimizers_config: { default_segment_number: 2 },
@@ -276,7 +274,7 @@ describe('ensureAgentCollections', () => {
     // knowledge: timestamp + category
     const know = fake.collections.get('agent_aaaa111122223333_knowledge')!;
     expect(know.indexes.map((i) => i.field_name).sort()).toEqual(['category', 'timestamp']);
-    // tasks: solo timestamp
+    // tasks: timestamp only
     const tasks = fake.collections.get('agent_aaaa111122223333_tasks')!;
     expect(tasks.indexes.map((i) => i.field_name)).toEqual(['timestamp']);
   });
@@ -302,7 +300,7 @@ describe('deleteAgentCollections / listAgentsWithMemory / getAgentMemoryStats', 
     expect(names.filter((n) => n.includes('aaaa111122223333'))).toEqual([]);
     expect(names.filter((n) => n.includes('bbbb444455556666'))).toHaveLength(3);
 
-    // Segunda pasada (ya no existen) no lanza
+    // Second pass (they no longer exist) does not throw
     await deleteAgentCollections(AGENT_A);
   });
 
@@ -310,7 +308,7 @@ describe('deleteAgentCollections / listAgentsWithMemory / getAgentMemoryStats', 
     await ensureAgentCollections(AGENT_A);
     await ensureAgentCollections(AGENT_B);
     currentFake().collections.set('otra_cosa', { config: {}, indexes: [], points: new Map() });
-    // agent_* con sufijo NO válido — un regex laxo (gap Q6) extraería 'xyz'
+    // agent_* with a NON-valid suffix — a lax regex (gap Q6) would extract 'xyz'
     currentFake().collections.set('agent_xyz_backups', { config: {}, indexes: [], points: new Map() });
 
     const agents = await listAgentsWithMemory();
@@ -340,7 +338,7 @@ describe('deleteAgentCollections / listAgentsWithMemory / getAgentMemoryStats', 
 
 describe('knowledge', () => {
   it('saveKnowledge exige agentId y persiste el payload EXACTO en LA colección del agente', async () => {
-    // biome-ignore lint/suspicious/noExplicitAny: validación del guard
+    // biome-ignore lint/suspicious/noExplicitAny: guard validation
     await expect(saveKnowledge('' as any, 'f', 's', 'c')).rejects.toThrow('agentId is required');
 
     const id = await saveKnowledge(AGENT_A, 'A Antonio le gusta el café', 'chat', 'user_preferences', {
@@ -397,7 +395,7 @@ describe('knowledge', () => {
     const results = await searchKnowledge(AGENT_B, 'secreto del agente A', 10);
     expect(results).toEqual([]);
 
-    // Y getKnowledgeByCategory tampoco cruza
+    // And getKnowledgeByCategory does not cross either
     expect(await getKnowledgeByCategory(AGENT_B, 'general')).toEqual([]);
   });
 });
@@ -442,10 +440,10 @@ describe('conversation', () => {
   });
 
   it('dedup con threshold 1.0 y texto idéntico sigue siendo duplicado', async () => {
-    // Contrato del límite superior. NOTA (hunt C2): el boundary `>=` vs `>`
-    // del threshold NO es cazable de forma robusta — el coseno de un vector
-    // consigo mismo da 1.0±2.2e-16 según el texto (verificado con probe), así
-    // que la igualdad float exacta es infabricable. Mutante equivalente.
+    // Upper bound contract. NOTE (hunt C2): the `>=` vs `>` boundary
+    // of the threshold is NOT robustly killable — the cosine of a vector
+    // with itself gives 1.0±2.2e-16 depending on the text (verified with a probe), so
+    // exact float equality cannot be built. Equivalent mutant.
     await saveConversation('texto exacto', 'r', { agentId: AGENT_A });
     const dup = await saveConversation('texto exacto', 'r', {
       agentId: AGENT_A,
@@ -479,7 +477,7 @@ describe('conversation', () => {
 
   it('getRecentConversations ordena por timestamp DESC y filtra', async () => {
     await saveConversation('primera xyz', 'r', { agentId: AGENT_A, userId: 'user_1' });
-    // Forzar timestamps distintos: el segundo más nuevo
+    // Force different timestamps: the second one is newer
     const col = currentFake().collections.get('agent_aaaa111122223333_conversations')!;
     for (const p of col.points.values()) p.payload.timestamp = '2026-01-01T00:00:00.000Z';
     await saveConversation('segunda abc', 'r', { agentId: AGENT_A, userId: 'user_1' });

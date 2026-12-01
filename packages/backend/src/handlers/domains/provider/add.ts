@@ -54,6 +54,7 @@ export const VALID_PROVIDER_TYPES = [
   'fireworks',
   'together',
   'helmcode',
+  'nan-builders',
 ].filter((type) => type !== 'teros' || terosProviderAvailable())
 
 export function createAddProviderHandler(providerService: ProviderService, db?: Db) {

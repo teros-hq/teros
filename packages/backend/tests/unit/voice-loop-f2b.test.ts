@@ -15,9 +15,9 @@
  *  2. Mode persistence (REQ-6 — always-on, AC-6):
  *     - the mode change persists to voice_sessions (touch carries the new mode)
  *     - reconnect restores the persisted mode (passive stays passive)
- *     - default on first activation is `conversation` (decisión de Pablo #4)
+ *     - default on first activation is `conversation` (Pablo's decision #4)
  *
- *  3. Overheard session memory (REQ-9 — decisión de Pablo #5):
+ *  3. Overheard session memory (REQ-9 — Pablo's decision #5):
  *     - non-activated utterances accumulate (buffer) and ride the NEXT activated
  *       turn as context (the agent can answer "¿qué hemos hablado?")
  *     - the buffer is consumed once (the next-next turn carries no stale note)
@@ -420,7 +420,7 @@ describe('VoiceLoop mode persistence (F2b — always-on, AC-6)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Overheard session memory (REQ-9 — decisión de Pablo #5)
+// 4. Overheard session memory (REQ-9 — Pablo's decision #5)
 // ---------------------------------------------------------------------------
 
 describe('VoiceLoop overheard session memory (F2b, REQ-9)', () => {

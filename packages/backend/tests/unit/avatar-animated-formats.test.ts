@@ -1,8 +1,8 @@
 /**
- * TER-609 — contrato de avatares animados. El soporte de GIF/WebP animado se
- * apoya en que el upload los acepte y el static serve los sirva con el MIME
- * correcto (no se recomprimen, así que la animación se preserva). Este guard
- * muerde si alguien retira esos formatos del whitelist o del mapa de MIME.
+ * TER-609 — animated avatars contract. Animated GIF/WebP support relies
+ * on the upload accepting them and the static serve serving them with the right
+ * MIME (they are not recompressed, so the animation is preserved). This guard
+ * bites if someone removes those formats from the whitelist or the MIME map.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -22,9 +22,9 @@ describe('avatar animado (GIF/WebP) · contrato de formatos', () => {
   })
 
   it('el static serve mapea .gif y .webp a su MIME type', () => {
-    // El MIME_TYPES que usa handleStaticFile vive en bootstrap/http-server.ts
-    // (constante propia, NO la de http-upload-handler.ts). Verificar el correcto:
-    // si se quita gif/webp de aquí, el avatar animado se sirve como octet-stream.
+    // The MIME_TYPES handleStaticFile uses lives in bootstrap/http-server.ts
+    // (its own constant, NOT the one in http-upload-handler.ts). Verify the right one:
+    // if gif/webp is removed from here, the animated avatar is served as octet-stream.
     const src = read('bootstrap/http-server.ts')
     expect(src).toMatch(/'\.gif':\s*'image\/gif'/)
     expect(src).toMatch(/'\.webp':\s*'image\/webp'/)

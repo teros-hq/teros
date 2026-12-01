@@ -26,6 +26,7 @@
  * - 'fireworks': Fireworks AI (Zero Data Retention, OpenAI-compatible API, user-owned)
  * - 'together': Together AI (OpenAI-compatible API for 200+ open-source models, user-owned)
  * - 'helmcode': Helmcode (EU private inference, open-weight models, flat-rate, BYOK, OpenAI-compatible API)
+ * - 'nan-builders': NaN Builders (OpenAI-compatible BYOK endpoint, https://api.nan.builders/v1)
 
  */
 
@@ -51,6 +52,7 @@ import {
   MODELS_FIREWORKS,
   MODELS_TOGETHER,
   MODELS_HELMCODE,
+  MODELS_NAN_BUILDERS,
 } from './providers';
 
 // Re-export ModelDefinition so existing importers of definitions.ts keep working
@@ -84,6 +86,7 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
   ...MODELS_FIREWORKS,
   ...MODELS_TOGETHER,
   ...MODELS_HELMCODE,
+  ...MODELS_NAN_BUILDERS,
 ];
 
 // ============================================================================

@@ -67,7 +67,7 @@ function eventBadges(event: CalendarEvent, myEmail?: string): React.ReactNode {
   const me = getMyAttendee(event.attendees, myEmail)
   const rsvp = rsvpChipProps(me?.responseStatus)
   const hasMeet = Boolean(event.hangoutLink) || Boolean(event.conferenceData?.entryPoints?.length)
-  // eventType chip va PRIMERO para destacar la naturaleza del evento.
+  // eventType chip goes FIRST to highlight the nature of the event.
   const typeChip = eventTypeChipProps(event.eventType)
   if (!typeChip && !rsvp && !hasMeet) return null
   return (

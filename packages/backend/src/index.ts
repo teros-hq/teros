@@ -20,7 +20,8 @@ import { initMcaOAuth } from './auth/mca-oauth'
 import { config } from './config'
 import { createContainer } from './container'
 import { getSchemaWriteMode, withSchemaValidation } from './db/validated'
-import { captureException, flush as flushSentry, initSentry } from './lib/sentry'
+import { adaptersLine, flush as flushReports, reportError } from './lib/observability'
+import { registerCloudObservability } from './lib/observability-cloud'
 import { createLogger } from './lib/logger'
 import { startVisionCatalogSync } from './services/vision-catalog-sync'
 import { SecretsManager, secrets } from './secrets/secrets-manager'
@@ -43,11 +44,12 @@ async function main() {
   log.info(edition.line)
 
   // -------------------------------------------------------------------------
-  // SENTRY ERROR TRACKING
+  // OBSERVABILITY (OBS-REQ-2, OBS-REQ-5)
   // -------------------------------------------------------------------------
-  initSentry({
+  registerCloudObservability({
     environment: process.env.NODE_ENV || 'production',
   })
+  log.info(adaptersLine())
 
   // -------------------------------------------------------------------------
   // SECRETS
@@ -133,8 +135,8 @@ async function main() {
 
 main().catch(async (error) => {
   log.fatal({ err: error }, 'Fatal error in main()')
-  captureException(error, { context: 'main' })
-  await flushSentry(2000)
+  reportError(error, { area: 'main' })
+  await flushReports(2000)
   process.exit(1)
 })
 
@@ -153,15 +155,15 @@ process.on('unhandledRejection', (reason, promise) => {
     },
     'Unhandled Rejection',
   )
-  captureException(reason instanceof Error ? reason : new Error(String(reason)), {
-    context: 'unhandledRejection',
+  reportError(reason instanceof Error ? reason : new Error(String(reason)), {
+    area: 'unhandledRejection',
   })
 })
 
 // Global uncaught exception handler
 process.on('uncaughtException', async (error) => {
   log.fatal({ err: error }, 'Uncaught Exception')
-  captureException(error, { context: 'uncaughtException' })
-  await flushSentry(2000)
+  reportError(error, { area: 'uncaughtException' })
+  await flushReports(2000)
   process.exit(1)
 })

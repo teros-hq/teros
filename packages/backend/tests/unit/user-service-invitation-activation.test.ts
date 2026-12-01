@@ -1,66 +1,85 @@
-/**
- * Signup never activates pending workspace invitations (MUW-14 Fase 2).
- *
- * Activation requires explicit acceptance: the pending entries stay keyed by
- * email and surface in the app as "You've been invited to X", where the new
- * member accepts or declines (workspace.accept_invitation — covered by the
- * workspace domain tests, muw-invitations.test.ts).
- *
- * History: invitations used to be matched by email alone, so an unproven
- * address (a password signup before its code, a Microsoft account whose mail
- * the tenant admin controls) could inherit someone else's invitations; v1.4
- * restricted auto-activation to verified emails, and Fase 2 (2026-10-27)
- * removed auto-activation entirely.
- */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { type Db, MongoClient } from 'mongodb'
+import { UserService } from '../../src/auth/user-service'
+import type { VolumeService } from '../../src/services/volume-service'
+import { WorkspaceService } from '../../src/services/workspace-service'
 
-import { describe, expect, it, mock } from "bun:test"
-import { UserService } from "../../src/auth/user-service"
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017'
+const DB_NAME = `teros_user_service_invitation_test_${Date.now()}`
 
-function makeService() {
-  const inserted: unknown[] = []
-  const db = {
-    collection: () => ({
-      insertOne: mock(async (doc: unknown) => {
-        inserted.push(doc)
-        return { insertedId: "x" }
-      }),
-      findOne: mock(async () => null),
-    }),
-  }
-  const service = new UserService(db as never)
-  const workspaceService = {
-    createPrivateWorkspace: mock(async () => ({ workspaceId: "w_priv" })),
-    activatePendingMembers: mock(async () => []),
-  }
-  service.setWorkspaceService(workspaceService as never)
-  return { service, workspaceService }
-}
+const WS = 'work_signup_invitation'
+const OWNER = 'user_signup_owner'
+const INVITED_EMAIL = 'dana@example.com'
 
-describe("UserService.createUser — invitation activation", () => {
-  it("does not activate invitations for an unverified email", async () => {
-    const { service, workspaceService } = makeService()
+const volumes = {
+  addMember: async () => {},
+  createWorkspace: async () => ({ volumeId: 'vol_signup_test' }),
+  deleteWorkspace: async () => {},
+} as unknown as VolumeService
 
-    await service.createUser({
-      email: "dana@example.com",
-      displayName: "Dana",
+let client: MongoClient
+let db: Db
+let workspaceService: WorkspaceService
+let userService: UserService
+
+const pendingEntry = () =>
+  db.collection('workspace_members').findOne({ workspaceId: WS, email: INVITED_EMAIL })
+
+beforeAll(async () => {
+  client = await MongoClient.connect(MONGODB_URI, { serverSelectionTimeoutMS: 3000 })
+  db = client.db(DB_NAME)
+  workspaceService = new WorkspaceService(db, volumes)
+  userService = new UserService(db, volumes, workspaceService)
+})
+
+afterAll(async () => {
+  await db?.dropDatabase()
+  await client?.close()
+})
+
+beforeEach(async () => {
+  await db.collection('workspace_members').deleteMany({})
+  await db.collection('workspaces').deleteMany({})
+  await db.collection('users').deleteMany({})
+  await db.collection('workspaces').insertOne({
+    workspaceId: WS,
+    name: 'Teros Team',
+    ownerId: OWNER,
+    volumeId: 'vol_signup_test',
+    status: 'active',
+  })
+  await workspaceService.addMemberByEmail(WS, INVITED_EMAIL, 'write', OWNER, null)
+})
+
+describe('UserService.createUser — invitation activation', () => {
+  it('[MUW-REQ-16] an unverified signup leaves the invitation pending and creates the user', async () => {
+    const user = await userService.createUser({
+      email: 'Dana@Example.com',
+      displayName: 'Dana',
       emailVerified: false,
     })
 
-    expect(workspaceService.activatePendingMembers).not.toHaveBeenCalled()
+    const storedUser = await db.collection('users').findOne({ userId: user.userId })
+    expect(storedUser?.profile.email).toBe(INVITED_EMAIL)
+    expect(storedUser?.emailVerified).toBe(false)
+
+    const pending = await pendingEntry()
+    expect(pending?.status).toBe('pending')
+    expect(pending?.userId).toBeUndefined()
+    expect(pending?.invitation.acceptedAt).toBeUndefined()
   })
 
-  it("leaves them pending for a verified email too — acceptance is explicit", async () => {
-    const { service, workspaceService } = makeService()
-
-    await service.createUser({
-      email: "dana@example.com",
-      displayName: "Dana",
+  it('[MUW-REQ-16] a verified signup leaves it pending too — acceptance is explicit', async () => {
+    const user = await userService.createUser({
+      email: INVITED_EMAIL,
+      displayName: 'Dana',
       emailVerified: true,
     })
 
-    // MUW-14 Fase 2: signup no longer auto-activates, even for a proven
-    // address. The invitation stays pending until the user accepts it in
-    // the app (workspace.accept_invitation).
-    expect(workspaceService.activatePendingMembers).not.toHaveBeenCalled()
+    expect(await db.collection('users').countDocuments({ userId: user.userId })).toBe(1)
+    const pending = await pendingEntry()
+    expect(pending?.status).toBe('pending')
+    expect(pending?.userId).toBeUndefined()
+    expect(await db.collection('workspace_members').countDocuments({ workspaceId: WS })).toBe(1)
   })
 })

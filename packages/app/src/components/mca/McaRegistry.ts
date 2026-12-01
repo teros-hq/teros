@@ -9,7 +9,7 @@
  * which is consistent across all instances (e.g., mca.teros.bash).
  */
 
-import { captureMessage } from '../../lib/sentry';
+import { reportMessage } from '../../lib/observability';
 import { DefaultToolCallRenderer } from './DefaultToolCallRenderer';
 import type { RegisteredMca, ToolCallRendererComponent } from './types';
 import { withPermissionSupport } from './withPermissionSupport';
@@ -102,16 +102,14 @@ class McaRegistryClass {
 
     // Send to Sentry as a warning (not an error)
     try {
-      captureMessage(
-        message,
-        'warning',
-        { registeredMcas: Array.from(this.mcas.keys()) },
-        {
+      reportMessage(message, 'warning', {
+        tags: {
           type: 'missing_renderer',
           mcaId: mcaId || 'undefined',
           toolName: toolName || 'unknown',
         },
-      );
+        extra: { registeredMcas: Array.from(this.mcas.keys()) },
+      });
     } catch (e) {
       // Sentry might not be initialized in dev, ignore
     }

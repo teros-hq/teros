@@ -7,11 +7,11 @@
 #   mongodb   — ephemeral MongoDB
 #   qdrant    — ephemeral Qdrant
 #   backend   — real backend server (packages/backend/Dockerfile.test)
-#   frontend  — Expo web estático servido por nginx (TARGET_URL de la suite Playwright)
-#   browser   — Playwright + Cucumber e2e runner
+#   frontend  — static Expo web served by nginx (TARGET_URL of the Playwright suite)
+#   browser   — Playwright e2e runner (scripts/playwright-smoke)
 #
-# El frontend (TER-553) se sirve estático (build de producción → nginx); window.teros
-# se expone siempre (no dev-only), así que la suite Playwright navega contra él.
+# The frontend (TER-553) is served statically (production build → nginx); window.teros
+# is always exposed (not dev-only), so the Playwright suite navigates against it.
 #
 # Quick start:
 #   docker compose -f docker-compose.test.yml up -d --build
@@ -21,9 +21,6 @@
 #
 # Run integration tests:
 #   docker compose -f docker-compose.test.yml exec -T backend bun test packages/backend/tests/integration/
-#
-# Run sanity tests:
-#   docker compose -f docker-compose.test.yml exec -T browser yarn sanity
 #
 # Tear down:
 #   docker compose -f docker-compose.test.yml down -v
@@ -98,23 +95,17 @@ services:
       retries: 20
       start_period: 15s
 
-  # ── Browser: Playwright + Cucumber ───────────────────────────────────────────
-  # (el frontend, TARGET_URL de la suite, vive en docker-compose.e2e.yml — solo el job E2E)
+  # ── Browser: Playwright ──────────────────────────────────────────────────────
+  # (the frontend, TARGET_URL of the suite, lives in docker-compose.e2e.yml — only the E2E job)
   browser:
     image: teros-test-browser
     build:
       context: .
       dockerfile: packages/e2e/Dockerfile.browser
-      secrets:
-        - github_token
     environment:
-      E2E_WS_URL: ws://backend:3099/ws
-      E2E_HTTP_URL: http://backend:3099
-      E2E_MONGO_URI: mongodb://mongodb:27017
-      E2E_DB_NAME: teros_test
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
-      # Playwright smoke suite (TER-553): navega el frontend nginx, habla con el backend
-      # y siembra Mongo. Mismos endpoints que el harness espera por env (override de los
+      # Playwright smoke suite (TER-553): drives the nginx frontend, talks to the backend
+      # and seeds Mongo. Same endpoints the harness expects per env (override of the
       # defaults :8081/:10001).
       TARGET_URL: http://frontend:80
       BACKEND_URL: http://backend:3099
@@ -130,10 +121,10 @@ networks:
   teros-test-network:
     driver: bridge
 
-# Build secret (TER-553): GITHUB_TOKEN para los postinstall que descargan binarios de GitHub
-# (@vscode/ripgrep) sin chocar con el rate-limit anónimo (60→1000 req/h). Toma el valor del env
-# var GITHUB_TOKEN del runner; en local no hace falta (no hay rate-limit de CI). Los Dockerfiles
-# lo leen con `RUN --mount=type=secret,id=github_token` → no queda en ninguna capa.
+# Build secret (TER-553): GITHUB_TOKEN for the postinstalls that download binaries from GitHub
+# (@vscode/ripgrep) without hitting the anonymous rate limit (60→1000 req/h). It takes the value of the env
+# var GITHUB_TOKEN from the runner; locally it is not needed (there is no CI rate limit). The Dockerfiles
+# read it with `RUN --mount=type=secret,id=github_token` → it is left in no layer.
 secrets:
   github_token:
     environment: GITHUB_TOKEN

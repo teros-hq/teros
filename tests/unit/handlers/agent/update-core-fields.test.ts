@@ -10,18 +10,28 @@ import { describe, expect, it } from 'bun:test';
 import { createUpdateCoreHandler } from '../../../../packages/backend/src/handlers/domains/agent/update-core';
 import { buildAvatarUrl } from '../../../../packages/backend/src/lib/avatar-url';
 
-function adminDb(): any {
+function dbWithRole(role: string): any {
   return {
     collection: (name: string) =>
       name === 'users'
-        ? { findOne: async () => ({ userId: 'u', role: 'admin' }) }
-        : {},
+        ? { findOne: async () => ({ userId: 'u', role }) }
+        : { findOne: async () => ({ coreId: 'agent', modelId: 'claude-sonnet-4-5' }) },
   };
 }
+
+const adminDb = () => dbWithRole('admin');
 
 const ctx: any = { userId: 'u' };
 
 describe('agent.update-core field plumbing', () => {
+  it('rejects a caller who is not a system admin', async () => {
+    let called = false;
+    const modelService: any = { updateAgentCore: async () => { called = true; } };
+    const handler = createUpdateCoreHandler(dbWithRole('user'), modelService);
+    await expect(handler(ctx, { coreId: 'agent', updates: { systemPrompt: 'pwned' } })).rejects.toThrow(/Admin privileges/);
+    expect(called).toBe(false);
+  });
+
   it('forwards the full updates object verbatim to modelService.updateAgentCore', async () => {
     let received: unknown;
     const modelService: any = {

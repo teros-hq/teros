@@ -1,0 +1,9 @@
+# The e2e browser container's runner: its own project, not a workspace of the monorepo.
+
+# Flat node_modules (as the monorepo): the image's browser check and the smoke suite
+# require `playwright`, a dependency of @playwright/test.
+nodeLinker: hoisted
+
+# bcrypt builds its native module; nothing else here has install scripts.
+allowBuilds:
+  bcrypt: true

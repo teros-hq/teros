@@ -17,7 +17,7 @@
  */
 
 import * as k8s from '@kubernetes/client-node';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import {
   GcsFuseAccessProvisioner,
   type GcsFuseAccessProvider,
@@ -458,7 +458,7 @@ export class KubernetesContainerBackend implements IContainerBackend {
           console.warn(`[KubernetesBackend] Cleanup failed for pod ${podName} after start error:`, cleanupErr);
         });
       }
-      captureException(error, { context: 'k8s-backend-start', mcaId, podName });
+      reportError(error, { area: 'k8s-backend-start', extra: { mcaId, podName } });
       throw error;
     }
   }

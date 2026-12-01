@@ -162,7 +162,7 @@ request/response handling against mocked `fetch` (167 tests). **Not** verified a
 
 ## Ops notes
 
-- Catalog: the app appears in `list-catalog` after `yarn sync` (reads `mcas/mca.atlassian.jira/manifest.json`).
+- Catalog: the app appears in `list-catalog` after `pnpm sync` (reads `mcas/mca.atlassian.jira/manifest.json`).
 - `tools.json` and `i18n/en.json` are **generated** (`bun scripts/generate-mca-tools.ts mca.atlassian.jira`; `scripts/generate-mca-i18n.ts` regenerates *all* MCAs). Never edit by hand; `test/unit/registry-sync.test.ts` fails on drift.
 - Run tests: `cd mcas/mca.atlassian.jira && bun test`.
 - Reconnect required after changing `scopes`.

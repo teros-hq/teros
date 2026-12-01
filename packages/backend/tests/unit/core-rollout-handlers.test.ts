@@ -1,13 +1,13 @@
 /**
- * Contract-boundary — handlers nuevos del rollout de cores (TER-412):
+ * Contract-boundary — new core rollout handlers (TER-412):
  * agent.create-core, admin-api.feature-flags-set-rollout / -clear-rollout y
  * admin-api.core-rollout-apply.
  *
- * Lo CRÍTICO: el gating por rol (create-core = admin|super; rollout/apply =
- * super-only) y la validación E10 de set-rollout para flags core.* (el value es
- * un coreId que debe existir, estar activo y casar con el coreType del flag).
- * El camino feliz de applyCoreRollout vive en core-rollout-apply.test.ts
- * (integration con Mongo) — aquí solo gates y validación, con db mockeada.
+ * The CRITICAL part: gating by role (create-core = admin|super; rollout/apply =
+ * super-only) and the E10 validation of set-rollout for core.* flags (the value is
+ * a coreId that must exist, be active and match the flag's coreType).
+ * The happy path of applyCoreRollout lives in core-rollout-apply.test.ts
+ * (integration with Mongo) — here only gates and validation, with a mocked db.
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -21,7 +21,7 @@ import { createCoreRolloutApplyHandler } from '../../src/handlers/domains/admin-
 
 const ctx = (userId: string): WsHandlerContext => ({ userId, sessionId: 's', connectionId: 'c' }) as any;
 
-/** db mock: role del caller + doc de agent_cores que devuelve findOne. */
+/** db mock: caller role + agent_cores doc returned by findOne. */
 function makeDb(opts: { role?: string | null; core?: any } = {}) {
   return {
     collection: (name: string) => {
@@ -131,7 +131,7 @@ describe('admin-api.feature-flags-set-rollout — gating y validación E10', () 
     );
     await expect(h(ctx('s'), PAYLOAD)).rejects.toMatchObject({ code: 'CORE_INACTIVE' });
 
-    // coreType incoherente con el flag (core.agent apuntando a un super-agent)
+    // coreType inconsistent with the flag (core.agent pointing to a super-agent)
     h = createFeatureFlagsSetRolloutHandler(
       makeDb({ role: 'super', core: { coreId: 'agent-exp', coreType: 'super-agent', status: 'active' } }),
       ffService(),

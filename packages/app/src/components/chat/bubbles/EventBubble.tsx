@@ -121,9 +121,9 @@ export function EventBubble({
 
   // ------------------------------------------------------------------
   // channel_finished — sub-channel finished its turn (TER-352 / TER-461)
-  // Acepta los dos shapes de emisor: ruta interna (observedChannel*, vía
-  // message-handler.emitTurnEvent / complete-my-task) y ruta MCA
-  // event-subscription (channel*, payload crudo del topic channel:turn_end).
+  // Accepts both producer shapes: internal route (observedChannel*, via
+  // message-handler.emitTurnEvent / complete-my-task) and MCA route
+  // event-subscription (channel*, raw payload of the channel:turn_end topic).
   // ------------------------------------------------------------------
   if (eventType === "channel_finished") {
     const channelId = eventData.observedChannelId ?? eventData.channelId
@@ -221,8 +221,8 @@ export function EventBubble({
   // channel_started — sub-channel started working
   // ------------------------------------------------------------------
   if (eventType === "channel_started") {
-    // Acepta los dos shapes de emisor: ruta interna (observedChannel*) y
-    // ruta MCA event-subscription (channel*). Ver channel_finished.
+    // Accepts both producer shapes: internal route (observedChannel*) and
+    // MCA event-subscription route (channel*). See channel_finished.
     const channelId = eventData.observedChannelId ?? eventData.channelId
     const channelName = eventData.observedChannelName ?? eventData.channelName
     return (

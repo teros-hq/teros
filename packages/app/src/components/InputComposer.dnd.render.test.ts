@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest"
 import { createFileDropHandlers, dragHasFiles, type FileDropCallbacks } from "./InputComposer.dnd"
 
 /**
- * TER-661 — lógica pura del drag-and-drop del composer (extraída de
- * InputComposer.web para testear sin el grafo de UI, igual que InputComposer.audio).
- * El overlay y el cableado de listeners al DOM son territorio smoke/e2e (arrastre
- * real desde el Finder); aquí se muerde la decisión por evento.
+ * TER-661 — pure drag-and-drop logic of the composer (extracted from
+ * InputComposer.web to test it without the UI graph, like InputComposer.audio).
+ * The overlay and the DOM listener wiring are smoke/e2e territory (real drag
+ * from the Finder); here we bite the decision per event.
  */
 
 type FakeDragEvent = DragEvent & {
@@ -13,7 +13,7 @@ type FakeDragEvent = DragEvent & {
   dataTransfer: DataTransfer & { dropEffect: string; files: FileList }
 }
 
-/** DragEvent fake: types anuncia (o no) "Files"; files es el FileList soltado. */
+/** Fake DragEvent: types announces (or not) "Files"; files is the dropped FileList. */
 function fakeDragEvent(opts: { types?: string[]; files?: File[] } = {}): FakeDragEvent {
   const { types = [], files = [] } = opts
   return {
@@ -28,7 +28,7 @@ function fakeDragEvent(opts: { types?: string[]; files?: File[] } = {}): FakeDra
 
 const file = (name: string) => new File(["x"], name, { type: "text/plain" })
 
-/** Callbacks con estado mutable para no repetir el cableado en cada test. */
+/** Callbacks with mutable state so the wiring is not repeated in every test. */
 function makeHarness() {
   const onFiles = vi.fn<(files: FileList) => void>()
   const setDragging = vi.fn<(dragging: boolean) => void>()
@@ -63,7 +63,7 @@ describe("onDrop", () => {
 
     expect(e.preventDefault).toHaveBeenCalledOnce()
     expect(onFiles).toHaveBeenCalledOnce()
-    // El mismo FileList, sin recortes ni copias.
+    // The same FileList, without trimming or copies.
     expect(onFiles.mock.calls[0][0]).toBe(e.dataTransfer.files)
     expect(Array.from(onFiles.mock.calls[0][0])).toEqual(files)
     expect(setDragging).toHaveBeenLastCalledWith(false)
@@ -115,12 +115,12 @@ describe("contador de profundidad — sin parpadeo al cruzar hijos", () => {
     const enter = () => handlers.onDragEnter(fakeDragEvent({ types: ["Files"] }))
     const leave = () => handlers.onDragLeave(fakeDragEvent({ types: ["Files"] }))
 
-    enter() // entra al composer
-    enter() // entra a un hijo
-    leave() // sale del hijo → sigue dentro
+    enter() // enters the composer
+    enter() // enters a child
+    leave() // exits the child → still inside
     expect(setDragging).not.toHaveBeenCalledWith(false)
 
-    leave() // sale del composer → cierra
+    leave() // leaves the composer → closes
     expect(setDragging).toHaveBeenLastCalledWith(false)
   })
 })

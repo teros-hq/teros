@@ -30,13 +30,17 @@ export function userStatusTone(status: UserStatus): BadgeTone {
   }
 }
 
-/** Role → ds `Badge` tone. `super` is highlighted (amber) so it stands out. */
+/**
+ * Role → ds `Badge` tone. A role is not a status, so it never takes a status
+ * colour (amber is what waits on you, red an error): `super` reads as info
+ * violet, `admin` neutral, the rest muted.
+ */
 export function roleTone(role: UserRole): BadgeTone {
   switch (role) {
     case "super":
-      return "a"
-    case "admin":
       return "i"
+    case "admin":
+      return "neutral"
     default:
       return "neutral"
   }

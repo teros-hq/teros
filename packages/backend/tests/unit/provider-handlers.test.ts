@@ -1,10 +1,10 @@
 /**
- * WS provider handlers — contract-boundary (TER-468, grupo config/acceso).
+ * WS provider handlers — contract-boundary (TER-468, config/access group).
  *
- * Lo CRÍTICO de provider: nunca filtra secrets al cliente, y las mutaciones
- * verifican ownership (user-sovereign). Cubre list (sanitize), add (validación
- * + no devuelve apiKey), update/delete/test (ownership PROVIDER_NOT_FOUND),
- * complete-oauth (binding de sesión al userId). Handlers mockeados (no Mongo).
+ * The CRITICAL part of provider: it never leaks secrets to the client, and the mutations
+ * verify ownership (user-sovereign). Covers list (sanitize), add (validation
+ * + no apiKey returned), update/delete/test (ownership PROVIDER_NOT_FOUND),
+ * complete-oauth (session binding to the userId). Mocked handlers (no Mongo).
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -60,7 +60,7 @@ const OWNED = {
   status: 'active',
   createdAt: 't',
   updatedAt: 't',
-  // estos NO deben salir al cliente:
+  // these must NOT leave to the client:
   encryptedData: 'SECRET_BLOB',
   encryptionIv: 'IV',
   encryptionTag: 'TAG',
@@ -76,7 +76,7 @@ describe('provider.list — NUNCA filtra secrets', () => {
     expect(p.encryptedData).toBeUndefined();
     expect(p.encryptionIv).toBeUndefined();
     expect(p.encryptionTag).toBeUndefined();
-    // y sí expone los campos públicos esperados
+    // and does expose the expected public fields
     expect(p).toEqual({
       providerId: 'prov_1',
       providerType: 'anthropic',
@@ -209,11 +209,11 @@ describe('provider.complete-oauth — binding de sesión al userId', () => {
   });
 });
 
-// La mitad ESCRITORA del binding sesión→userId. complete-oauth (arriba) LEE
-// session.userId para rechazar a otro usuario; si start-oauth NO grabase
-// ctx.userId, ese gate quedaría sin nada que comparar. El loop testeó el read,
-// no el write (TER-468 #171). anthropic-oauth usa PKCE local (sin red), así que
-// el binding se verifica sin mockear @teros/core.
+// The WRITER half of the session→userId binding. complete-oauth (above) READS
+// session.userId to reject another user; if start-oauth did NOT record
+// ctx.userId, that gate would have nothing to compare. The loop tested the read,
+// not the write (TER-468 #171). anthropic-oauth uses local PKCE (no network), so
+// the binding is verified without mocking @teros/core.
 describe('provider.start-oauth — graba el binding sesión→userId', () => {
   it('INVALID_PROVIDER si el providerType no está soportado', async () => {
     const handler = createStartOAuthHandler();
@@ -246,9 +246,9 @@ describe('provider.start-oauth — graba el binding sesión→userId', () => {
   });
 });
 
-// ── provider.list-models — el campo `retention` (privacidad) ──────────────────
-// Sin esto, quitar `retention: resolveRetention(...)` del handler no rompería
-// ningún test, y el fallback del frontend degradaría zhipu-China 🔴→🟡 en silencio.
+// ── provider.list-models — the `retention` field (privacy) ──────────────────
+// Without this, removing `retention: resolveRetention(...)` from the handler would not break
+// any test, and the frontend fallback would silently degrade zhipu-China 🔴→🟡.
 
 const fakeModelService = (models: any[]) => ({ listModels: async () => models }) as any;
 const model = (over: any) => ({
@@ -287,10 +287,10 @@ describe('provider.list-models — incluye el tier de retención resuelto', () =
   });
 });
 
-// ── Guard estructural: el mapa cubre el catálogo RUNTIME ──────────────────────
-// Liga PROVIDER_RETENTION a los providers reales de MODEL_DEFINITIONS, no a un
-// mirror a mano. Un provider nuevo sin clasificar hace fallar esto (cae a
-// UNKNOWN/retains en producción, invisible de otro modo).
+// ── Structural guard: the map covers the RUNTIME catalog ──────────────────────
+// Ties PROVIDER_RETENTION to the real providers of MODEL_DEFINITIONS, not to a
+// hand-made mirror. A new unclassified provider fails this (it falls to
+// UNKNOWN/retains in production, otherwise invisible).
 
 describe('PROVIDER_RETENTION cubre el catálogo de modelos en runtime', () => {
   it('cada provider de MODEL_DEFINITIONS está clasificado (salvo openai-compatible)', () => {

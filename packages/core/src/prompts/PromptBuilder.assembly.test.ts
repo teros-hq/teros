@@ -1,13 +1,13 @@
 /**
  * PromptBuilder assembly tests (TER-469).
  *
- * Red directa del ensamblado de buildPrompt: pares sintéticos exactos
- * (summary/memory/context), split previous/latest, interacción del
- * breakpoint mod-N con los sintéticos del summary, breakdown de tokens
- * con payload exacto, y `totalFromBreakdown`.
+ * Direct safety net for the buildPrompt assembly: exact synthetic pairs
+ * (summary/memory/context), previous/latest split, interaction of the
+ * mod-N breakpoint with the summary synthetics, token breakdown
+ * with exact payload, and `totalFromBreakdown`.
  *
- * Complementa `PromptBuilder.test.ts` (estrategia mod-N del breakpoint)
- * e `inv1.test.ts` (detección INV-1). No duplica ninguno de los dos.
+ * Complements `PromptBuilder.test.ts` (mod-N breakpoint strategy)
+ * and `inv1.test.ts` (INV-1 detection). Duplicates neither of them.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -103,7 +103,7 @@ describe('buildPrompt — systemPrompt', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pares sintéticos (bloques 4, 6, 7)
+// Synthetic pairs (blocks 4, 6, 7)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('buildPrompt — synthetic pairs', () => {
@@ -255,8 +255,8 @@ describe('buildPrompt — block order and split', () => {
   });
 
   it('count > latestCount/2 but < latestCount → still everything latest (negative-split guard)', () => {
-    // Caza la mutación que elimina Math.max(0, …) del splitIndex: con 15
-    // msgs y latestCount=20, slice(0, -5) daría previous = 10 primeros.
+    // Catches the mutation that removes Math.max(0, …) from splitIndex: with 15
+    // msgs and latestCount=20, slice(0, -5) would give previous = first 10.
     const built = buildPrompt(
       { system: 'S', messages: mkMessages(15) },
       { latestMessageCount: 20 },
@@ -281,7 +281,7 @@ describe('buildPrompt — block order and split', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Breakpoint × sintéticos del summary
+// Breakpoint × summary synthetics
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('buildPrompt — breakpoint interaction with summary synthetics', () => {
@@ -330,7 +330,7 @@ describe('buildPrompt — breakpoint interaction with summary synthetics', () =>
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Token breakdown (heurística chars/4, sin provider)
+// Token breakdown (chars/4 heuristic, no provider)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('buildPrompt — token breakdown (exact payloads, chars/4 heuristic)', () => {
@@ -459,8 +459,8 @@ describe('totalFromBreakdown', () => {
       context: 7,
       latest: 40,
       output: 6,
-      // Estos tres NO deben sumar (conversation duplica previous+latest;
-      // toolCalls/toolResults son subconjuntos de conversation):
+      // These three must NOT be added up (conversation duplicates previous+latest;
+      // toolCalls/toolResults are subsets of conversation):
       conversation: 60,
       toolCalls: 11,
       toolResults: 13,
@@ -482,7 +482,7 @@ describe('totalFromBreakdown', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// estimateTokens (export del namespace PromptBuilder)
+// estimateTokens (export of the PromptBuilder namespace)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('PromptBuilder.estimateTokens', () => {
@@ -497,9 +497,9 @@ describe('PromptBuilder.estimateTokens', () => {
   });
 
   it('with provider uses the BPE tokenizer (claude: "hello world" → 2)', () => {
-    // Valor verificado contra ai-tokenizer 1.x (encoding claude).
+    // Value verified against ai-tokenizer 1.x (claude encoding).
     expect(PromptBuilder.estimateTokens('hello world', 'anthropic')).toBe(2);
-    // BPE comprime repeticiones: 40 x's son 2 tokens, no 10.
+    // BPE compresses repetitions: 40 x's are 2 tokens, not 10.
     expect(PromptBuilder.estimateTokens('x'.repeat(40), 'anthropic')).toBe(2);
   });
 });

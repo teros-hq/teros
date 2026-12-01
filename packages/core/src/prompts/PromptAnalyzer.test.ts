@@ -1,13 +1,13 @@
 /**
  * PromptAnalyzer tests (TER-469).
  *
- * Red del análisis de breakdown: serialización de tools, separación
- * user/assistant/toolCalls/toolResults, details exactos y quickEstimate.
+ * Safety net for the breakdown analysis: tool serialization,
+ * user/assistant/toolCalls/toolResults separation, exact details and quickEstimate.
  *
- * Nota de asimetría documentada: PromptAnalyzer cuenta `state.input` de
- * CUALQUIER status truthy (incl. pending), mientras que el estimador de
- * PromptBuilder solo cuenta completed/error/running. Ambos contratos se
- * fijan en sus tests respectivos.
+ * Documented asymmetry note: PromptAnalyzer counts `state.input` of
+ * ANY truthy status (incl. pending), while the PromptBuilder estimator
+ * only counts completed/error/running. Both contracts are
+ * pinned in their respective tests.
  */
 
 import { describe, expect, it } from 'bun:test';

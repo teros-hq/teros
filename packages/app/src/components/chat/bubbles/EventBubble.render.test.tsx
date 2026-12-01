@@ -4,22 +4,23 @@ import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { EventBubble } from './EventBubble'
 
 /**
- * TER-461 — render de EventBubble. Dos bloques:
+ * TER-461 — EventBubble render. Two blocks:
  *
- *  1. `renderMessage` (mensaje explícito, con/sin badge de agente) — no depende de i18n.
- *  2. Ramas por `eventType` (channel_*, permission_timeout, default): se mockea
- *     `react-i18next` con un `t` determinista (`key` o `key {json-params}`) para afirmar
- *     la CLAVE y los PARÁMETROS exactos sin depender del locale, y `tilingStore` con un
- *     spy de `openWindow` para verificar la navegación al pulsar.
+ *  1. `renderMessage` (explicit message, with/without agent badge) — does not depend on i18n.
+ *  2. Branches per `eventType` (channel_*, permission_timeout, default): `react-i18next`
+ *     is mocked with a deterministic `t` (`key` or `key {json-params}`) to assert
+ *     the exact KEY and PARAMETERS without depending on the locale, and `tilingStore`
+ *     with an `openWindow` spy to verify the navigation on click.
  *
- * Bug arreglado y blindado aquí (TER-461): `channel_started`/`channel_finished` se emiten
- * con DOS shapes según el emisor — ruta interna (`observedChannel*`, message-handler /
- * complete-my-task) y ruta MCA (`channel*`, mca-event-subscription, payload crudo del
- * topic `channel:turn_*`). El componente debe ser shape-agnostic. Antes cada rama leía un
- * solo shape: `channel_started` quedaba roto para la ruta interna (nombre vacío + sin
- * botón) y `channel_finished` tenía un segundo `if` muerto (inalcanzable) con inglés
- * hardcoded en el vivo. Los tests de "ruta interna" (started) y "ruta MCA" (finished)
- * nacen ROJOS si se revierte el fix.
+ * Bug fixed and locked down here (TER-461): `channel_started`/`channel_finished` are emitted
+ * with TWO shapes depending on the producer — internal route (`observedChannel*`,
+ * message-handler / complete-my-task) and MCA route (`channel*`,
+ * mca-event-subscription, raw payload of the `channel:turn_*` topic). The component
+ * must be shape-agnostic. Before, each branch read a single shape: `channel_started`
+ * was broken for the internal route (empty name + no button) and `channel_finished`
+ * had a second dead `if` (unreachable) with hardcoded English in the live branch.
+ * The "internal route" (started) and "MCA route" (finished) tests are RED if the fix
+ * is reverted.
  */
 const h = vi.hoisted(() => {
   const openWindow = vi.fn()
@@ -48,8 +49,8 @@ describe('EventBubble — renderMessage', () => {
         timestamp={new Date(0)}
       />,
     )
-    expect(getByText('Nira')).toBeTruthy() // badge del agente
-    expect(getByText('empezó la tarea')).toBeTruthy() // texto tras el split por agentName
+    expect(getByText('Nira')).toBeTruthy() // agent badge
+    expect(getByText('empezó la tarea')).toBeTruthy() // text after the split by agentName
   })
 
   it('quita el emoji de cabecera del mensaje', () => {
@@ -75,7 +76,7 @@ describe('EventBubble — ramas por tipo de evento (i18n + shape-agnostic)', () 
         timestamp={new Date(0)}
       />,
     )
-    // Antes del fix esto era undefined (leía channelId/channelName ausentes) → nace rojo si se revierte.
+    // Before the fix this was undefined (it read missing channelId/channelName) → born red if reverted.
     expect(h.t).toHaveBeenCalledWith('conversation.events.channelStarted', { channel: 'Tarea A' })
     fireEvent.click(getByText('conversation.events.open'))
     expect(h.openWindow).toHaveBeenCalledWith('chat', { channelId: 'ch_int' }, false)
@@ -109,7 +110,7 @@ describe('EventBubble — ramas por tipo de evento (i18n + shape-agnostic)', () 
         timestamp={new Date(0)}
       />,
     )
-    // Antes del fix el branch vivo pintaba "X finished" hardcoded → nunca llamaba channelFinished.
+    // Before the fix the live branch painted a hardcoded "X finished" → it never called channelFinished.
     expect(h.t).toHaveBeenCalledWith('conversation.events.channelFinished', { channel: 'Tarea B' })
     fireEvent.click(getByText('conversation.events.open'))
     expect(h.openWindow).toHaveBeenCalledWith('chat', { channelId: 'ch_fin' }, false)
@@ -123,8 +124,8 @@ describe('EventBubble — ramas por tipo de evento (i18n + shape-agnostic)', () 
         timestamp={new Date(0)}
       />,
     )
-    // Antes del fix la ruta MCA caía al branch observedChannel* (campos ausentes) → "Sub-channel
-    // finished" sin botón. Ahora resuelve channel* → nace rojo si se revierte el shape-agnostic.
+    // Before the fix the MCA route fell to the observedChannel* branch (missing fields) → "Sub-channel
+    // finished" with no button. Now it resolves channel* → born red if the shape-agnostic is reverted.
     expect(h.t).toHaveBeenCalledWith('conversation.events.channelFinished', { channel: 'Sub MCA' })
     fireEvent.click(getByText('conversation.events.open'))
     expect(h.openWindow).toHaveBeenCalledWith('chat', { channelId: 'ch_mca2' }, false)

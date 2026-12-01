@@ -171,6 +171,7 @@ function makeManager() {
   const contentWrites: Array<{ messageId: string; fields: Record<string, unknown> }> = []
   const manager = createFormManager({
     broadcastToChannel: (_channelId, message) => broadcasts.push(message),
+    channelManager: { getMessage: async () => null, getChannel: async () => null },
     updateMessageContentFields: async (messageId, fields) => {
       contentWrites.push({ messageId, fields })
     },

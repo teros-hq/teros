@@ -20,6 +20,8 @@ let available = false
 
 const ts = (minute: number) => new Date(Date.UTC(2026, 9, 17, 10, minute)).toISOString()
 const long = "x".repeat(150)
+/** user_1's read times: ch_read up to minute 3, ch_image up to minute 1. */
+const READS: Record<string, string> = { ch_read: ts(3), ch_image: ts(1) }
 
 let seq = 0
 function msg(channelId: string, minute: number, role: string, content: Record<string, unknown>) {
@@ -67,23 +69,29 @@ beforeAll(async () => {
   })
   await db.collection("channels").insertMany([
     // read up to minute 3: only later assistant messages are unread
-    channel("ch_read", 50, { lastReadAt: ts(3) }),
+    channel("ch_read", 50),
     // never read: every assistant message is unread; long text gets truncated
     channel("ch_unread", 49),
     // no text messages: preview falls back to the latest message (image)
-    channel("ch_image", 48, { lastReadAt: ts(1) }),
+    channel("ch_image", 48),
     // only tool executions: fallback preview with empty content
     channel("ch_tools", 47),
     // no messages at all: no preview, 0 unread
     channel("ch_empty", 46),
-    // empty lastReadAt behaves like never read
-    channel("ch_blank_read", 45, { lastReadAt: "" }),
+    // read by another member only: still unread for user_1 (CHAN-REQ-5)
+    channel("ch_blank_read", 45),
     // another member's personal conversation and a shared one (search access)
     channel("ch_u2_personal", 44, { userId: "user_2" }),
     channel("ch_u2_shared", 43, { userId: "user_2", scope: "shared" }),
     // a workspace user_1 has no access to
     channel("ch_other_ws", 42, { workspaceId: "ws_2", userId: "user_3" }),
   ])
+
+  // Read state per person (CHAN-REQ-5)
+  await db.collection("channel_reads").insertMany(
+    Object.entries(READS).map(([channelId, lastReadAt]) => ({ workspaceId: "ws_1", channelId, userId: "user_1", lastReadAt })),
+  )
+  await db.collection("channel_reads").insertOne({ workspaceId: "ws_1", channelId: "ch_blank_read", userId: "user_2", lastReadAt: ts(9) })
 
   await messages.insertMany([
     msg("ch_read", 1, "user", { type: "text", text: "Deploy the Configuration please" }),
@@ -117,7 +125,8 @@ afterAll(async () => {
 
 /** The per-channel queries listUserChannels ran before batching (reference). */
 async function oldUnreadCount(channelId: string, lastReadAt?: string): Promise<number> {
-  const filter: any = { channelId, role: "assistant" }
+  // Only text replies count (CHAN-REQ-5)
+  const filter: any = { channelId, role: "assistant", "content.type": "text" }
   if (lastReadAt) filter.timestamp = { $gt: lastReadAt }
   return db.collection("channel_messages").countDocuments(filter)
 }
@@ -168,13 +177,13 @@ describe("ChannelManager.listUserChannels batched enrichment", () => {
     ])
 
     for (const channel of channels as any[]) {
-      expect(channel.unreadCount).toBe(await oldUnreadCount(channel.channelId, channel.lastReadAt))
+      expect(channel.unreadCount).toBe(await oldUnreadCount(channel.channelId, READS[channel.channelId]))
       expect(channel.lastMessage).toEqual(await oldLastMessage(channel.channelId))
     }
 
     // Spot-check the expected values so the reference can't drift silently
     const byId = new Map((channels as any[]).map((c) => [c.channelId, c]))
-    expect(byId.get("ch_read").unreadCount).toBe(3)
+    expect(byId.get("ch_read").unreadCount).toBe(1)
     expect(byId.get("ch_read").lastMessage).toEqual({
       content: "thanks",
       timestamp: ts(6),
@@ -182,7 +191,7 @@ describe("ChannelManager.listUserChannels batched enrichment", () => {
     })
     expect(byId.get("ch_unread").unreadCount).toBe(2)
     expect(byId.get("ch_unread").lastMessage.content).toBe(`${"x".repeat(100)}...`)
-    expect(byId.get("ch_image").unreadCount).toBe(1)
+    expect(byId.get("ch_image").unreadCount).toBe(0)
     expect(byId.get("ch_image").lastMessage).toEqual({
       content: "🎵 Audio",
       timestamp: ts(3),
@@ -195,7 +204,7 @@ describe("ChannelManager.listUserChannels batched enrichment", () => {
     })
     expect(byId.get("ch_empty").unreadCount).toBe(0)
     expect(byId.get("ch_empty").lastMessage).toBeUndefined()
-    expect(byId.get("ch_blank_read").unreadCount).toBe(2)
+    expect(byId.get("ch_blank_read").unreadCount).toBe(1)
     expect(byId.get("ch_blank_read").lastMessage.content).toBe("one")
   })
 
@@ -213,7 +222,7 @@ describe("ChannelManager.listUserChannels batched enrichment", () => {
     })
     expect(second.channels.map((c) => c.channelId)).toEqual(["ch_tools", "ch_empty", "ch_blank_read"])
     for (const channel of [...first.channels, ...second.channels] as any[]) {
-      expect(channel.unreadCount).toBe(await oldUnreadCount(channel.channelId, channel.lastReadAt))
+      expect(channel.unreadCount).toBe(await oldUnreadCount(channel.channelId, READS[channel.channelId]))
       expect(channel.lastMessage).toEqual(await oldLastMessage(channel.channelId))
     }
   })

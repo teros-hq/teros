@@ -5,7 +5,7 @@
  * - Resets all registered stores
  * - Clears all storage
  * - Disconnects transport
- * - Cleans Sentry context
+ * - Clears the user of the error reports
  */
 
 import { useRouter } from "expo-router"

@@ -1,5 +1,5 @@
 /**
- * Fase 1 validation harness — exercises the NEW handleWorkspaceMemberAdd
+ * Phase 1 validation harness — exercises the NEW handleWorkspaceMemberAdd
  * (MCA HTTP path) directly against the live RAW database with mock res.
  *
  * Workspace under test: work_bb02eff683ac5b89 (test-invite-repro, authorized

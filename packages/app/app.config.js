@@ -1,3 +1,6 @@
+// CommonJS on purpose: Expo transpiles this file only, and loads what it requires as is.
+const { cloudPlugins } = require('./app.config.cloud.js');
+
 const IS_DEV = process.env.NODE_ENV === 'development';
 
 export default {
@@ -68,19 +71,8 @@ export default {
     },
     plugins: [
       'expo-font',
-      // Sentry is optional. To enable error tracking, set SENTRY_ORG and SENTRY_PROJECT
-      // env vars and configure EXPO_PUBLIC_SENTRY_DSN in your .env file.
-      ...(process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
-        ? [
-            [
-              '@sentry/react-native/expo',
-              {
-                organization: process.env.SENTRY_ORG,
-                project: process.env.SENTRY_PROJECT,
-              },
-            ],
-          ]
-        : []),
+      // Plugins only the Teros cloud build adds; none in the public tree (OBS-REQ-4).
+      ...cloudPlugins(),
     ],
   },
 };

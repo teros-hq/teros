@@ -14,7 +14,7 @@
  * The legacy ElevenLabs machine (`idle|connecting|listening|thinking|speaking`)
  * maps onto these axes via `mapLegacyVoiceState` (frontend, ui-evolution §1.2).
  * The legacy engine keeps emitting its own frames until `voice.engine='native'`
- * lands — the frontend translates them at the boundary (Fase 3 en paralelo).
+ * lands — the frontend translates them at the boundary (Phase 3 in parallel).
  *
  * Naming (decisiones de Pablo #4 y Jordan): the silent mode is `passive` in
  * code and "En escucha — solo si me nombras" in UI — NOT `silent`, to avoid
@@ -55,7 +55,7 @@ export type VoiceSessionState = 'idle' | 'connecting' | 'listening' | 'thinking'
 
 export const VOICE_MODES: readonly VoiceMode[] = ['available', 'passive', 'conversation'] as const;
 
-/** Default mode when a voice session starts (decisión de Pablo #4). */
+/** Default mode when a voice session starts (Pablo's decision #4). */
 export const VOICE_MODE_DEFAULT: VoiceMode = 'conversation';
 
 /** Legacy backend mode values → v2 codes (REQ-6 correspondence table). */

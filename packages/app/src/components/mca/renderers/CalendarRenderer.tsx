@@ -3,8 +3,8 @@
  *
  * Dispatches each tool call to a dedicated sub-renderer by short name.
  * 11/11 tools covered (Sprint 1 + Sprint 2: -health-check + 10 calendar-*,
- * incluyendo respond-to-event y quick-add-event). `FallbackRenderer` es un
- * warning dev-only — en producción nunca debería renderizarse.
+ * including respond-to-event and quick-add-event). `FallbackRenderer` is a
+ * dev-only warning — it should never render in production.
  */
 
 import type React from "react"

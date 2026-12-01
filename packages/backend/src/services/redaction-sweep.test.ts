@@ -4,7 +4,7 @@
  *
  * Exercises the REAL flow against local MongoDB (pattern of
  * redaction-integration.test.ts — unique db name, dropped afterwards,
- * skips silently if Mongo is down):
+ * throws instead of skipping in CI):
  *
  * AC 2 (Pablo's SSH example): a secret surfaces in THREE places —
  *   (a) an SSH tool output (channel tool_execution content + session tool part),
@@ -66,8 +66,7 @@ describe('Agent secret tools: sweepRedactByValue', () => {
       db = mongoClient.db(DB_NAME)
       available = true
     } catch {
-      console.warn('[redaction sweep test] Mongo unreachable — skipping')
-      return
+      throw new Error('MongoDB is unreachable: this suite needs it (MONGODB_URI)')
     }
 
     sessionStore = new MongoSessionStore(db)
@@ -250,8 +249,6 @@ describe('Agent secret tools: sweepRedactByValue', () => {
   })
 
   test('AC 2 + AC 3: one sweep redacts all three surfaces — SSH output, agent echo, and the call itself', async () => {
-    if (!available) return
-
     const result = await sweepRedactByValue(db, channelManager, channelId, SECRET, {
       redactedBy: agentId,
     })
@@ -280,7 +277,7 @@ describe('Agent secret tools: sweepRedactByValue', () => {
   })
 
   test('AC 2 (agent view): next agent turn sees [redacted: mask] placeholders, never plaintext', async () => {
-    if (!available) return
+    await sweepRedactByValue(db, channelManager, channelId, SECRET, { redactedBy: agentId })
 
     // The LLM context build: viewerId = channel owner, viewerKind = 'agent'
     const { messages } = await sessionStore.getMessagesForLLM(channelId, ownerUserId, {
@@ -300,15 +297,12 @@ describe('Agent secret tools: sweepRedactByValue', () => {
   })
 
   test('AC 2 (owner view): human owner still sees full content — UX unchanged', async () => {
-    if (!available) return
-
+    await sweepRedactByValue(db, channelManager, channelId, SECRET, { redactedBy: agentId })
     const { messages } = await sessionStore.getMessagesForLLM(channelId, ownerUserId)
     expect(JSON.stringify(messages)).toContain(SECRET)
   })
 
   test('AC 8: alsoRedact covers the split-key message the exact match missed', async () => {
-    if (!available) return
-
     // Exact-match sweep alone misses the split key
     const first = await sweepRedactByValue(db, channelManager, channelId, SECRET, {
       redactedBy: agentId,
@@ -328,8 +322,7 @@ describe('Agent secret tools: sweepRedactByValue', () => {
   })
 
   test('AC 4: owner un-redact restores full agent visibility', async () => {
-    if (!available) return
-
+    await sweepRedactByValue(db, channelManager, channelId, SECRET, { redactedBy: agentId })
     await channelManager.toggleMessageRedaction(channelId, sshChannelMsgId, false, ownerUserId)
 
     const { messages } = await sessionStore.getMessagesForLLM(channelId, ownerUserId, {
@@ -341,8 +334,6 @@ describe('Agent secret tools: sweepRedactByValue', () => {
   })
 
   test('guards: rejects too-short values and missing channel', async () => {
-    if (!available) return
-
     await expect(
       sweepRedactByValue(db, channelManager, channelId, 'abc', { redactedBy: agentId }),
     ).rejects.toThrow(/too short/i)

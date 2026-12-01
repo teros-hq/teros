@@ -395,7 +395,7 @@ export interface AgentUsageSessionSummary {
   errorMessage?: string
   inputTokens: number
   outputTokens: number
-  /** Tokens leídos del cache del provider (Anthropic prompt caching). */
+  /** Tokens read from the provider cache (Anthropic prompt caching). */
   cachedReadTokens?: number
   /** Tokens escritos al cache (cost one-time, future savings). */
   cachedWriteTokens?: number
@@ -919,8 +919,8 @@ export class AdminApi {
 
   /**
    * Cascading access-based directory for AgentUsageWindow filters.
-   * Empty params → todo el universo. user/agent/workspace partial filters →
-   * subset coherente con membership real (workspaces.members + ownerId).
+   * Empty params → the whole universe. user/agent/workspace partial filters →
+   * a subset consistent with real membership (workspaces.members + ownerId).
    */
   agentUsageListAccessibleEntities(params: {
     userId?: string

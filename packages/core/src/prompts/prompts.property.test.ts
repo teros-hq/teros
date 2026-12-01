@@ -1,23 +1,23 @@
 /**
- * Property-based tests del subsistema prompts (TER-469, portfolio 2026).
+ * Property-based tests for the prompts subsystem (TER-469, 2026 portfolio).
  *
- * Propiedades:
- *  P1. INV-1 postcondición: TODO historial generado (con orphans arbitrarios)
- *      queda INV-1-válido tras detect → synthesizeOrphans sobre un store
- *      upsert fiel a SessionStore.writePart. Además el detector cuenta
- *      exactamente los orphans generados.
- *  P2. Token budget: el breakdown de buildPrompt es siempre de enteros no
- *      negativos, con los invariantes conversation = previous + latest y
+ * Properties:
+ *  P1. INV-1 postcondition: EVERY generated history (with arbitrary orphans)
+ *      is INV-1-valid after detect → synthesizeOrphans over a store
+ *      upsert faithful to SessionStore.writePart. Also the detector counts
+ *      exactly the orphans generated.
+ *  P2. Token budget: the buildPrompt breakdown is always non-negative
+ *      integers, with the invariants conversation = previous + latest and
  *      toolCalls + toolResults ≤ conversation.
- *  P3. Metamórfica del split: conversation total es independiente de
- *      latestMessageCount (el split mueve tokens entre previous/latest
- *      sin crearlos ni destruirlos).
- *  P4. estimateTokens (heurística ceil chars/4): monotónica y subaditiva
- *      bajo concatenación.
+ *  P3. Split metamorphic: the total conversation is independent of
+ *      latestMessageCount (the split moves tokens between previous/latest
+ *      without creating or destroying them).
+ *  P4. estimateTokens (ceil chars/4 heuristic): monotonic and subadditive
+ *      under concatenation.
  *
- * La cadena indirecta detect→synthesize→reload vía TurnDriver ya está
- * cubierta en TER-445 (PR #164, test/conversation/TurnDriver.test.ts);
- * aquí va la red DIRECTA del invariante.
+ * The indirect detect→synthesize→reload chain via TurnDriver is already
+ * covered in TER-445 (PR #164, test/conversation/TurnDriver.test.ts);
+ * this is the DIRECT safety net of the invariant.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -103,7 +103,7 @@ function buildHistory(specs: MsgSpec[]): MessageWithParts[] {
   }));
 }
 
-/** Nº de orphans que el generador ha plantado (la verdad del oráculo). */
+/** No. of orphans the generator has planted (the oracle's truth). */
 function plantedOrphans(specs: MsgSpec[]): number {
   return specs
     .filter((s) => s.role === 'assistant')
@@ -116,8 +116,8 @@ function plantedOrphans(specs: MsgSpec[]): number {
 }
 
 /**
- * Store fake fiel a la semántica de SessionStore.writePart: upsert por
- * part.id dentro del historial vivo.
+ * Store fake faithful to the semantics of SessionStore.writePart: upsert by
+ * part.id inside the live history.
  */
 function mkUpsertStore(history: MessageWithParts[]): SessionStore {
   return {
@@ -135,7 +135,7 @@ function mkUpsertStore(history: MessageWithParts[]): SessionStore {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// P1 — INV-1 postcondición
+// P1 — INV-1 postcondition
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('P1 — INV-1 detect → synthesize → re-detect', () => {
@@ -145,7 +145,7 @@ describe('P1 — INV-1 detect → synthesize → re-detect', () => {
         const history = buildHistory(specs);
 
         const before = assertInvariantINV1(history);
-        // El detector cuenta exactamente los orphans plantados.
+        // The detector counts exactly the planted orphans.
         expect(before.violations.length).toBe(plantedOrphans(specs));
         expect(before.ok).toBe(before.violations.length === 0);
 
@@ -221,8 +221,8 @@ describe('P2 — token breakdown is non-negative integers with internal invarian
           expect(Number.isInteger(value)).toBe(true);
           if ((value as number) < 0) throw new Error(`${key} negative: ${value}`);
         }
-        // Invariante estructural del split: nada se pierde ni se duplica, y
-        // latest es exactamente min(len, latestMessageCount).
+        // Structural invariant of the split: nothing is lost or duplicated, and
+        // latest is exactly min(len, latestMessageCount).
         const counts = built.metadata.messageCounts;
         expect(counts.previous + counts.latest).toBe(c.historySpec.length);
         expect(counts.latest).toBe(Math.min(c.historySpec.length, latestCount));
@@ -240,7 +240,7 @@ describe('P2 — token breakdown is non-negative integers with internal invarian
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// P3 — Metamórfica: el split no crea ni destruye tokens de conversación
+// P3 — Metamorphic: the split neither creates nor destroys conversation tokens
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('P3 — conversation tokens are split-invariant', () => {
@@ -270,7 +270,7 @@ describe('P3 — conversation tokens are split-invariant', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// P4 — estimateTokens: monotónica y subaditiva (heurística sin provider)
+// P4 — estimateTokens: monotonic and subadditive (heuristic, no provider)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('P4 — estimateTokens heuristic is monotonic and subadditive', () => {
@@ -279,7 +279,7 @@ describe('P4 — estimateTokens heuristic is monotonic and subadditive', () => {
       fc.property(fc.string({ maxLength: 200 }), fc.string({ maxLength: 200 }), (s, t) => {
         const st = PromptBuilder.estimateTokens(s + t);
         expect(st).toBeGreaterThanOrEqual(PromptBuilder.estimateTokens(s));
-        // Subaditividad del ceil; vale también cuando s o t son ''.
+        // Subadditivity of the ceil; it also holds when s or t are ''.
         expect(st).toBeLessThanOrEqual(
           PromptBuilder.estimateTokens(s) + PromptBuilder.estimateTokens(t),
         );
