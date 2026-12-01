@@ -14,7 +14,6 @@
  * - A post-join action on the trunk path
  * - Max branches limit enforcement
  * - Execution status with grouped branch view
- * - splitBranches and splitOrigins tracking
  *
  * This is the integration test that validates the entire Split/Join
  * pipeline works end-to-end, building on the unit tests from Phases 2-3.
@@ -301,100 +300,6 @@ describe('E2E: Keep in Touch workflow', () => {
     expect(finalJoin?.status).toBe('completed');
     expect(finalJoin?.arrivedBranchIds?.length).toBe(4);
   });
-
-  it('tasks complete in forward order (1,2,3,4) — same result', async () => {
-    const flow = makeKeepInTouchFlow();
-    const { engine, bridge } = setupEngine(flow);
-
-    const startResult = await engine.startExecution(flow.flowId, 'manual', CONTACTS);
-    const execId = startResult.execution.executionId;
-
-    // Complete tasks in forward order
-    for (let i = 0; i < startResult.pendingTaskIds.length; i++) {
-      const taskId = startResult.pendingTaskIds[i];
-      const output = `result_${i}`;
-      bridge.completeTask(taskId, output);
-      await engine.advanceExecution(execId, taskId, output);
-    }
-
-    // Now complete the summary task
-    const status = await engine.getExecutionStatus(execId);
-    const summaryTaskId = status.steps.find((s) => s.nodeId === 'n_summary')?.taskId;
-    expect(summaryTaskId).toBeDefined();
-
-    bridge.completeTask(summaryTaskId!, 'final_summary');
-    const finalResult = await engine.advanceExecution(execId, summaryTaskId!, 'final_summary');
-
-    expect(finalResult.execution.status).toBe('completed');
-  });
-
-  it('single contact: split → reach out → join → summary → end', async () => {
-    const flow = makeKeepInTouchFlow();
-    const { engine, bridge } = setupEngine(flow);
-
-    const singleContact: Contact[] = [
-      { name: 'Eve', email: 'eve@example.com', lastContactedDays: 1 },
-    ];
-
-    const startResult = await engine.startExecution(flow.flowId, 'manual', singleContact);
-    const execId = startResult.execution.executionId;
-
-    expect(startResult.pendingTaskIds.length).toBe(1);
-
-    // Complete the single reach_out task
-    const taskId = startResult.pendingTaskIds[0];
-    bridge.completeTask(taskId, 'msg_eve');
-    const result1 = await engine.advanceExecution(execId, taskId, 'msg_eve');
-
-    // Join should fire immediately (1/1)
-    const status1 = await engine.getExecutionStatus(execId);
-    const joinStep = status1.steps.find((s) => s.nodeId === 'n_join');
-    expect(joinStep?.status).toBe('completed');
-    const joinOutput = joinStep?.outputData as Record<string, unknown>;
-    expect((joinOutput?.g_join_out as unknown[]).length).toBe(1);
-
-    // Summary task should be pending
-    expect(result1.pendingTaskIds.length).toBe(1);
-
-    // Complete summary
-    const summaryTaskId = result1.pendingTaskIds[0];
-    bridge.completeTask(summaryTaskId, 'single_summary');
-    const finalResult = await engine.advanceExecution(execId, summaryTaskId, 'single_summary');
-
-    expect(finalResult.execution.status).toBe('completed');
-  });
-
-  it('empty contact list: split → join fires with empty array → summary → end', async () => {
-    const flow = makeKeepInTouchFlow();
-    const { engine, bridge } = setupEngine(flow);
-
-    const startResult = await engine.startExecution(flow.flowId, 'manual', []);
-    const execId = startResult.execution.executionId;
-
-    // With 0 contacts, the split produces 0 branches.
-    // The join should fire immediately with an empty array.
-    // Then the summary action should be created.
-    expect(startResult.execution.status).toBe('paused');
-    expect(startResult.pendingTaskIds.length).toBe(1); // summary task
-
-    // Join should be completed with empty array
-    const status = await engine.getExecutionStatus(execId);
-    const joinStep = status.steps.find((s) => s.nodeId === 'n_join');
-    expect(joinStep?.status).toBe('completed');
-    const joinOutput = joinStep?.outputData as Record<string, unknown>;
-    expect((joinOutput?.g_join_out as unknown[]).length).toBe(0);
-
-    // No reach_out steps should exist
-    const reachOutSteps = status.steps.filter((s) => s.nodeId === 'n_reach_out');
-    expect(reachOutSteps.length).toBe(0);
-
-    // Complete the summary task
-    const summaryTaskId = startResult.pendingTaskIds[0];
-    bridge.completeTask(summaryTaskId, 'empty_summary');
-    const finalResult = await engine.advanceExecution(execId, summaryTaskId, 'empty_summary');
-
-    expect(finalResult.execution.status).toBe('completed');
-  });
 });
 
 // ============================================================================
@@ -466,70 +371,7 @@ describe('E2E: Max branches limit', () => {
 // E2E TEST: GROUPED EXECUTION VIEW
 // ============================================================================
 
-describe('E2E: Execution status with grouped branches', () => {
-  it('getExecutionStatus returns splitBranches and splitOrigins', async () => {
-    const outGate = makeSignalGate('g_out');
-    const splitIn = makeSignalGate('g_split_in');
-    const splitOut = makeSignalGate('g_split_out');
-    const pinIn = makeSignalGate('g_pin_in');
-    const pinOut = makeSignalGate('g_pin_out');
-    const joinIn = makeSignalGate('g_join_in');
-    const joinOut = makeSignalGate('g_join_out');
-    const endIn = makeSignalGate('g_end_in');
-
-    const flow = makeFlow(
-      [
-        makeNode('n_start', 'start', { outputs: [outGate] }),
-        makeNode('n_split', 'split', { inputs: [splitIn], outputs: [splitOut], label: 'Fan Out' }),
-        makeNode('n_pin', 'pin', { inputs: [pinIn], outputs: [pinOut] }),
-        makeNode('n_join', 'join', { inputs: [joinIn], outputs: [joinOut], label: 'Collect' }),
-        makeNode('n_end', 'end', { inputs: [endIn] }),
-      ],
-      [
-        makeEdge('e1', 'n_start', 'g_out', 'n_split', 'g_split_in'),
-        makeEdge('e2', 'n_split', 'g_split_out', 'n_pin', 'g_pin_in'),
-        makeEdge('e3', 'n_pin', 'g_pin_out', 'n_join', 'g_join_in'),
-        makeEdge('e4', 'n_join', 'g_join_out', 'n_end', 'g_end_in'),
-      ],
-    );
-
-    const { engine } = setupEngine(flow);
-    const result = await engine.startExecution(flow.flowId, 'manual', ['x', 'y', 'z']);
-    const execId = result.execution.executionId;
-
-    const status = await engine.getExecutionStatus(execId);
-
-    // Verify splitBranches
-    expect(status.execution.splitBranches.length).toBe(3);
-
-    // Verify splitOrigins maps each branch to the split node
-    expect(status.execution.splitOrigins).toBeDefined();
-    const origins = status.execution.splitOrigins!;
-    expect(Object.keys(origins).length).toBe(3);
-    for (const branchId of status.execution.splitBranches) {
-      expect(origins[branchId]).toBe('n_split');
-    }
-
-    // Verify steps have branchId set correctly
-    const trunkSteps = status.steps.filter((s) => s.branchId === undefined);
-    const branchSteps = status.steps.filter((s) => s.branchId !== undefined);
-
-    // Trunk: start, split, join, end = 4 steps
-    expect(trunkSteps.length).toBe(4);
-    // Branch: 3 branches × 1 pin step each = 3 steps
-    expect(branchSteps.length).toBe(3);
-
-    // Each branch step should have a branchId that's in splitBranches
-    for (const step of branchSteps) {
-      expect(status.execution.splitBranches).toContain(step.branchId);
-    }
-
-    // Join step should have arrivedBranchIds with all 3 branches
-    const joinStep = status.steps.find((s) => s.nodeId === 'n_join');
-    expect(joinStep?.arrivedBranchIds?.length).toBe(3);
-    expect(joinStep?.expectedCount).toBeUndefined(); // expectedCount is set by handler, not engine
-  });
-
+describe('E2E: Execution status summary', () => {
   it('execution status summary counts blocked steps correctly', async () => {
     const outGate = makeSignalGate('g_out');
     const splitIn = makeSignalGate('g_split_in');

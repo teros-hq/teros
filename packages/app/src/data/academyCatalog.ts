@@ -55,7 +55,7 @@ export const ACADEMY_PHASES: AcademyPhase[] = [
 ];
 
 export const ACADEMY_VIDEOS: AcademyVideo[] = [
-  // ── FASE 1 — Primeros Pasos (Onboarding) ─────────────────────────────────
+  // ── PHASE 1 — First Steps (Onboarding) ───────────────────────────────────
   {
     id: 'video-001', number: 1, phase: 'phase1',
     title: 'Registration and Access to Teros',
@@ -125,7 +125,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 2 — Apps y Herramientas ─────────────────────────────────────────
+  // ── PHASE 2 — Apps and Tools ─────────────────────────────────────────────
   {
     id: 'video-005', number: 5, phase: 'phase2',
     title: 'Configure an Installed App',
@@ -212,7 +212,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 3 — Agentes ──────────────────────────────────────────────────────
+  // ── PHASE 3 — Agents ─────────────────────────────────────────────────────
   {
     id: 'video-011', number: 11, phase: 'phase3',
     title: 'Create your first Agent',
@@ -282,7 +282,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 4 — Skills e Instrucciones ──────────────────────────────────────
+  // ── PHASE 4 — Skills and Instructions ────────────────────────────────────
   {
     id: 'video-015', number: 15, phase: 'phase4',
     title: 'Create a Skill',
@@ -318,7 +318,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 5 — Archivos y Media ────────────────────────────────────────────
+  // ── PHASE 5 — Files and Media ────────────────────────────────────────────
   {
     id: 'video-017', number: 17, phase: 'phase5',
     title: 'Upload files to the Chat',
@@ -405,7 +405,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 6 — Boards, Proyectos y Autorun ─────────────────────────────────
+  // ── PHASE 6 — Boards, Projects and Autorun ───────────────────────────────
   {
     id: 'video-022', number: 22, phase: 'phase6',
     title: 'Create a project and its Kanban board',
@@ -475,7 +475,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 7 — Workspaces y Colaboración ───────────────────────────────────
+  // ── PHASE 7 — Workspaces and Collaboration ───────────────────────────────
   {
     id: 'video-027', number: 27, phase: 'phase7',
     title: 'Switch between Workspaces',
@@ -494,7 +494,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 8 — Voz y Extras ────────────────────────────────────────────────
+  // ── PHASE 8 — Voice and Extras ───────────────────────────────────────────
   {
     id: 'video-028', number: 28, phase: 'phase8',
     title: 'Create Reminders with your Agent',
@@ -530,7 +530,7 @@ export const ACADEMY_VIDEOS: AcademyVideo[] = [
     },
   },
 
-  // ── FASE 9 — Avanzado / Power User ───────────────────────────────────────
+  // ── PHASE 9 — Advanced / Power User ──────────────────────────────────────
   {
     id: 'video-030', number: 30, phase: 'phase9',
     title: 'Windows and Splits tiling layout',

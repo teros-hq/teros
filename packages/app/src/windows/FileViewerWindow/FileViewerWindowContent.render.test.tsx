@@ -54,10 +54,7 @@ const FLOATING_ID = "win_floating_1"
 const TILING_ID = "win_tiling_1"
 
 function resetStores() {
-  useWorkspaceStore.setState({
-    windows: {},
-    activeFloatingWindowId: null,
-  })
+  useWorkspaceStore.setState(useWorkspaceStore.getInitialState(), true)
 }
 
 function seedFloatingWindow(windowId: string) {

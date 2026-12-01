@@ -12,6 +12,7 @@
  *   menu / modal / toast   blur-in entrances
  *   ring       the story avatar ring rotation (storyspin via @property --ra)
  *   cloud      violet cloud behind pending approvals (cloudIn)
+ *   breathe    what waits on you: the amber needs-you badge and tab dot (@spec ATTN-REQ-1, ATTN-REQ-3)
  *   agent-switch / av · toggle · send   hover micro-interactions
  *
  * Everything that moves sits under `prefers-reduced-motion: no-preference`.
@@ -112,6 +113,7 @@ html[data-theme="light"] { --cloud-c: color-mix(in srgb, #968FA7 70%, #6F27FF); 
   @keyframes fxStory  { to { --ra: 560deg; } }
   @keyframes fxCloudIn{ 0% { opacity: 0; } 35% { opacity: .28; } }
   @keyframes fxTabOn  { 0% { transform: translateY(2px) scale(.97); } }
+  @keyframes fxBreathe{ 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.82); opacity: .72; } }
 
   [data-fx~="page"] > * { animation: fxViewIn .6s ${EASE} both; }
   [data-fx~="page"] > :nth-child(2) { animation-delay: 40ms; }
@@ -144,6 +146,7 @@ html[data-theme="light"] { --cloud-c: color-mix(in srgb, #968FA7 70%, #6F27FF); 
   [data-fx~="sheen"]::after { animation: fxSheen 4.5s ${EASE} 1.2s infinite; }
   [data-fx~="ring"] { animation: fxStory 9s linear infinite; }
   [data-fx~="cloud"]::before { animation: fxCloudIn 1.1s cubic-bezier(.22,.61,.36,1) backwards; }
+  [data-fx~="breathe"] { animation: fxBreathe 2.4s ease-in-out infinite; }
 }
 `
 

@@ -15,6 +15,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
+import { nativeDriver } from '../../lib/nativeDriver';
 import type { VoiceActivity, VoiceMode, VoicePresence } from '@teros/shared';
 import { colors } from '../mca/primitives/colors';
 import { MODE_COLORS } from './ModePicker';
@@ -45,8 +46,8 @@ export function PresenceDot({ presence, mode, activity, size = 8 }: PresenceDotP
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(blink, { toValue: 0.3, duration: 600, useNativeDriver: true }),
-        Animated.timing(blink, { toValue: 1, duration: 600, useNativeDriver: true }),
+        Animated.timing(blink, { toValue: 0.3, duration: 600, useNativeDriver: nativeDriver }),
+        Animated.timing(blink, { toValue: 1, duration: 600, useNativeDriver: nativeDriver }),
       ]),
     );
     loop.start();

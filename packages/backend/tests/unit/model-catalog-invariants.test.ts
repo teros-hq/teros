@@ -147,13 +147,10 @@ describe("model catalog invariants", () => {
     expect(violations((m) => m.modelString.trim().length > 0)).toEqual([])
   })
 
-  it("has sane context limits (0 < maxOutputTokens)", () => {
-    // Some providers (e.g. Together) allow maxOutputTokens to exceed maxTokens
-    // — the output is generated, not stored in the context window. We only
-    // require a positive, finite output limit.
+  it("has sane context limits (0 < maxOutputTokens <= maxTokens)", () => {
     expect(
       violations(
-        (m) => m.context.maxOutputTokens > 0 && Number.isFinite(m.context.maxOutputTokens),
+        (m) => m.context.maxOutputTokens > 0 && m.context.maxOutputTokens <= m.context.maxTokens,
       ),
     ).toEqual([])
   })

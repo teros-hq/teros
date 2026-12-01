@@ -34,6 +34,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { nativeDriver } from '../../lib/nativeDriver';
 import { Text, XStack, YStack, useThemeName } from 'tamagui';
 import { useTranslation } from 'react-i18next';
 import type { AppAuthInfo } from './AppAuthBadge';
@@ -217,7 +218,7 @@ function SectionRow({ status, icon, label, badge, expanded, onToggle, loading }:
       toValue: expanded ? 1 : 0,
       duration: 150,
       easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     }).start();
   }, [expanded, rotateAnim]);
 

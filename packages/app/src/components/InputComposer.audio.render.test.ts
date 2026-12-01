@@ -10,18 +10,18 @@ import {
 } from './InputComposer.audio'
 
 /**
- * TER-461 — helpers puros de audio/waveform del composer (extraídos de
- * InputComposer.web a InputComposer.audio para testear el DSP sin el grafo de UI).
- * El grueso del composer (grabación Web Audio / recordrtc) es territorio smoke/e2e.
- * Fronteras CORRECT: existence, range, clamp, fencepost.
+ * TER-461 — pure audio/waveform helpers of the composer (extracted from
+ * InputComposer.web to InputComposer.audio to test the DSP without the UI graph).
+ * The bulk of the composer (Web Audio / recordrtc recording) is smoke/e2e territory.
+ * CORRECT boundaries: existence, range, clamp, fencepost.
  */
 
 describe('formatDuration — m:ss', () => {
   it('rellena los segundos a 2 dígitos y parte minutos', () => {
     expect(formatDuration(0)).toBe('0:00')
-    expect(formatDuration(5)).toBe('0:05') // padStart en <10
+    expect(formatDuration(5)).toBe('0:05') // padStart under 10
     expect(formatDuration(59)).toBe('0:59')
-    expect(formatDuration(60)).toBe('1:00') // frontera de minuto
+    expect(formatDuration(60)).toBe('1:00') // minute boundary
     expect(formatDuration(65)).toBe('1:05')
     expect(formatDuration(600)).toBe('10:00')
   })
@@ -29,13 +29,13 @@ describe('formatDuration — m:ss', () => {
 
 describe('normalizeMetering — map [-50,0]→[0,1] con clamp [0.1,1]', () => {
   it('mapea el rango central', () => {
-    expect(normalizeMetering(0)).toBe(1) // máximo
+    expect(normalizeMetering(0)).toBe(1) // maximum
     expect(normalizeMetering(-25)).toBeCloseTo(0.5, 5)
   })
   it('clampa por debajo a 0.1 y por encima a 1', () => {
-    expect(normalizeMetering(-50)).toBe(0.1) // el mínimo del rango cae en el clamp inferior
-    expect(normalizeMetering(-60)).toBe(0.1) // por debajo → clamp
-    expect(normalizeMetering(10)).toBe(1) // por encima → clamp
+    expect(normalizeMetering(-50)).toBe(0.1) // the minimum of the range falls on the lower clamp
+    expect(normalizeMetering(-60)).toBe(0.1) // below → clamp
+    expect(normalizeMetering(10)).toBe(1) // above → clamp
   })
 })
 
@@ -91,7 +91,7 @@ describe('blobToBase64 — Blob → base64 para persistencia', () => {
     const bytes = new Uint8Array([1, 2, 3, 250, 255])
     const blob = new Blob([bytes], { type: 'audio/webm' })
     const b64 = await blobToBase64(blob)
-    // round-trip: atob devuelve los mismos bytes
+    // round-trip: atob returns the same bytes
     const back = atob(b64)
     expect(back.length).toBe(5)
     expect(back.charCodeAt(0)).toBe(1)

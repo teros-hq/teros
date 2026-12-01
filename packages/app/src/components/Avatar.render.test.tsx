@@ -4,9 +4,9 @@ import { renderWithTamagui } from '../test/renderWithTamagui'
 import { Avatar } from './Avatar'
 
 /**
- * TER-606 — el fallback a iniciales debe activarse también cuando la imagen
- * EXISTE pero falla al cargar (404, URL rota), no solo cuando imageUrl es falsy.
- * Sin onError el navegador pintaba el glifo de imagen rota.
+ * TER-606 — the initials fallback must also kick in when the image
+ * EXISTS but fails to load (404, broken URL), not only when imageUrl is falsy.
+ * Without onError the browser painted the broken-image glyph.
  */
 describe('Avatar', () => {
   it('renderiza la imagen cuando hay imageUrl válida', () => {
@@ -22,14 +22,14 @@ describe('Avatar', () => {
     const { container, getByText, queryByText } = renderWithTamagui(
       <Avatar name="Iria Vega" imageUrl="https://x/broken.jpg" />,
     )
-    // Antes del fallo: imagen presente, sin iniciales.
+    // Before the failure: image present, no initials.
     expect(queryByText('IV')).toBeNull()
     const img = container.querySelector('img')
     expect(img).toBeTruthy()
 
     fireEvent.error(img as HTMLImageElement)
 
-    // Tras el fallo: iniciales (primera + última palabra), sin <img> roto.
+    // After the failure: initials (first + last word), no broken <img>.
     expect(getByText('IV')).toBeTruthy()
     expect(container.querySelector('img')).toBeNull()
   })

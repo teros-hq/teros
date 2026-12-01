@@ -52,6 +52,12 @@ export const MCAAvailabilitySchema = z.object({
   defaultEnabled: z.boolean().default(true),
   /** Minimum role required to use this MCA */
   role: MCARoleSchema,
+  /**
+   * Editions that offer this MCA. Absent = every edition. On any other edition
+   * the sync stores it disabled, so it is neither listed nor installable.
+   * @spec CADM-REQ-1
+   */
+  editions: z.array(z.enum(['self-hosted', 'cloud'])).optional(),
 });
 export type MCAAvailability = z.infer<typeof MCAAvailabilitySchema>;
 
@@ -167,13 +173,13 @@ const MCAAuthNoneSchema = MCAAuthBaseSchema.extend({
   type: z.literal('none'),
 });
 
-// Agent-managed auth: la sesión la vincula/desvincula el propio agente usando
-// las tools de la MCA (e.g. pairing code de WhatsApp). Teros no almacena
-// credenciales; el estado en vivo lo reporta la MCA vía su health check
-// (campo `auth` de HealthCheckResult).
+// Agent-managed auth: the agent itself links/unlinks the session using
+// the MCA tools (e.g. WhatsApp pairing code). Teros stores no
+// credentials; the live state is reported by the MCA through its health check
+// (`auth` field of HealthCheckResult).
 const MCAAuthAgentSchema = MCAAuthBaseSchema.extend({
   type: z.literal('agent'),
-  /** Texto mostrado al usuario en el panel Authentication explicando cómo conectar (pedírselo al agente). */
+  /** Text shown to the user in the Authentication panel explaining how to connect (ask the agent for it). */
   instructions: z.string().optional(),
 });
 
@@ -187,7 +193,7 @@ const MCAAuthAgentSchema = MCAAuthBaseSchema.extend({
 //   2. User-to-server (`userOAuth: true`): GitHub App with "Request user
 //      authorization (OAuth) during installation" enabled. Each user obtains
 //      their own `user_access_token` (8h) + `refresh_token` (6 months).
-//      Acciones aparecen firmadas por el user humano. Cada user mantiene
+//      Actions appear signed by the human user. Every user keeps
 //      USER_ACCESS_TOKEN + USER_REFRESH_TOKEN + USER_TOKEN_EXPIRES_AT +
 //      USER_LOGIN. (`installation_id` is still captured best-effort from the
 //      callback by the backend for the frontend "manage installation" link,
@@ -518,7 +524,7 @@ export const MCAEventDeclarationSchema = z.object({
 export type MCAEventDeclaration = z.infer<typeof MCAEventDeclarationSchema>
 
 /**
- * Context prehook (Fase 2 — app context in the prompt): declares how this MCA
+ * Context prehook (Phase 2 — app context in the prompt): declares how this MCA
  * contributes environment context to the agents that have it installed.
  * The harness (model-service) owns the injection slot and the cache rules;
  * each app only declares WHAT it contributes, not where it goes.
@@ -620,7 +626,7 @@ export const MCAManifestSchema = z.object({
     .optional(),
 
   /**
-   * Context prehook (Fase 2): how this app contributes environment context
+   * Context prehook (Phase 2): how this app contributes environment context
    * to the system prompt of agents that have it installed. Absent = the app
    * contributes no context (prompt unchanged). See MCAContextPrehookSchema.
    */

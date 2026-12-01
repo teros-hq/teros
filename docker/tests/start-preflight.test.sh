@@ -94,6 +94,8 @@ setup_case() {
   mkdir -p "$case_dir/repo/docker"
   cp "$ROOT/docker/start.sh" "$case_dir/repo/docker/start.sh"
   cp "$ROOT/docker/ports.sh" "$case_dir/repo/docker/ports.sh"
+  mkdir -p "$case_dir/repo/docker/devmode"
+  cp "$ROOT/docker/devmode/compose-env.sh" "$case_dir/repo/docker/devmode/compose-env.sh"
   cp "$ROOT/docker-compose.yml" "$case_dir/repo/docker-compose.yml"
   cat > "$case_dir/repo/docker/prepare.sh" <<'EOF'
 #!/bin/sh

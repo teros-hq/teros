@@ -6,7 +6,6 @@
  * dev-only and signals a missing entry in the `RENDERERS` map.
  */
 
-import { Mail, MailX, Send, Tag, TrendingUp, Users } from '@tamagui/lucide-icons';
 import type React from 'react';
 import { ScrollView } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
@@ -67,6 +66,7 @@ import {
   unwrap,
   unwrapList,
 } from './activecampaign/shared';
+import { Ph } from "../../ui/ds"
 
 // ============================================================================
 // Common atoms
@@ -343,7 +343,7 @@ function ListListsRenderer(props: ToolCallRendererProps) {
                   leading={
                     <IconTile
                       accent={AC_BRAND.blue}
-                      icon={<Mail size={11} color={AC_BRAND.blue} />}
+                      icon={<Ph name="envelope" size={11} color={AC_BRAND.blue} />}
                     />
                   }
                   title={l.name}
@@ -351,7 +351,7 @@ function ListListsRenderer(props: ToolCallRendererProps) {
                   trailing={
                     l.subscriberCount !== null ? (
                       <XStack gap={4} alignItems="center">
-                        <Users size={9} color={c.text3} />
+                        <Ph name="users" size={9} color={c.text3} />
                         <Text color={c.text3} fontSize={9}>
                           {l.subscriberCount}
                         </Text>
@@ -380,7 +380,7 @@ function SubscribeContactToListRenderer(props: ToolCallRendererProps) {
     <ActiveCampaignToolShell {...props}>
       <FailedBlock error={props.status === 'failed' ? props.error : undefined} />
       {props.status === 'completed' && cl ? (
-        /* Bidirectional contact↔list operation — DualEntity preserva la dirección. */
+        /* Bidirectional contact↔list operation — DualEntity preserves the direction. */
         <DualEntity
           left={{
             title: shortId(cl.contact),
@@ -388,7 +388,7 @@ function SubscribeContactToListRenderer(props: ToolCallRendererProps) {
             visual: (
               <IconTile
                 accent={AC_BRAND.blue}
-                icon={<Users size={14} color={AC_BRAND.blue} />}
+                icon={<Ph name="users" size={14} color={AC_BRAND.blue} />}
                 size={28}
               />
             ),
@@ -401,9 +401,9 @@ function SubscribeContactToListRenderer(props: ToolCallRendererProps) {
                 accent={status === 'subscribed' ? AC_BRAND.blue : AC_BRAND.danger}
                 icon={
                   status === 'subscribed' ? (
-                    <Mail size={14} color={AC_BRAND.blue} />
+                    <Ph name="envelope" size={14} color={AC_BRAND.blue} />
                   ) : (
-                    <MailX size={14} color={AC_BRAND.danger} />
+                    <Ph name="envelope-simple-open" size={14} color={AC_BRAND.danger} />
                   )
                 }
                 size={28}
@@ -449,7 +449,7 @@ function ListCampaignsRenderer(props: ToolCallRendererProps) {
                     leading={
                       <IconTile
                         accent={AC_BRAND.blue}
-                        icon={<Send size={11} color={AC_BRAND.blue} />}
+                        icon={<Ph name="paper-plane-tilt" size={11} color={AC_BRAND.blue} />}
                       />
                     }
                     title={c.name || c.subject || 'Untitled'}
@@ -484,13 +484,13 @@ function GetCampaignRenderer(props: ToolCallRendererProps) {
       {props.status === 'completed' && c ? (
         <ResourceCard
           leading={
-            <IconTile accent={AC_BRAND.blue} icon={<Send size={12} color={AC_BRAND.blue} />} />
+            <IconTile accent={AC_BRAND.blue} icon={<Ph name="paper-plane-tilt" size={12} color={AC_BRAND.blue} />} />
           }
           title={c.name || 'Untitled campaign'}
           subtitle={c.subject}
           meta={campaignBadges(c)}
         >
-          {/* KPIs scannables — los números que el usuario chequea de un vistazo. */}
+          {/* Scannable KPIs — the numbers the user checks at a glance. */}
           <MetaStrip
             items={[
               { key: 'opens', value: String(c.uniqueOpens), accent: AC_BRAND.success },
@@ -545,7 +545,7 @@ function ListDealsRenderer(props: ToolCallRendererProps) {
                   leading={
                     <IconTile
                       accent={AC_BRAND.blue}
-                      icon={<TrendingUp size={11} color={AC_BRAND.blue} />}
+                      icon={<Ph name="trend-up" size={11} color={AC_BRAND.blue} />}
                     />
                   }
                   title={d.title || 'Untitled deal'}
@@ -574,7 +574,7 @@ function GetDealRenderer(props: ToolCallRendererProps) {
           leading={
             <IconTile
               accent={AC_BRAND.blue}
-              icon={<TrendingUp size={12} color={AC_BRAND.blue} />}
+              icon={<Ph name="trend-up" size={12} color={AC_BRAND.blue} />}
             />
           }
           title={d.title || 'Untitled deal'}
@@ -634,7 +634,7 @@ function CreateDealRenderer(props: ToolCallRendererProps) {
           leading={
             <IconTile
               accent={AC_BRAND.blue}
-              icon={<TrendingUp size={12} color={AC_BRAND.blue} />}
+              icon={<Ph name="trend-up" size={12} color={AC_BRAND.blue} />}
             />
           }
           title={d.title}
@@ -692,7 +692,7 @@ function AddTagToContactRenderer(props: ToolCallRendererProps) {
     <ActiveCampaignToolShell {...props}>
       <FailedBlock error={props.status === 'failed' ? props.error : undefined} />
       {props.status === 'completed' && ct ? (
-        /* Bidirectional operation contact↔tag — primitivo canónico v2 §6. */
+        /* Bidirectional operation contact↔tag — canonical primitive v2 §6. */
         <DualEntity
           left={{
             title: shortId(ct.contact),
@@ -700,7 +700,7 @@ function AddTagToContactRenderer(props: ToolCallRendererProps) {
             visual: (
               <IconTile
                 accent={AC_BRAND.blue}
-                icon={<Users size={14} color={AC_BRAND.blue} />}
+                icon={<Ph name="users" size={14} color={AC_BRAND.blue} />}
                 size={28}
               />
             ),
@@ -711,7 +711,7 @@ function AddTagToContactRenderer(props: ToolCallRendererProps) {
             visual: (
               <IconTile
                 accent={AC_BRAND.blue}
-                icon={<Tag size={14} color={AC_BRAND.blue} />}
+                icon={<Ph name="tag" size={14} color={AC_BRAND.blue} />}
                 size={28}
               />
             ),

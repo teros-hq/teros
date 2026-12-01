@@ -1,45 +1,45 @@
-# docker-compose.e2e.yml — override del job E2E (Playwright), SOLO encima del base.
+# docker-compose.e2e.yml — override for the E2E (Playwright) job, ONLY on top of the base.
 #
-# El base (docker-compose.test.yml) lo usa el job Tests por sí solo: backend + browser + mongo +
-# qdrant. Aquí va lo que ÚNICAMENTE el e2e necesita — el frontend (Expo→nginx), el replay de
-# cassettes y el volumen del secret del provider — para que el job Tests no construya el frontend
-# ni monte el secret (que de otro modo Docker crearía como directorio → EISDIR). TER-553.
+# The base (docker-compose.test.yml) is used by the Tests job on its own: backend + mongo +
+# qdrant. Here goes what ONLY the e2e needs — the frontend (Expo→nginx), the replay of the
+# cassettes and the provider secret volume — so the Tests job does not build the frontend
+# nor mount the secret (which Docker would otherwise create as a directory → EISDIR). TER-553.
 #
 #   docker compose -f docker-compose.test.yml -f docker-compose.e2e.yml up -d
 services:
   backend:
     environment:
-      # Replay determinista de respuestas LLM grabadas (cassettes) → los specs @llm corren sin
-      # llamar al provider real. El factory devuelve un MockLLMAdapter que reproduce
-      # scripts/playwright-smoke/recordings/llm.json. Re-grabar: override local con TEROS_LLM_RECORD.
+      # Deterministic replay of recorded LLM responses (cassettes) → the @llm specs run without
+      # calling the real provider. The factory returns a MockLLMAdapter that replays
+      # scripts/playwright-smoke/recordings/llm.json. Re-record: local override with TEROS_LLM_RECORD.
       TEROS_LLM_REPLAY: /app/scripts/playwright-smoke/recordings/llm.json
-      # Modo determinista (TER-563): congela el reloj y siembra los IDs (channelId) → el
-      # [Current Context] del prompt es estable y el hash del input coincide con la cassette.
-      # DEBE coincidir con los valores usados al GRABAR (mismo seed/epoch). Solo aquí (e2e),
-      # nunca en docker-compose.yml de producción.
+      # Deterministic mode (TER-563): freezes the clock and seeds the IDs (channelId) → the
+      # [Current Context] of the prompt is stable and the input hash matches the cassette.
+      # MUST match the values used when RECORDING (same seed/epoch). Only here (e2e),
+      # never in the production docker-compose.yml.
       TEROS_DETERMINISTIC: "1"
       TEROS_TEST_SEED: teros-e2e
       TEROS_TEST_EPOCH_MS: "1700000000000"
-      # Origin del frontend e2e (no está en el default de config.ts) → sin esto el backend no
-      # refleja ACAO y el browser bloquea POST /auth/session → el login nunca sale de /login.
+      # Origin of the e2e frontend (not in the config.ts default) → without it the backend does
+      # not reflect ACAO and the browser blocks POST /auth/session → login never leaves /login.
       CORS_ALLOWED_ORIGINS: http://app.teros.test
-      # Precio de la hora de boost (config real, sin Stripe): alimenta el coste estimado de
-      # las solicitudes de horas en la cola de admin (list-access-requests). Comprar boosts
-      # además necesita Stripe → esos specs van con @stripe.
+      # Boost hour price (real config, without Stripe): feeds the estimated cost of
+      # the hour requests in the admin queue (list-access-requests). Buying boosts
+      # also needs Stripe → those specs go with @stripe.
       BILLING_BOOST_HOUR_PRICE: "3"
     volumes:
-      # Key del provider (dummy en CI; el mock ignora el valor, pero el provider `teros` debe
-      # resolverse para no dar "No AI provider"). La escribe el job E2E antes del `up`.
+      # Provider key (dummy in CI; the mock ignores the value, but the provider `teros` must
+      # resolve so it does not report "No AI provider"). The E2E job writes it before the `up`.
       - ./.secrets-ci/system/fireworks.json:/app/.secrets/system/fireworks.json:ro
-    # Same-site como en prod (os.teros.ai / be.teros.ai): la sesión web es una cookie
-    # httpOnly SameSite=Lax del backend, que Chrome NO guarda ni envía entre `frontend` y
-    # `backend` (sites distintos) → storageState sin cookie → cada test re-loguea y muere
-    # por timeout. Con app.teros.test / be.teros.test ambos son el site `teros.test`.
+    # Same-site as in prod (os.teros.ai / be.teros.ai): the web session is an
+    # httpOnly SameSite=Lax cookie from the backend, which Chrome does NOT store or send between `frontend` and
+    # `backend` (different sites) → storageState without a cookie → every test re-logs in and dies
+    # on timeout. With app.teros.test / be.teros.test both are the `teros.test` site.
     networks:
       teros-test-network:
         aliases: [be.teros.test]
 
-  # ── Frontend: Expo web estático (nginx) — TARGET_URL de la suite Playwright ──────────────
+  # ── Frontend: static Expo web (nginx) — TARGET_URL of the Playwright suite ───────────────
   frontend:
     image: teros-test-frontend
     build:
@@ -57,18 +57,18 @@ services:
       teros-test-network:
         aliases: [app.teros.test]
     healthcheck:
-      # wget a 127.0.0.1 (IPv4): en Alpine `localhost` resuelve también a ::1 (IPv6) y nginx
-      # solo escucha en 0.0.0.0:80 → wget prueba ::1 y da "connection refused". TER-553.
+      # wget to 127.0.0.1 (IPv4): on Alpine `localhost` also resolves to ::1 (IPv6) and nginx
+      # only listens on 0.0.0.0:80 → wget tries ::1 and gets "connection refused". TER-553.
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 5s
       timeout: 3s
       retries: 24
       start_period: 10s
 
-  # El browser (definido en el base) espera además al frontend (su TARGET_URL).
+  # The browser (defined in the base) also waits for the frontend (its TARGET_URL).
   browser:
     environment:
-      # Same-site (ver backend): el browser navega por los alias, no por los nombres de servicio.
+      # Same-site (see backend): the browser navigates through the aliases, not the service names.
       TARGET_URL: http://app.teros.test
       BACKEND_URL: http://be.teros.test:3099
     depends_on:

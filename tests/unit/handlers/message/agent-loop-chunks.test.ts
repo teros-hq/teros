@@ -32,7 +32,11 @@ function setup() {
   const state = createStreamingState();
   const helpers = createStreamingHelpers(state, { channelManager, channelId: CH, agentId: 'a_1', broadcastToChannel: broadcast });
   const ctx = { broadcastToChannel: broadcast, channelManager, maybeAutonameChannel: mock(async () => undefined) } as any;
-  const toolExecutor = { getMcaIdForTool: () => 'mca.test' } as any;
+  const toolExecutor = {
+    getMcaIdForTool: () => 'mca.test',
+    resolveFlatToolExecution: () => null,
+    resolveProxyExecution: () => null,
+  } as any;
   return { broadcast, state, helpers, ctx, toolExecutor };
 }
 

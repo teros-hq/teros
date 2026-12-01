@@ -43,7 +43,7 @@ import { LEADER_LOCKS, type LeaderElectionService } from './leader-election'
 import type { ActionBridgeManager } from './workflow-action-bridge'
 import type { ScheduledEvent } from '../handlers/event-handler'
 import { assertValidCron, getNextCronRun } from '../lib/cron'
-import { captureException } from '../lib/sentry'
+import { reportError } from '../lib/observability'
 import type { AutomateModel } from '../models/automate'
 import {
   AUTOMATE_FAILURE_CAP,
@@ -197,7 +197,7 @@ export class AutomateRunner {
       }
     } catch (err) {
       console.error('[AutomateRunner] tick error:', err)
-      captureException(err, { context: 'automate-runner-tick' })
+      reportError(err, { area: 'automate-runner-tick' })
     } finally {
       this.ticking = false
       this.scheduleNextTick()
@@ -393,11 +393,9 @@ export class AutomateRunner {
       if (!result.ok && failures >= AUTOMATE_FAILURE_CAP) {
         await this.deps.model.setStarterEnabled(starter.starterId, false)
         console.error(`[AutomateRunner] starter ${starter.starterId} disabled after ${failures} consecutive failures`)
-        captureException(new Error('automate-starter-disabled-after-failures'), {
-          context: 'automate-starter-disabled',
-          starterId: starter.starterId,
-          failureCount: failures,
-          lastError: result.error,
+        reportError(new Error('automate-starter-disabled-after-failures'), {
+          area: 'automate-starter-disabled',
+          extra: { starterId: starter.starterId, failureCount: failures, lastError: result.error },
         })
       }
     } catch (err) {
@@ -426,10 +424,9 @@ export class AutomateRunner {
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
       console.error(`[AutomateRunner] action ${action.type} failed for starter ${starter.starterId}: ${error}`)
-      captureException(err, {
-        context: 'automate-runner-action',
-        starterId: starter.starterId,
-        actionType: action.type,
+      reportError(err, {
+        area: 'automate-runner-action',
+        extra: { starterId: starter.starterId, actionType: action.type },
       })
       return { starterId: starter.starterId, actionType: action.type, ok: false, error }
     }

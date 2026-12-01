@@ -1,6 +1,6 @@
 import React from "react"
 import { Platform, Pressable, Text, View } from "react-native"
-import { captureException } from "../lib/sentry"
+import { reportError } from "../lib/observability"
 import { colors as semantic, surface, type Theme } from "./mca/primitives/colors"
 import { FONT_SANS, FONT_SERIF } from "./mca/primitives/fonts"
 import i18n from "i18next"
@@ -8,17 +8,17 @@ import i18n from "i18next"
 /**
  * Root error boundary (TER-418).
  *
- * Los errores de render de React NO los captura `window.onerror` ni la
- * instrumentación de Sentry: sin un ErrorBoundary, un throw en cualquier ruta
- * desmonta TODO el árbol y el usuario ve una pantalla en blanco sin que Sentry
- * reciba nada. Este boundary envuelve la app entera y, al fallar, reporta el
- * error a Sentry (con el component stack para reproducirlo) y muestra un fallback
- * accionable en lugar de la pantalla blanca.
+ * React render errors are NOT caught by `window.onerror` nor by Sentry's
+ * instrumentation: without an ErrorBoundary, a throw in any route
+ * unmounts the WHOLE tree and the user sees a blank screen without Sentry
+ * receiving anything. This boundary wraps the whole app and, on failure, reports the
+ * error to Sentry (with the component stack to reproduce it) and shows an actionable
+ * fallback instead of the white screen.
  *
- * El fallback usa React Native plano (no Tamagui): así sigue funcionando aunque
- * lo que haya fallado sea un provider del árbol (Tamagui, i18n, toast). El tema
- * se lee de la preferencia persistida (`teros-ui-theme`) — sin hooks ni
- * providers — para que el fallback siga el tema del usuario en light y dark.
+ * The fallback uses plain React Native (not Tamagui): that way it keeps working even
+ * when what failed is a provider in the tree (Tamagui, i18n, toast). The theme
+ * is read from the persisted preference (`teros-ui-theme`) — no hooks or
+ * providers — so the fallback follows the user's theme in light and dark.
  */
 
 interface Props {
@@ -60,7 +60,7 @@ export class RootErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
-    captureException(error, { componentStack: errorInfo.componentStack })
+    reportError(error, { extra: { componentStack: errorInfo.componentStack } })
     console.error("[RootErrorBoundary] Uncaught render error:", error, errorInfo)
   }
 
@@ -69,7 +69,7 @@ export class RootErrorBoundary extends React.Component<Props, State> {
       window.location.reload()
       return
     }
-    // En nativo no hay reload de página: limpiar el estado para reintentar el render.
+    // On native there is no page reload: clear the state to retry the render.
     this.setState({ hasError: false })
   }
 

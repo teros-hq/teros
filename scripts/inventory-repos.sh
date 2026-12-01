@@ -1,6 +1,6 @@
 #!/bin/bash
-# inventory-repos.sh — lista todos los repos git del ecosistema Teros
-# Uso: ./scripts/inventory-repos.sh [--csv]
+# inventory-repos.sh — lists every git repo of the Teros ecosystem
+# Usage: ./scripts/inventory-repos.sh [--csv]
 
 CSV=false
 [ "$1" = "--csv" ] && CSV=true

@@ -71,7 +71,7 @@ const CSS = `
 [data-tdx~="row"][data-dz="no"]{cursor:not-allowed}
 [data-tdx~="row"][data-dragging="1"]{opacity:.4}
 [data-tdx~="dlist"][data-over="1"]{box-shadow:inset 0 0 0 1.5px rgba(156,107,255,.5)}
-.tdx-tip{position:fixed;z-index:9999;pointer-events:none;font:400 10px/18px "Reddit Mono",ui-monospace,monospace;color:#fff;background:#6F27FF;border-radius:100px;padding:0 8px;white-space:nowrap;transform:translate(14px,10px);opacity:0;transition:opacity .12s}
+.tdx-tip{position:fixed;z-index:9999;pointer-events:none;font:400 10px/18px "Geist Mono",ui-monospace,monospace;color:#fff;background:#6F27FF;border-radius:100px;padding:0 8px;white-space:nowrap;transform:translate(14px,10px);opacity:0;transition:opacity .12s}
 .tdx-tip.on{opacity:1}
 [data-tdx~="scroll"]{scrollbar-width:thin}
 [data-tdx~="noscroll"]{scrollbar-width:none}

@@ -9,7 +9,6 @@
  *  - inline status badge
  */
 
-import { File as FileIcon, FileText, Image as ImageIcon } from '@tamagui/lucide-icons';
 import type React from 'react';
 import { useState } from 'react';
 import { Image, Text, XStack, YStack } from 'tamagui';
@@ -26,6 +25,7 @@ import {
   truncate,
   useNotionColors,
 } from './shared';
+import { Ph } from "../../../ui/ds"
 
 interface UploadOutput {
   fileUploadId?: string;
@@ -116,11 +116,11 @@ export function UploadFileRenderer({
                 justifyContent="center"
               >
                 {isImage ? (
-                  <ImageIcon size={20} color={c.badgeGray.text} />
+                  <Ph name="image" size={20} color={c.badgeGray.text} />
                 ) : isPdf ? (
-                  <FileText size={20} color={c.badgeGray.text} />
+                  <Ph name="file-text" size={20} color={c.badgeGray.text} />
                 ) : (
-                  <FileIcon size={20} color={c.badgeGray.text} />
+                  <Ph name="file" size={20} color={c.badgeGray.text} />
                 )}
               </XStack>
             )}

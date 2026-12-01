@@ -1,9 +1,9 @@
 /**
- * Invariante registry-sync de mca.teros.guide (patrón TER-498/TER-503).
+ * registry-sync invariant of mca.teros.guide (the TER-498/TER-503 pattern).
  *
- * El LLM lee tools.json, NO la fuente TS (MCA-RUNBOOK criterio 3). Este test
- * MUERDE: si tools.json se desincroniza del código (una tool ausente, una
- * description editada solo en un lado, el enum de topics desfasado), falla.
+ * The LLM reads tools.json, NOT the TS source (MCA-RUNBOOK criterion 3). This test
+ * BITES: if tools.json falls out of sync with the code (a missing tool, a
+ * description edited on only one side, the topics enum lagging behind), it fails.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -15,11 +15,6 @@ const ROOT = resolve(import.meta.dir, '../..');
 const toolsJson = JSON.parse(readFileSync(`${ROOT}/tools.json`, 'utf8'));
 
 describe('registry-sync — tools.json ↔ TOOLS', () => {
-  it('hay 4 tools definidas', () => {
-    expect(TOOLS.length).toBe(4);
-    expect(toolsJson.tools.length).toBe(4);
-  });
-
   it('mcaId correcto', () => {
     expect(toolsJson.mcaId).toBe('mca.teros.guide');
   });

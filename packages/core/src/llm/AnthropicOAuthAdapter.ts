@@ -467,7 +467,7 @@ export class AnthropicOAuthAdapter implements ILLMClient {
             textAndToolUse.push({ type: 'text', text: documentText });
           }
           const flat = collectEmbeddedImages(extracted);
-          if (flat.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+          if (flat.length > 0 && this.imagePipeline.supportsVision('anthropic-oauth', this.defaultModel)) {
             for (const img of flat) {
               const processed = await this.imagePipeline.processBuffer(img.buffer, img.mimeType, 'anthropic');
               if (processed) {
@@ -482,7 +482,7 @@ export class AnthropicOAuthAdapter implements ILLMClient {
               }
             }
           } else if (flat.length > 0) {
-            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images');
+            this.imagePipeline.reportDroppedImages('anthropic-oauth', this.defaultModel, flat.length, 'embedded document images');
           }
         } catch (error: any) {
           log.error('AnthropicOAuth', 'Failed to extract documents for message', undefined, { reason: error.message });

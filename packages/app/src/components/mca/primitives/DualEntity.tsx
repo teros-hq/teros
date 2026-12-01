@@ -27,20 +27,20 @@ export type DualAction =
 interface EntitySlot {
   /** Slot visual (Avatar, IconTile, …). */
   visual: React.ReactNode
-  /** Nombre humano del recurso. */
+  /** Human-readable name of the resource. */
   title: string
-  /** Subtítulo corto (rol, id truncado, categoría…). */
+  /** Short subtitle (role, truncated id, category…). */
   subtitle?: string
 }
 
 interface DualEntityProps {
-  /** Entidad sujeto (habitualmente el agente o el user). */
+  /** Subject entity (usually the agent or the user). */
   left: EntitySlot
   /** Entidad objeto (app, skill, workspace afectado). */
   right: EntitySlot
-  /** Tipo de acción — determina icono y color del conector. */
+  /** Action type — determines the connector's icon and color. */
   action: DualAction
-  /** Texto opcional bajo el conector (p.ej. role after change). */
+  /** Optional text below the connector (e.g. role after change). */
   meta?: string
 }
 
@@ -51,12 +51,12 @@ interface ActionVisual {
 }
 
 /**
- * Visuales por acción. Los colores son semantic theme-agnostic (green/red/
- * amber/purple) — la guía §5 dice que el color semántico es el mismo en
- * light y dark.
+ * Visuals per action. The colors are semantic and theme-agnostic (green/red/
+ * amber/purple) — guide §5 says the semantic color is the same in
+ * light and dark.
  *
- * El único color que necesita ser theme-aware es `disable` (gris muted) y
- * el accent de `transfer`, que se inyectan desde `useColors()`.
+ * The only color that needs to be theme-aware is `disable` (muted gray) and
+ * the `transfer` accent, which are injected from `useColors()`.
  */
 const ACTION_VISUAL: Record<Exclude<DualAction, "disable" | "transfer">, ActionVisual> = {
   grant: { Icon: Link2, color: colors.green, connectorStyle: "solid" },
@@ -68,23 +68,23 @@ const ACTION_VISUAL: Record<Exclude<DualAction, "disable" | "transfer">, ActionV
 }
 
 /**
- * Primitivo para operaciones que involucran 2 entidades relacionadas:
+ * Primitive for operations involving 2 related entities:
  * grant/revoke access, member add/remove, role-change, transfer, toggle.
  *
  * Layout:
  *   [visual + title/subtitle]  ──────◯──────  [visual + title/subtitle]
  *                                    meta
  *
- * El conector central (icono + línea a ambos lados) codifica la naturaleza
- * de la acción mediante icono + color + estilo de línea (solid/dashed/
- * dotted). Polaridad visual:
- *   - verde sólido        = conexión creada (grant/add/enable)
- *   - rojo dashed         = conexión rota (revoke/remove/disable)
- *   - amber/info dotted   = cambio no destructivo (role-change/transfer)
+ * The central connector (icon + line on both sides) encodes the nature
+ * of the action through icon + color + line style (solid/dashed/
+ * dotted). Visual polarity:
+ *   - solid green         = connection created (grant/add/enable)
+ *   - dashed red          = broken connection (revoke/remove/disable)
+ *   - dotted amber/info   = non-destructive change (role-change/transfer)
  *
- * El primitivo NO intenta inferir la acción del tool name — el renderer
- * padre pasa `action` explícitamente. Mantiene el primitivo puro y
- * testeable.
+ * The primitive does NOT try to infer the action from the tool name — the parent
+ * renderer passes `action` explicitly. It keeps the primitive pure and
+ * testable.
  */
 export function DualEntity({ left, right, action, meta }: DualEntityProps): React.ReactNode {
   const c = useColors()
@@ -95,11 +95,11 @@ export function DualEntity({ left, right, action, meta }: DualEntityProps): Reac
         ? { Icon: ArrowRightLeft, color: c.accent, connectorStyle: "dotted" }
         : ACTION_VISUAL[action]
 
-  // Grid de 3 columnas con proporciones fijas (42% / 16% / 42%). Garantiza
-  // que el conector central queda SIEMPRE en la misma coordenada horizontal
-  // entre tool cards, independientemente de la longitud del texto de cada
-  // entidad. El overflow del texto se resuelve con numberOfLines={1} dentro
-  // de cada EntityHalf.
+  // 3-column grid with fixed proportions (42% / 16% / 42%). It guarantees
+  // that the central connector is ALWAYS at the same horizontal coordinate
+  // across tool cards, regardless of the length of each entity's text.
+  // Text overflow is handled with numberOfLines={1} inside
+  // each EntityHalf.
   return (
     <XStack
       alignItems="center"
@@ -124,11 +124,11 @@ export function DualEntity({ left, right, action, meta }: DualEntityProps): Reac
 }
 
 /**
- * Conector visual: línea izquierda + icono circular + línea derecha + meta.
- * La línea es continua con opacidad proporcional a la polaridad (solid =
- * plena, dashed = atenuada, dotted = muy atenuada) — preferimos una línea
- * limpia sobre el `border-style: dashed/dotted` nativo porque éste se
- * renderiza inconsistente entre plataformas y con guiones demasiado largos.
+ * Visual connector: left line + circular icon + right line + meta.
+ * The line is continuous with opacity proportional to the polarity (solid =
+ * full, dashed = attenuated, dotted = very attenuated) — we prefer a clean
+ * line over the native `border-style: dashed/dotted` because the latter
+ * renders inconsistently across platforms and with overly long dashes.
  */
 function Connector({ visual, meta }: { visual: ActionVisual; meta?: string }) {
   const { Icon, color } = visual
@@ -208,9 +208,9 @@ function EntityHalf({ slot, align = "left" }: { slot: EntitySlot; align?: "left"
 }
 
 /**
- * Derivación sugerida verb → action para renderers que quieran acoplar la
- * ActionBadge y el DualEntity a partir del mismo tool name sin mantener dos
- * tablas. Exportado aparte para no forzar a los consumidores a usarlo.
+ * Suggested verb → action derivation for renderers that want to couple
+ * the ActionBadge and the DualEntity from the same tool name without keeping two
+ * tables. Exported separately so consumers are not forced to use it.
  */
 export function dualActionForVerb(
   verb: "granted" | "revoked" | "added" | "removed" | "enabled" | "disabled" | "updated",

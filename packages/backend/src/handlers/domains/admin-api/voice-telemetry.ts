@@ -4,15 +4,15 @@
  * Actions:
  *   admin-api.voice-telemetry-summary   → the fleet health summary (AC-9):
  *     latency p50/p95 per segment + end-to-end with NFR verdicts, barge-in
- *     rate, gate counters (falsos positivos/negativos por capa), hour-bucketed
- *     gate rollup (falsas activaciones/hora), active connections.
+ *     rate, gate counters (false positives/negatives per layer), hour-bucketed
+ *     gate rollup (false activations/hour), active connections.
  *   admin-api.voice-telemetry-sessions   → session health records: LIVE
  *     snapshots (open connections) + PERSISTED records from
  *     `voice_telemetry_sessions` (closed sessions), newest first, filterable
  *     by channelId/userId.
  *
- * Spec v1.1.0 REQ-11 + UC-12 + §Fase 4: "logs estructurados + forma de
- * consulta (endpoint o herramienta según el spec §F4)". The loop already
+ * Spec v1.1.0 REQ-11 + UC-12 + §Phase 4: "structured logs + a query
+ * form (endpoint or tool per the §F4 spec)". The loop already
  * emits structured logs per decision/turn (VoiceGateTelemetry console lines,
  * VoiceLoop latency logs); these actions are the consultable aggregation —
  * the same data the dashboard reads, over the WS admin-api domain (the

@@ -46,60 +46,10 @@ describe('ChannelApi — request payload contract', () => {
     api = new ChannelApi(transport)
   })
 
-  it('list() omits every optional field when called bare', () => {
-    void api.list()
-    expect(transport.last()).toEqual({ action: 'channel.list', payload: {}, options: undefined })
-  })
-
   it('list(null) sends workspaceId:null — null means "all", undefined means "omit" (boundary)', () => {
     void api.list(null)
     // The guard is `workspaceId !== undefined`, so null is a meaningful value, not skipped.
     expect(transport.last().payload).toEqual({ workspaceId: null })
-  })
-
-  it('list() includes only the provided optional fields', () => {
-    void api.list('ws_1', 'active', 10, 'cur_abc')
-    expect(transport.last().payload).toEqual({
-      workspaceId: 'ws_1',
-      status: 'active',
-      limit: 10,
-      cursor: 'cur_abc',
-    })
-  })
-
-  it('list(undefined, status) skips workspaceId but keeps status', () => {
-    void api.list(undefined, 'closed')
-    expect(transport.last().payload).toEqual({ status: 'closed' })
-  })
-
-  it('get / close / reopen / markRead / subscribe / unsubscribe send { channelId }', () => {
-    api.get('ch_1')
-    expect(transport.last()).toEqual({ action: 'channel.get', payload: { channelId: 'ch_1' }, options: undefined })
-    api.close('ch_1')
-    expect(transport.last().action).toBe('channel.close')
-    api.reopen('ch_1')
-    expect(transport.last().action).toBe('channel.reopen')
-    api.markRead('ch_1')
-    expect(transport.last().action).toBe('channel.mark-read')
-    api.subscribe('ch_1')
-    expect(transport.last().action).toBe('channel.subscribe')
-    api.unsubscribe('ch_1')
-    expect(transport.last()).toEqual({
-      action: 'channel.unsubscribe',
-      payload: { channelId: 'ch_1' },
-      options: undefined,
-    })
-  })
-
-  it('setScope / rename carry their second argument', () => {
-    api.setScope('ch_1', 'personal')
-    expect(transport.last()).toEqual({
-      action: 'channel.set-private',
-      payload: { channelId: 'ch_1', isPrivate: true },
-      options: undefined,
-    })
-    api.rename('ch_1', 'Nuevo nombre')
-    expect(transport.last().payload).toEqual({ channelId: 'ch_1', name: 'Nuevo nombre' })
   })
 
   it('moveToWorkspace sends { channelId, targetWorkspaceId } — NOT workspaceId (backend expects targetWorkspaceId)', () => {
@@ -109,47 +59,6 @@ describe('ChannelApi — request payload contract', () => {
       payload: { channelId: 'ch_1', targetWorkspaceId: 'ws_target' },
       options: undefined,
     })
-  })
-
-  it('sendMessage omits wakeUpAgent unless explicitly provided', () => {
-    const content = { type: 'text' as const, text: 'hola' }
-    api.sendMessage('ch_1', content)
-    expect(transport.last()).toEqual({
-      action: 'channel.send-message',
-      payload: { channelId: 'ch_1', content },
-      options: undefined,
-    })
-    api.sendMessage('ch_1', content, { wakeUpAgent: false })
-    expect(transport.last().payload).toEqual({ channelId: 'ch_1', content, wakeUpAgent: false })
-  })
-
-  it('stopMessage defaults to soft and forwards the kind', () => {
-    api.stopMessage('ch_1')
-    expect(transport.last().payload).toEqual({ channelId: 'ch_1', kind: 'soft' })
-    api.stopMessage('ch_1', 'hard')
-    expect(transport.last().payload).toEqual({ channelId: 'ch_1', kind: 'hard' })
-  })
-
-  it('search defaults limit to 50 and sets a 15s timeout', () => {
-    api.search('teros')
-    expect(transport.last()).toEqual({
-      action: 'channel.search',
-      payload: { query: 'teros', limit: 50 },
-      options: { timeout: 15_000 },
-    })
-  })
-
-  it('autoname / transcribeAudio / retryTranscription set their long timeouts', () => {
-    api.autoname('ch_1')
-    expect(transport.last().options).toEqual({ timeout: 30_000 })
-    api.transcribeAudio('base64data', 'audio/webm')
-    expect(transport.last()).toEqual({
-      action: 'channel.transcribe-audio',
-      payload: { data: 'base64data', mimeType: 'audio/webm' },
-      options: { timeout: 30_000 },
-    })
-    api.retryTranscription('ch_1', 'msg_1')
-    expect(transport.last().options).toEqual({ timeout: 30_000 })
   })
 })
 

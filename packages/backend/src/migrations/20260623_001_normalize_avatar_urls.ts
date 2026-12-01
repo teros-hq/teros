@@ -50,9 +50,9 @@ const migration: Migration = {
     const baseUrl = config.static.baseUrl;
     for (const name of COLLECTIONS) {
       const col = db.collection(name);
-      // Escanear todos los avatarUrl string; toBareAvatarFilename decide cuáles son
-      // self-referenciales (no filtramos por '/static/' en la query: STATIC_BASE_URL
-      // puede no contener ese segmento).
+      // Scan every avatarUrl string; toBareAvatarFilename decides which ones are
+      // self-referential (we do not filter by '/static/' in the query: STATIC_BASE_URL
+      // may not contain that segment).
       const cursor = col.find({ avatarUrl: { $type: 'string' } });
       let fixed = 0;
       for await (const doc of cursor) {

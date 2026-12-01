@@ -75,7 +75,7 @@ npx tsx src/scripts/seed-test-data.ts
 # Run tests
 echo -e "${YELLOW}🧪 Running E2E tests...${NC}"
 echo ""
-yarn test
+pnpm test
 TEST_EXIT_CODE=$?
 
 # Cleanup

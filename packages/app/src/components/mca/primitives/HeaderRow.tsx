@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import type React from "react"
 import { useEffect, useRef } from "react"
 import { Animated, Easing, Platform } from "react-native"
+import { nativeDriver } from "../../../lib/nativeDriver"
 import { Image, View as TView, XStack } from "tamagui"
 import { T } from "../../ui/ds/Text"
 import { McaIcon } from "../McaIcon"
@@ -162,7 +163,7 @@ export function HeaderRow({
       toValue: expanded ? 1 : 0,
       duration: 150,
       easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     }).start()
   }, [expanded, rotateAnim])
 

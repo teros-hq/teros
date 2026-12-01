@@ -14,11 +14,11 @@ import { useColors } from "../../../src/components/mca/primitives/useColors"
 import { Badge, Btn, Check, Ph, T } from "../../../src/components/ui/ds"
 import { AuthBrand, AuthShell, AuthTitle } from "../../../src/components/auth/AuthShell"
 import { useEdition } from "../../../src/config/edition"
+import { LICENSE_URL } from "../../../src/config/legal"
 
 const NOTICE_ICONS = ["shuffle", "warning-diamond", "bug", "chat-teardrop-text"]
 // ONB-REQ-4: self-hosted gets its own notes — no waitlist or hosted-beta copy.
 const SELF_HOSTED_NOTICE_ICONS = ["hard-drives", "scales", "bug", "database"]
-const LICENSE_URL = "https://github.com/teros-hq/teros/blob/main/LICENSE.md"
 
 export default function Welcome() {
   const [accepted, setAccepted] = useState(false)

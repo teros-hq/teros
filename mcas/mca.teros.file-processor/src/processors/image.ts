@@ -1,15 +1,15 @@
 /**
- * Image Processor — OCR local de imágenes via @teros/ocr (tesseract.js WASM).
+ * Image Processor — local OCR of images via @teros/ocr (tesseract.js WASM).
  *
- * Soporta: png, jpg, jpeg, tiff, webp, gif, bmp.
- * No requiere API keys ni conectividad externa — todo corre en el sandbox.
+ * Supports: png, jpg, jpeg, tiff, webp, gif, bmp.
+ * It requires no API keys and no external connectivity — everything runs in the sandbox.
  */
 
 import { readFileSync, statSync, writeFileSync } from 'fs';
 import { basename } from 'path';
 import type { FileProcessor, FileProcessorOptions, ProcessorResult } from '../types.js';
 
-/** Extensiones de imagen que el OCR puede procesar. */
+/** Image extensions the OCR can process. */
 const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   'png',
   'jpg',

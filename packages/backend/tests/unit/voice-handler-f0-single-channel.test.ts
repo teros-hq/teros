@@ -1,5 +1,5 @@
 /**
- * Voice Mode v2 — Fase 0 tests (spec v1.1.0, REQ-2 + REQ-6, AC-2 parcial).
+ * Voice Mode v2 — Phase 0 tests (spec v1.1.0, REQ-2 + REQ-6, AC-2 partially).
  *
  * Covers the F0 single-channel collapse:
  *

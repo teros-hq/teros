@@ -20,10 +20,11 @@ interface FormResponseData {
 export type HandleFormResponse = (
   formRequestId: string,
   payload: { values?: unknown; notes?: string; dismissed?: boolean },
+  userId: string,
 ) => Promise<{ channelId: string; idempotent?: boolean; errors?: string[] } | null>
 
 export function createFormResponseHandler(handleFormResponse: HandleFormResponse) {
-  return async function formResponse(_ctx: WsHandlerContext, rawData: unknown) {
+  return async function formResponse(ctx: WsHandlerContext, rawData: unknown) {
     const data = rawData as FormResponseData
     const { formRequestId, values, notes, dismissed } = data
 
@@ -33,7 +34,7 @@ export function createFormResponseHandler(handleFormResponse: HandleFormResponse
 
     console.log(`[app.form-response] ${formRequestId} = ${dismissed ? 'dismissed' : 'submitted'}`)
 
-    const result = await handleFormResponse(formRequestId, { values, notes, dismissed })
+    const result = await handleFormResponse(formRequestId, { values, notes, dismissed }, ctx.userId)
 
     if (!result) {
       throw new HandlerError('UNKNOWN_FORM_REQUEST', `No pending form: ${formRequestId}`)

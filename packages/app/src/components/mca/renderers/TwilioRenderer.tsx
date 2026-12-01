@@ -171,7 +171,7 @@ function ListMessagesRenderer({ status, output, error, appIcon }: ToolCallRender
                 {m.date_sent ? <Text fontSize={9} color="$text3">{String(m.date_sent).replace('T', ' ').substring(0, 16)}</Text> : null}
                 {m.price ? <Text fontSize={9} color="$text3">{fmtPrice(m.price, m.price_unit)}</Text> : null}
                 {m.num_segments ? <Text fontSize={9} color="$text3">{m.num_segments} seg</Text> : null}
-                {m.error_message ? <Text fontSize={9} color="$text3">⚠ {m.error_message}</Text> : null}
+                {m.error_message ? <Text fontSize={9} color="$text3">{m.error_message}</Text> : null}
               </XStack>
             </YStack>
           ))}

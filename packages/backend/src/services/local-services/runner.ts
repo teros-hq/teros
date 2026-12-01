@@ -11,7 +11,7 @@ import {
 import { createHash } from 'crypto';
 import { createReadStream, createWriteStream } from 'fs';
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'fs/promises';
-import { cpus, freemem } from 'os';
+import { cpus } from 'os';
 import { dirname, join } from 'path';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
@@ -24,6 +24,7 @@ import {
   variantDownloadBytes,
   variantOf,
 } from './catalog';
+import { availableMemoryBytes } from './available-memory';
 import { type DockerEngine, PullError } from './docker-engine';
 
 export interface HostProbe {
@@ -34,7 +35,7 @@ export interface HostProbe {
 
 export const realHostProbe: HostProbe = {
   cpus: () => cpus().length,
-  memoryAvailableBytes: () => freemem(),
+  memoryAvailableBytes: () => availableMemoryBytes(),
   async diskFreeBytes(dir) {
     let probe = dir;
     for (;;) {

@@ -19,6 +19,7 @@
 
 import type RecordRTC from 'recordrtc'
 import { create } from 'zustand'
+import { storeRegistry } from './session/StoreRegistry'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -187,3 +188,5 @@ export function hasAudioAtRisk(isSending: boolean): boolean {
   const state = useRecordingSessionStore.getState()
   return state.recordingState !== 'idle' || isSending
 }
+
+storeRegistry.register('recordingSession', { resetSession: destroyRecordingSession })

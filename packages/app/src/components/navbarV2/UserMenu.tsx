@@ -27,6 +27,8 @@ export interface UserMenuProps {
   onClose: () => void
   onOpen: (type: string, props?: Record<string, any>) => void
   onWhatsNew?: () => void
+  /** Opens About Teros (LGL-REQ-4). */
+  onAbout?: () => void
   onLogout?: () => void
 }
 
@@ -131,6 +133,8 @@ export function UserMenu(p: UserMenuProps) {
           <Item icon="cloud" label={t("nav.providers")} onPress={() => p.onOpen("providers")} />
           {/* WNEW-REQ-1: absent while whats-new.enabled is off */}
           {p.onWhatsNew && <Item icon="sparkle" label={t("nav.whatsNew")} onPress={p.onWhatsNew} />}
+          {/* LGL-REQ-4 */}
+          {p.onAbout && <Item icon="info" label={t("legal.aboutTeros")} onPress={p.onAbout} testID="user-menu-about" />}
           <Item
             icon={theme === "dark" ? "sun" : "moon"}
             label={t("nav.theme")}

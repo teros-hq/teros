@@ -236,8 +236,8 @@ function AgentTextBlock({
 /**
  * The spoken answer, rendered by the SAME prose renderer as every agent reply
  * (markdown, Prody 17/25, type-in spans) — only the reveal is driven by the
- * voice instead of the typewriter rhythm (Pablo, PoC 2026-10-31: "ir
- * pintando letra a letra" at the speed it is pronounced).
+ * voice instead of the typewriter rhythm (Pablo, PoC 2026-10-31:
+ * "ir pintando letra a letra" at the speed it is pronounced).
  *
  *  - live: the rendered text appears up to the character the audio has
  *    reached (ElevenLabs alignment → playback clock → source index → rendered
@@ -383,10 +383,10 @@ export function AgentMessage({
     )
   }
 
-  // Tool execution messages — single source of truth en message.content.
-  // El array message.toolCalls[] era legado de streaming live; ahora upsertToolMessage
-  // populate content directamente en cada chunk WS, así render persisted y streaming
-  // colapsan al mismo path.
+  // Tool execution messages — single source of truth in message.content.
+  // The message.toolCalls[] array was legacy from live streaming; now upsertToolMessage
+  // populates content directly on every WS chunk, so persisted and streaming render
+  // collapse to the same path.
   if (message.content.type === "tool_execution") {
     return row(
       <View
@@ -659,7 +659,7 @@ export function MessageBubble({
   // User messages always use UserBubble (which handles isFromOther internally)
   // In public conversations, UserBubble already shows senderInfo (avatar + name) for other users.
   // EXCEPT overheard voice transcripts (REQ-9, fix 2026-10-05): they render as
-  // the tenue OverheardRow — never as an indigo bubble. The overheard phrase
+  // the faint OverheardRow — never as an indigo bubble. The overheard phrase
   // is context, not dialogue; a bubble would give it speaker weight it never
   // had (UX §3.4). This is the persisted half — the live WS frame no longer
   // renders its own row, so there is exactly ONE copy of each phrase.

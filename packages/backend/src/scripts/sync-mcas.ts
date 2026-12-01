@@ -11,7 +11,14 @@
  *   --dry-run    Show what would be synced without making changes
  */
 
-import { formatValidationResult, type MCAManifest, validateMCAManifest } from "@teros/shared"
+import {
+  formatValidationResult,
+  isOfferedInEdition,
+  type MCAManifest,
+  TEROS_EDITION,
+  type TerosEdition,
+  validateMCAManifest,
+} from "@teros/shared"
 import { syncEventArtifactTypes } from '../services/event-artifact-types'
 import { existsSync, readFileSync, statSync } from "fs"
 import { readdir, readFile } from "fs/promises"
@@ -29,6 +36,7 @@ import {
 import { fileURLToPath } from "url"
 import { config } from "../config"
 import { applyMcaIdRenames } from "../migrations/20261104_001_rename_browser_mca"
+import { applyThirdPartyMcaRenames } from "../migrations/20261130_001_rename_third_party_mcas"
 import { secrets } from "../secrets/secrets-manager"
 import { McaService } from "../services/mca-service"
 import type { McpCatalogEntry } from "../types/database"
@@ -334,13 +342,14 @@ function loadDeclaredEvents(mcaDir: string, manifest: MCAManifest): NonNullable<
   return manifest.events ?? []
 }
 
-function manifestToCatalogEntry(
+export function manifestToCatalogEntry(
   manifest: MCAManifest,
   mcaDir: string,
   tools: string[],
   toolsDetailed: Array<{ name: string; description: string; group?: string }>,
   accentColors: string[],
   mcaI18n?: Record<string, any>,
+  edition: TerosEdition = TEROS_EDITION,
 ): McpCatalogEntry {
   const now = new Date().toISOString()
 
@@ -357,7 +366,8 @@ function manifestToCatalogEntry(
 
   // Availability from manifest (now required)
   const availability = {
-    enabled: manifest.availability.enabled,
+    // An MCA limited to other editions is stored disabled here (CADM-REQ-1).
+    enabled: manifest.availability.enabled && isOfferedInEdition(manifest.availability.editions, edition),
     multi: manifest.availability.multi,
     system: manifest.availability.system,
     hidden: manifest.availability.hidden ?? false,
@@ -410,7 +420,7 @@ function manifestToCatalogEntry(
     events: loadDeclaredEvents(mcaDir, manifest),
     // WS bridge allowlist (manifest `backend.actions`).
     backendActions: manifest.backend?.actions ?? [],
-    // Context prehook (Fase 2 — app context in the prompt): declared in the
+    // Context prehook (Phase 2 — app context in the prompt): declared in the
     // manifest, consumed by model-service when building the system prompt.
     ...(manifest.contextPrehook ? { contextPrehook: manifest.contextPrehook } : {}),
     // MCA streams (spec MCS-REQ-1): the relay refuses streams from MCAs without it.
@@ -435,9 +445,35 @@ function manifestToCatalogEntry(
 /**
  * Read all MCA manifests from the mcas directory with validation
  */
-async function readManifests(): Promise<
-  Map<string, { manifest: MCAManifest; dir: string; tools: string[]; toolsDetailed: Array<{ name: string; description: string; group?: string }>; accentColors: string[] }>
-> {
+/** An app folder the sync could not read, with why. @spec CADM-REQ-3 */
+export interface RejectedMca {
+  dir: string
+  reasons: string[]
+}
+
+/** What a catalogue sync did. @spec CADM-REQ-3 */
+export interface SyncMcasReport {
+  added: string[]
+  changed: string[]
+  removed: string[]
+  rejected: RejectedMca[]
+}
+
+type ManifestMap = Map<
+  string,
+  { manifest: MCAManifest; dir: string; tools: string[]; toolsDetailed: Array<{ name: string; description: string; group?: string }>; accentColors: string[] }
+>
+
+/**
+ * Reads every app folder. `onInvalid: "exit"` (the boot sync and the CLI) stops the
+ * process on an invalid manifest, as it always did; `"collect"` (a sync asked for from
+ * a running backend) leaves the invalid folder out and returns why (CADM-REQ-3).
+ */
+async function readManifests(
+  mcasDir: string = MCAS_DIR,
+  onInvalid: "exit" | "collect" = "exit",
+): Promise<{ manifests: ManifestMap; rejected: RejectedMca[] }> {
+  const rejected: RejectedMca[] = []
   const manifests = new Map<
     string,
     { manifest: MCAManifest; dir: string; tools: string[]; toolsDetailed: Array<{ name: string; description: string; group?: string }>; accentColors: string[] }
@@ -445,14 +481,14 @@ async function readManifests(): Promise<
   let hasErrors = false
 
   try {
-    const entries = await readdir(MCAS_DIR, { withFileTypes: true })
+    const entries = await readdir(mcasDir, { withFileTypes: true })
 
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
       if (!entry.name.startsWith("mca.")) continue
 
-      const manifestPath = join(MCAS_DIR, entry.name, "manifest.json")
-      const toolsPath = join(MCAS_DIR, entry.name, "tools.json")
+      const manifestPath = join(mcasDir, entry.name, "manifest.json")
+      const toolsPath = join(mcasDir, entry.name, "tools.json")
 
       // A directory without manifest.json is not a syncable MCA (e.g. a
       // work-in-progress skeleton). Skip it instead of aborting the whole
@@ -470,6 +506,7 @@ async function readManifests(): Promise<
           data = JSON.parse(content)
         } catch (parseErr) {
           console.error(`  ❌ ${entry.name}: Invalid JSON in manifest.json`)
+          rejected.push({ dir: entry.name, reasons: ["manifest.json is not valid JSON"] })
           hasErrors = true
           continue
         }
@@ -479,6 +516,7 @@ async function readManifests(): Promise<
 
         if (!validation.valid) {
           console.error(formatValidationResult(entry.name, validation))
+          rejected.push({ dir: entry.name, reasons: validation.errors.map((e) => `${e.path}: ${e.message}`) })
           hasErrors = true
           continue
         }
@@ -540,6 +578,7 @@ async function readManifests(): Promise<
         console.log(`  ✓ Valid: ${manifest.id} (${manifest.name}) - ${tools.length} tools`)
       } catch (err) {
         console.error(`  ❌ ${entry.name}: ${err instanceof Error ? err.message : "Unknown error"}`)
+        rejected.push({ dir: entry.name, reasons: [err instanceof Error ? err.message : "Unknown error"] })
         hasErrors = true
       }
     }
@@ -547,12 +586,32 @@ async function readManifests(): Promise<
     console.error(`Error reading MCAs directory: ${err}`)
   }
 
-  if (hasErrors) {
+  if (hasErrors && onInvalid === "exit") {
     console.error("\n❌ Some MCAs have validation errors. Fix them before syncing.")
     process.exit(1)
   }
 
-  return manifests
+  return { manifests, rejected }
+}
+
+/** Same value with keys sorted at every level and null/undefined fields left out. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value).sort()) {
+      const v = (value as Record<string, unknown>)[key]
+      if (v !== null && v !== undefined) out[key] = canonical(v)
+    }
+    return out
+  }
+  return value
+}
+
+/** Catalogue fields that say whether an entry changed between two syncs. */
+function comparableEntry(entry: McpCatalogEntry): string {
+  const { _id, createdAt, updatedAt, ...rest } = entry as McpCatalogEntry & { _id?: unknown }
+  return JSON.stringify(canonical(rest))
 }
 
 /**
@@ -563,18 +622,23 @@ async function readManifests(): Promise<
  * MONGODB_DATABASE, else the `database` secret). Note readManifests exits the
  * process on an invalid manifest.
  */
-async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
+async function syncMcas(
+  dryRun: boolean = false,
+  targetDb?: Db,
+  options: { onInvalid?: "exit" | "collect"; mcasDir?: string } = {},
+): Promise<SyncMcasReport | undefined> {
+  const mcasDir = options.mcasDir ?? MCAS_DIR
   console.log("🔄 Syncing MCAs with database...\n")
-  console.log(`MCAs directory: ${MCAS_DIR}\n`)
+  console.log(`MCAs directory: ${mcasDir}\n`)
 
   // Read all manifests
   console.log("📂 Reading manifests...")
-  const manifests = await readManifests()
+  const { manifests, rejected } = await readManifests(mcasDir, options.onInvalid ?? "exit")
   console.log(`\nFound ${manifests.size} MCAs\n`)
 
   if (manifests.size === 0) {
     console.log("No MCAs found. Nothing to sync.")
-    return
+    return { added: [], changed: [], removed: [], rejected }
   }
 
   let mongoClient: MongoClient | null = null
@@ -608,9 +672,10 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
     // Determine changes - always force update for existing entries
     const toInsert: McpCatalogEntry[] = []
     const toUpdate: McpCatalogEntry[] = []
+    const changed: string[] = []
 
     for (const [mcaId, { manifest, dir, tools, toolsDetailed, accentColors }] of manifests) {
-      const catalogEntry = manifestToCatalogEntry(manifest, dir, tools, toolsDetailed, accentColors, loadMcaI18n(join(MCAS_DIR, dir)))
+      const catalogEntry = manifestToCatalogEntry(manifest, dir, tools, toolsDetailed, accentColors, loadMcaI18n(join(mcasDir, dir)))
       const existingEntry = existingMap.get(mcaId)
 
       if (!existingEntry) {
@@ -619,6 +684,7 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
         // Always update - preserve original createdAt timestamp
         catalogEntry.createdAt = existingEntry.createdAt
         catalogEntry.updatedAt = new Date().toISOString()
+        if (comparableEntry(catalogEntry) !== comparableEntry(existingEntry)) changed.push(mcaId)
         toUpdate.push(catalogEntry)
       }
     }
@@ -627,10 +693,15 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
     // deleted below as an orphan — this script runs before the backend's
     // migrations at start. Idempotent; the migration applies the same list.
     await applyMcaIdRenames(db)
+    // Same for the third-party MCAs that dropped the teros prefix (MPR-REQ-3).
+    await applyThirdPartyMcaRenames(db)
 
     // Find entries in DB that no longer have manifests (orphans)
     const manifestIds = new Set(manifests.keys())
-    const orphans = existing.filter((e) => !manifestIds.has(e.mcaId))
+    // A folder that is there but could not be read is not an orphan: keep its entry
+    // (and its installed apps) until it is fixed or removed.
+    const rejectedDirs = new Set(rejected.map((r) => r.dir))
+    const orphans = existing.filter((e) => !manifestIds.has(e.mcaId) && !rejectedDirs.has(e.execution?.cwd ?? ""))
 
     // Report changes
     console.log("📋 Changes:")
@@ -673,7 +744,7 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
       // may predate the `events` field) silently strips the key and the $set
       // above would WIPE the catalog's events — exactly what happened to
       // mca.teros.todo-list on 2026-10-30. Fail the sync instead: rebuild
-      // packages/shared (yarn build) and re-run.
+      // packages/shared (pnpm build) and re-run.
       for (const [mcaId, { manifest }] of manifests) {
         const declared = (manifest as { events?: unknown[] }).events
         if (!Array.isArray(declared) || declared.length === 0) continue
@@ -686,7 +757,7 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
               'Rebuild packages/shared and re-run sync-mcas — continuing would wipe the event catalog.',
           )
           process.exitCode = 1
-          return
+          return undefined
         }
       }
       if (toUpdate.length > 0) {
@@ -709,7 +780,10 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
       // Delete orphaned apps (apps whose mcaId no longer exists in the active catalog)
       console.log("🧹 Checking for orphaned installed apps...")
       const mcaService = new McaService(db)
-      const activeMcaIds = new Set(manifests.keys())
+      const activeMcaIds = new Set([
+        ...manifests.keys(),
+        ...existing.filter((e) => rejectedDirs.has(e.execution?.cwd ?? "")).map((e) => e.mcaId),
+      ])
       const { deleted } = await mcaService.deleteOrphanedApps(activeMcaIds)
 
       if (deleted.length > 0) {
@@ -728,6 +802,12 @@ async function syncMcas(dryRun: boolean = false, targetDb?: Db) {
     console.log(`  Synced: ${toUpdate.length}`)
     if (orphans.length > 0) {
       console.log(`  Deleted from catalog: ${orphans.length} orphaned entries`)
+    }
+    return {
+      added: toInsert.map((e) => e.mcaId),
+      changed,
+      removed: orphans.map((e) => e.mcaId),
+      rejected,
     }
   } catch (error) {
     console.error("Error syncing MCAs:", error)

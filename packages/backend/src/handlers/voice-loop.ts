@@ -1,17 +1,17 @@
 /**
  * Voice Loop — the native voice engine (Voice Mode v2, F1a)
  *
- * Spec v1.1.0 REQ-1 + REQ-3, decisión #1 (loop nativo, sin v1.5):
+ * Spec v1.1.0 REQ-1 + REQ-3, decision #1 (native loop, no v1.5):
  *
  *   mic → backend → STT streaming (Deepgram Nova-3)  → interim → frontend
  *                                                └→ final utterance
- *                     → agente Teros como cerebro (messageHandler.processAgentResponse
- *                       en el canal de conversación, source:'voice' — the SAME
+ *                     → Teros agent as the brain (messageHandler.processAgentResponse
+ *                       in the conversation channel, source:'voice' — the SAME
  *                       path as a text message; there is NO second LLM)
- *                     → respuesta (text_chunk broadcasts)
- *                     → TTS streaming (ElevenLabs Flash) → tts_chunk frames → cliente
+ *                     → response (text_chunk broadcasts)
+ *                     → TTS streaming (ElevenLabs Flash) → tts_chunk frames → client
  *
- * The legacy ElevenLabs ConvAI proxy (`voice-handler.ts`, the "cerebro doble")
+ * The legacy ElevenLabs ConvAI proxy (`voice-handler.ts`, the "double brain")
  * stays untouched behind the `voice.engine` feature flag — `server-bootstrap`
  * dispatches per connection: 'native' → this loop, 'elevenlabs' → legacy proxy.
  *
@@ -38,7 +38,7 @@
  * Barge-in (REQ-4, complete since F1b): two trigger paths, both immediate —
  *   1. VAD server-side: the STT's onSpeechStart (first interim of a new
  *      utterance) while the TTS is speaking → cut without waiting for any
- *      transcript (spec §Barge-in: VAD del lado STT).
+ *      transcript (spec §Barge-in: VAD on the STT side).
  *   2. Client frame `interrupt { playbackPositionMs }` (client-side VAD /
  *      button) → cut + the client's authoritative playback position.
  * Both funnel into handleBargeIn: cancel the in-flight TTS + pending queue,
@@ -210,7 +210,7 @@ interface VoiceLoopConnection {
    */
   pendingVoiceContext: string | null;
   /**
-   * Overheard session memory (F2b, REQ-9 — decisión de Pablo #5): the recent
+   * Overheard session memory (F2b, REQ-9 — Pablo's decision #5): the recent
    * utterances heard but not addressed to the agent (passive, or
    * non-response-worthy in conversation). They are already visible-tenue in
    * the thread (source:'voice', overheard:true — channel_messages) AND
@@ -935,7 +935,7 @@ export class VoiceLoop {
    *     estimated as everything delivered so far). Kept on the connection
    *     (`lastPlaybackPositionMs`) and persisted as a visible context line
    *     with the estimated heard text, so the conversation history reflects
-   *     only what the user actually heard (REQ-4: historial truncado a lo oído).
+   *     only what the user actually heard (REQ-4: history truncated to what was heard).
    *  4. Latency budget: the interrupted turn is recorded as a barge-in turn.
    *
    * The interrupting utterance itself flows through the normal STT final →
@@ -2243,7 +2243,7 @@ export class VoiceLoop {
 
   /**
    * The pause elapsed (REQ-8): the session returns to `conversation` (the
-   * default mode, decisión #4) — unless the user changed the mode meanwhile
+   * default mode, decision #4) — unless the user changed the mode meanwhile
    * (a door that opened overrode the pause; the timer is cleared then, but
    * this also guards a race where the clear happened after the callback was
    * already queued). Private; tests drive it directly (deterministic — no
@@ -2253,7 +2253,7 @@ export class VoiceLoop {
     const conn = this.connections.get(connectionId);
     if (!conn) return;
     conn.pauseTimer = null;
-    // Auto-return to conversation (the default mode, decisión #4) — only if
+    // Auto-return to conversation (the default mode, decision #4) — only if
     // the user has not changed the mode meanwhile.
     if (conn.mode === 'passive') {
       this.applyModeCommand(connectionId, { mode: 'conversation', ack: '', pattern: 'pause-elapsed' }, 'system');

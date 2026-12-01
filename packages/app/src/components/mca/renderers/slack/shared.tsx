@@ -24,12 +24,18 @@
  * (yellow). NOT Tailwind defaults — verified against the live UI.
  */
 
-import { Bot, Lock, MessageSquare, Smile } from '@tamagui/lucide-icons';
+import { phIcon } from "../../../ui/ds/phIcon"
 import type React from 'react';
 import { Text } from 'tamagui';
 import { Badge, ToolCallCard, useColors, useMcaTheme } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { backendUrl } from '../../../../config/runtime';
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const Bot = phIcon("robot")
+const Lock = phIcon("lock")
+const MessageSquare = phIcon("chat-text")
+const Smile = phIcon("smiley")
 
 // ============================================================================
 // Constants

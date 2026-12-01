@@ -1,15 +1,15 @@
 /**
  * mca.hunter — Tool Call Renderer
  *
- * Cobertura 100%: cada tool del MCA Hunter tiene un sub-renderer dedicado que
- * compone primitivos globales (patrón TER-281). El `FallbackRenderer` es
- * dev-only — su aparición señala un bug (tool sin sub-renderer).
+ * 100% coverage: every Hunter MCA tool has a dedicated sub-renderer that
+ * composes global primitives (TER-281 pattern). The `FallbackRenderer` is
+ * dev-only — its appearance signals a bug (tool without a sub-renderer).
  *
- * Tools cubiertas:
- *   - domain-search   → lista de emails con confidence badge
- *   - email-finder    → email más probable + score
- *   - email-verifier  → estado de entregabilidad con color semántico
- *   - -health-check   → header colapsado (interno)
+ * Covered tools:
+ *   - domain-search   → email list with confidence badge
+ *   - email-finder    → most likely email + score
+ *   - email-verifier  → deliverability status with semantic color
+ *   - -health-check   → collapsed header (internal)
  */
 
 import type React from 'react';

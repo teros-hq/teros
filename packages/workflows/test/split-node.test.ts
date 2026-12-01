@@ -564,12 +564,12 @@ describe('Split node — multi-level', () => {
 // ============================================================================
 
 describe('Split node — idempotency of advanceExecution', () => {
-  it('calling advanceExecution twice for the same step does not duplicate branches', async () => {
-    // Flow: start → action (Search News) → split → action (Write Article) → end
-    // This mirrors the "Daily AI Newsletter" bug scenario:
-    // 1. startExecution creates the Search News task (paused)
-    // 2. advanceExecution is called (prematurely or correctly) → Split fires
-    // 3. advanceExecution is called AGAIN for the same step → should be a no-op
+  const headlines = ['H1', 'H2', 'H3', 'H4-a', 'H5', 'H6'];
+
+  it.each([
+    ['the same output', headlines],
+    ['a different output', ['H1', 'H2', 'H3', 'H4-b', 'H5', 'H6']],
+  ])('a second advance for the completed step with %s is a no-op', async (_label, secondOutput) => {
     const outGate = makeSignalGate('g_out');
     const searchIn = makeSignalGate('g_search_in');
     const searchOut = makeSignalGate('g_search_out');
@@ -608,116 +608,24 @@ describe('Split node — idempotency of advanceExecution', () => {
     const { engine, bridge } = setupEngine(flow);
     const startResult = await engine.startExecution(flow.flowId, 'manual', undefined);
     const execId = startResult.execution.executionId;
-
-    // The Search News task is created and paused
     expect(startResult.execution.status).toBe('paused');
     expect(startResult.pendingTaskIds.length).toBe(1);
     const searchTaskId = startResult.pendingTaskIds[0];
 
-    // Simulate the agent completing the search with 6 headlines
-    const headlines = [
-      'Headline 1',
-      'Headline 2',
-      'Headline 3',
-      'Headline 4',
-      'Headline 5',
-      'Headline 6',
-    ];
     bridge.completeTask(searchTaskId, headlines);
-
-    // First advance — should cascade through the Split and create 6 branches
     const result1 = await engine.advanceExecution(execId, searchTaskId, headlines);
     expect(result1.completedStep.status).toBe('completed');
-    expect(result1.newSteps.length).toBeGreaterThan(0);
-
-    // Count the Split steps and Write Article steps after first advance
     const status1 = await engine.getExecutionStatus(execId);
-    const splitSteps1 = status1.steps.filter((s) => s.nodeId === 'n_split');
-    expect(splitSteps1.length).toBe(1); // Exactly 1 Split step
+    expect(status1.steps.filter((s) => s.nodeId === 'n_split').length).toBe(1);
+    expect(status1.steps.filter((s) => s.nodeId === 'n_write').length).toBe(6);
 
-    const writeSteps1 = status1.steps.filter((s) => s.nodeId === 'n_write');
-    expect(writeSteps1.length).toBe(6); // 6 Write Article tasks (one per branch)
-
-    // Second advance — THIS IS THE BUG SCENARIO: calling advanceExecution
-    // again for the same (already-completed) step. Without the idempotency
-    // guard, this would create 6 MORE branches (12 total).
-    const result2 = await engine.advanceExecution(execId, searchTaskId, headlines);
-
-    // The second call should be a no-op — no new steps, no new pending tasks
+    const result2 = await engine.advanceExecution(execId, searchTaskId, secondOutput);
     expect(result2.newSteps.length).toBe(0);
     expect(result2.pendingTaskIds.length).toBe(0);
 
-    // Verify no duplication: still exactly 1 Split step and 6 Write Article steps
     const status2 = await engine.getExecutionStatus(execId);
-    const splitSteps2 = status2.steps.filter((s) => s.nodeId === 'n_split');
-    expect(splitSteps2.length).toBe(1); // Still 1 — NOT 2
-
-    const writeSteps2 = status2.steps.filter((s) => s.nodeId === 'n_write');
-    expect(writeSteps2.length).toBe(6); // Still 6 — NOT 12
-
-    // Total steps should not have increased
+    expect(status2.steps.filter((s) => s.nodeId === 'n_split').length).toBe(1);
+    expect(status2.steps.filter((s) => s.nodeId === 'n_write').length).toBe(6);
     expect(status2.steps.length).toBe(status1.steps.length);
-  });
-
-  it('calling advanceExecution twice with different output data does not duplicate', async () => {
-    // This tests the exact bug scenario: the agent did two Perplexity searches
-    // and got different results. The second call has different data but should
-    // still be a no-op because the step is already completed.
-    const outGate = makeSignalGate('g_out');
-    const searchIn = makeSignalGate('g_search_in');
-    const searchOut = makeSignalGate('g_search_out');
-    const splitIn = makeSignalGate('g_split_in');
-    const splitOut = makeSignalGate('g_split_out');
-    const writeIn = makeSignalGate('g_write_in');
-    const writeOut = makeSignalGate('g_write_out');
-    const endIn = makeSignalGate('g_end_in');
-
-    const flow = makeFlow(
-      [
-        makeNode('n_start', 'start', { outputs: [outGate] }),
-        makeNode('n_search', 'action', {
-          label: 'Search News',
-          inputs: [searchIn],
-          outputs: [searchOut],
-          instructions: 'Search for news',
-        }),
-        makeNode('n_split', 'split', { inputs: [splitIn], outputs: [splitOut] }),
-        makeNode('n_write', 'action', {
-          label: 'Write Article',
-          inputs: [writeIn],
-          outputs: [writeOut],
-          instructions: 'Write an article',
-        }),
-        makeNode('n_end', 'end', { inputs: [endIn] }),
-      ],
-      [
-        makeEdge('e1', 'n_start', 'g_out', 'n_search', 'g_search_in'),
-        makeEdge('e2', 'n_search', 'g_search_out', 'n_split', 'g_split_in'),
-        makeEdge('e3', 'n_split', 'g_split_out', 'n_write', 'g_write_in'),
-        makeEdge('e4', 'n_write', 'g_write_out', 'n_end', 'g_end_in'),
-      ],
-    );
-
-    const { engine, bridge } = setupEngine(flow);
-    const startResult = await engine.startExecution(flow.flowId, 'manual', undefined);
-    const execId = startResult.execution.executionId;
-    const searchTaskId = startResult.pendingTaskIds[0];
-
-    // First search result (6 headlines)
-    const headlines1 = ['H1', 'H2', 'H3', 'H4-a', 'H5', 'H6'];
-    bridge.completeTask(searchTaskId, headlines1);
-    const result1 = await engine.advanceExecution(execId, searchTaskId, headlines1);
-
-    // Second search result (different headline #4, same bug scenario)
-    const headlines2 = ['H1', 'H2', 'H3', 'H4-b', 'H5', 'H6'];
-    const result2 = await engine.advanceExecution(execId, searchTaskId, headlines2);
-
-    // Second call should be a no-op
-    expect(result2.newSteps.length).toBe(0);
-
-    // Still exactly 1 Split and 6 Write Article steps
-    const status = await engine.getExecutionStatus(execId);
-    expect(status.steps.filter((s) => s.nodeId === 'n_split').length).toBe(1);
-    expect(status.steps.filter((s) => s.nodeId === 'n_write').length).toBe(6);
   });
 });

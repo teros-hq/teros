@@ -13,18 +13,7 @@
  *   - AddProviderForm (default export)
  */
 
-import {
-  Check,
-  ChevronDown,
-  Cloud,
-  Copy,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Key,
-  Loader2,
-  X,
-} from '@tamagui/lucide-icons'
+import { phIcon } from "../ui/ds/phIcon"
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Linking, Platform } from 'react-native'
@@ -33,6 +22,18 @@ import { colors as semanticColors } from '../mca/primitives/colors'
 import { useColors } from '../mca/primitives/useColors'
 import { useEdition } from '../../config/edition'
 import { hasProviderIcon, ProviderIcon } from '../providers/ProviderIcons'
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const Check = phIcon("check")
+const ChevronDown = phIcon("caret-down")
+const Cloud = phIcon("cloud")
+const Copy = phIcon("copy")
+const ExternalLink = phIcon("arrow-square-out")
+const Eye = phIcon("eye")
+const EyeOff = phIcon("eye-slash")
+const Key = phIcon("key")
+const Loader2 = phIcon("circle-notch")
+const X = phIcon("x")
 
 // ── Edition gate (TER-EDITION) ────────────────────────────────────────────────
 // Local Ollama is self-hosted-only: the daemon would run on the shared cloud
@@ -222,6 +223,15 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
     color: '#4934E1',
     placeholder: 'your-helmcode-api-key',
     cloudDescription: 'Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4 (BYOK)',
+    authType: 'apiKey' as const,
+  },
+  {
+    id: 'nan-builders',
+    name: 'NaN Builders',
+    description: 'OpenAI-compatible inference — Qwen3.6 & more (your own API key)',
+    color: '#8B5CF6',
+    placeholder: 'your-nan-builders-api-key',
+    cloudDescription: 'OpenAI-compatible inference — Qwen3.6 & more (BYOK)',
     authType: 'apiKey' as const,
   },
   {
@@ -865,7 +875,7 @@ export function AddProviderForm({
                       backgroundColor="transparent"
                       paddingHorizontal={0}
                       onPress={() => setShowExactModel(!showExactModel)}
-                      icon={<ChevronDown size={12} color={c.text3} rotate={showExactModel ? '0deg' : '-90deg'} />}
+                      icon={<ChevronDown size={12} color={c.text3} style={{ transform: [{ rotate: showExactModel ? '0deg' : '-90deg' }] }} />}
                       testID="endpoint-exact-model-toggle"
                     >
                       <Text fontSize="$1" color={c.text2}>{t('onboarding.endpointModels.exactToggle')}</Text>

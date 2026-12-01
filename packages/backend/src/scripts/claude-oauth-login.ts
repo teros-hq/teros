@@ -9,8 +9,8 @@
  * Usage:
  *   bun src/scripts/claude-oauth-login.ts
  *
- * Or with yarn:
- *   yarn workspace @teros/backend oauth:login
+ * Or with pnpm:
+ *   pnpm --filter @teros/backend oauth:login
  */
 
 import {

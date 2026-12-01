@@ -1,18 +1,18 @@
 /**
- * Output contract de send-message (TER-488 batch A) — incluye el REGRESSION
- * del bug de allowed_mentions: el SDK no aplica los defaults del JSON Schema,
- * así que omitir mentionRoles/mentionUsers dejaba parse=[] y NINGUNA mención
- * notificaba, contradiciendo el `default: true` declarado.
+ * Output contract of send-message (TER-488 batch A) — includes the REGRESSION
+ * from the allowed_mentions bug: the SDK does not apply the JSON Schema defaults,
+ * so omitting mentionRoles/mentionUsers left parse=[] and NO mention
+ * notified, contradicting the declared `default: true`.
  *
- * Mock de `../lib` (getDiscordSession con rest fake que captura body exacto).
- * mock.module persiste entre archivos → restore en afterAll.
+ * Mock of `../lib` (getDiscordSession with a fake rest that captures the exact body).
+ * mock.module persists across files → restore in afterAll.
  */
 
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
 import { resolve } from "node:path"
 
 const LIB_PATH = resolve(import.meta.dir, "../../src/lib/index.ts")
-const realLib = await import(LIB_PATH)
+const realLib = { ...(await import(LIB_PATH)) }
 
 const posts: Array<{ route: string; body: unknown }> = []
 let postResponse: Record<string, unknown> = {}
@@ -46,7 +46,7 @@ beforeEach(() => {
   }
 })
 
-// biome-ignore lint/suspicious/noExplicitAny: contexto fake mínimo
+// biome-ignore lint/suspicious/noExplicitAny: minimal fake context
 const ctx = {} as any
 
 describe("send-message — allowed_mentions (regression del default no aplicado)", () => {

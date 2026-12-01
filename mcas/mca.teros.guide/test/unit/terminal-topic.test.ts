@@ -6,7 +6,7 @@ import { searchGuide, type SearchGuideOutput } from '../../src/tools/search-guid
 
 const topic = GUIDE_TOPICS.find((t) => t.id === 'terminal-claude-code');
 
-// biome-ignore lint/suspicious/noExplicitAny: el handler no usa el ToolContext
+// biome-ignore lint/suspicious/noExplicitAny: the handler does not use the ToolContext
 const CTX: any = {};
 const run = (query: string) => searchGuide.handler({ query }, CTX) as Promise<SearchGuideOutput>;
 

@@ -56,8 +56,6 @@ export const ChannelSchema = z.object({
   /** Timestamp of the last message in this channel (used for sorting conversation lists) */
   lastMessageAt: z.string().optional(),
   closedAt: z.string().optional(),
-  /** Last time user read messages in this channel */
-  lastReadAt: z.string().optional(),
   /** Number of unread messages (computed field, not stored) */
   unreadCount: z.number().optional(),
   /** Last message preview for list display */
@@ -90,7 +88,7 @@ export const ChannelSchema = z.object({
   running: z.boolean().optional(),
   /** ISO timestamp when the current turn started (set when running=true) */
   runningAt: z.string().optional(),
-  /** Scope — 'personal' = solo el creador; 'shared' = visible para miembros del workspace. Default: 'personal' */
+  /** Scope — 'personal' = only the creator; 'shared' = visible to workspace members. Default: 'personal' */
   scope: z.enum(['personal', 'shared']).optional(),
 });
 export type Channel = z.infer<typeof ChannelSchema>;

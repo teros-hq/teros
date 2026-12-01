@@ -1,21 +1,21 @@
 /**
  * Regression guard — TER-644 (handler wiring).
  *
- * El test hermano `agent-updated-broadcast.test.ts` fija el contrato de la lib
- * compartida (`buildAgentUpdatedPayload` / `broadcastAgentUpdated`). Pero esa lib
- * no sirve de nada si el path REST de subida de avatar no la LLAMA: borrar el
- * bloque de broadcast en `handleAvatarUpload` dejaba todos esos tests en verde y
- * reintroducía TER-644 sin que nadie se enterara.
+ * The sibling test `agent-updated-broadcast.test.ts` pins the contract of the shared
+ * lib (`buildAgentUpdatedPayload` / `broadcastAgentUpdated`). But that lib
+ * is useless if the avatar upload REST path does not CALL it: deleting the
+ * broadcast block in `handleAvatarUpload` left all those tests green and
+ * reintroduced TER-644 without anyone noticing.
  *
- * Este test conduce el handler REST de punta a punta —
- * `HttpUploadHandler.handleRoute` con un `POST /api/upload/avatar/:agentId`
- * multipart real— sobre un `db` falso, un `authService` falso y un
- * `pubSubService` espía, y afirma que se emite `agent.updated` con el avatarUrl
- * ya resuelto. El avatar se guarda como object de plataforma (OBJ-REQ-4) en un
- * directorio temporal; nada se escribe en packages/backend/static.
+ * This test drives the REST handler end to end —
+ * `HttpUploadHandler.handleRoute` with a `POST /api/upload/avatar/:agentId`
+ * real multipart— over a fake `db`, a fake `authService` and a spy
+ * `pubSubService`, and asserts that `agent.updated` is emitted with the avatarUrl
+ * already resolved. The avatar is stored as a platform object (OBJ-REQ-4) in a
+ * temporary directory; nothing is written to packages/backend/static.
  *
- * Cubre además el invariante de robustez del fix: un broadcast que revienta NO
- * debe convertir una subida ya persistida en un 500.
+ * It also covers the fix's robustness invariant: a broadcast that blows up must NOT
+ * turn an already persisted upload into a 500.
  */
 
 import { afterAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -34,7 +34,7 @@ afterAll(() => {
 
 // --- Fakes -----------------------------------------------------------------
 
-/** IncomingMessage falso: async-iterable con un cuerpo multipart de una imagen. */
+/** Fake IncomingMessage: async-iterable with a multipart body of one image. */
 function makeMultipartReq(opts: { boundary?: string; filename?: string; contentType?: string } = {}) {
   const boundary = opts.boundary ?? 'testboundary'
   const filename = opts.filename ?? 'pic.png'
@@ -43,7 +43,7 @@ function makeMultipartReq(opts: { boundary?: string; filename?: string; contentT
     Buffer.from(`--${boundary}\r\n`),
     Buffer.from(`Content-Disposition: form-data; name="file"; filename="${filename}"\r\n`),
     Buffer.from(`Content-Type: ${contentType}\r\n\r\n`),
-    // Firma PNG real: el tipo se detecta por el contenido (OBJ-REQ-4).
+    // Real PNG signature: the type is detected from the content (OBJ-REQ-4).
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ])
@@ -84,14 +84,14 @@ const AGENT_DOC = {
   ownerId: 'user:1',
 }
 
-/** db falso cuya colección `agents` es controlable por test. */
+/** fake db whose `agents` collection is controllable per test. */
 function makeDb(overrides: {
   matchedCount?: number
   found?: Record<string, unknown> | null
 } = {}) {
   const calls = { updateOne: [] as any[], findOne: [] as any[], insertOne: [] as any[] }
   const agents = {
-    // Registro del object de plataforma (colección agent_app_objects).
+    // Platform object registration (agent_app_objects collection).
     insertOne: async (doc: unknown) => {
       calls.insertOne.push(doc)
       return { acknowledged: true }
@@ -103,7 +103,7 @@ function makeDb(overrides: {
     findOne: async (filter: unknown) => {
       calls.findOne.push({ filter })
       if (overrides.found !== undefined) return overrides.found
-      // Refleja lo que acaba de escribir updateOne (avatarUrl nuevo).
+      // Reflects what updateOne just wrote (the new avatarUrl).
       return { ...AGENT_DOC, avatarUrl: 'obj_0123456789abcdef' }
     },
   }
@@ -154,8 +154,8 @@ describe('HttpUploadHandler · avatar upload → agent.updated (TER-644)', () =>
 
     expect(handled).toBe(true)
     expect(res.captured.status).toBe(200)
-    // Persistió el id del object (no una URL absoluta, que producía
-    // doble-wrapping y 404 al recargar), con el agente global como dueño.
+    // It persisted the object id (not an absolute URL, which produced
+    // double-wrapping and a 404 on reload), with the global agent as owner.
     const persisted = calls.updateOne[0].update.$set.avatarUrl
     expect(persisted).toMatch(/^obj_[a-f0-9]{16}$/)
     expect(calls.insertOne[0]).toMatchObject({
@@ -165,7 +165,7 @@ describe('HttpUploadHandler · avatar upload → agent.updated (TER-644)', () =>
       userId: 'user:1',
       contentType: 'image/png',
     })
-    // El broadcast es el corazón del fix: agente global → broadcastToUser.
+    // The broadcast is the heart of the fix: global agent → broadcastToUser.
     expect(pub.user).toHaveLength(1)
     expect(pub.user[0].event.type).toBe('agent.updated')
     expect(pub.user[0].event.agent.agentId).toBe('agent:iria')

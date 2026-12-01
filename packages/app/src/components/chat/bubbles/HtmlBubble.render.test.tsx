@@ -3,15 +3,15 @@ import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { HtmlBubble } from './HtmlBubble'
 
 /**
- * TER-461 — render + seguridad de HtmlBubble.
+ * TER-461 — HtmlBubble render + security.
  *
- * HtmlBubble renderiza HTML/CSS de un mensaje (contenido NO confiable, generado
- * por agentes/LLM) dentro de un <iframe srcDoc> con `sandbox="allow-scripts"`.
- * El aislamiento por iframe sandbox es la mitigación: `allow-scripts` SIN
- * `allow-same-origin` deja correr scripts en un origen opaco, sin acceso al DOM /
- * cookies / storage del documento padre → no puede hacer XSS contra la app.
- * Estos tests blindan ese invariante: una mutación que añada `allow-same-origin`
- * (escape del sandbox) o quite el sandbox los pone en rojo.
+ * HtmlBubble renders HTML/CSS from a message (UNTRUSTED content, generated
+ * by agents/LLM) inside an <iframe srcDoc> with `sandbox="allow-scripts"`.
+ * The iframe sandbox isolation is the mitigation: `allow-scripts` WITHOUT
+ * `allow-same-origin` lets scripts run in an opaque origin, with no access to the DOM /
+ * cookies / storage of the parent document → it cannot do XSS against the app.
+ * These tests lock down that invariant: a mutation that adds `allow-same-origin`
+ * (sandbox escape) or removes the sandbox turns them red.
  */
 describe('HtmlBubble — aislamiento del HTML no confiable', () => {
   const MALICIOUS =
@@ -23,9 +23,9 @@ describe('HtmlBubble — aislamiento del HTML no confiable', () => {
     )
     const iframe = container.querySelector('iframe')
     expect(iframe).not.toBeNull()
-    // El HTML va dentro del srcdoc del iframe (sandbox), aislado.
+    // The HTML goes inside the iframe's srcdoc (sandbox), isolated.
     expect(iframe?.getAttribute('srcdoc')).toContain('onerror')
-    // El documento padre NO contiene el nodo malicioso vivo.
+    // The parent document does NOT contain the live malicious node.
     expect(container.querySelector('img[onerror]')).toBeNull()
     expect((window as unknown as { __pwned?: boolean }).__pwned).toBeUndefined()
   })

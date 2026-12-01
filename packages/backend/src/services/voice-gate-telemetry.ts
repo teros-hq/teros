@@ -3,9 +3,9 @@
  *
  * Spec v1.1.0 REQ-11 + UC-12: the invocation gate MUST emit telemetry of its
  * decisions (per utterance: mode, layer evaluated, score, activated yes/no)
- * — the health metric of the Jane modes. "Tasa de falsos positivos/negativos
- * por sesión es LA métrica de salud del modo Jane" (UC-12) and REQ-11 asks
- * for falsas activaciones/hora; F4 wires persistence/dashboards on top of
+ * — the health metric of the Jane modes. "False-positive/negative rate
+ * per session is THE health metric of Jane mode" (UC-12) and REQ-11 asks
+ * for false activations/hour; F4 wires persistence/dashboards on top of
  * this surface.
  *
  * Same design as `voice-loop-latency.ts` (the F1b precedent): pure logic, no

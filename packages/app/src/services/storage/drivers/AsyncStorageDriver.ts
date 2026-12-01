@@ -1,8 +1,8 @@
-// @todo nira - 2026-04-24: instalar @react-native-async-storage/async-storage cuando se active el build native — actualmente solo se usa web
+// @todo nira - 2026-04-24: install @react-native-async-storage/async-storage when the native build is enabled — currently only web is used
 // import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { IStorageDriver } from '../IStorageDriver'
 
-// Stub import — reemplazar con el import real al activar native
+// Stub import — replace with the real import when native is enabled
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const AsyncStorage: any = null
 

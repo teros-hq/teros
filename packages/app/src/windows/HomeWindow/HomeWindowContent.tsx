@@ -21,9 +21,9 @@ import { useColors } from "../../components/mca/primitives/useColors"
 import { colors as semantic } from "../../components/mca/primitives/colors"
 import { FONT_SANS, FONT_SERIF } from "../../components/mca/primitives/fonts"
 import { Avatar } from "../../components/Avatar"
-import { TerosLoading } from "../../components/TerosLoading"
 import { Btn, Card, ChipBtn, EmptyHint, IconBtn, Ph, T } from "../../components/ui/ds"
 import { usePendingPermissions } from "../../hooks/usePendingPermissions"
+import { agentStateKey, agentStateRank, useAgentStateColor, useAgentStates } from "../../hooks/useAgentStates"
 import { TerminalNeedRow } from "../../components/needsYou/TerminalNeedRow"
 import { terminalNeedKey } from "../../components/needsYou/terminalNeeds"
 import { useTerminalNeeds } from "../../components/needsYou/useTerminalNeeds"
@@ -113,6 +113,18 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
     const own = agents.filter((a) => a.workspaceId && a.workspaceId === workspaceId)
     return [...supers, ...own]
   }, [agents, workspaceId])
+
+  // ── The team, everyone, most urgent first (Te necesita, Trabajando, the rest) ──
+  const agentStates = useAgentStates()
+  const stateColor = useAgentStateColor()
+  const teamByUrgency = useMemo(
+    () =>
+      teamAgents
+        .map((a, i) => ({ a, i, r: agentStateRank(agentStates.get(a.agentId) ?? "idle") }))
+        .sort((x, y) => x.r - y.r || x.i - y.i)
+        .map((x) => x.a),
+    [teamAgents, agentStates],
+  )
 
   // ── Live channel signals: who is working, what waits for review ──────────
   const channelList = useMemo(() => Object.values(channels), [channels])
@@ -225,8 +237,8 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
           {/* `.hero-bg[data-kind="drift"]`: the prototype's drift canvas */}
           <HeroDrift bg={c.bgFrame} size={380} wander={0.8} />
           <View
-            pointerEvents="none"
             style={[
+              { pointerEvents: "none" },
               { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
               {
                 // `.hero-bg:after` — the veil towards the text
@@ -521,8 +533,10 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
         <EmptyHint>{t("home.noAgents", { defaultValue: "Aún no tienes agentes." })}</EmptyHint>
       ) : (
         <View style={{ marginHorizontal: -8, gap: 2 }}>
-          {teamAgents.slice(0, 6).map((a) => {
+          {teamByUrgency.map((a) => {
             const working = workingByAgent.get(a.agentId)
+            const state = agentStates.get(a.agentId) ?? "idle"
+            const stateKey = agentStateKey(state)
             return (
               <Pressable
                 key={a.agentId}
@@ -545,7 +559,7 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
                   imageUrl={a.avatarUrl}
                   size={36}
                   isAgent
-                  status={working ? "busy" : "idle"}
+                  status={working ? "busy" : "live"}
                 />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <T step="sm" numberOfLines={1}>
@@ -561,11 +575,11 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
                       : t("home.idle", { defaultValue: "Sin tareas asignadas" })}
                   </T>
                 </View>
-                {working ? (
-                  <TerosLoading size={16} color={c.accent} />
-                ) : (
-                  <Ph name="circle-dashed" size={16} color={c.text3} />
-                )}
+                {stateKey ? (
+                  <T step="12" color={stateColor(state)} numberOfLines={1} testID={`home-team-state-${a.agentId}`}>
+                    {t(stateKey)}
+                  </T>
+                ) : null}
               </Pressable>
             )
           })}

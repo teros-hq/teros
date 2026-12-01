@@ -1,25 +1,26 @@
 /**
  * Engagement→object associations — correct v4 typeIds + surfaced errors.
  *
- * Bug original (Álvaro / reporte de soporte 2026-09-11: "error 400 al crear
- * notes/tasks asociados a deals"): al crear una tarea asociada a un deal, la
- * tarea se creaba pero quedaba "en el limbo" — sin asociar. Dos causas:
- * (a) create-engagement mandaba associationTypeId: 1 hardcodeado para TODOS
- * los pares. typeId 1 es SOLO contact→primary company; para task→deal la API
- * lo rechaza con HTTP 400. (b) el catch se comía el error en silencio, así que
- * la respuesta del tool parecía exitosa aunque la tarea quedara huérfana.
+ * Original bug (Álvaro / support report 2026-09-11: "error 400 al crear
+ * notes/tasks asociados a deals"): when creating a task associated with a deal, the
+ * task was created but left "in limbo" — unassociated. Two causes:
+ * (a) create-engagement sent associationTypeId: 1 hardcoded for ALL
+ * the pairs. typeId 1 is ONLY contact→primary company; for task→deal the API
+ * rejects it with HTTP 400. (b) the catch swallowed the error silently, so
+ * the tool's response looked successful even though the task was left orphaned.
  *
- * Estos tests fijan el contrato: (a) cada par usa su typeId verificado de la
- * tabla oficial (task→deal=216, note→deal=214, call→deal=206, email→deal=210,
- * meeting→deal=212, y el resto de pares engagement↔contact/company/ticket),
- * (b) la dirección from/to es engagement→objeto, (c) si la asociación falla,
- * la respuesta lo dice (associated:false + associationError), (d) sin
- * asociación pedida no hay campos de asociación en la respuesta.
+ * These tests pin the contract: (a) each pair uses its verified typeId from the
+ * official table (task→deal=216, note→deal=214, call→deal=206, email→deal=210,
+ * meeting→deal=212, and the rest of the engagement↔contact/company/ticket pairs),
+ * (b) the from/to direction is engagement→object, (c) if the association fails,
+ * the response says so (associated:false + associationError), (d) with no
+ * association requested there are no association fields in the response.
  *
- * Mock fiel del boundary: globalThis.fetch (lo que hubspotRequest acaba llamando).
+ * Faithful boundary mock: globalThis.fetch (what hubspotRequest ends up calling).
  */
 
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test';
+import { clock } from '../../src/lib';
 import { createEngagement } from '../../src/tools/create-engagement';
 import { createAssociation } from '../../src/tools/create-association';
 import { listAssociations } from '../../src/tools/list-associations';
@@ -28,6 +29,14 @@ import { ASSOCIATION_TYPE_IDS, resolveAssociationTypeId } from '../../src/lib';
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+const realSleep = clock.sleep;
+beforeAll(() => {
+  clock.sleep = async () => {};
+});
+afterAll(() => {
+  clock.sleep = realSleep;
 });
 
 const ctx = {

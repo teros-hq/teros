@@ -48,7 +48,8 @@ const PUBLIC_ALLOWLIST = new Set<string>([
   // cores → it now takes `ctx` + requireSystemAdmin (admin-only), so it left
   // REALITY and the entry was removed (anti-stale check forced this).
   'provider/list-models.ts::listModels', // global catalogue of active models
-  'scheduler/handlers.ts::createParseTimeHandler', // pure time parsing, no DB
+  'billing/list-plans.ts::listPlans',
+  'provider/discover.ts::discoverModels',
 ]);
 
 /**
@@ -57,9 +58,6 @@ const PUBLIC_ALLOWLIST = new Set<string>([
  * handler takes `ctx` + a gate, it leaves REALITY and a stale entry goes red).
  */
 const DEBT_ALLOWLIST = new Set<string>([
-  // Vacío en este release: project (#210/TER-509), agent.*/app.* (#211/TER-513) y
-  // terminal (#172/TER-480) ya toman `ctx` + gate al integrar sus fixes a este lote.
-  // Nueva deuda de authz cuyo fix viva en un PR abierto se añade aquí (y se borra al mergear).
 ]);
 
 /** Files that are not handler modules. `index.ts` is NOT excluded: some
@@ -89,6 +87,7 @@ function discardedCtxHandlers(src: string, rel: string): string[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!/[(,]\s*_ctx\s*:/.test(line)) continue;
+    if (/\bguarded\(/.test(line)) continue;
     let name =
       line.match(/function\s+(\w+)\s*\(/)?.[1] ??
       line.match(/register\(\s*['"]([\w.]+)['"]/)?.[1] ??

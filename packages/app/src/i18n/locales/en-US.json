@@ -1,5 +1,344 @@
 {
   "setup": {
+    "runtimePage": {
+      "back": "Setup",
+      "title": "App environment",
+      "lead": "The apps your agents use run isolated on this computer, so they cannot touch anything else.",
+      "open": "Open",
+      "brokenTitle": "Apps cannot start right now",
+      "fine": "It works on its own. There is nothing for you to do.",
+      "todo": "What to do",
+      "unknown": "Teros could not read its state. Go back and try again."
+    },
+    "iria": {
+      "ask": "Ask {{name}}",
+      "kind": {
+        "explain": "{{name}} explains and recommends",
+        "act": "{{name}} does it and asks before changing anything",
+        "guide": "{{name}} does it with you, step by step"
+      },
+      "from": "Settings",
+      "origin": "New conversation · from {{where}}",
+      "back": "Back to Settings",
+      "topic": {
+        "memory": "Memory",
+        "voice": "Voice notes",
+        "mail": "Email",
+        "privacy": "Privacy"
+      },
+      "noAgent": "Iria is not set up on this Teros.",
+      "openFailed": "The conversation could not be opened. Try again.",
+      "state": {
+        "working": "Working",
+        "active": "On",
+        "off": "Not on",
+        "broken": "Not working"
+      },
+      "plan": {
+        "eyebrow": "{{name}} wants to do this",
+        "yes": "Yes, do it",
+        "no": "No",
+        "memory": {
+          "titleLocal": "Turn memory on, on this computer",
+          "titleOnline": "Turn memory on, online",
+          "download": "Download the {{model}} model into Ollama",
+          "test": "Run a quick test",
+          "activate": "Turn memory on for every agent"
+        },
+        "voice": {
+          "title": "Install Whisper on this computer",
+          "download": "Download Whisper {{variant}}",
+          "downloadSize": "Download Whisper {{variant}} ({{size}})",
+          "test": "Leave it running and test it",
+          "activate": "Turn voice notes on for everyone"
+        }
+      },
+      "step": {
+        "check": {
+          "running": "Checking the settings",
+          "done": "Settings checked"
+        },
+        "plan": {
+          "declined": {
+            "failed": "Nothing was changed",
+            "done": "Nothing was changed"
+          },
+          "failed": {
+            "failed": "It could not be done",
+            "done": "It could not be done",
+            "failedArg": "{{detail}}"
+          }
+        },
+        "overview": {
+          "model": {
+            "done": "AI model"
+          },
+          "memory": {
+            "done": "Memory"
+          },
+          "voice": {
+            "done": "Voice notes"
+          },
+          "mail": {
+            "done": "Email"
+          }
+        },
+        "ollama": {
+          "found": {
+            "done": "Looking for Ollama on this computer",
+            "doneArg": "found",
+            "failed": "Looking for Ollama on this computer",
+            "failedArg": "not installed"
+          },
+          "reachable": {
+            "done": "Testing the connection from Teros",
+            "doneArg": "{{detail}} · answers",
+            "failed": "Testing the connection from Teros",
+            "failedArg": "{{detail}} · no answer"
+          },
+          "model": {
+            "done": "Model {{detail}}",
+            "doneArg": "already downloaded",
+            "failed": "Model {{detail}}",
+            "failedArg": "not downloaded"
+          }
+        },
+        "memory": {
+          "pull": {
+            "pending": "Download the model",
+            "running": "Downloading the model",
+            "runningArg": "ollama pull {{detail}}",
+            "done": "Model downloaded",
+            "doneArg": "ollama pull {{detail}}",
+            "failed": "The model could not be downloaded",
+            "failedArg": "{{detail}}"
+          },
+          "test": {
+            "pending": "Quick test",
+            "running": "Running a quick test",
+            "done": "Test passed",
+            "failed": "The test failed",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "pending": "Turn memory on",
+            "running": "Turning memory on",
+            "done": "Memory is on",
+            "doneArg": "{{detail}}",
+            "failed": "Memory was not turned on"
+          }
+        },
+        "voice": {
+          "disk": {
+            "done": "Checking free disk space",
+            "doneArg": "enough",
+            "failed": "Checking free disk space",
+            "failedArg": "not enough"
+          },
+          "memory": {
+            "done": "Checking available memory",
+            "doneArg": "enough",
+            "failed": "Checking available memory",
+            "failedArg": "not enough"
+          },
+          "local": {
+            "done": "Whisper on this computer",
+            "failed": "Whisper on this computer",
+            "failedArg": "not available here"
+          },
+          "download": {
+            "pending": "Download Whisper",
+            "running": "Downloading Whisper",
+            "runningArg": "{{detail}}",
+            "done": "Whisper downloaded",
+            "doneArg": "{{detail}}",
+            "failed": "Whisper could not be installed",
+            "failedArg": "{{detail}}"
+          },
+          "test": {
+            "pending": "Transcription test",
+            "running": "Testing transcription",
+            "done": "Transcription test passed",
+            "failed": "The transcription test failed",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "pending": "Turn voice notes on",
+            "running": "Turning voice notes on",
+            "done": "Voice notes are on",
+            "failed": "Voice notes were not turned on"
+          }
+        },
+        "mail": {
+          "saved": {
+            "done": "Details saved in Settings › Email",
+            "failed": "The Resend key is missing"
+          },
+          "sent": {
+            "running": "Sending a test email",
+            "done": "Test email sent to your address",
+            "failed": "The test email could not be sent",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "done": "Email is on",
+            "failed": "Email is not working yet"
+          }
+        }
+      },
+      "overview": {
+        "checked": "I checked how Teros is set up",
+        "memory": "I remember what we talked about in earlier conversations. Right now every conversation starts from zero.",
+        "voice": "You send me audio instead of typing and I turn it into text.",
+        "mail": "Teros sends invitations by email and everyone can reset their own password.",
+        "broken": "It is set up, but it is not working right now.",
+        "configure": "Set up"
+      }
+    },
+    "memory": {
+      "crumb": "Memory",
+      "title": "Memory",
+      "statusInactive": "Not active",
+      "statusActive": "Active",
+      "statusReady": "Ready to activate",
+      "statusOllamaDown": "Ollama not responding",
+      "statusTestFailed": "Test failed",
+      "lead": "With memory on, your agents remember what you told them in earlier conversations. Without it, every conversation starts from zero.",
+      "leadActive": "Your agents remember what you told them in earlier conversations.",
+      "howTitle": "How does it work?",
+      "howBody": "Teros keeps the important parts of each conversation as a \"fingerprint\" that can be searched by meaning. When you talk to an agent, it looks for fingerprints similar to what you ask and reminds the agent. Creating those fingerprints needs a specialised service: it can run on your computer or on the internet.",
+      "chooseTitle": "Where should Teros process its memory?",
+      "chooseBtn": "Choose this option",
+      "privateTag": "More private",
+      "simpleTag": "Simpler",
+      "localTitle": "On this computer",
+      "localSub": "With Ollama, a free program.",
+      "localPro1": "Your conversations never leave your machine.",
+      "localPro2": "Free, no accounts or keys.",
+      "localCon1": "You need to install Ollama and download a model (we guide you).",
+      "localCon2": "Uses this computer's memory and processor.",
+      "onlineTitle": "With an online service",
+      "onlineSub": "OpenAI or another compatible service.",
+      "onlinePro1": "Nothing to install. Ready in a minute.",
+      "onlinePro2": "Can use the account you already connected.",
+      "onlineCon1": "The text of your conversations is sent to that service.",
+      "onlineCon2": "Pay per use; for normal use the cost is usually very low.",
+      "helpTitle": "Not sure which to pick?",
+      "helpPrivacy": "If privacy comes first or you do not want to pay anything",
+      "helpPrivacyPick": "On this computer",
+      "helpEasy": "If you want it on now and do not mind the text leaving your machine",
+      "helpEasyPick": "With an online service",
+      "helpChange": "Don't worry, you can change it at any time.",
+      "localPage": "Memory on this computer",
+      "localLead": "Three steps. You only do them once.",
+      "switchOnline": "I prefer an online service",
+      "switchLocal": "I prefer doing it on this computer",
+      "s1Title": "Install Ollama",
+      "s1Missing": "We did not find Ollama on this computer.",
+      "s1MissingBody": "Ollama is a free program that runs AI models without sending anything to the internet. Download it, install it like any other app and open it.",
+      "s1Download": "Download Ollama",
+      "s1Recheck": "I installed it, check",
+      "s1Found": "We found Ollama running on this computer.",
+      "s1Ready": "Ollama is running on this computer.",
+      "downTitle": "Ollama is not responding",
+      "downBody": "Ollama is installed, but Teros cannot connect to it. One of these three things usually fixes it.",
+      "downTip1t": "1. Open the Ollama app",
+      "downTip1b": "It has to be open. On a Mac you will see its icon in the menu bar, top right.",
+      "downTip2t": "2. If Teros runs on Linux or another machine",
+      "downTip2b": "Ollama has to accept outside connections. Close it and start it again like this:",
+      "downCmd": "OLLAMA_HOST=0.0.0.0 ollama serve",
+      "downTip3t": "3. If there is a firewall",
+      "downTip3b": "It has to let port 11434 through.",
+      "downRecheck": "Check again",
+      "s2Title": "Download the memory model",
+      "s2Waiting": "Once Ollama is running, we will tell you what to do.",
+      "s2Body": "Teros can download it for you (about 300 MB, may take a few minutes). If you prefer to do it by hand, open the Terminal app, paste this command and press Enter.",
+      "s2Copy": "Copy",
+      "s2Pull": "Download the model",
+      "s2Pulling": "Downloading the model",
+      "s2Cancel": "Cancel",
+      "s2Found": "Model found. Well done!",
+      "s2Check": "I did it, check",
+      "s2Failed": "Could not download the model: {{message}}",
+      "s2Ready": "Model {{model}} downloaded.",
+      "s3Title": "Activate memory",
+      "s3Waiting": "We will run a quick test and, if all goes well, leave it on.",
+      "s3Body": "We will run a quick test and, if all goes well, leave it on. Your agents start remembering from the next conversation.",
+      "s3BodyReady": "Everything is ready. We will run a quick test and, if it goes well, leave it on. Your agents start remembering from the next conversation.",
+      "activate": "Test and activate",
+      "activating": "Testing…",
+      "activated": "Memory is on",
+      "activatedBody": "You can go back to Setup.",
+      "advTitle": "Advanced options",
+      "advLocalLead": "Ollama address, model, fingerprint size and the memory database. Already filled in.",
+      "advOnlineLead": "Service address, fingerprint size (set automatically) and the memory database. Already filled in.",
+      "show": "Show",
+      "hide": "Hide",
+      "fOllama": "Ollama address",
+      "fOllamaHelp": "Where Ollama is, seen from Teros. With Docker on Mac or Windows, leave it as is.",
+      "fModel": "Model",
+      "fModelHelp": "If you change the model, change the command in step 2 too.",
+      "fSize": "Fingerprint size",
+      "fSizeAuto": "{{size}} · set automatically from the model",
+      "fQdrant": "Memory database (Qdrant)",
+      "fQdrantHelp": "Teros ships its own. Change it only to use your own Qdrant; it may ask for a key.",
+      "onlinePage": "Memory with an online service",
+      "onlineLead": "Pick the account to use and you are done.",
+      "a1Title": "1 · Which account do you want to use?",
+      "aOpenai": "OpenAI",
+      "aConnected": "Already connected",
+      "aOpenaiBody": "We will use the key you added in AI providers. You do not have to type it again.",
+      "aOther": "Another OpenAI-compatible service",
+      "aOtherBody": "For example a server at your company. We will ask for its address and key.",
+      "m2Title": "2 · Which memory model?",
+      "mStandard": "Standard",
+      "mRecommended": "Recommended",
+      "mStandardBody": "Good result and very cheap. Enough for almost everything.",
+      "mPrecise": "More precise",
+      "mPreciseBody": "Remembers with more nuance, but costs several times more.",
+      "a3Title": "3 · Activate memory",
+      "a3Body": "We will run a quick test with your account and, if it works, leave it on.",
+      "noticeTitle": "Keep in mind",
+      "noticeBody": "If you later change service or model, the stored memory will have to be rebuilt.",
+      "noAccTitle": "No compatible account connected",
+      "noAccBody": "Online memory needs an OpenAI account or another compatible service. None of the accounts you connected offers it.",
+      "aConnect": "Connect an OpenAI account",
+      "aConnectBody": "You add it once in AI providers and can use it here and in your agents.",
+      "oAddr": "Service address",
+      "oAddrHelp": "Whoever runs the service gives it to you. It usually ends in /v1.",
+      "oKey": "Key",
+      "oKeyOpt": "(if the service asks for one)",
+      "oModel": "Model",
+      "oModelHelp": "We detect the fingerprint size when testing.",
+      "oModelPh": "model-name",
+      "failTitle": "The test did not work",
+      "failRejected": "The service rejected the key. It may have been deleted, or the account has no credit.",
+      "failModel": "The service does not know that model. Check its name.",
+      "failQdrant": "The memory database cannot be used: {{message}}",
+      "failUnreachable": "Cannot connect to the service.",
+      "failGeneric": "{{message}}",
+      "failKeep": "Check the settings and test again. Meanwhile memory stays off and Teros works as normal.",
+      "retry": "Try again",
+      "openProviders": "Open providers",
+      "detail": "See technical detail",
+      "actBanner": "Memory is on",
+      "actBannerBody": "It starts working from the next conversation. Earlier conversations are not remembered.",
+      "actTitle": "How it is set up",
+      "actWhere": "Where it is processed",
+      "actWhereLocal": "On this computer, with Ollama",
+      "actWhereOnline": "On an online service",
+      "actModel": "Model",
+      "actLast": "Last check",
+      "actWorks": "Working correctly",
+      "actChange": "Change where it is processed",
+      "actDeactivate": "Turn memory off",
+      "actDeactivating": "Turning off…",
+      "back": "Setup",
+      "askQ1": "Which suits me, local or online?",
+      "askQ2": "Do it for me: turn memory on",
+      "askQ3": "Can I change it later?",
+      "askWhyOllama": "Find out why Ollama is not responding"
+    },
     "telemetry": {
       "title": "Telemetry",
       "lead": "This Teros sends one report a day to Teros: versions, which features are set up, and counts of use. It carries no name or account.",
@@ -363,6 +702,463 @@
       "homey": "https://tools.developer.homey.app/api/clients",
       "hubspot": "https://developers.hubspot.com/",
       "intuit": "https://developer.intuit.com/app/developer/dashboard"
+    },
+    "summary": {
+      "status": {
+        "working": "Working",
+        "active": "On",
+        "off": "Not on",
+        "broken": "Not working"
+      },
+      "placeholder": "This page is still being built.",
+      "hero": {
+        "ready": {
+          "title": "Teros is ready to use",
+          "lead": "The essentials work: you can already work with your agents. The rest are optional improvements you can turn on whenever you like."
+        },
+        "noModel": {
+          "pill": "Essentials missing",
+          "title": "Teros cannot answer yet",
+          "lead": "An AI model is not connected yet. Without one, your agents cannot understand what you ask or answer. It is the only essential step: connect one in Providers."
+        },
+        "appsBroken": {
+          "pill": "Something is not working",
+          "title": "Your agents answer, but their apps do not start",
+          "lead": "The app environment is not working, so your agents cannot use their tools. System status below says what is wrong and how to fix it."
+        }
+      },
+      "counters": {
+        "required": "Essentials",
+        "recommended": "Recommended improvements",
+        "team": "Teamwork",
+        "none": "nothing to turn on",
+        "offOne": "left to turn on",
+        "offOther": "left to turn on",
+        "brokenOne": "not working",
+        "brokenOther": "not working",
+        "allReady": "All set",
+        "lineOff": "{{name}} not on",
+        "lineBroken": "{{name}} not working"
+      },
+      "iria": {
+        "title": "Finding this setup complicated?",
+        "lead": "Let Iria help: she explains each step and sets it up with you.",
+        "action": "Iria, help me set up Teros",
+        "question": "Help me set up Teros: what is missing and where do I start?"
+      },
+      "sections": {
+        "required": {
+          "title": "Essentials",
+          "lead": "Without this, your agents cannot answer."
+        },
+        "recommended": {
+          "title": "Recommended improvements",
+          "lead": "Teros works without them, but the experience is much better with them on."
+        },
+        "team": {
+          "title": "For working as a team",
+          "lead": "Useful if several people use this Teros."
+        },
+        "privacy": {
+          "title": "Privacy"
+        },
+        "system": {
+          "title": "System status",
+          "lead": "It runs on its own. We only tell you if something fails.",
+          "leadBroken": "Something stopped working and has to be fixed on the server."
+        }
+      },
+      "rows": {
+        "model": {
+          "title": "AI model",
+          "description": "The \"brain\" your agents use to understand what you ask and answer.",
+          "nowModel": "Using {{model}} from {{provider}}",
+          "nowProvider": "Using {{provider}}",
+          "nowOff": "Right now your agents cannot answer."
+        },
+        "memory": {
+          "title": "Memory",
+          "description": "Your agents remember what you talked about in earlier conversations.",
+          "nowOn": "Using {{detail}}",
+          "nowOff": "Right now every conversation starts from scratch."
+        },
+        "voice": {
+          "title": "Voice notes",
+          "description": "Record audio instead of typing and Teros turns it into text.",
+          "nowOn": "Using {{detail}}",
+          "nowOff": "Right now you can only type."
+        },
+        "mail": {
+          "title": "Email",
+          "description": "To send invitations by email and let each person reset their own password.",
+          "nowOn": "Sending with {{detail}}",
+          "nowOff": "Meanwhile, you create the accounts yourself in Users."
+        },
+        "privacy": {
+          "title": "Anonymous usage report",
+          "description": "Once a day, Teros sends usage data without names to help improve the product. It never includes your messages or your keys.",
+          "nowOn": "You can turn it off whenever you like.",
+          "nowOff": "Off: nothing is sent.",
+          "nowUnknown": "Its state could not be read."
+        },
+        "runtime": {
+          "title": "App environment",
+          "description": "The apps your agents use run isolated on this computer, so they cannot touch anything else. There is nothing for you to do."
+        },
+        "signin": {
+          "description": "Optional: one more button on the sign-in screen."
+        }
+      },
+      "actions": {
+        "activate": "Turn on",
+        "configure": "Set up",
+        "review": "Check",
+        "details": "See details",
+        "openProviders": "Open providers",
+        "connectModel": "Connect a model",
+        "close": "Close"
+      }
+    },
+    "mail": {
+      "back": "Setup",
+      "title": "Email",
+      "lead": "Teros needs an email service to send emails on your behalf. If only you use it, you can skip this step.",
+      "state": {
+        "active": "Active",
+        "off": "Not set up",
+        "broken": "Not working"
+      },
+      "brokenReason": "A key is saved but there is no sender address, so Teros cannot send email yet. Add the sender in step 4 and send a test.",
+      "without": {
+        "title": "Without email",
+        "a": "You create accounts by hand from Users.",
+        "b": "Anyone who forgets their password has to ask you.",
+        "c": "Invitations only show up when people open Teros."
+      },
+      "with": {
+        "title": "With email",
+        "a": "You invite someone by email and they sign up on their own.",
+        "b": "Everyone recovers their password without help.",
+        "c": "Codes are sent to confirm sign-ups."
+      },
+      "resend": "Teros sends email with Resend. Resend is a service that sends email from apps like Teros. You need an account there; we guide you step by step and you only do it once.",
+      "s1": {
+        "title": "Create a Resend account",
+        "lead": "Sign up at resend.com with your email. You will come back here with what it gives you.",
+        "open": "Open Resend"
+      },
+      "s2": {
+        "title": "Which address will the emails come from?"
+      },
+      "mode": {
+        "recommended": "Recommended",
+        "domain": {
+          "title": "From my domain",
+          "desc": "Emails come from an address of yours, for example teros@yourcompany.com. You need your own domain, verified in Resend."
+        },
+        "test": {
+          "title": "No domain, just to try it",
+          "desc": "Uses Resend's test address. It shows that everything works, but it is not for a team."
+        }
+      },
+      "domainSteps": "In Resend: 1. Open Domains and add your domain (for example yourcompany.com). 2. Resend shows some DNS records. Copy them into your domain provider's panel, or hand them to whoever manages it. 3. Wait until the domain shows as Verified. It can take from a few minutes to a few hours.",
+      "testOnly": "Only for testing. With this address, emails only reach the account you signed up to Resend with. It does not work for inviting other people or for password recovery.",
+      "s3": {
+        "title": "Create an API key",
+        "lead": "In Resend, open API Keys, create a key with permission to send and copy it. It is like a password: do not share it."
+      },
+      "s4": {
+        "title": "Paste the details here"
+      },
+      "field": {
+        "key": "Resend API key",
+        "keyHint": "Starts with re_.",
+        "from": "Sender address",
+        "fromHint": "It has to be from your domain verified in Resend.",
+        "fromHintTest": "Resend's test address. It is already filled in.",
+        "name": "Sender name",
+        "optional": "(optional)",
+        "nameHint": "The name people see when they receive the email."
+      },
+      "s5": {
+        "title": "Test and activate",
+        "lead": "We will send a test email to your own address. If it arrives, email is activated right away, without restarting Teros."
+      },
+      "send": "Send test and activate",
+      "sendActive": "Send test and save changes",
+      "deactivate": "Turn email off",
+      "need": {
+        "key": "Paste the Resend API key in step 4 to send the test.",
+        "from": "Fill in the sender address in step 4 to send the test."
+      },
+      "sent": "Email activated. Check your inbox: we sent a test message to {{to}}.",
+      "failed": {
+        "badKey": "Resend did not accept the key. Check that you copied it whole and that it can send. Nothing was saved. ({{message}})",
+        "domain": "Resend did not accept this sender. Check that the domain shows as Verified in Resend. Nothing was saved. ({{message}})",
+        "other": "The test email was not sent, so nothing was saved. ({{message}})"
+      },
+      "ask": {
+        "explain": "What does email do for my Teros?",
+        "guide": "Help me set up Resend step by step",
+        "act": "Save my Resend settings and send a test"
+      }
+    },
+    "privacy": {
+      "back": "Setup",
+      "title": "Anonymous usage report",
+      "lead": "Once a day, this Teros sends the Teros team a small report with no personal data. It helps us know which features are used and find bugs. You can turn it off whenever you want.",
+      "state": {
+        "working": "Working",
+        "off": "Not set up",
+        "broken": "Not working"
+      },
+      "switch": "Send usage report",
+      "on": "On. Thanks for helping improve Teros.",
+      "off": "Off. Nothing is sent.",
+      "sent": {
+        "title": "What is sent",
+        "a": "The Teros version you have.",
+        "b": "Which services are turned on (for example, Memory yes or no).",
+        "c": "How many times features are used, only as numbers.",
+        "d": "An identifier of the installation, not of people."
+      },
+      "never": {
+        "title": "What is never sent",
+        "a": "The text of your messages, prompts or tasks.",
+        "b": "The names you gave to agents or projects.",
+        "c": "Email addresses, people's names or keys."
+      },
+      "ip": "Like any send over the internet, our server sees the IP address the report comes from.",
+      "last": {
+        "title": "Last report sent",
+        "never": "No report sent yet. The first one leaves 15 to 30 minutes after Teros starts.",
+        "accepted": "{{when}}",
+        "refused": "{{when}} (not delivered; nothing is retried)",
+        "show": "See the report",
+        "hide": "Hide",
+        "exact": "This is exactly what we receive, not summarized, so you can check it."
+      },
+      "lockedOn": "Turned on by the variable {{variable}} on the server. Change it there to use this switch.",
+      "lockedOff": "Turned off by the variable {{variable}} on the server. Change it there to use this switch.",
+      "loadFailed": "Could not read the report state.",
+      "saveFailed": "Could not save. Try again.",
+      "ask": {
+        "explain": "What exactly does this report send?",
+        "act": "Turn the usage report off"
+      }
+    },
+    "voice": {
+      "title": "Voice notes",
+      "titleLocal": "Voice notes on this computer",
+      "titleOnline": "Voice notes with an online service",
+      "lead": "Record audio instead of typing: Teros turns it into text and hands it to your agent. Handy from your phone or when your hands are busy.",
+      "activeLead": "Record audio instead of typing and Teros turns it into text.",
+      "back": "Setup",
+      "adminOnly": "Only the person who runs this installation can change voice notes.",
+      "fileWins": "This is set in a file on the server; edit that file to change it.",
+      "status": {
+        "off": "Not set",
+        "installing": "Installing",
+        "active": "On",
+        "failed": "Test failed"
+      },
+      "choose": {
+        "howTitle": "How does it work?",
+        "howBody": "When you record audio, a transcription program turns it into text. That program can run on this computer or on an internet service.",
+        "where": "Where should it be transcribed?",
+        "pick": "Choose this option",
+        "local": {
+          "badge": "More private",
+          "title": "On this computer",
+          "desc": "With Whisper, a free program that Teros installs.",
+          "private": "Your audio never leaves your machine.",
+          "free": "Free, no accounts or keys.",
+          "disk": "Uses {{size}} of disk and some memory while it works.",
+          "slow": "On modest computers, transcribing can take a bit longer."
+        },
+        "online": {
+          "badge": "Takes no space",
+          "title": "With an online service",
+          "desc": "OpenAI, Groq, ElevenLabs or your own server.",
+          "noInstall": "Installs nothing on this computer.",
+          "yours": "You can pick the service you already use.",
+          "sent": "Your audio is sent to that service.",
+          "paid": "You pay per use, depending on the service."
+        }
+      },
+      "help": {
+        "title": "Not sure which to pick?",
+        "local": "If this computer has room to spare and you want audio to stay home",
+        "online": "If you would rather install nothing",
+        "later": "You can change it later."
+      },
+      "local": {
+        "lead": "One step: install Whisper. Teros downloads it and gets it running.",
+        "unavailable": "Teros cannot install programs on this machine right now: its container agent is missing. Use an online service or check the installation.",
+        "installTitle": "Install Whisper",
+        "installBody": "Whisper is the program that turns your voice into text. It runs inside this computer, so your audio never leaves it.",
+        "disk": "Disk space",
+        "memory": "Memory while it works",
+        "about": "about {{size}}",
+        "model": "Model",
+        "modelName": "Whisper Small",
+        "install": "Install Whisper",
+        "preferOnline": "I prefer an online service",
+        "installing": "Installing Whisper",
+        "step": {
+          "image": "Downloading the program",
+          "files": "Downloading the model",
+          "start": "Starting it",
+          "test": "Trying it with a sample"
+        },
+        "amount": "{{done}} of {{total}}",
+        "wait": "It can take a few minutes, depending on your connection. You can leave this screen: it keeps going in the background.",
+        "cancel": "Cancel",
+        "retry": "Try again"
+      },
+      "online": {
+        "lead": "Pick the service, paste the key and you are done.",
+        "step1": "1 · Which service do you want to use?",
+        "step2": "2 · Paste your key",
+        "step3": "3 · Test and turn on",
+        "keyOf": "{{service}} key",
+        "address": "Server address",
+        "addressShort": "Address",
+        "addressHelp": "Whoever runs the server gives it to you. It usually ends in /v1.",
+        "model": "Model",
+        "advanced": "Advanced options",
+        "advancedBody": "Already filled in for {{service}}.",
+        "show": "Show",
+        "hide": "Hide",
+        "testBody": "We will send a short test clip to the service. If it transcribes it, voice notes are turned on.",
+        "testAndActivate": "Test and turn on",
+        "preferLocal": "I prefer to do it on this computer",
+        "needKey": "Paste the {{service}} key to be able to test.",
+        "needAddress": "Enter the server address to be able to test."
+      },
+      "service": {
+        "openai": {
+          "title": "OpenAI",
+          "desc": "If you already have an OpenAI account. Very reliable.",
+          "keyHint": "Find it at platform.openai.com, under API keys."
+        },
+        "groq": {
+          "title": "Groq",
+          "desc": "Very fast and cheap.",
+          "keyHint": "Find it at console.groq.com, under API Keys."
+        },
+        "eleven": {
+          "title": "ElevenLabs Scribe",
+          "desc": "Specialised in voice. It only needs the key.",
+          "keyHint": "Find it at elevenlabs.io, in your profile, under API Keys."
+        },
+        "server": {
+          "title": "My own Whisper server",
+          "desc": "For those who already run one. We will ask for its address.",
+          "keyHint": "Only if your server asks for one."
+        }
+      },
+      "error": {
+        "unreachableServer": {
+          "title": "We could not reach your server",
+          "body": "Nobody answers at that address. The server may be off, the address may have a mistake, or Teros may not have access to that network."
+        },
+        "unreachable": {
+          "title": "We could not reach {{service}}",
+          "body": "Teros could not reach the service. Check this computer's internet connection."
+        },
+        "timeout": {
+          "title": "{{service}} takes too long to answer",
+          "body": "It did not answer in time. Try again in a moment."
+        },
+        "refused": {
+          "title": "{{service}} did not accept the key",
+          "body": "Check that you copied all of it and that it is still active in your account."
+        },
+        "address": {
+          "title": "The address is not right",
+          "body": "The server answers, but finds no transcription service at that address. It usually ends in /v1."
+        },
+        "model": {
+          "title": "{{service}} does not know that model",
+          "body": "Check the model name in the advanced options."
+        },
+        "quota": {
+          "title": "{{service}} cannot transcribe right now",
+          "body": "You have hit your account limit or there are too many requests. Check your plan or wait a little."
+        },
+        "empty": {
+          "title": "{{service}} returned no text",
+          "body": "It answered, but did not transcribe the test clip. Check that the model is a transcription model."
+        },
+        "other": {
+          "title": "The test did not work",
+          "body": "The service answered with an error. The technical detail says which."
+        },
+        "stillOff": "Check the details and try again. Until then, voice notes stay off.",
+        "retry": "Try again",
+        "showDetail": "Show technical detail",
+        "hideDetail": "Hide technical detail"
+      },
+      "active": {
+        "localOk": "Whisper runs on this computer",
+        "onlineOk": "Voice notes are on",
+        "ready": "You can now use the microphone in any conversation.",
+        "configured": "How they are set up",
+        "where": "Where it is transcribed",
+        "whereLocal": "On this computer, with Whisper {{variant}}",
+        "memory": "Memory in use now",
+        "idle": "At rest: starts when used",
+        "disk": "Disk space",
+        "model": "Model",
+        "key": "Key",
+        "saved": "Saved",
+        "lastCheck": "Last check",
+        "checking": "Checking…",
+        "checkOk": "Works correctly",
+        "checkFailed": "Not working",
+        "toOnline": "Switch to an online service",
+        "removeWhisper": "Remove Whisper",
+        "removeInfo": "Removing Whisper frees {{size}}. Voice notes stop working until you pick another option.",
+        "removeConfirm": "Remove Whisper and delete its downloads? This frees {{size}}.",
+        "removeYes": "Yes, remove",
+        "keep": "Keep it",
+        "changeKey": "Change the key",
+        "changeService": "Change service",
+        "removeKey": "Remove the saved key",
+        "removeKeyConfirm": "Remove the saved key? Voice notes stop working until you pick another option."
+      },
+      "ask": {
+        "canMachine": "Can this computer handle Whisper?",
+        "installLocal": "Install Whisper on this computer",
+        "chooseOnline": "Help me pick and set up an online service",
+        "removeLocal": "Remove Whisper and free the space",
+        "whichOnline": "Which online service suits me?",
+        "getKey": "Help me get the key"
+      }
+    },
+    "notice": {
+      "zdr": "The model provider doesn't retain your prompts or use them for training (Zero Data Retention).",
+      "local": "The model runs on your device. Your data never leaves your machine.",
+      "api30d": "Does not train on your data, but retains it for up to 30 days for abuse prevention. Zero Data Retention is only available with an enterprise agreement.",
+      "groq": "Doesn't train on your data, but retains logs for abuse prevention for up to 30 days. Enable Zero Data Retention in your Groq account's Data Controls to prevent it.",
+      "openrouter": "OpenRouter forwards your request to another provider, so retention depends on the upstream provider. It doesn't store your prompts unless you opt in, and you can filter to Zero Data Retention providers in its settings.",
+      "together": "Together AI retains your data by default. Enable Zero Data Retention in your Together account to prevent it.",
+      "zhipu": "Z.ai (Singapore) states it does not store API content or train on it, but it operates outside the EU. Not recommended for personal data without contractual safeguards.",
+      "zhipuChina": "Configured against the China endpoint (open.bigmodel.cn): your data is stored in China under Chinese law and used to train models. Not recommended for sensitive data.",
+      "google": "The paid Gemini tier does not use your data. But the free tier (Google AI Studio) does use it to improve the product, with possible human review. Link billing to your project for data protection.",
+      "anthropicConsumer": "Claude Pro/Max trains on your conversations by default and retains them for up to 5 years. Turn off \"Help improve Claude\" in your account's privacy settings to prevent it.",
+      "openaiConsumer": "ChatGPT Plus/Pro trains on your conversations by default. Turn off \"Improve the model for everyone\" in your account's Data Controls to prevent it.",
+      "minimax": "MiniMax's data policy is opaque: it doesn't specify whether it trains on your data or where it stores it, and its parent company is in China. Not recommended for sensitive data.",
+      "unknown": "We haven't classified this provider's data policy. Treat it as if it retains your data.",
+      "helmcode": "Helmcode runs inference on EU infrastructure with Zero Data Retention by default. Your prompts are not stored or used for training.",
+      "nanBuilders": "NaN Builders runs inference on EU infrastructure (Spain) with zero inference logs by policy: your prompts and responses are not stored, and your code trains no models."
+    },
+    "modal": {
+      "title": "Heads up about your data",
+      "confirm": "Use anyway",
+      "cancel": "Choose another",
+      "verifiedAt": "Policy verified on {{date}}"
     }
   },
   "dataRetention": {
@@ -394,7 +1190,8 @@
       "openaiConsumer": "ChatGPT Plus/Pro trains on your conversations by default. Turn off \"Improve the model for everyone\" in your account's Data Controls to prevent it.",
       "minimax": "MiniMax's data policy is opaque: it doesn't specify whether it trains on your data or where it stores it, and its parent company is in China. Not recommended for sensitive data.",
       "unknown": "We haven't classified this provider's data policy. Treat it as if it retains your data.",
-      "helmcode": "Helmcode runs inference on EU infrastructure with Zero Data Retention by default. Your prompts are not stored or used for training."
+      "helmcode": "Helmcode runs inference on EU infrastructure with Zero Data Retention by default. Your prompts are not stored or used for training.",
+      "nanBuilders": "NaN Builders runs inference on EU infrastructure (Spain) with zero inference logs by policy: your prompts and responses are not stored, and your code trains no models."
     },
     "modal": {
       "title": "Heads up about your data",
@@ -434,7 +1231,8 @@
       "moreSuffix": "…and {{count}} more",
       "ariaLabel": "Pending message queue"
     },
-    "agentFallback": "Agent"
+    "agentFallback": "Agent",
+    "jumpToLatest": "Jump to the latest"
   },
   "chat": {
     "queued": "Queued",
@@ -461,7 +1259,9 @@
       "invalidJson": "Invalid JSON — showing plain text",
       "download": "Download",
       "open": "Open"
-    }
+    },
+    "sendFailed": "Not sent",
+    "retry": "Retry"
   },
   "common": {
     "cancel": "Cancel",
@@ -491,7 +1291,9 @@
     "new": "New",
     "nameRequired": "Name is required",
     "descriptionOptional": "Description (optional)",
-    "soonInline": "soon"
+    "soonInline": "soon",
+    "more": "More",
+    "clear": "Clear"
   },
   "auth": {
     "continueWithGoogle": "Continue with Google",
@@ -568,7 +1370,7 @@
     "selfHosted": "Self-hosted",
     "selfHostedLead": "This Teros runs on your own infrastructure",
     "selfHostedNotice1": "Your data is stored on this machine or server; what you send to a model goes to the provider you connect",
-    "selfHostedNotice2": "Fair source under FSL-1.1: each release becomes Apache 2.0 after two years",
+    "selfHostedNotice2": "Open source under the GNU AGPL v3",
     "selfHostedNotice3": "Early alpha: features change and rough edges are expected",
     "selfHostedNotice4": "Back up the data folder and Docker volumes before updating",
     "termsCheckboxSelfHosted": "I understand Teros is in early alpha and I accept the <1>license</1>",
@@ -587,7 +1389,14 @@
     "codeVerifiedFor": "Code verified for {{email}}",
     "ruleMinLength": "At least 8 characters",
     "ruleMatch": "Both passwords match",
-    "resetSignsOut": "You will be signed in, and other devices signed out."
+    "resetSignsOut": "You will be signed in, and other devices signed out.",
+    "footerAbout": "About",
+    "orWithEmail": "or with your email",
+    "footerNote": "Teros · private alpha · Your session lasts 30 days in this browser",
+    "helpLine": "Can't get in? Write to ",
+    "helpLineTail": " and the support team restores your access.",
+    "hidePassword": "Hide password",
+    "showPassword": "Show password"
   },
   "nav": {
     "agents": "Agents",
@@ -615,6 +1424,7 @@
     "newConversation": "New conversation",
     "manageWorkspaces": "Manage workspaces",
     "noProjects": "No projects",
+    "noConversations": "No conversations",
     "newProject": "New project",
     "nameLabel": "NAME",
     "descriptionLabel": "DESCRIPTION",
@@ -892,6 +1702,7 @@
   },
   "conversation": {
     "typeMessage": "Type a message...",
+    "typeMessageTo": "Write to {{name}}…",
     "dropFilesHere": "Drop files to attach",
     "addNote": "Add a note...",
     "newChat": "New chat",
@@ -1005,7 +1816,16 @@
     "share": "Share",
     "refresh": "Refresh",
     "pickAgentTitle": "Who do you want to talk to?",
-    "searchAgentPlaceholder": "Search agent…"
+    "searchAgentPlaceholder": "Search agent…",
+    "attachFile": "Attach files",
+    "recordVoice": "Record a voice note (Alt+X)",
+    "awaitingForm": "Waiting for you — form",
+    "awaitingPermission": "Waiting for you — approval",
+    "awaitingAuth": "Waiting for you — connection",
+    "formResponseDismissed": "Form dismissed",
+    "formResponseTitle": "Form response",
+    "formResponseNotes": "Notes",
+    "respondsToForm": "answered the form"
   },
   "permission": {
     "required": "Permission required",
@@ -1046,7 +1866,12 @@
     "failed": "Failed to start recording. Please try again.",
     "sendFailed": "Failed to send recording. Your audio has been saved.",
     "transcribeFailed": "Transcription failed. Your audio is still available.",
-    "leaveConfirm": "You're recording audio — leave and discard it?"
+    "leaveConfirm": "You're recording audio — leave and discard it?",
+    "for": "For",
+    "pause": "Pause",
+    "transcribe": "Transcribe to text",
+    "discard": "Discard",
+    "play": "Play"
   },
   "voice": {
     "sending": "Sending...",
@@ -1146,9 +1971,11 @@
       "toggle": "Presence sounds"
     },
     "interim": {
-      "meta": "speaking…"
+      "meta": "speaking…",
+      "ellipsis": "…"
     },
-    "mediaSessionTitle": "{{name}} — voice session"
+    "mediaSessionTitle": "{{name}} — voice session",
+    "retry": "Retry"
   },
   "windows": {
     "windowMenu": "Window menu",
@@ -1360,7 +2187,9 @@
     "emptyLead": "Start a chat with an agent or open a window from the launcher.",
     "emptyPane": "Empty pane",
     "emptyTitle": "What shall we open?",
-    "openLauncher": "Open launcher"
+    "openLauncher": "Open launcher",
+    "flowExecution": "Execution Monitor",
+    "optionsMenu": "Window options"
   },
   "archivedConversations": {
     "searchPlaceholder": "Search archived...",
@@ -1599,7 +2428,11 @@
         "userNotFound": "Your account could not be found. It may already have been deleted.",
         "failed": "Could not delete your account. Please try again."
       }
-    }
+    },
+    "theme": "Theme",
+    "themeSub": "Light or dark interface",
+    "themeLight": "Light",
+    "themeDark": "Dark"
   },
   "board": {
     "autoplay": "Autoplay",
@@ -2163,7 +2996,42 @@
       "connectProvider": "Connect {{provider}} account",
       "configureCredentials": "Set up credentials",
       "telegramInstructions": "This app connects through the agent. Ask it in the chat to link your Telegram account: it asks for your phone number, sends a verification code to your Telegram and you type it in the chat (if you have 2FA on, it also asks for the password). You can also ask it to check the connection or to disconnect the account."
-    }
+    },
+    "idle": "Idle",
+    "noAuthRequired": "No auth required",
+    "connectionError": "Connection error",
+    "disconnect": "Disconnect",
+    "connect": "Connect",
+    "reconnect": "Reconnect",
+    "tabOverview": "Overview",
+    "tabSettings": "Settings",
+    "connectedAs": "as",
+    "refreshStatus": "Refresh status",
+    "connection": "Connection",
+    "permissionsHint": "Per tool: Auto runs without asking · Confirm asks you each time · Block forbids it entirely.",
+    "noTools": "This app exposes no tools yet.",
+    "noAgents": "No agents in this workspace yet.",
+    "instructions": "Instructions",
+    "addInstructions": "Add instructions",
+    "editInstructions": "Edit",
+    "uninstallDescription": "Removes the app and all its settings from this workspace. This cannot be undone.",
+    "attentionConnect": "{{count}} to connect",
+    "attentionExpired": "{{count}} expired",
+    "attentionError": "{{count}} with errors",
+    "attentionAdmin": "{{count}} waiting for an admin",
+    "filterAll": "All",
+    "filterReady": "Ready",
+    "filterAttention": "Need attention",
+    "filterIdle": "Idle",
+    "eyebrow": "Apps",
+    "lead_one": "{{count}} installed · {{ready}} ready for your agents.",
+    "lead_other": "{{count}} installed · {{ready}} ready for your agents.",
+    "exploreCatalog": "Explore catalog",
+    "attentionTitle_one": "{{count}} app needs your attention so your agents can use it.",
+    "attentionTitle_other": "{{count}} apps need your attention so your agents can use them.",
+    "seeWhich": "See which",
+    "noAppsInstalledHint": "Install apps from the catalog so your agents can use them.",
+    "sectionInstalled": "Installed"
   },
   "usage": {
     "loadingData": "Loading usage data...",
@@ -2241,7 +3109,9 @@
       "after": "? This affects every user without an active override.",
       "cancel": "Cancel",
       "confirm": "Confirm"
-    }
+    },
+    "overrideCount_one": "{{count}} override",
+    "overrideCount_other": "{{count}} overrides"
   },
   "feedbackAdmin": {
     "eyebrow": "Triage",
@@ -2328,7 +3198,13 @@
     "loadModeAlways": "Always loaded",
     "loadModeOnDemand": "On-demand",
     "noSkills": "No skills in this workspace",
-    "noSkillsHint": "Create a skill to add reusable instructions to your agents"
+    "noSkillsHint": "Create a skill to add reusable instructions to your agents",
+    "loadModeAlwaysHint": "Injected into every turn of the agents that have it.",
+    "loadModeOnDemandHint": "Loaded only when the agent asks for it.",
+    "assignHint": "Assigned in each agent’s editor.",
+    "headline": "What your agents know how to do.",
+    "headlineAccent": "know how to do.",
+    "lead": "Reusable instructions. Write them once and assign them to the agents that need them."
   },
   "academy": {
     "title": "Academy",
@@ -2573,9 +3449,15 @@
         "description": "Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4",
         "cloudDescription": "Private inference in the EU — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4 (BYOK)",
         "placeholder": "your-helmcode-api-key"
+      },
+      "nan-builders": {
+        "description": "OpenAI-compatible inference — Qwen3.6 & more (your own API key)",
+        "cloudDescription": "OpenAI-compatible inference — Qwen3.6 & more (BYOK)",
+        "placeholder": "your-nan-builders-api-key"
       }
     },
-    "noModelForAdmin": "No model is connected to this Teros. Open Providers to connect one, or to set one as the default; your agents answer as soon as you do."
+    "noModelForAdmin": "No model is connected to this Teros. Open Providers to connect one, or to set one as the default; your agents answer as soon as you do.",
+    "stepNote": "Step {{n}} · {{total}}"
   },
   "catalog": {
     "title": "Catalog",
@@ -2650,7 +3532,18 @@
     "eventsDescription": "Events let agents react to things happening in {{name}}.",
     "dependenciesTitle": "Missing dependencies",
     "dependenciesBody": "{{name}} needs the following apps installed in this workspace to work properly:",
-    "installDependency": "Install {{name}}"
+    "installDependency": "Install {{name}}",
+    "tabOverview": "Overview",
+    "headline": "Where your agents get work done.",
+    "headlineAccent": "get work done.",
+    "searchPlaceholder": "Search apps…",
+    "statsAll": "{{apps}} Agent Apps · {{cats}} categories · {{tools}} tools",
+    "statsCategory": "{{apps}} Agent Apps · {{tools}} tools",
+    "availability": {
+      "system": "System",
+      "multi": "Multi-instance",
+      "admin": "Admin only"
+    }
   },
   "browserbase": {
     "reloadLiveView": "Reload Live View",
@@ -2921,7 +3814,9 @@
       "leave": "Leave workspace",
       "leftTitle": "You left the workspace",
       "left": "You are no longer a member of {{name}}.",
-      "leaveError": "Could not leave the workspace"
+      "leaveError": "Could not leave the workspace",
+      "leaveConfirmTitle": "Leave “{{name}}”?",
+      "leaveConfirmBody": "You will stop seeing its conversations, projects and agents. To come back you will need a new invitation."
     },
     "workspaceContext": "Workspace Context",
     "workspaceContextDescription": "The context is included in the prompts of agents in this workspace. Use it to provide project-specific information, coding standards, or any other relevant information that agents should know.",
@@ -2933,7 +3828,9 @@
     "privateBanner": "Your private space. It can't be deleted or archived.",
     "youAreHere": "You're here",
     "yourRole": "Your role",
-    "invitedBy": "Invited by {{name}}"
+    "invitedBy": "Invited by {{name}}",
+    "archiveConfirmTitle": "Archive “{{name}}”?",
+    "archiveConfirmBody": "It will stop showing for all its members. You can restore it from the archived workspaces."
   },
   "workspaces": {
     "active": "Active",
@@ -3081,7 +3978,9 @@
       "calendarColors": "Calendar colors",
       "moveEvent": "Move event",
       "importEvent": "Import event",
-      "eventInstances": "Event instances"
+      "eventInstances": "Event instances",
+      "hideJson": "Hide JSON",
+      "viewJson": "View JSON"
     },
     "terosCore": {
       "providersConfig": "Providers configuration",
@@ -4175,7 +5074,7 @@
       "riskAriaLabel": "Elevated risk: this action affects security or has a wide blast radius"
     },
     "permissionGroup": {
-      "allowAll": "Allow all",
+      "allowAll": "Allow reversible",
       "denyAll": "Deny all",
       "awaiting_one": "{{count}} action needs your approval",
       "awaiting_other": "{{count}} actions need your approval",
@@ -4454,7 +5353,8 @@
       "close": "Close",
       "dismiss": "Got it",
       "progress": "{{current}} of {{total}}"
-    }
+    },
+    "title": "What's new"
   },
   "todo": {
     "title": "Tasks",
@@ -5154,7 +6054,14 @@
       "scheduleHint": "Plain language: \"every monday at 9\", \"weekdays at 8\", \"every 2 hours\", \"every day at 9:30\".",
       "schedulePlaceholder": "every monday at 9",
       "defaultSchedule": "weekdays at 9",
-      "state": "State"
+      "state": "State",
+      "scheduleRequired": "Describe the schedule in plain language",
+      "scheduleInvalid": "Could not understand that schedule",
+      "cronInvalid": "Not a valid 5-field cron: minute · hour · day · month · weekday",
+      "scheduleMismatch": "The two fields do not match — edit either one and the other will update",
+      "schedule": "Schedule (plain language)",
+      "nextRuns": "Next: {{first}} · {{second}}",
+      "noChannels": "No conversations are visible to you in this workspace yet. Conversations are private to their creator until shared — open one and toggle \"Make shared\", or create a new conversation here."
     },
     "webhook": {
       "section": "Webhook",
@@ -5786,7 +6693,14 @@
   },
   "fileBrowser": {
     "errorTitle": "Couldn't read the folder",
-    "summary": "{{folders}} folders · {{files}} files"
+    "summary": "{{folders}} folders · {{files}} files",
+    "loading": "Loading…",
+    "retry": "Retry",
+    "empty": "This folder is empty.",
+    "colName": "Name",
+    "colSize": "Size",
+    "colModified": "Modified",
+    "truncated": "Showing first 1,000 entries. The directory contains more files."
   },
   "launcher": {
     "lead": "Each window opens in this pane. Drag its tab to the edge to split.",
@@ -5796,7 +6710,9 @@
       "account": "Account",
       "start": "Start",
       "tools": "Tools",
-      "work": "Work"
+      "work": "Work",
+      "apps": "Apps",
+      "admin": "Admin"
     },
     "sub": {
       "new-chat": "Pick an agent and start",
@@ -5816,12 +6732,14 @@
       "terminal": "A shell in the volume",
       "flowList": "Step-by-step automations"
     },
-    "title": "What shall we open?"
+    "title": "What shall we open?",
+    "eyebrow": "Launcher"
   },
   "users": {
     "eyebrow": "PLATFORM ADMINISTRATION",
     "kpi": {
-      "activeSub": "of {{total}} with access"
+      "activeSub": "of {{total}} with access",
+      "filterHint": "press to filter"
     }
   },
   "desktops": {
@@ -5869,7 +6787,28 @@
   "monitoring": {
     "eyebrow": "Monitoring",
     "hubLead": "Global health, spend and agent activity in one place.",
-    "noRecentSessions": "No recent sessions"
+    "noRecentSessions": "No recent sessions",
+    "colModel": "Provider · Model",
+    "colStatus": "Status",
+    "colTokens": "Tokens",
+    "colDuration": "Duration",
+    "colCost": "Cost",
+    "hubTitle": "Monitoring Hub",
+    "refresh": "Refresh",
+    "globalHealth": "Global health",
+    "providersOk": "{{ok}}/{{total}} providers OK",
+    "spend": "Spend",
+    "agentHours": "Agent-hours",
+    "errorRate": "Error rate",
+    "inFlight": "In-flight",
+    "throughput": "Throughput",
+    "agentActivity": "Agent Activity",
+    "agentActivityDesc": "Live sessions, tokens, drill to traces",
+    "modelHealth": "Model Health",
+    "modelHealthDesc": "Reliability by provider × model",
+    "requestsByModel": "Requests by model",
+    "recentTraces": "Recent traces",
+    "noRecentSessionsText": "No recent sessions in this range."
   },
   "flowEditor": {
     "taskTarget": {
@@ -5884,6 +6823,228 @@
       "task_blocked": "Task blocked",
       "task_state_changed": "Task state changed",
       "task_assigned": "Task assigned"
+    },
+    "status": {
+      "draft": "Draft",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "save": {
+      "failed": "Save failed",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "failedHint": "Save failed — click to dismiss"
+    },
+    "palette": {
+      "title": "Node types",
+      "hint": "Drag onto the canvas, or click to add"
+    },
+    "drawer": {
+      "properties": "Properties"
+    },
+    "alerts": {
+      "executionStartedTitle": "Execution started",
+      "executionStartedMessage": "Flow execution has been started.\nExecution ID: {{id}}",
+      "noProjectsTitle": "No projects",
+      "noProjectsMessage": "Create a project on the board first — execution requires a target project.",
+      "saveRequiredTitle": "Save required",
+      "saveRequiredMessage": "Please save the flow before executing it.",
+      "activateRequiredTitle": "Activate required",
+      "activateRequiredMessage": "The flow must be activated before it can be executed. Activate it now?",
+      "activateAndExecute": "Activate & Execute"
+    },
+    "errors": {
+      "updateArtifact": "Failed to update artifact",
+      "createArtifact": "Failed to create artifact",
+      "toggleActive": "Failed to toggle active status",
+      "executionFailed": "Execution failed"
+    },
+    "node": {
+      "emptyTitle": "Nothing selected",
+      "emptyText": "Select a node to edit its properties",
+      "properties": "{{label}} Properties",
+      "duplicate": "Duplicate node",
+      "delete": "Delete node",
+      "label": "Label",
+      "labelPlaceholder": "Node label",
+      "description": "Description",
+      "descriptionPlaceholder": "What does this node do?",
+      "instructions": "Instructions",
+      "instructionsPlaceholder": "Instructions sent to the agent. Supports Markdown and {{token}} interpolation.",
+      "projectOverride": "Project (override)",
+      "useFlowDefault": "Use flow default",
+      "projectHelp": "Override which project board this node's task goes to. Leave empty to use the flow's default.",
+      "functionCode": "Function Code",
+      "functionPlaceholder": "// JavaScript function code",
+      "functionHelp": "Function nodes execute code automatically. In Phase 1, they pass data through unchanged.",
+      "integrationMca": "Integration MCA",
+      "integrationPlaceholder": "e.g. mca.teros.gmail",
+      "integrationHelp": "The MCA to execute. In Phase 1, integration nodes pass data through unchanged.",
+      "inputGates": "Input Gates",
+      "outputGates": "Output Gates",
+      "addGate": "Add",
+      "noInputGates": "No input gates",
+      "noOutputGates": "No output gates",
+      "assignee": {
+        "label": "Assignee (who executes this)",
+        "placeholder": "— Select assignee —",
+        "agents": "Agents",
+        "humans": "Humans",
+        "typeAgent": "agent",
+        "typeHuman": "human",
+        "notFound": "Assignee \"{{id}}\" not found in workspace — it may have been removed",
+        "hint": "Select an agent or human to assign this task"
+      },
+      "trigger": {
+        "title": "Trigger",
+        "manual": "Manual",
+        "schedule": "Schedule",
+        "webhook": "Webhook",
+        "event": "Event",
+        "manualHelp": "The flow can only be executed manually via the Execute button.",
+        "cronExpression": "Cron Expression",
+        "cronHelp": "Format: min hour day month weekday (5-field cron). Save and activate to enable.",
+        "secret": "Secret (optional)",
+        "secretPlaceholder": "Optional auth secret",
+        "webhookHelp": "Send POST requests to the webhook URL with JSON body. If a secret is set, include it in the x-webhook-secret header. The URL is generated after saving and activating.",
+        "eventTopic": "Event Topic",
+        "selectEvent": "Select an event…",
+        "eventHelp": "The flow will execute automatically when this event fires. Wildcards supported: todo.* matches all task events. Save and activate to enable.",
+        "groups": {
+          "scheduler": "Scheduler",
+          "workflows": "Workflows",
+          "channel": "Channel"
+        },
+        "events": {
+          "emailReceived": "Email Received",
+          "reminder": "Reminder Triggered",
+          "recurringTask": "Recurring Task",
+          "executionCompleted": "Execution Completed",
+          "executionFailed": "Execution Failed",
+          "turnStart": "Conversation Turn Start",
+          "turnEnd": "Conversation Turn End"
+        }
+      }
+    },
+    "settings": {
+      "title": "Flow settings",
+      "name": "Name",
+      "namePlaceholder": "Untitled Flow",
+      "description": "Description",
+      "descriptionPlaceholder": "Describe what this flow does…",
+      "project": "Associated Project",
+      "noProject": "No project (select at execution time)",
+      "projectHelp": "Tasks created by this flow will be placed on this project's board by default.",
+      "status": "Status",
+      "activate": "Activate",
+      "deactivate": "Deactivate",
+      "execute": "Execute",
+      "activeHelp": "Flow is live and can be executed or triggered.",
+      "inactiveHelp": "Activate the flow to make it executable.",
+      "statusDesc": {
+        "draft": "Work in progress — not executable",
+        "active": "Live and ready to execute",
+        "archived": "Stored but inactive"
+      },
+      "metadata": "Metadata",
+      "nodeCount_one": "{{count}} node",
+      "nodeCount_other": "{{count}} nodes",
+      "edgeCount_one": "{{count}} edge",
+      "edgeCount_other": "{{count}} edges",
+      "created": "Created {{date}}",
+      "updated": "Updated {{date}}",
+      "save": "Save settings",
+      "nameRequired": "Flow name is required",
+      "saveFailed": "Failed to save settings"
+    },
+    "gate": {
+      "input": "Input",
+      "output": "Output",
+      "remove": "Remove gate",
+      "label": "Label",
+      "labelPlaceholder": "Gate label",
+      "artifact": "Artifact (Schema)",
+      "clearTitle": "Set to signal-only (no data)",
+      "editTitle": "Edit artifact schema",
+      "loadingArtifacts": "Loading artifacts…",
+      "selectArtifact": "Signal-only — click to select an artifact",
+      "searchPlaceholder": "Search artifacts…",
+      "createNew": "Create new artifact…",
+      "signalOnly": "Signal-only (no data)",
+      "noArtifacts": "No artifacts found",
+      "loading": "Loading…",
+      "allowModifying": "Allow modifying input",
+      "signalOnlyHint": "Signal-only gate — carries control flow, no data"
+    },
+    "artifact": {
+      "editTitle": "Edit artifact",
+      "newTitle": "New artifact",
+      "metadata": "Artifact metadata",
+      "name": "Name",
+      "namePlaceholder": "e.g. Lead, Email, Report",
+      "title": "Title",
+      "titlePlaceholder": "Human-readable title",
+      "description": "Description",
+      "descriptionPlaceholder": "What this artifact represents",
+      "color": "Color",
+      "icon": "Icon",
+      "schemaProperties": "Schema properties",
+      "addProperty": "Add property",
+      "noProperties": "No properties yet. Click \"Add Property\" to define the schema shape.",
+      "strict": "Strict mode (reject extra properties not in schema)",
+      "update": "Update artifact",
+      "create": "Create artifact",
+      "titleRequired": "Title is required",
+      "required": "req",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "removeProperty": "Remove property",
+      "label": "Label",
+      "labelPlaceholder": "Display name",
+      "format": "Format",
+      "placeholder": "Placeholder",
+      "placeholderPlaceholder": "Input placeholder text",
+      "defaultValue": "Default value",
+      "defaultValuePlaceholder": "Pre-loaded value",
+      "hint": "Hint",
+      "hintPlaceholder": "Help text shown below the field",
+      "propertyDescriptionPlaceholder": "Internal description of this property",
+      "preview": "Preview",
+      "formats": {
+        "none": "— None —",
+        "text": "Text",
+        "email": "Email",
+        "phone": "Phone",
+        "date": "Date"
+      }
+    },
+    "notInstalled": {
+      "title": "Workflows app not installed",
+      "text": "Install mca.teros.workflows from the catalog to use the Flow Editor."
+    },
+    "loading": "Loading flow editor…",
+    "toolbar": {
+      "togglePalette": "Toggle node palette",
+      "namePlaceholder": "Flow name",
+      "run": "Run",
+      "settingsHint": "Flow settings — execute, activate, configure",
+      "settings": "Settings",
+      "toggleProperties": "Toggle node properties"
+    },
+    "dismissError": "Dismiss error",
+    "projectPicker": {
+      "title": "Select a project",
+      "text": "Choose the board project where the flow tasks will be created."
+    },
+    "nodeTypeDesc": {
+      "start": "Entry point — receives trigger data",
+      "action": "Creates a task for an agent or human",
+      "end": "Terminal node — flow completes here",
+      "function": "Programmatic node — executes code automatically",
+      "pin": "Proxy/rerouting — passes data through unchanged",
+      "integration": "Executes an external integration via MCA",
+      "split": "Fans out one artifact array into parallel branches",
+      "join": "Waits for parallel branches and merges their outputs"
     }
   },
   "tasks": {
@@ -5937,5 +7098,130 @@
       "close": "Close"
     },
     "complete": "Complete {{title}}"
+  },
+  "agentState": {
+    "needsYou": "Needs you",
+    "working": "Working"
+  },
+  "attention": {
+    "review": "Review",
+    "documentTitle": "Needs you · Teros"
+  },
+  "legal": {
+    "aboutTeros": "About Teros",
+    "license": "Teros is open source, licensed under the GNU Affero General Public License v3 with additional terms. Read the <1>license</1> and the <2>additional terms</2>.",
+    "noWarranty": "This program comes with no warranty, to the extent permitted by the license.",
+    "sourceCode": "Source code"
+  },
+  "composer": {
+    "manageApps": "Manage",
+    "canUse": "{{name}} can use"
+  },
+  "contextEditor": {
+    "unsaved": "Unsaved changes",
+    "allSaved": "All changes saved"
+  },
+  "mcas": {
+    "eyebrow": "MCAs"
+  },
+  "flowList": {
+    "tabs": {
+      "all": "All",
+      "draft": "Drafts",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "meta": {
+      "nodes_one": "{{count}} node",
+      "nodes_other": "{{count}} nodes",
+      "edges_one": "{{count}} edge",
+      "edges_other": "{{count}} edges",
+      "triggers_one": "{{count}} trigger",
+      "triggers_other": "{{count}} triggers"
+    },
+    "linkedProject": "Project",
+    "delete": "Delete flow",
+    "noDescription": "No description",
+    "notInstalled": {
+      "title": "Workflows app not installed",
+      "text": "Install mca.teros.workflows from the catalog to use Flows"
+    },
+    "eyebrow": "Flows",
+    "lead_one": "{{count}} flow in this workspace",
+    "lead_other": "{{count}} flows in this workspace",
+    "searchPlaceholder": "Search flows…",
+    "create": "New flow",
+    "loading": "Loading flows…",
+    "empty": {
+      "searchTitle": "No flows match your search",
+      "title": "No flows yet",
+      "text": "Create your first workflow to orchestrate agents and tasks."
+    },
+    "deleteDialog": {
+      "title": "Delete flow",
+      "body": "Are you sure you want to delete \"{{name}}\"? This action is irreversible — the flow and all its nodes, edges, and triggers will be permanently removed.",
+      "confirm": "Delete",
+      "cancel": "Cancel"
+    }
+  },
+  "flowExecution": {
+    "selectNode": "Select a node to see its details",
+    "field": {
+      "type": "Type",
+      "role": "Role",
+      "task": "Task",
+      "started": "Started",
+      "completed": "Completed",
+      "duration": "Duration",
+      "error": "Error",
+      "input": "Input data",
+      "output": "Output data",
+      "instructions": "Instructions"
+    },
+    "role": {
+      "human": "Human"
+    },
+    "title": "Execution",
+    "notInstalled": {
+      "title": "Workflows app not installed",
+      "text": "Install mca.teros.workflows from the catalog to monitor executions"
+    },
+    "loading": "Loading execution monitor…",
+    "retry": "Retry",
+    "autoRefresh": "Auto",
+    "manualRefresh": "Manual",
+    "refresh": "Refresh",
+    "noGraph": {
+      "title": "No flow graph available",
+      "waiting": "Waiting for execution steps…",
+      "noFlow": "Flow data could not be loaded. Execution ID: {{id}}"
+    },
+    "steps": "Steps",
+    "status": {
+      "pending": "Pending",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "blocked": "Blocked",
+      "retry": "Retry",
+      "idle": "Idle"
+    },
+    "execStatus": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "paused": "Paused",
+      "cancelled": "Cancelled"
+    },
+    "nodeType": {
+      "start": "Start",
+      "action": "Action",
+      "end": "End",
+      "function": "Function",
+      "pin": "Pin",
+      "integration": "Integration",
+      "split": "Split",
+      "join": "Join"
+    }
   }
 }

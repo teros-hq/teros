@@ -6,7 +6,7 @@
  */
 
 import type { HealthStatus, HealthIssue } from '@teros/shared';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import { createLogger } from '../lib/logger';
 import type { McaHttpClient } from './mca-http-client';
 import type { HealthCheckResult, ManagedMca, McaManagerConfig } from './mca-manager.types';

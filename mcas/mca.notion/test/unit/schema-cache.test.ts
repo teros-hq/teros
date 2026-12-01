@@ -2,15 +2,17 @@
  * Schema cache — TTL hit/miss + drift retry.
  */
 
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   getSchema,
   invalidateSchema,
   withSchemaCache,
 } from '../../src/tools/_schema-cache';
+import { invalidateDataSourceCache } from '../../src/tools/_data-source-resolver';
 
-afterEach(() => {
+beforeEach(() => {
   invalidateSchema();
+  invalidateDataSourceCache();
 });
 
 function buildClient(schemaProperties: Record<string, { type: string }>) {

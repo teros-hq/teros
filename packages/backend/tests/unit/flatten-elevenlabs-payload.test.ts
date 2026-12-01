@@ -1,12 +1,12 @@
 /**
- * Flatten del payload post_call_transcription (VOICE-NOTIFY-1 / P2 del spec
- * voice-events §3.2 "Payload anidado").
+ * Flatten of the post_call_transcription payload (VOICE-NOTIFY-1 / P2 of the
+ * voice-events spec §3.2 "Payload anidado").
  *
- * El webhook de ElevenLabs llega anidado bajo data.*; los consumidores del bus
- * (rulesMatch de suscripciones, filtros Automate) comparan campos TOP-LEVEL.
- * Estos tests fijan: aliases correctos, compatibilidad (data.* intacto), y el
- * gate por mcaId+eventType. El catálogo (manifest.json) y POST_CALL_FLAT_FIELDS
- * quedan pineados entre sí para que no puedan divergir.
+ * The ElevenLabs webhook arrives nested under data.*; the bus consumers
+ * (subscription rulesMatch, Automate filters) compare TOP-LEVEL fields.
+ * These tests pin: correct aliases, compatibility (data.* intact), and the
+ * gate by mcaId+eventType. The catalog (manifest.json) and POST_CALL_FLAT_FIELDS
+ * are pinned to each other so they cannot diverge.
  */
 
 import { readFileSync } from 'fs';

@@ -1,27 +1,27 @@
 /**
- * mca.teros.board-{manager,runner} — Tool Call Renderer compartido.
+ * mca.teros.board-{manager,runner} — shared Tool Call Renderer.
  *
- * Un único renderer que sirve a ambos MCAs del dominio Board. Los dos tienen
- * mcaIds distintos pero comparten ~60% de shape (Task, Project, agents),
- * por eso se registra el mismo componente dos veces en registerMcas.ts.
+ * A single renderer serving both MCAs of the Board domain. Both have
+ * different mcaIds but share ~60% of the shape (Task, Project, agents),
+ * which is why the same component is registered twice in registerMcas.ts.
  *
- * Cobertura 100%: cada tool tiene sub-renderer dedicado. El FallbackRenderer
- * es un warning visible (bug dev-only) — no debería dispararse en prod.
+ * 100% coverage: every tool has a dedicated sub-renderer. The FallbackRenderer
+ * is a visible warning (dev-only bug) — it should not fire in prod.
  *
- * Organización del archivo:
+ * File organization:
  *   1. Shared types (Task, Project, BoardAgent, …).
  *   2. Helpers (useBoardDescription, formatDate, unwrap, diffFields).
  *   3. ToolShell common card-shell.
  *   4. Common task rendering helpers (TaskRow, TaskDetail, ProgressNoteList).
- *   5. Sub-renderers agrupados por operación (list, get, create, update, state, …).
+ *   5. Sub-renderers grouped by operation (list, get, create, update, state, …).
  *   6. Fallback.
  *   7. Registry + entry points (manager / runner).
  *
- * Principios (canónicos del catálogo, ver MCA-RENDERER-GUIDE.md):
- *   - Backend devuelve datos puros — la frase visible se compone aquí.
- *   - Un renderer por tool, sin mega-switches ni lógica inferida.
- *   - Primitivos antes que layout ad-hoc.
- *   - JsonPreview solo con `includeRaw=true` o en el fallback dev.
+ * Principles (canonical of the catalog, see MCA-RENDERER-GUIDE.md):
+ *   - Backend returns pure data — the visible sentence is composed here.
+ *   - One renderer per tool, no mega-switches or inferred logic.
+ *   - Primitives before ad-hoc layout.
+ *   - JsonPreview only with `includeRaw=true` or in the dev fallback.
  */
 
 import type React from 'react';
@@ -211,7 +211,7 @@ function useAgentName(agentId: unknown): string | undefined {
 }
 
 /**
- * Tools que no se pueden deshacer (guide §8 — binary).
+ * Tools that cannot be undone (guide §8 — binary).
  */
 const IRREVERSIBLE_TOOLS = new Set<string>([
   'delete-task',
@@ -318,8 +318,8 @@ function NextCursorHint({ cursor }: { cursor?: string }) {
 // ============================================================================
 
 /**
- * Card-shell estándar para los renderers BoardManager/BoardRunner.
- * Guide §7 DON'T: no añadir badge que duplique el status dot.
+ * Standard card-shell for the BoardManager/BoardRunner renderers.
+ * Guide §7 DON'T: do not add a badge that duplicates the status dot.
  * `description` is now an explicit prop — each renderer composes its own
  * header via `useBoardDescription()`. `irreversible` is derived from
  * the toolName via `IRREVERSIBLE_TOOLS`.
@@ -1399,7 +1399,7 @@ function LinkConversationRenderer(props: ToolCallRendererProps) {
       {task && (
         <DualEntity
           left={{
-            visual: <IconTile label="💬" size={24} radius={5} />,
+            visual: <IconTile ph="chat-circle" size={24} radius={5} />,
             title: shortId(channelId),
             subtitle: 'conversation',
           }}
@@ -1745,7 +1745,7 @@ function SubscribeToBoardRenderer(props: ToolCallRendererProps) {
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={description}>
       <DualEntity
         left={{
-          visual: <IconTile label="💬" size={24} radius={5} />,
+          visual: <IconTile ph="chat-circle" size={24} radius={5} />,
           title: 'this conversation',
           subtitle: 'subscriber',
         }}
@@ -1782,7 +1782,7 @@ function UnsubscribeFromBoardRenderer(props: ToolCallRendererProps) {
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={description}>
       <DualEntity
         left={{
-          visual: <IconTile label="💬" size={24} radius={5} />,
+          visual: <IconTile ph="chat-circle" size={24} radius={5} />,
           title: 'this conversation',
           subtitle: 'subscriber',
         }}
@@ -1816,7 +1816,7 @@ function HealthCheckRenderer(props: ToolCallRendererProps) {
   return (
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={description}>
       <EntityCard
-        leading={<IconTile label={ok ? '✓' : '!'} size={22} radius={5} accent={ok ? colors.green : colors.red} />}
+        leading={<IconTile ph={ok ? 'check' : 'warning'} size={22} radius={5} accent={ok ? colors.green : colors.red} />}
         title={ok ? 'ready' : healthStatus}
         subtitle={parsed?.version ? `v${parsed.version}` : undefined}
         meta={<Badge text={healthStatus} variant={ok ? 'success' : healthStatus === 'degraded' ? 'warning' : 'error'} />}
@@ -1842,7 +1842,7 @@ function HealthCheckRenderer(props: ToolCallRendererProps) {
 }
 
 // ============================================================================
-// 6. FALLBACK — señal de bug en dev. No debería dispararse con cobertura 100%.
+// 6. FALLBACK — bug signal in dev. It should not fire with 100% coverage.
 // ============================================================================
 
 /** Header for board tools that have no dedicated renderer yet. */
@@ -1949,11 +1949,11 @@ function BoardRendererBase(props: ToolCallRendererProps) {
   return <Renderer {...props} />;
 }
 
-// El mismo componente se registra dos veces en registerMcas.ts con mcaIds
-// distintos (`mca.teros.board-manager` y `mca.teros.board-runner`). El 60%
-// de los sub-renderers se comparten, por eso un único componente cubre ambos.
+// The same component is registered twice in registerMcas.ts with different mcaIds
+// (`mca.teros.board-manager` and `mca.teros.board-runner`). 60%
+// of the sub-renderers are shared, which is why a single component covers both.
 export const BoardToolCallRenderer = withPermissionSupport(BoardRendererBase);
 export default BoardToolCallRenderer;
 
-// Re-export para tests internos: permite verificar cobertura del registry.
+// Re-export for internal tests: lets us verify registry coverage.
 export const __TEST_RENDERERS = RENDERERS;

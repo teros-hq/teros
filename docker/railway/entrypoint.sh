@@ -7,7 +7,7 @@
 # 2. Prepares persistent directories under /data (Railway volume mount).
 # 3. Optional flag seed (SEED_AUTO_GRANT=1) — dev environments skip the
 #    private-beta waitlist for new signups.
-# 4. Starts the backend (yarn sync + tsx src/index.ts) and waits for /health.
+# 4. Starts the backend (pnpm sync + tsx src/index.ts) and waits for /health.
 # 5. Renders the nginx config with the Railway-provided $PORT and starts nginx
 #    in the foreground. If the backend dies, the container goes down with it
 #    (restart policy handles the rest).
@@ -64,7 +64,7 @@ fi
 # (default 3000) for this command only; the shell's PORT stays Railway's for
 # the nginx render below.
 cd /app/packages/backend
-PORT="${BACKEND_PORT:-3000}" yarn start &
+PORT="${BACKEND_PORT:-3000}" pnpm start &
 BACKEND_PID=$!
 
 # Watchdog: if the backend exits, bring the container down (Railway restarts it).

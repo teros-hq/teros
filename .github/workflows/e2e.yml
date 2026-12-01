@@ -1,0 +1,87 @@
+name: E2E
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    name: Shard ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      COMPOSE_FILE: docker-compose.test.yml:docker-compose.e2e.yml
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Write dummy provider key (replay no usa el key real)
+        run: |
+          mkdir -p .secrets-ci/system
+          echo '{"apiKey":"dummy-key-replay-ignored-by-mock"}' > .secrets-ci/system/fireworks.json
+
+      - name: Free disk space in the background
+        if: runner.environment == 'github-hosted'
+        run: sudo nohup rm -rf /usr/local/lib/android /usr/share/dotnet > /dev/null 2>&1 &
+
+      - name: Set up the Docker builder with its layer cache
+        if: runner.environment != 'github-hosted'
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
+        with:
+          cache-key: teros-test-images
+
+      - name: Build the images
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/ci-images.sh backend frontend browser
+
+      - name: Start stack
+        run: docker compose up -d --no-build --wait
+
+      - name: Sync MCA catalog
+        run: |
+          docker compose exec -T backend bun run src/scripts/sync-mcas.ts
+          docker compose exec -T backend bun run src/scripts/sync-models.ts
+
+      - name: Seed test users
+        run: docker compose exec -T -w /app browser node scripts/playwright-smoke/seed.mjs
+
+      - name: Run e2e suite (Playwright)
+        run: docker compose exec -T -w /app browser pnpm smoke --grep-invert @stripe --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Copy Playwright report out of the browser container
+        if: failure() || cancelled()
+        run: |
+          docker compose cp browser:/app/scripts/playwright-smoke/.report scripts/playwright-smoke/.report || true
+          docker compose cp browser:/app/test-results scripts/playwright-smoke/test-results || true
+
+      - name: Upload Playwright report on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: |
+            scripts/playwright-smoke/.report
+            scripts/playwright-smoke/test-results
+
+      - name: Dump container logs on failure
+        if: failure() || cancelled()
+        run: |
+          echo "=== backend ===" && docker compose logs backend || true
+          echo "=== frontend ===" && docker compose logs frontend || true
+          echo "=== browser ===" && docker compose logs browser || true
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

@@ -1,19 +1,19 @@
 /**
- * Lógica pura del paste de imágenes del composer, extraída de
- * InputComposer.web para poder testearla sin montar el grafo de UI
- * (mismo patrón que InputComposer.dnd).
+ * Pure image paste logic of the composer, extracted from
+ * InputComposer.web so it can be tested without mounting the UI graph
+ * (same pattern as InputComposer.dnd).
  *
- * Cuando el usuario pega (Cmd+V / Ctrl+V) y el clipboard contiene imágenes
- * (capturas de pantalla, imágenes copiadas de un navegador, etc.), las
- * extrae como File[] y las entrega al pipeline de attachments existente
- * (fileUpload.addFiles()) — igual que el file picker o el drag-and-drop.
+ * When the user pastes (Cmd+V / Ctrl+V) and the clipboard contains images
+ * (screenshots, images copied from a browser, etc.), it
+ * extracts them as File[] and hands them to the existing attachments pipeline
+ * (fileUpload.addFiles()) — just like the file picker or drag-and-drop.
  *
- * Solo intercepta el paste cuando hay imágenes; si el clipboard tiene texto
- * (o está vacío), el evento sigue su curso normal para no romper el paste
- * de texto en el input.
+ * It only intercepts the paste when there are images; if the clipboard has text
+ * (or is empty), the event follows its normal course so as not to break text
+ * paste in the input.
  */
 
-/** MIME types de imagen que aceptamos del clipboard. */
+/** Image MIME types we accept from the clipboard. */
 const PASTEABLE_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -24,8 +24,8 @@ const PASTEABLE_IMAGE_TYPES = new Set([
 ])
 
 /**
- * Extrae los File de imagen de un ClipboardEvent.
- * Devuelve null si no hay imágenes (el paste sigue su curso normal).
+ * Extracts the image Files from a ClipboardEvent.
+ * Returns null if there are no images (the paste follows its normal course).
  */
 export function extractPastedImages(
   e: Pick<ClipboardEvent, "clipboardData">,
@@ -35,7 +35,7 @@ export function extractPastedImages(
 
   const files: File[] = []
 
-  // ClipboardEvent.items es la API moderna; cada item puede ser un File.
+  // ClipboardEvent.items is the modern API; each item may be a File.
   for (const item of Array.from(dt.items)) {
     if (item.kind !== "file") continue
     if (!PASTEABLE_IMAGE_TYPES.has(item.type)) continue
@@ -44,8 +44,8 @@ export function extractPastedImages(
     if (file) files.push(file)
   }
 
-  // Fallback: algunos navegadores exponen los archivos directamente en .files
-  // sin poblar .items (Safari en algunos casos).
+  // Fallback: some browsers expose the files directly on .files
+  // without populating .items (Safari in some cases).
   if (files.length === 0 && dt.files.length > 0) {
     for (const file of Array.from(dt.files)) {
       if (PASTEABLE_IMAGE_TYPES.has(file.type)) {
@@ -58,9 +58,9 @@ export function extractPastedImages(
 }
 
 /**
- * Genera un nombre descriptivo para un archivo pegado desde el clipboard.
- * Las capturas de pantalla llegan como "image.png" sin nombre útil;
- * les damos un nombre con timestamp para que sean identificables.
+ * Generates a descriptive name for a file pasted from the clipboard.
+ * Screenshots arrive as "image.png" with no useful name;
+ * we give them a timestamped name so they are identifiable.
  */
 export function namePastedFile(file: File, index: number): File {
   const ext = file.type.split("/")[1]?.replace("svg+xml", "svg") || "png"
@@ -68,21 +68,21 @@ export function namePastedFile(file: File, index: number): File {
   const ts = now.toISOString().slice(11, 19).replace(/:/g, "") // HHmmss
   const name = `screenshot-${ts}${index > 0 ? `-${index + 1}` : ""}.${ext}`
 
-  // File es inmutable en nombre; creamos una copia con el nombre nuevo.
+  // File is immutable in its name; we create a copy with the new name.
   return new File([file], name, { type: file.type })
 }
 
 export interface PasteCallbacks {
-  /** true cuando no se aceptan pastes (composer deshabilitado o grabando audio). */
+  /** true when pastes are not accepted (composer disabled or recording audio). */
   isPasteDisabled: () => boolean
-  /** Recibe las imágenes pegadas (ya renombradas). */
+  /** Receives the pasted images (already renamed). */
   onFiles: (files: File[]) => void
 }
 
 /**
- * Handler de paste para el composer. Si el clipboard trae imágenes, las
- * extrae, las renombra con timestamp, y las entrega al pipeline de
- * attachments. Si no hay imágenes, el evento sigue su curso (paste de texto).
+ * Paste handler for the composer. If the clipboard brings images, it
+ * extracts them, renames them with a timestamp, and hands them to the
+ * attachments pipeline. If there are no images, the event follows its course (text paste).
  */
 export function createPasteHandler(cb: PasteCallbacks) {
   return (e: ClipboardEvent) => {
@@ -91,8 +91,8 @@ export function createPasteHandler(cb: PasteCallbacks) {
     const images = extractPastedImages(e)
     if (!images) return
 
-    // Hay imágenes → interceptamos el paste para que no se inserte
-    // como contenido del input (sería base64 crudo o nada).
+    // There are images → we intercept the paste so that it is not inserted
+    // as input content (it would be raw base64 or nothing).
     e.preventDefault()
     cb.onFiles(images.map((f, i) => namePastedFile(f, i)))
   }

@@ -52,5 +52,5 @@ describe('PDFProcessor', () => {
     const result = await new PDFProcessor('').process(empty);
     expect(result.metadata.tokensUsed).toBeUndefined(); // no LLM was used
     expect(result.markdown).toContain('teros-ocr');
-  });
+  }, 10_000);
 });

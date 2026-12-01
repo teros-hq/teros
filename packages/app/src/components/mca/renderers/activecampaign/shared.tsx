@@ -15,10 +15,18 @@
  *  - `ActiveCampaignToolShell` — compose-only wrapper over `ToolCallCard`.
  */
 
-import { Ban, CheckCircle2, CircleDot, Clock, Send, X } from '@tamagui/lucide-icons';
+import { phIcon } from "../../../ui/ds/phIcon"
 import type React from 'react';
 import { Badge, colors as globalColors, type KeyValueRow, ToolCallCard, useColors } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const Ban = phIcon("prohibit")
+const CheckCircle2 = phIcon("check-circle")
+const CircleDot = phIcon("record")
+const Clock = phIcon("clock")
+const Send = phIcon("paper-plane-tilt")
+const X = phIcon("x")
 
 // ============================================================================
 // Constants
@@ -407,7 +415,7 @@ export function ActiveCampaignToolShell({
   return (
     <ToolCallCard
       status={toolStatusForPrimitive(status)}
-      // Description estática: la del caller o el label de la tool. Sin tense.
+      // Static description: the caller's or the tool's label. No tense.
       description={description ?? getToolLabel(toolName)}
       duration={duration}
       iconUri={iconUri}

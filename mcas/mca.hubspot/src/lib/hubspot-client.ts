@@ -61,14 +61,14 @@ async function respectRateLimit(): Promise<void> {
   const now = Date.now();
   const timeSinceLastRequest = now - lastRequestTime;
   if (timeSinceLastRequest < MIN_REQUEST_INTERVAL_MS) {
-    await sleep(MIN_REQUEST_INTERVAL_MS - timeSinceLastRequest);
+    await clock.sleep(MIN_REQUEST_INTERVAL_MS - timeSinceLastRequest);
   }
   lastRequestTime = Date.now();
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+export const clock = {
+  sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 
 function getRetryDelay(attempt: number, retryAfter?: number): number {
   if (retryAfter && retryAfter > 0) {
@@ -195,7 +195,7 @@ export async function hubspotRequest(
 
         if (attempt < MAX_RETRIES) {
           const delay = getRetryDelay(attempt, retryAfter);
-          await sleep(delay);
+          await clock.sleep(delay);
           continue;
         }
         const errorText = await response.text().catch(() => response.statusText);
@@ -246,7 +246,7 @@ export async function hubspotRequest(
         // Retry on 5xx errors
         if (response.status >= 500 && attempt < MAX_RETRIES) {
           const delay = getRetryDelay(attempt);
-          await sleep(delay);
+          await clock.sleep(delay);
           continue;
         }
 
@@ -267,7 +267,7 @@ export async function hubspotRequest(
       // Retry on network errors
       if (lastError.message.includes('fetch') || lastError.message.includes('network')) {
         const delay = getRetryDelay(attempt);
-        await sleep(delay);
+        await clock.sleep(delay);
         continue;
       }
 
@@ -410,10 +410,10 @@ export function formatEngagement(engagement: any) {
 
 /** Format a HubSpot list for clean output. */
 export function formatList(list: any) {
-  // CRM Lists v3 shape. `size` llega en additionalProperties.hs_list_size desde
-  // /search, o como `size` en get-by-id. processingType: MANUAL|STATIC|DYNAMIC|
-  // SNAPSHOT (la doc de HubSpot es inconsistente: STATIC en /search, MANUAL en
-  // create — toleramos los cuatro). listId es string en v3.
+  // CRM Lists v3 shape. `size` arrives in additionalProperties.hs_list_size from
+  // /search, or as `size` in get-by-id. processingType: MANUAL|STATIC|DYNAMIC|
+  // SNAPSHOT (the HubSpot docs are inconsistent: STATIC in /search, MANUAL in
+  // create — we tolerate all four). listId is a string in v3.
   const processingType = list.processingType ?? null;
   const rawSize = list.additionalProperties?.hs_list_size ?? list.size;
   return {

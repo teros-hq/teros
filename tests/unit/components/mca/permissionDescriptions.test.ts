@@ -163,53 +163,53 @@ describe('getFilesystemPermissionDescription', () => {
   });
 
   it('describes destructive operations with irreversibility marker', () => {
-    const out = getFilesystemPermissionDescription('delete', { path: '/workspace/notes.md' });
+    const out = getFilesystemPermissionDescription('delete-file', { path: '/workspace/notes.md' });
     expect(out).toContain('permanently delete');
     expect(out).toContain('/workspace/notes.md');
     expect(out).toContain('irreversible');
   });
 
   it('handles delete with no path gracefully', () => {
-    const out = getFilesystemPermissionDescription('delete', {});
+    const out = getFilesystemPermissionDescription('delete-file', {});
     expect(out).toContain('permanently delete');
     expect(out).toContain('irreversible');
   });
 
   it('describes move/copy with source → destination', () => {
     expect(
-      getFilesystemPermissionDescription('move', { source: '/a', destination: '/b' }),
+      getFilesystemPermissionDescription('move-file', { source: '/a', destination: '/b' }),
     ).toContain('/a → /b');
     expect(
-      getFilesystemPermissionDescription('copy', { source: '/a', destination: '/b' }),
+      getFilesystemPermissionDescription('copy-file', { source: '/a', destination: '/b' }),
     ).toContain('/a → /b');
   });
 
   it('describes write/edit/append/patch with file path', () => {
-    expect(getFilesystemPermissionDescription('write', { path: '/a' })).toContain('write or modify');
-    expect(getFilesystemPermissionDescription('edit', { filePath: '/a' })).toContain(
+    expect(getFilesystemPermissionDescription('create-file', { path: '/a' })).toContain('write or modify');
+    expect(getFilesystemPermissionDescription('edit-file', { filePath: '/a' })).toContain(
       'edit a file in place',
     );
-    expect(getFilesystemPermissionDescription('append', { path: '/a' })).toContain('append content');
-    expect(getFilesystemPermissionDescription('patch', { path: '/a' })).toContain('diff patch');
+    expect(getFilesystemPermissionDescription('append-file', { path: '/a' })).toContain('append content');
+    expect(getFilesystemPermissionDescription('patch-file', { path: '/a' })).toContain('diff patch');
   });
 
   it('describes read-only operations as friendly read prompts', () => {
-    expect(getFilesystemPermissionDescription('read', { path: '/a' })).toContain('read file contents');
-    expect(getFilesystemPermissionDescription('list', { path: '/a' })).toContain('list directory');
-    expect(getFilesystemPermissionDescription('tree', { path: '/a' })).toContain('tree view');
-    expect(getFilesystemPermissionDescription('stat', { path: '/a' })).toContain('metadata');
-    expect(getFilesystemPermissionDescription('hash', { path: '/a', algorithm: 'sha512' })).toContain(
+    expect(getFilesystemPermissionDescription('read-file', { path: '/a' })).toContain('read file contents');
+    expect(getFilesystemPermissionDescription('list-files', { path: '/a' })).toContain('list directory');
+    expect(getFilesystemPermissionDescription('tree-view', { path: '/a' })).toContain('tree view');
+    expect(getFilesystemPermissionDescription('file-info', { path: '/a' })).toContain('metadata');
+    expect(getFilesystemPermissionDescription('hash-file', { path: '/a', algorithm: 'sha512' })).toContain(
       'sha512',
     );
   });
 
   it('describes search ops with the pattern', () => {
-    expect(getFilesystemPermissionDescription('glob', { pattern: '**/*.ts' })).toContain('**/*.ts');
-    expect(getFilesystemPermissionDescription('grep', { pattern: 'TODO' })).toContain('TODO');
+    expect(getFilesystemPermissionDescription('find-files', { pattern: '**/*.ts' })).toContain('**/*.ts');
+    expect(getFilesystemPermissionDescription('search-in-files', { pattern: 'TODO' })).toContain('TODO');
   });
 
   it('does NOT mark read-only operations as irreversible', () => {
-    for (const op of ['read', 'list', 'tree', 'stat', 'glob', 'grep', 'hash']) {
+    for (const op of ['read-file', 'list-files', 'tree-view', 'file-info', 'find-files', 'search-in-files', 'hash-file']) {
       const out = getFilesystemPermissionDescription(op, { path: '/x', pattern: '*' });
       expect(out).not.toContain('irreversible');
     }
@@ -218,19 +218,19 @@ describe('getFilesystemPermissionDescription', () => {
   // ─── Path safety heuristics (commit K) ───────────────────────────────
 
   it('flags delete on system-protected path (/etc)', () => {
-    const out = getFilesystemPermissionDescription('delete', { path: '/etc/hosts' });
+    const out = getFilesystemPermissionDescription('delete-file', { path: '/etc/hosts' });
     expect(out).toContain('system-protected');
     expect(out).toContain('/etc/hosts');
     expect(out).toContain('Irreversible');
   });
 
   it('flags delete on /System (macOS)', () => {
-    expect(getFilesystemPermissionDescription('delete', { path: '/System/Library/x.dylib' }))
+    expect(getFilesystemPermissionDescription('delete-file', { path: '/System/Library/x.dylib' }))
       .toContain('system-protected');
   });
 
   it('flags write to .ssh as sensitive home directory', () => {
-    const out = getFilesystemPermissionDescription('write', {
+    const out = getFilesystemPermissionDescription('create-file', {
       path: '/Users/me/.ssh/authorized_keys',
     });
     expect(out).toContain('sensitive home directory');
@@ -238,19 +238,19 @@ describe('getFilesystemPermissionDescription', () => {
 
   it('flags edit on .aws credentials', () => {
     expect(
-      getFilesystemPermissionDescription('edit', { path: '/Users/me/.aws/credentials' }),
+      getFilesystemPermissionDescription('edit-file', { path: '/Users/me/.aws/credentials' }),
     ).toContain('sensitive home directory');
   });
 
   it('flags parent traversal in path', () => {
     expect(
-      getFilesystemPermissionDescription('delete', { path: '/workspace/../etc/passwd' }),
+      getFilesystemPermissionDescription('delete-file', { path: '/workspace/../etc/passwd' }),
     ).toContain('parent traversal');
   });
 
   it('flags move TO sensitive destination', () => {
     expect(
-      getFilesystemPermissionDescription('move', {
+      getFilesystemPermissionDescription('move-file', {
         source: '/workspace/key.pem',
         destination: '/Users/me/.ssh/id_rsa',
       }),
@@ -258,7 +258,7 @@ describe('getFilesystemPermissionDescription', () => {
   });
 
   it('does NOT flag innocuous workspace paths', () => {
-    const out = getFilesystemPermissionDescription('delete', { path: '/workspace/old/build.log' });
+    const out = getFilesystemPermissionDescription('delete-file', { path: '/workspace/old/build.log' });
     expect(out).not.toContain('system-protected');
     expect(out).not.toContain('sensitive');
     expect(out).not.toContain('parent traversal');

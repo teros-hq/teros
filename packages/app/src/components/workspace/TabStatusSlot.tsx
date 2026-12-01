@@ -3,17 +3,23 @@ import type { TabState } from "../../hooks/useTabState"
 import type { WindowStatus } from "../../store/windowTabMetaStore"
 import { colors as semanticColors } from "../mca/primitives/colors"
 import { useColors } from "../mca/primitives/useColors"
+import { fx } from "../../styles/fx"
 import { TerosLoading } from "../TerosLoading"
 import { Dot, Ph, WorkingDot } from "../ui/ds"
 import { buildTabColors } from "./tabColors"
 import { ChromeIcon } from "./WindowChrome"
 
+/**
+ * The colours of a window's status. Needs you is amber, like every place that
+ * shows what waits on you; red is kept for what failed.
+ * @spec ATTN-REQ-3
+ */
 export function useStatusColors() {
   const c = useColors()
   const TC = buildTabColors(c)
   return {
     working: TC.spinnerAccent,
-    needsYou: TC.redDot,
+    needsYou: semanticColors.amber,
     finished: semanticColors.green,
     unread: TC.blueDot,
   }
@@ -24,6 +30,8 @@ function Mark({ kind, size }: { kind: WindowStatus; size: number }) {
   return (
     <View
       testID={`window-status-${kind}`}
+      // The needs-you dot breathes (still under reduced motion) — ATTN-REQ-3.
+      {...(kind === "needs-you" ? fx("breathe") : null)}
       style={{ alignItems: "center", justifyContent: "center" }}
     >
       {kind === "working" ? (
@@ -72,7 +80,7 @@ export function TabStatusSlot({
       }}
     >
       {state.showSpinner && <Mark kind="working" size={dot} />}
-      {state.showRedDot && <Mark kind="needs-you" size={dot} />}
+      {state.showNeedsYouDot && <Mark kind="needs-you" size={dot} />}
       {state.showDoneDot && <Mark kind="finished" size={dot} />}
       {state.showBlueDot && <Dot size={dot} color={colors.unread} />}
       {state.showIcon && override ? (

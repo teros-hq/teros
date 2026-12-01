@@ -4,7 +4,7 @@
  * workspace types only to their workspace, and the event type registry
  * derives form-first schemas from the manifest payload declarations.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import type { WsHandlerContext } from '@teros/shared'
 import { type Db, MongoClient } from 'mongodb'
 import { createArtifactListHandler } from '../../src/handlers/domains/artifact/list'
@@ -25,6 +25,11 @@ beforeAll(async () => {
   client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 3000 })
   await client.connect()
   db = client.db(DB_NAME)
+})
+
+beforeEach(async () => {
+  await db.collection('artifacts').deleteMany({})
+  await db.collection('mca_catalog').deleteMany({})
   await db.collection('artifacts').insertMany([
     { artifactId: 'art_global_lead', source: 'global', name: 'Lead', title: 'Lead', schema: { name: 'Lead', title: 'Lead', type: 'object', properties: { email: { name: 'email', type: 'text' } } } },
     { artifactId: 'art_ws_a_report', source: 'workspace', workspaceId: WS_A, name: 'Report', title: 'Report', schema: { name: 'Report', title: 'Report', type: 'object', properties: { body: { name: 'body', type: 'textarea' } } } },

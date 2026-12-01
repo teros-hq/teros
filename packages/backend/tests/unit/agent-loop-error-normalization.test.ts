@@ -1,6 +1,6 @@
 /**
- * handleAgentError — verifica que errores crudos se normalizan a mensajes
- * usuario-friendly y que AgentError instances se preservan.
+ * handleAgentError — verifies that raw errors are normalized to
+ * user-friendly messages and that AgentError instances are preserved.
  */
 
 import { describe, expect, it, mock } from "bun:test"

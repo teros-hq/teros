@@ -1,20 +1,20 @@
 /**
- * ChannelManager tests (TER-456) — authz workspace-sovereign + lifecycle.
+ * ChannelManager tests (TER-456) — workspace-sovereign authz + lifecycle.
  *
- * Cubre el scope del ticket: canAccessChannel (las 4 ramas de acceso),
- * setChannelScope (personal ↔ shared) y
- * setRunning (shape exacto del update). 0 tests directos previos.
+ * Covers the ticket scope: canAccessChannel (the 4 access branches),
+ * setChannelScope (personal ↔ shared) and
+ * setRunning (exact update shape). 0 direct tests before.
  *
- * Db mockeada en memoria con filtros EVALUADOS fielmente (patrón
- * workspace-access.test.ts): el $or de workspaces con dot-notation
- * 'members.userId' y el $lt sobre updatedAt se ejercitan de verdad.
+ * In-memory mocked Db with filters FAITHFULLY EVALUATED (pattern of
+ * workspace-access.test.ts): the workspaces $or with dot-notation
+ * 'members.userId' and the $lt on updatedAt are really exercised.
  */
 
 import { describe, expect, it } from 'bun:test';
 import { ChannelManager } from '../../src/services/channel-manager';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Fixture de Db en memoria con matching fiel de los filtros usados
+// In-memory Db fixture with faithful matching of the filters used
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface Fixture {
@@ -26,13 +26,13 @@ interface Fixture {
   users?: any[];
 }
 
-/** Evalúa el subconjunto de query-language de Mongo que usan los métodos bajo test. */
+/** Evaluates the Mongo query-language subset the methods under test use. */
 function matches(doc: any, filter: any): boolean {
   return Object.entries(filter).every(([key, cond]) => {
     if (key === '$or') {
       return (cond as any[]).some((sub) => matches(doc, sub));
     }
-    // dot-notation: 'members.userId' — matchea si ALGÚN elemento del array cumple
+    // dot-notation: 'members.userId' — matches if ANY element of the array satisfies
     if (key.includes('.')) {
       const [head, tail] = key.split('.', 2);
       const value = doc[head];
@@ -100,7 +100,7 @@ function makeManager(fixture: Fixture) {
       if (!stores[name]) stores[name] = [];
       const perCollection: Array<{ filter: any; update: any }> = [];
       const col = makeCollection(stores[name], perCollection);
-      // Capturar updates con el nombre de la colección
+      // Capture updates with the collection name
       const origUpdate = col.updateOne;
       col.updateOne = async (filter: any, update: any) => {
         updates.push({ collection: name, filter, update });
@@ -309,7 +309,7 @@ describe('ChannelManager.setRunning', () => {
     expect(updates[0].update).toEqual({
       $set: { running: true, runningAt: expect.any(String) },
     });
-    // runningAt es ISO válido
+    // runningAt is a valid ISO date
     const runningAt = updates[0].update.$set.runningAt;
     expect(new Date(runningAt).toISOString()).toBe(runningAt);
   });

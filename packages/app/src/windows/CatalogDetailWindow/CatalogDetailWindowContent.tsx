@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
+import i18n from "../../i18n"
 import { Image, Platform, Pressable, View } from "react-native"
 import { useToast } from "../../components/Toast"
 import { FullscreenLoader } from "../../components/ui"
@@ -439,7 +440,7 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
               </View>
               {availChips.map((b) => (
                 <Badge key={b.key} tone={AVAIL_TONE[b.tint]} pill>
-                  {b.label}
+                  {i18n.t(`catalog.availability.${b.key}`, { defaultValue: b.label })}
                 </Badge>
               ))}
               {detail.version ? <Badge mono pill>{`v${detail.version}`}</Badge> : null}

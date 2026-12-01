@@ -1,138 +1,138 @@
-# Smoke de plataforma (Playwright)
+# Platform smoke (Playwright)
 
-Validación end-to-end del stack real de Teros. Dos capas:
+End-to-end validation of the real Teros stack. Two layers:
 
-1. **Suite `@playwright/test`** (principal) — valida toda la plataforma por dominio
-   contra el stack vivo, con reporter HTML, fixtures y storageState.
-2. **Harness standalone** (`smoke.js` + `lib.js`) — smoke de salud de un comando sin
-   instalar `@playwright/test`; también es la fuente única del login de Teros.
+1. **`@playwright/test` suite** (main) — validates the whole platform per domain
+   against the live stack, with HTML reporter, fixtures and storageState.
+2. **Standalone harness** (`smoke.js` + `lib.js`) — one-command health smoke without
+   installing `@playwright/test`; it is also the single source of the Teros login.
 
-## Requisitos
+## Requirements
 
-1. Stack levantado: backend `:10001` (`cd packages/backend && yarn dev`) + Expo `:8081` (`cd packages/app && yarn web`). Mongo + Qdrant (docker) suelen estar arriba.
-2. Usuarios de test sembrados (idempotente): `yarn smoke:seed`.
+1. Stack up: backend `:10001` (`cd packages/backend && pnpm dev`) + Expo `:8081` (`cd packages/app && pnpm web`). Mongo + Qdrant (docker) are usually up.
+2. Test users seeded (idempotent): `pnpm smoke:seed`.
 
-## Suite `@playwright/test`
+## `@playwright/test` suite
 
 ```bash
-yarn smoke           # suite completa (incluye @llm con Kimi real)
-yarn smoke:health    # solo @health (~30s sanity)
-yarn smoke:no-llm    # todo menos @llm (sin coste Fireworks)
-yarn smoke:report    # abre el reporter HTML (.report/)
+pnpm smoke           # suite completa (incluye @llm con Kimi real)
+pnpm smoke:health    # solo @health (~30s sanity)
+pnpm smoke:no-llm    # todo menos @llm (sin coste Fireworks)
+pnpm smoke:report    # abre el reporter HTML (.report/)
 ```
 
-Filtrar por dominio: `yarn smoke --grep "@agents|@projects"`. Ver navegador: `HEADED=1 yarn smoke`.
+Filter by domain: `pnpm smoke --grep "@agents|@projects"`. See the browser: `HEADED=1 pnpm smoke`.
 
-### Cobertura por dominio (`tests/*.spec.ts`)
+### Coverage per domain (`tests/*.spec.ts`)
 
-| Spec | Tag | Qué valida |
+| Spec | Tag | What it validates |
 |---|---|---|
-| `health` | `@health` | app carga (window.teros), sidebar, 0 errores JS |
-| `agents` | `@agents` | CRUD + realtime a 2ª sesión (agent.created/updated/deleted) |
+| `health` | `@health` | app loads (window.teros), sidebar, 0 JS errors |
+| `agents` | `@agents` | CRUD + realtime to a 2nd session (agent.created/updated/deleted) |
 | `workspaces` | `@workspaces` | create/update/archive + realtime |
-| `crossuser` | `@crossuser` | fan-out user1→user2 en el workspace compartido |
-| `conversations` | `@llm` | round-trip real con Kimi + lifecycle de canal (rename/close/reopen) |
+| `crossuser` | `@crossuser` | user1→user2 fan-out in the shared workspace |
+| `conversations` | `@llm` | real round-trip with Kimi + channel lifecycle (rename/close/reopen) |
 | `projects` | `@projects`, `@llm` | board: create-project→task→move→assign + start-task (board runner) |
-| `apps` | `@apps` | install→list-tools→grant→permisos→uninstall + executeTool (degradable) |
+| `apps` | `@apps` | install→list-tools→grant→permissions→uninstall + executeTool (degradable) |
 | `files` | `@files` | fileBrowser write→list + fileShare publish→get→unshare |
-| `voice` | `@voice` | channel.transcribeAudio con WAV mínimo (degradable) |
-| `composer` | `@composer`, `@llm` | **interacción UI real** del InputComposer: escribir+Enter envía, drafts que persisten al recargar (por channelId) y no se arrastran entre canales, file chooser nativo |
+| `voice` | `@voice` | channel.transcribeAudio with a minimal WAV (degradable) |
+| `composer` | `@composer`, `@llm` | **real UI interaction** of the InputComposer: typing+Enter sends, drafts that persist on reload (per channelId) and are not carried between channels, native file chooser |
 
-### Principios de diseño (por qué así)
+### Design principles (why it is like this)
 
-- **`window.teros` es el locator.** RN-Web no tiene roles ARIA (`<Image>`→div, botón→TouchableOpacity), así que las aserciones de estado van sobre la API live vía `page.evaluate`, no sobre el DOM. Las web-first assertions (`toBeVisible`) se reservan para login/render. Tipos en `helpers/teros-global.d.ts` (firmas verificadas del cliente).
-- **Excepción: interacción UI real** (`composer`). Cuando lo que se valida ES la interacción del navegador (textarea, Enter, drafts, file chooser), el spec maneja el DOM real. Como los botones RN-Web son icon-only sin texto/aria, los anclajes son **testIDs** añadidos al componente (`composer-input/-attach/-send`) — `data-testid` en web, inerte en runtime. El *setup de datos* sigue por `window.teros` (crear/abrir el canal); solo la *interacción* va por UI.
-- **Realtime = evento WS.** El recorder (`installEventRecorder`) graba los eventos que el cliente reenvía; `waitForEvent` hace polling del buffer. Patrón: `clearEvents(observador)` → acción en el actor → `waitForEvent(observador, {type})` + re-list (consistencia). `clearEvents` evita falsos positivos (buffer compartido con `workers:1`).
-- **storageState** (login una vez en el project `setup`) con fallback a login completo si la sesión no rehidrata. El login (`helpers/login.ts`) es determinista: si el contexto arranca con una sesión persistida, la limpia para autenticar siempre como el usuario pedido.
-- **@llm con provider `teros`/Kimi** (credential-free, system secret Fireworks): aserciones laxas (role assistant + texto no vacío, nunca texto exacto), timeouts holgados, `retries: 2` en CI. Excluible con `yarn smoke:no-llm`.
-- **Degradable, no rojo falso.** Lo que depende de infra opcional (containers MCA on-demand, STT) hace `test.skip(condición, razón)` cuando no está disponible en el entorno, dejando la razón en el reporte.
+- **`window.teros` is the locator.** RN-Web has no ARIA roles (`<Image>`→div, button→TouchableOpacity), so state assertions go against the live API via `page.evaluate`, not against the DOM. Web-first assertions (`toBeVisible`) are reserved for login/render. Types in `helpers/teros-global.d.ts` (verified client signatures).
+- **Exception: real UI interaction** (`composer`). When what is validated IS the browser interaction (textarea, Enter, drafts, file chooser), the spec drives the real DOM. Since RN-Web buttons are icon-only without text/aria, the anchors are **testIDs** added to the component (`composer-input/-attach/-send`) — `data-testid` on web, inert at runtime. The *data setup* still goes through `window.teros` (create/open the channel); only the *interaction* goes through the UI.
+- **Realtime = WS event.** The recorder (`installEventRecorder`) records the events the client forwards; `waitForEvent` polls the buffer. Pattern: `clearEvents(observador)` → action on the actor → `waitForEvent(observador, {type})` + re-list (consistency). `clearEvents` avoids false positives (buffer shared with `workers:1`).
+- **storageState** (login once in the `setup` project) with a fallback to full login if the session does not rehydrate. The login (`helpers/login.ts`) is deterministic: if the context starts with a persisted session, it clears it so it always authenticates as the requested user.
+- **@llm with the `teros`/Kimi provider** (credential-free, Fireworks system secret): loose assertions (role assistant + non-empty text, never exact text), generous timeouts, `retries: 2` in CI. Excludable with `pnpm smoke:no-llm`.
+- **Degradable, not false red.** What depends on optional infra (on-demand MCA containers, STT) does `test.skip(condición, razón)` when it is not available in the environment, leaving the reason in the report.
 
-### Añadir un dominio
+### Adding a domain
 
-Crear `tests/<dominio>.spec.ts` que importe `{ test, expect } from '../fixtures'` y los helpers de `../helpers/teros`. Fixtures disponibles: `terosPage` (user1), `secondUser1Page` (2ª sesión user1, realtime), `user2Page` (crossuser), `seed`, `capturedErrors(page)`. Si usas una API nueva de `window.teros`, añade su firma a `helpers/teros-global.d.ts`. Cero cambios en el resto.
+Create `tests/<dominio>.spec.ts` importing `{ test, expect } from '../fixtures'` and the helpers from `../helpers/teros`. Available fixtures: `terosPage` (user1), `secondUser1Page` (2nd user1 session, realtime), `user2Page` (crossuser), `seed`, `capturedErrors(page)`. If you use a new `window.teros` API, add its signature to `helpers/teros-global.d.ts`. Zero changes anywhere else.
 
-## Regression del release 2026-06-11 (TER-550)
+## Release regression 2026-06-11 (TER-550)
 
-Cobertura e2e de los fixes del despliegue del 11-jun. Cada spec está **verificado por
-mutación** (green→red→green: revertir el fix en el código → el spec se pone rojo →
-revertir → verde). Specs nuevos (todos aditivos sobre el harness existente):
+E2e coverage of the fixes from the 11-jun deployment. Every spec is **mutation-verified**
+(green→red→green: revert the fix in the code → the spec goes red →
+revert → green). New specs (all additive on the existing harness):
 
-| Spec | Tag | Bug(s) | Qué prueba (mutación) |
+| Spec | Tag | Bug(s) | What it proves (mutation) |
 |---|---|---|---|
-| `security` | `@security` | #210/#211/#173/#174/#153/#158 | 8 authz cross-workspace/IDOR (project/agent/app/skill/scheduler/board/set-channel-project/agent read) |
-| `security-authz` | `@security` | #173/#210/#172/#211 | skill.get/list/create, project.list, file.share WS, gates admin (update-core/update-mca/list-all-mcas) |
-| `security-prompt-injection` | `@security` | #208 | skill.create rechaza Unicode invisible/bidi + contenido >256 KiB |
-| `security-lockout` | `@security` | #157 | tras lockout expirado, un fallo NO re-bloquea (contador→1, password correcta entra) |
-| `scheduler` | `@security` | #174 | create-recurring-task ownership + channelId malformado (INVALID_INPUT) |
-| `board-actions` | `@infra` | #158 | board.move-my-task registrada (happy-path + guard NOT_FOUND≠UNKNOWN_ACTION) |
-| `chat-transport-error-code` | `@security` | #238 | el transporte WS preserva `error.code` (FORBIDDEN) en los 3 gates admin |
-| `chat-i18n-providers` | `@security` | #239 | ventana My Providers en es-ES (badge 'Activo', 'N modelo(s)', sin inglés) |
+| `security` | `@security` | #210/#211/#173/#174/#153/#158 | 8 cross-workspace authz/IDOR cases (project/agent/app/skill/scheduler/board/set-channel-project/agent read) |
+| `security-authz` | `@security` | #173/#210/#172/#211 | skill.get/list/create, project.list, file.share WS, admin gates (update-core/update-mca/list-all-mcas) |
+| `security-prompt-injection` | `@security` | #208 | skill.create rejects invisible/bidi Unicode + content >256 KiB |
+| `security-lockout` | `@security` | #157 | after an expired lockout, one failure does NOT re-lock (counter→1, correct password gets in) |
+| `scheduler` | `@security` | #174 | create-recurring-task ownership + malformed channelId (INVALID_INPUT) |
+| `board-actions` | `@infra` | #158 | board.move-my-task registered (happy-path + guard NOT_FOUND≠UNKNOWN_ACTION) |
+| `chat-transport-error-code` | `@security` | #238 | the WS transport preserves `error.code` (FORBIDDEN) in the 3 admin gates |
+| `chat-i18n-providers` | `@security` | #239 | My Providers window in es-ES (badge 'Activo', 'N modelo(s)', no English) |
 
-Helpers nuevos (Fase 0): `helpers/db.ts` (Mongo: `ensureLockoutUser`/`setIdentityLockState`/
-`getIdentityLockState`, para estado sin superficie WS) y `rawWsLogin` en `helpers/teros.ts`
-(handshake auth WS throwaway sin tocar la sesión del page).
+New helpers (Phase 0): `helpers/db.ts` (Mongo: `ensureLockoutUser`/`setIdentityLockState`/
+`getIdentityLockState`, for state without a WS surface) and `rawWsLogin` in `helpers/teros.ts`
+(throwaway WS auth handshake without touching the page session).
 
-### Cubierto en su capa determinista (no e2e — por qué)
+### Covered in its deterministic layer (not e2e — why)
 
-Política (mejor práctica de testing de flujos con LLM, verificada): la **lógica
-determinista** se prueba en su capa (unit/render, mutación-verificada); un **gate e2e
-binario sobre una decisión estocástica del LLM** (que el agente decida llamar una tool,
-delegar, reintentar) es un anti-patrón de flakiness. Estos bugs ya tienen su red mordiente
-en la capa correcta — un spec de navegador aquí sería frágil y redundante:
+Policy (testing best practice for LLM flows, verified): **deterministic logic**
+is tested in its layer (unit/render, mutation-verified); a **binary e2e gate
+on a stochastic LLM decision** (the agent deciding to call a tool,
+delegate, retry) is a flakiness anti-pattern. These bugs already have their biting net
+in the right layer — a browser spec here would be fragile and redundant:
 
-| Bug | Capa | Test (mutación-verificado) |
+| Bug | Layer | Test (mutation-verified) |
 |---|---|---|
-| #225 permisos al desconectar | backend unit | `packages/backend/tests/unit/permission-disconnect-leak.test.ts` (13 tests, 3 capas, SessionManager real) |
-| #164 cancel/interrupt de turno | core unit | `packages/core/src/conversation/{TurnDriver,ChannelWorker,ChannelWorkerRegistry}.test.ts` |
-| #163 adapter OAuth tool_use huérfano | core unit | `packages/core/src/llm/AnthropicOAuthAdapter.test.ts` (throw INV-1 vs skip silencioso) + `conversation/synthesizeOrphans.test.ts` (remediación upstream) |
-| #166/#212 rate-limit 429 | core unit | `packages/core/src/errors/AgentError.test.ts` (`fromAnthropicError` → `isRateLimit`/`retryAfterSecs`, con `APIError` real del SDK) |
-| #226 EventBubble sub-canal | app render | `packages/app/src/components/chat/bubbles/EventBubble.render.test.tsx` (shape-agnostic, 11 ramas) |
-| #223 listener leak useChatChannel | app render | `packages/app/src/hooks/chat/useChatChannel.render.test.ts` |
+| #225 permissions on disconnect | backend unit | `packages/backend/tests/unit/permission-disconnect-leak.test.ts` (13 tests, 3 layers, real SessionManager) |
+| #164 turn cancel/interrupt | core unit | `packages/core/src/conversation/{TurnDriver,ChannelWorker,ChannelWorkerRegistry}.test.ts` |
+| #163 orphan tool_use in the OAuth adapter | core unit | `packages/core/src/llm/AnthropicOAuthAdapter.test.ts` (throw INV-1 vs silent skip) + `conversation/synthesizeOrphans.test.ts` (upstream remediation) |
+| #166/#212 rate-limit 429 | core unit | `packages/core/src/errors/AgentError.test.ts` (`fromAnthropicError` → `isRateLimit`/`retryAfterSecs`, with a real SDK `APIError`) |
+| #226 EventBubble sub-channel | app render | `packages/app/src/components/chat/bubbles/EventBubble.render.test.tsx` (shape-agnostic, 11 branches) |
+| #223 listener leak in useChatChannel | app render | `packages/app/src/hooks/chat/useChatChannel.render.test.ts` |
 | #221 RootErrorBoundary | app render | `packages/app/src/components/RootErrorBoundary.render.test.tsx` |
-| #222 Sentry backend contexto | backend unit | `packages/backend/tests/unit/sentry.test.ts` (AsyncLocalStorage real, leak concurrente) |
-| #218 /health Mongo-down (503) | backend unit | `packages/backend/tests/unit/health.test.ts` (contrato 503/degraded; el 200/ok real lo cubre `health.spec.ts` e2e) |
-| #168/#209 SSRF imagen/documento | core unit | `packages/core/src/llm/{ImagePipeline.ssrf,safe-fetch,DocumentExtractor}.test.ts` |
+| #222 backend Sentry context | backend unit | `packages/backend/tests/unit/sentry.test.ts` (real AsyncLocalStorage, concurrent leak) |
+| #218 /health Mongo-down (503) | backend unit | `packages/backend/tests/unit/health.test.ts` (503/degraded contract; the real 200/ok is covered by `health.spec.ts` e2e) |
+| #168/#209 image/document SSRF | core unit | `packages/core/src/llm/{ImagePipeline.ssrf,safe-fetch,DocumentExtractor}.test.ts` |
 
-> Por qué no e2e: el stack local @llm no procesa turnos de forma fiable (`Could not resolve
-> config for agent`), y no hay disparador determinista del permission flow
-> (`app.execute-tool` ejecuta directo, sin agente ni permisos), así que un e2e de estos
-> bugs dependería de que Kimi decida una acción concreta — flaky por construcción.
+> Why not e2e: the local @llm stack does not process turns reliably (`Could not resolve
+> config for agent`), and there is no deterministic trigger for the permission flow
+> (`app.execute-tool` executes directly, with no agent and no permissions), so an e2e of these
+> bugs would depend on Kimi deciding a specific action — flaky by construction.
 
-### Irreducibles — sin superficie de navegador (documentado, NO spec)
+### Irreducible — no browser surface (documented, NOT a spec)
 
-- **deploy-prod.yml #219** y **PM2 readiness #220**: un navegador no puede ejercer un
-  workflow de GitHub Actions ni `process.send('ready')`. Ya cubiertos en su capa (#219:
-  unit/integration de `wait-for-health.mjs`+`rollback.sh`; #220: unit del bootstrap).
+- **deploy-prod.yml #219** and **PM2 readiness #220**: a browser cannot exercise a
+  GitHub Actions workflow nor `process.send('ready')`. Already covered in their layer (#219:
+  unit/integration of `wait-for-health.mjs`+`rollback.sh`; #220: unit of the bootstrap).
 
-### Fase 2 — conectores MCA → scope de Jairo (TER-395)
+### Phase 2 — MCA connectors → Jairo's scope (TER-395)
 
 feedback token #235, holded/datetime/playwright/discord #236, kelify/admin #237, board-tools
-#153, OAuth refresh #154/#169, MCA hot-reconnect #167: el testing de MCAs es scope de Jairo
-(TER-395), no de esta suite. Quedan a su cargo; no son deuda de TER-550.
+#153, OAuth refresh #154/#169, MCA hot-reconnect #167: MCA testing is Jairo's scope
+(TER-395), not this suite's. They remain his responsibility; they are not TER-550 debt.
 
-### Relacionado — hotfix TER-551 (rama aparte)
+### Related — hotfix TER-551 (separate branch)
 
-El IDOR de `POST /api/share` (#172 cerró el path WS pero no el HTTP que usa el frontend) se
-arregla en **TER-551 / PR #244** con su propio spec `security-share-http.spec.ts`
-(mutación-verificada e2e). Vive en la rama `TER-551/fix-share-http-authz`, no aquí.
+The IDOR in `POST /api/share` (#172 closed the WS path but not the HTTP one the frontend uses)
+is fixed in **TER-551 / PR #244** with its own spec `security-share-http.spec.ts`
+(mutation-verified e2e). It lives on the `TER-551/fix-share-http-authz` branch, not here.
 
-## Harness standalone (`smoke.js` / `lib.js`)
+## Standalone harness (`smoke.js` / `lib.js`)
 
-Atajo de salud que **no** requiere `@playwright/test` (usa `playwright` directo):
+A health shortcut that does **not** require `@playwright/test` (it uses `playwright` directly):
 
 ```bash
 node scripts/playwright-smoke/smoke.js            # health (~30s)
 node scripts/playwright-smoke/smoke.js --full --headless --user=user2
 ```
 
-Exit `0` verde · `1` algún check falló · `2` stack no disponible. `lib.js` es la fuente
-del login de Teros + gotchas RN-Web (la suite porta ese login a `helpers/login.ts`).
+Exit `0` green · `1` some check failed · `2` stack unavailable. `lib.js` is the source
+of the Teros login + RN-Web gotchas (the suite ports that login to `helpers/login.ts`).
 
-> `run.js` es el smoke realtime histórico (TER-304). Su cobertura ahora vive en la suite
-> (`agents`/`workspaces`/`crossuser`); se conserva como referencia standalone.
+> `run.js` is the historical realtime smoke (TER-304). Its coverage now lives in the suite
+> (`agents`/`workspaces`/`crossuser`); it is kept as a standalone reference.
 
-## Notas
+## Notes
 
-- Los specs E2E (setup+act+assert de un ciclo completo) superan el límite de 50 líneas
-  de Biome — son warnings benignos, no errores.
-- 404 de red (avatar local) se reportan como ⚠️ y no fallan; errores JS de consola/page sí.
+- The E2E specs (setup+act+assert of a full cycle) exceed Biome's 50-line limit
+  — they are benign warnings, not errors.
+- Network 404s (local avatar) are reported as ⚠️ and do not fail; console/page JS errors do.

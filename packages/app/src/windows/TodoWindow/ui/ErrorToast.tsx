@@ -13,7 +13,7 @@ export function ErrorToast({ message, onClose }: { message: string; onClose: () 
     return () => clearTimeout(timer)
   }, [message, onClose])
   return (
-    <View style={{ position: "absolute", left: 12, right: 12, bottom: 12, alignItems: "center", zIndex: 90 }} pointerEvents="box-none">
+    <View style={{ position: "absolute", left: 12, right: 12, bottom: 12, alignItems: "center", zIndex: 90, pointerEvents: "box-none" }}>
       <View
         accessibilityRole="alert"
         style={[

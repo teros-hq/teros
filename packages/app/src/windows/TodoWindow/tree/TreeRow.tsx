@@ -158,8 +158,8 @@ export const TreeRow = memo(function TreeRow({
           {p > 0 && !quiet && !full ? (
             <View
               {...tdx(`pfill${full ? " full" : ""}`)}
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 left: 0,
                 top: 0,
@@ -176,8 +176,7 @@ export const TreeRow = memo(function TreeRow({
           ) : null}
           <View
             {...tdx("sweep")}
-            pointerEvents="none"
-            style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 9, zIndex: -1 }}
+            style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 9, zIndex: -1, pointerEvents: "none" }}
           />
           <View
             ref={hdRef}
@@ -344,8 +343,8 @@ export const TreeRow = memo(function TreeRow({
               alignItems: "center",
               opacity: hovered || selected || addMenu || Platform.OS !== "web" ? 1 : 0,
               zIndex: addMenu ? 40 : undefined,
+              pointerEvents: hovered || selected || addMenu || Platform.OS !== "web" ? "auto" : "none",
             }}
-            pointerEvents={hovered || selected || addMenu || Platform.OS !== "web" ? "auto" : "none"}
           >
             {canComplete(n) ? <RowAction icon="check-circle" label={t("tasks.complete", { title: n.text })} onPress={() => onComplete(n.nodeId)} /> : null}
             <RowAction

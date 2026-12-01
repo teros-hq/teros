@@ -120,7 +120,8 @@ describe("a window publishes its chrome and the window system draws it", () => {
     expect(inTab(container, a, "window-icon-robot")).toBeTruthy()
     expect(inTab(container, a, "type-icon")).toBeNull()
     expect(inTab(container, a, "window-icon-robot")?.getAttribute("title")).toBe("Agent on")
-    expect(inTab(container, b, "window-icon-face")?.textContent).toBe("A")
+    // A face is drawn as a person (no ring): DS gives a one-word name its first two letters.
+    expect(inTab(container, b, "window-icon-face")?.textContent).toBe("AD")
     act(() => setWindowStatus(a, "needs-you"))
     expect(inTab(container, a, "window-status-needs-you")).toBeTruthy()
     expect(inTab(container, a, "window-icon-robot")).toBeNull()

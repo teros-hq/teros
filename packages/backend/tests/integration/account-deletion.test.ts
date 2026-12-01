@@ -153,6 +153,31 @@ describe("DeletionService.deleteUser", () => {
     expect(await count("email_audit_log", { to: "dana@example.com" })).toBe(0)
     // the address can register again
     await db.collection("users").insertOne({ userId: "u3", profile: { email: "dana@example.com" } })
+    // every removal left its tombstone
+    const tombstones = await db
+      .collection("deletion_log")
+      .find(
+        { actor: "u1", trigger: "account.delete" },
+        { projection: { _id: 0, collection: 1, count: 1, reason: 1 } },
+      )
+      .sort({ _id: 1 })
+      .toArray()
+    expect(tombstones.map((t) => `${t.reason} ${t.collection} ${t.count}`)).toEqual([
+      "channel_close channel_messages 1",
+      "channel_close channels 1",
+      "agent_delete agents 1",
+      "other workspaces 1",
+      "agent_delete agents 1",
+      "channel_close channel_messages 1",
+      "channel_close channels 1",
+      "user_delete workspace_members 1",
+      "user_delete user_sessions 1",
+      "user_delete api_tokens 1",
+      "user_delete user_identities 1",
+      "user_delete user_credentials 1",
+      "user_delete user_providers 1",
+      "user_delete user_encryption_keys 1",
+    ])
   })
 
   it("refuses while the user owns a shared workspace with other members", async () => {

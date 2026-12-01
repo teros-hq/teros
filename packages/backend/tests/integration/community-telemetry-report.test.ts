@@ -11,7 +11,7 @@
  *
  * @spec TELEM-AC-7 TELEM-AC-8 TELEM-AC-9 TELEM-AC-10 TELEM-AC-11 TELEM-NFR-3
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import { type Db, MongoClient } from "mongodb"
 import { buildTelemetryReport, type ReportInputs } from "../../src/services/telemetry/telemetry-report"
 import { TelemetryStore } from "../../src/services/telemetry/telemetry-store"
@@ -146,6 +146,7 @@ beforeAll(async () => {
     available = true
   } catch (err) {
     console.warn("[community telemetry test] Mongo unreachable — skipping", err)
+    if (process.env.CI) throw new Error("MongoDB is unreachable: in CI this suite must run, not skip")
   }
 })
 
@@ -248,6 +249,11 @@ describe("community telemetry report", () => {
 })
 
 describe("telemetry store", () => {
+  beforeEach(async () => {
+    if (!available) return
+    await db.collection("install_telemetry").deleteMany({})
+  })
+
   it("creates one random install id and keeps it", async () => {
     if (!available) return
     const store = new TelemetryStore(db)
@@ -272,6 +278,7 @@ describe("telemetry store", () => {
   it("keeps the starts and the switch", async () => {
     if (!available) return
     const store = new TelemetryStore(db)
+    await store.ensure(NOW)
     await store.recordStart(NOW)
     await store.setEnabled(false)
     const doc = await store.get()

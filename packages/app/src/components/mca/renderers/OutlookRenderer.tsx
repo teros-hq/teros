@@ -13,6 +13,7 @@ import { Image, Text, XStack, YStack } from 'tamagui';
 import { colors as semantic, Empty, type McaStatusType, ToolCallCard, useColors } from '../primitives';
 import type { ToolCallRendererProps } from '../types';
 import { withPermissionSupport } from '../withPermissionSupport';
+import { Ph } from '../../ui/ds/Icon';
 import { backendUrl } from '../../../config/runtime';
 
 // Outlook icon served from backend static assets
@@ -291,9 +292,7 @@ function ListMessagesRenderer({ input, status, output, error, duration }: SubRen
                   {email.subject}
                 </Text>
                 {email.hasAttachments && (
-                  <Text color={c.text3} fontSize={9}>
-                    📎
-                  </Text>
+                  <Ph name="paperclip" size={11} color={c.text3} />
                 )}
                 <Text color={c.text3} fontSize={9} flexShrink={0}>
                   {formatDate(email.date)}

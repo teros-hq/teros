@@ -173,7 +173,7 @@ export function UniversalFileActions(props: UniversalFileActionsProps) {
       testID={`${testID}-row`}
     >
       {isBubble && kind === "pdf" ? (
-        /* PDF (v1.3.8, Pablo): ONE action only — Abrir en nueva pestaña
+        /* PDF (v1.3.8, Pablo): ONE action only — "Abrir en nueva pestaña"
            (arrow-square-out). The browser's native PDF viewer that opens in
            the new tab already carries the real download button with the
            download-simple icon — our old "Descargar" was window.open (a new

@@ -237,6 +237,8 @@ TEROS_DB_PORTS_DONE=1
 export TEROS_DB_PORTS_DONE
 check_ports
 ./docker/prepare.sh
+. ./docker/devmode/compose-env.sh
+devmode_compose_env
 docker compose up -d "$@"
 echo "Teros is starting. Frontend: $(app_url)"
 if [ -n "$MOVED_NOTE" ]; then

@@ -1,23 +1,24 @@
 /**
  * Engagement tools — task fields + owner/status filter guard.
  *
- * Bug original (reporte de Álvaro, 2026-09): "mis tareas" salían con subject /
- * body / status / priority / dueDate a null. Causa: list-engagements mapeaba
- * TODO con formatEngagement, que nunca lee hs_task_* (solo busca hs_email_* /
- * hs_call_* / hs_meeting_* / hs_note_*). El formatTask correcto existía pero
- * no se usaba. Segundo bug en vivo: create-engagement generaba claves inválidas
- * (hs_task_text, hs_task_direction…) que HubSpot rechaza con HTTP 400
+ * Original bug (report by Álvaro, 2026-09): "mis tareas" came back with subject /
+ * body / status / priority / dueDate as null. Cause: list-engagements mapped
+ * EVERYTHING with formatEngagement, which never reads hs_task_* (it only looks for hs_email_* /
+ * hs_call_* / hs_meeting_* / hs_note_*). The correct formatTask existed but
+ * was not used. Second bug found live: create-engagement generated invalid keys
+ * (hs_task_text, hs_task_direction…) that HubSpot rejects with HTTP 400
  * PROPERTY_DOESNT_EXIST.
  *
- * Estos tests fijan el contrato: (a) type=task usa formatTask y devuelve los
- * campos poblados, (b) ownerId/status conmutan al endpoint de búsqueda con
- * filterGroup (el GET list no soporta filtrado server-side), (c) el payload de
- * create solo contiene propiedades reales de HubSpot.
+ * These tests pin the contract: (a) type=task uses formatTask and returns the
+ * populated fields, (b) ownerId/status switch to the search endpoint with
+ * filterGroup (the GET list does not support server-side filtering), (c) the create
+ * payload only contains real HubSpot properties.
  *
- * Mock fiel del boundary: globalThis.fetch (lo que hubspotRequest acaba llamando).
+ * Faithful boundary mock: globalThis.fetch (what hubspotRequest ends up calling).
  */
 
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test';
+import { clock } from '../../src/lib';
 import { listEngagements } from '../../src/tools/list-engagements';
 import { getEngagement } from '../../src/tools/get-engagement';
 import { createEngagement } from '../../src/tools/create-engagement';
@@ -26,6 +27,14 @@ import { hubspotRequest } from '../../src/lib';
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+const realSleep = clock.sleep;
+beforeAll(() => {
+  clock.sleep = async () => {};
+});
+afterAll(() => {
+  clock.sleep = realSleep;
 });
 
 function mockFetch(json: any): { url?: string; method?: string; body?: any } {
@@ -56,7 +65,7 @@ const ctx = {
   getUserSecrets: async () => ({ ACCESS_TOKEN: 'tok', REFRESH_TOKEN: 'refresh' }),
 } as any;
 
-// API v3 devuelve las propiedades como valores planos (no {value: ...}).
+// API v3 returns properties as plain values (not {value: ...}).
 const taskRow = {
   id: '517681599730',
   properties: {
@@ -79,9 +88,9 @@ describe('list-engagements (task fields + owner filter)', () => {
     const res = (await listEngagements.handler({ type: 'task', limit: 10 }, ctx)) as any;
 
     expect(cap.url).toContain('/crm/v3/objects/tasks');
-    expect(cap.url).not.toContain('/search'); // sin filtros → GET list plano
+    expect(cap.url).not.toContain('/search'); // no filters → plain GET list
     expect(cap.method).toBe('GET');
-    // Debe pedir hubspot_owner_id o el filtro por owner no tendría datos.
+    // It must request hubspot_owner_id or the owner filter would have no data.
     expect(cap.url).toContain('hubspot_owner_id');
 
     const t = res.engagements[0];
@@ -108,7 +117,7 @@ describe('list-engagements (task fields + owner filter)', () => {
     expect(cap.body.filterGroups).toEqual([
       { filters: [{ propertyName: 'hubspot_owner_id', operator: 'EQ', value: '98710162' }] },
     ]);
-    // La búsqueda necesita las propiedades como array en el body.
+    // The search needs the properties as an array in the body.
     expect(cap.body.properties).toContain('hs_task_subject');
     expect(cap.body.properties).toContain('hubspot_owner_id');
   });
@@ -219,13 +228,13 @@ describe('create-engagement (task payload)', () => {
 
     expect(cap.url).toContain('/crm/v3/objects/tasks');
     expect(cap.method).toBe('POST');
-    // Solo propiedades reales: el bloque genérico anterior generaba claves
-    // que la API rechaza con PROPERTY_DOESNT_EXIST (verificado en vivo).
+    // Only real properties: the previous generic block generated keys
+    // that the API rejects with PROPERTY_DOESNT_EXIST (verified live).
     expect(Object.keys(cap.body.properties).sort()).toEqual(
       ['hs_task_body', 'hs_task_status', 'hs_task_subject', 'hs_timestamp'].sort(),
     );
     expect(cap.body.properties.hs_timestamp).toBe(String(new Date('2026-10-01T10:00:00Z').getTime()));
-    // La respuesta se formatea con formatTask → campos poblados.
+    // The response is formatted with formatTask → populated fields.
     expect(res).toMatchObject({
       subject: '(Ejemplo de tarea) Seguimiento con Brian',
       status: 'NOT_STARTED',
@@ -233,11 +242,11 @@ describe('create-engagement (task payload)', () => {
     });
   });
 
-  // Bug fb_7e877154a68782de (2026-10-26): HubSpot pasó a exigir hs_timestamp
-  // en TODOS los tipos de engagement. Sin startTime el payload salía sin
-  // hs_timestamp y la API respondía 400 "Some required properties were not
-  // set" — note y task (y call/email/meeting) fallaban siempre que el caller
-  // no pasara startTime, que es el caso casi universal.
+  // Bug fb_7e877154a68782de (2026-10-26): HubSpot started requiring hs_timestamp
+  // on ALL engagement types. Without startTime the payload went out without
+  // hs_timestamp and the API answered 400 "Some required properties were not
+  // set" — note and task (and call/email/meeting) failed whenever the caller
+  // did not pass startTime, which is the almost universal case.
   it('hs_timestamp defaults to now when startTime is omitted (HubSpot requires it on every type)', async () => {
     const before = Date.now();
     const cap = mockFetch(taskRow);
@@ -250,7 +259,7 @@ describe('create-engagement (task payload)', () => {
     const after = Date.now();
     expect(cap.url).toContain('/crm/v3/objects/notes');
     expect(cap.body.properties.hs_note_body).toBe('Nota sin startTime');
-    // hs_timestamp presente y con un valor "ahora" (ms Unix).
+    // hs_timestamp present and with a "now" value (Unix ms).
     expect(cap.body.properties.hs_timestamp).toBeDefined();
     const ts = Number(cap.body.properties.hs_timestamp);
     expect(ts).toBeGreaterThanOrEqual(before);
@@ -266,8 +275,8 @@ describe('create-engagement (task payload)', () => {
     }
   });
 
-  // hs_email_direction cambió de opciones en el lado de HubSpot (verificado en
-  // vivo 2026-10-27): OUTBOUND/INBOUND → INVALID_OPTION. Los legacy se mapean.
+  // hs_email_direction changed its options on HubSpot's side (verified
+  // live 2026-10-27): OUTBOUND/INBOUND → INVALID_OPTION. The legacy ones are mapped.
   it('email direction maps legacy OUTBOUND/INBOUND to the new allowed options', async () => {
     const cap = mockFetch({ id: 'E3', properties: {} });
 
@@ -285,7 +294,7 @@ describe('create-engagement (task payload)', () => {
     );
     expect(cap2.body.properties.hs_email_direction).toBe('INCOMING_EMAIL');
 
-    // Los valores nuevos pasan sin tocar.
+    // The new values pass through untouched.
     const cap3 = mockFetch({ id: 'E5', properties: {} });
     await createEngagement.handler(
       { type: 'email', subject: 'Hi', body: 'Body', direction: 'FORWARDED_EMAIL' },
@@ -294,7 +303,7 @@ describe('create-engagement (task payload)', () => {
     expect(cap3.body.properties.hs_email_direction).toBe('FORWARDED_EMAIL');
   });
 
-  // call direction NO cambió: OUTBOUND sigue siendo válido (verificado en vivo).
+  // call direction did NOT change: OUTBOUND is still valid (verified live).
   it('call direction passes through unchanged (OUTBOUND still valid for calls)', async () => {
     const cap = mockFetch({ id: 'C1', properties: {} });
 
@@ -321,10 +330,10 @@ describe('create-engagement (task payload)', () => {
 });
 
 describe('hubspotRequest 400 error surfacing (validationResults)', () => {
-  // Bug secundario de fb_7e877154a68782de: el cliente extraía solo
-  // errorJson.message y descartaba validationResults, donde HubSpot dice
-  // exactamente qué propiedad falla y por qué. Sin eso, un 400 "Some required
-  // properties were not set" no daba ninguna pista de la causa.
+  // Secondary bug from fb_7e877154a68782de: the client only extracted
+  // errorJson.message and dropped validationResults, where HubSpot says
+  // exactly which property fails and why. Without that, a 400 "Some required
+  // properties were not set" gave no hint at all as to the cause.
   it('surfaces validationResults details in 400 errors', async () => {
     mockErrorFetch(400, {
       status: 'error',
@@ -353,7 +362,7 @@ describe('hubspotRequest 400 error surfacing (validationResults)', () => {
     expect(thrown).toBeDefined();
     expect(thrown.message).toContain('400');
     expect(thrown.message).toContain('Property values were not valid');
-    // El detalle por propiedad debe viajar en el mensaje.
+    // The per-property detail must travel in the message.
     expect(thrown.message).toContain('hs_email_direction');
     expect(thrown.message).toContain('OUTBOUND was not one of the allowed options');
   });

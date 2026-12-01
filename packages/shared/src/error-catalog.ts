@@ -207,17 +207,17 @@ export const ERROR_CATALOG: ErrorPattern[] = [
 // ---------------------------------------------------------------------------
 
 /**
- * Contrato estructural para errores que YA traen un mensaje redactado para el
- * usuario final — p.ej. `AgentError` (core, `.userMessage`) o `HandlerError`
- * (backend, `.userMessage`). `normalizeError` respeta ese mensaje en vez de
- * sustituirlo por el del catálogo, que está pensado solo para errores crudos
- * de infraestructura.
+ * Structural contract for errors that ALREADY carry a message written for the
+ * end user — e.g. `AgentError` (core, `.userMessage`) or `HandlerError`
+ * (backend, `.userMessage`). `normalizeError` respects that message instead of
+ * replacing it with the catalog one, which is meant only for raw
+ * infrastructure errors.
  *
- * Se detecta por duck-typing a propósito: `@teros/shared` está por debajo de
- * `@teros/core` y del backend, así que no puede importar esas clases. El
- * contrato (una propiedad `userMessage` no vacía) las cubre a todas sin acoplar
- * capas y sin que cada punto de fuga (agent-loop, WsRouter, websocket-handler)
- * tenga que repetir el `instanceof` — la decisión vive en un único sitio.
+ * It is detected by duck-typing on purpose: `@teros/shared` sits below
+ * `@teros/core` and the backend, so it cannot import those classes. The
+ * contract (a non-empty `userMessage` property) covers them all without coupling
+ * layers and without every leak point (agent-loop, WsRouter, websocket-handler)
+ * having to repeat the `instanceof` — the decision lives in a single place.
  */
 export interface UserFacingError {
   readonly userMessage: string
@@ -263,9 +263,9 @@ export function normalizeError(error: unknown): NormalizedError {
 
   return {
     errorType: pattern.errorType,
-    // Si el error ya expone un mensaje user-facing (AgentError, HandlerError),
-    // se respeta — la aplicación ya lo redactó para el usuario. El catálogo
-    // solo sustituye el mensaje de los errores crudos de infraestructura.
+    // If the error already exposes a user-facing message (AgentError, HandlerError),
+    // it is respected — the application already wrote it for the user. The catalog
+    // only replaces the message of raw infrastructure errors.
     userMessage: isUserFacingError(error)
       ? error.userMessage
       : isCloudEdition()

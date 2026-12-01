@@ -3,7 +3,6 @@
  * run-realtime-report, get-metadata.
  */
 
-import { BarChart3, Database, Radio } from '@tamagui/lucide-icons';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
 import {
@@ -29,6 +28,7 @@ import {
   GoogleAnalyticsToolShell,
   useScrollStyle,
 } from './shared';
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // Report table — composes EntityRow-like rows with KeyValueGrid for metadata
@@ -146,11 +146,11 @@ function reportTotalsRow(report: GAReport): KeyValueRow | null {
 }
 
 const reportTile = (
-  <IconTile accent={GA_BRAND.orange} icon={<BarChart3 size={14} color={GA_BRAND.orange} />} size={26} />
+  <IconTile accent={GA_BRAND.orange} icon={<Ph name="chart-bar" size={14} color={GA_BRAND.orange} />} size={26} />
 );
 
 const realtimeTile = (
-  <IconTile accent={globalColors.green} icon={<Radio size={14} color={globalColors.green} />} size={26} />
+  <IconTile accent={globalColors.green} icon={<Ph name="broadcast" size={14} color={globalColors.green} />} size={26} />
 );
 
 // ============================================================================
@@ -313,7 +313,7 @@ interface MetadataOutput {
 }
 
 const metadataTile = (
-  <IconTile accent={GA_BRAND.amber} icon={<Database size={14} color={GA_BRAND.amber} />} size={26} />
+  <IconTile accent={GA_BRAND.amber} icon={<Ph name="database" size={14} color={GA_BRAND.amber} />} size={26} />
 );
 
 function MetadataList({ items, label }: { items: MetadataItem[]; label: string }) {

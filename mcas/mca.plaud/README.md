@@ -35,7 +35,7 @@ From the repo root:
 
 ```bash
 bun mcas/mca.plaud/scripts/setup-oauth.ts --domain <your-backend-domain>
-yarn sync
+pnpm sync
 ```
 
 Then restart the backend.

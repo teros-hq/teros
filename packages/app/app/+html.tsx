@@ -31,29 +31,15 @@ export default function RootHTML({ children }: { children: React.ReactNode }) {
             here. Metro and native have no such file and fall back to EXPO_PUBLIC_*. */}
         <script src="/config.js" />
 
-        {/* Teros Design System v0.2.6 — brand fonts.
-            Saans (UI) and Prody (display) are licensed, self-hosted .otf files.
-            Reddit Mono (code) is free (OFL), self-hosted. */}
-        <link rel="stylesheet" href="/fonts/reddit-mono/reddit-mono.css" />
+        {/* Teros Design System v0.3.0 — brand fonts (Geist, Goudy Bookletter, Geist Mono), all OFL
+            and self-hosted: /fonts/teros-fonts.css. */}
+        <link rel="stylesheet" href="/fonts/teros-fonts.css" />
         <link rel="stylesheet" href="/fonts/phosphor/regular.css" />
         <link rel="stylesheet" href="/fonts/phosphor/bold.css" />
         <link rel="stylesheet" href="/fonts/phosphor/fill.css" />
         <style
           dangerouslySetInnerHTML={{
             __html: `
-              @font-face { font-family: "Saans"; src: url("/fonts/Saans-Regular.otf") format("opentype"); font-weight: 400; font-style: normal; font-display: swap; }
-              @font-face { font-family: "Saans"; src: url("/fonts/Saans-Medium.otf") format("opentype"); font-weight: 500; font-style: normal; font-display: swap; }
-              @font-face { font-family: "Saans"; src: url("/fonts/Saans-SemiBold.otf") format("opentype"); font-weight: 600; font-style: normal; font-display: swap; }
-              @font-face { font-family: "Prody"; src: url("/fonts/Prody-Regular.otf") format("opentype"); font-weight: 400; font-style: normal; font-display: swap; }
-              /* Ivory Light (trial build: letters, digits and the apostrophe only; every other
-                 glyph is a dot). The face is declared TWICE under the same family: first Prody
-                 for the whole range, then Ivory restricted to its real glyphs — later unicode-range
-                 faces win, so punctuation and accents fall through to Prody while the family name
-                 stays a single "Ivory" (RenderHtml keeps only the first family of a list). */
-              @font-face { font-family: "Ivory"; src: url("/fonts/Prody-Regular.otf") format("opentype"); font-weight: 300 400; font-style: normal; font-display: swap; }
-              @font-face { font-family: "Ivory"; src: url("/fonts/Prody-Regular.otf") format("opentype"); font-weight: 300 400; font-style: italic; font-display: swap; }
-              @font-face { font-family: "Ivory"; src: url("/fonts/Ivory-Light.otf") format("opentype"); font-weight: 300 400; font-style: normal; font-display: swap; unicode-range: U+20, U+2C-39, U+41-5A, U+61-7A, U+2019; }
-              @font-face { font-family: "Ivory"; src: url("/fonts/Ivory-LightItalic.otf") format("opentype"); font-weight: 300 400; font-style: italic; font-display: swap; unicode-range: U+20, U+2C-39, U+41-5A, U+61-7A, U+2019; }
               /* Phosphor glyph map: the two stylesheet links above (official 2.1.1 styles). */
               /* Chat message list — overlay scrollbar, macOS style: hidden
                  until the window is hovered, thin, no track. Firefox via
@@ -69,9 +55,9 @@ export default function RootHTML({ children }: { children: React.ReactNode }) {
               .chat-scroll:hover::-webkit-scrollbar-thumb { background-color: rgba(127,120,143,0.45); }
               .chat-scroll:hover::-webkit-scrollbar-thumb:hover { background-color: rgba(127,120,143,0.7); }
               /* OS prototype (design-testing): the page is the frame, text is
-                 Saans 400, selection is the violet wash. */
+                 Geist 400, selection is the violet wash. */
               html, body { overscroll-behavior: none; }
-              body { font-family: 'Saans', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+              body { font-family: 'Geist', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
               ::selection { background: rgba(111,39,255,0.18); }
               button, input, textarea, select { font-family: inherit; }
               [data-theme="dark"] { color-scheme: dark; }
@@ -83,7 +69,7 @@ export default function RootHTML({ children }: { children: React.ReactNode }) {
               *::-webkit-scrollbar-thumb { background: rgba(127,120,143,0.35); border-radius: 100px; border: 2px solid transparent; background-clip: padding-box; }
               /* page-in: the staggered entrance of the prototype */
               @keyframes teros-view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-              .teros-view-in { animation: teros-view-in 0.5s cubic-bezier(.16,1,.3,1) both; }
+              .teros-view-in { animation: teros-view-in 0.4s cubic-bezier(.2,0,0,1) both; }
               @media (prefers-reduced-motion: reduce) { .teros-view-in { animation: none; } }
             `,
           }}
@@ -146,16 +132,13 @@ export default function RootHTML({ children }: { children: React.ReactNode }) {
 
         <title>Teros</title>
 
-        {/* Teros Design System v0.2.6 — every font is self-hosted under /fonts
-            (Reddit Mono is linked above): nothing loads from the internet. */}
+        {/* Phosphor icons, self-hosted under /fonts: nothing loads from the internet. */}
         <link rel="stylesheet" href="/fonts/phosphor/regular.css" />
         <link rel="stylesheet" href="/fonts/phosphor/bold.css" />
         <link rel="stylesheet" href="/fonts/phosphor/fill.css" />
         <style
           dangerouslySetInnerHTML={{
             __html: `
-              @font-face { font-family: "Saans"; src: url("/fonts/Saans-Regular.otf") format("opentype"); font-weight: 400; font-style: normal; font-display: swap; }
-              @font-face { font-family: "Prody"; src: url("/fonts/Prody-Regular.otf") format("opentype"); font-weight: 400; font-style: normal; font-display: swap; }
               /* Phosphor glyph map: the two stylesheet links above (official 2.1.1 styles). */
             `,
           }}

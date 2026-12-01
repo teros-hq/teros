@@ -20,7 +20,7 @@ import { type MicrosoftAuth, getMicrosoftAuth } from "../auth/microsoft-auth"
 import { toIsoString, type User } from "../auth/types"
 import type { SessionManager } from "../services/session-manager"
 import type { Db } from "mongodb"
-import { captureException } from "../lib/sentry"
+import { reportError } from "../lib/observability"
 
 export interface AuthResult {
   success: boolean
@@ -720,7 +720,7 @@ export class AuthHandler {
       }
     } catch (error) {
       console.error("[AuthHandler] Google callback error:", error)
-      captureException(error, { context: "auth-google-callback" })
+      reportError(error, { area: "auth-google-callback" })
       return {
         success: false,
         error: "Google authentication failed",
@@ -854,7 +854,7 @@ export class AuthHandler {
       }
     } catch (error) {
       console.error("[AuthHandler] Microsoft callback error:", error)
-      captureException(error, { context: "auth-microsoft-callback" })
+      reportError(error, { area: "auth-microsoft-callback" })
       return {
         success: false,
         error: "Microsoft authentication failed",
@@ -975,7 +975,7 @@ export class AuthHandler {
       }
     } catch (error) {
       console.error("[AuthHandler] GitHub callback error:", error)
-      captureException(error, { context: "auth-github-callback" })
+      reportError(error, { area: "auth-github-callback" })
       return {
         success: false,
         error: "GitHub authentication failed",

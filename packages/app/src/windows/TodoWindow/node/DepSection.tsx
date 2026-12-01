@@ -178,7 +178,7 @@ export function DepSections({
 
   return (
     <View style={{ marginTop: 16, gap: 4 }}>
-      {/* Bloqueada por + searcher */}
+      {/* Blocked by + searcher */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 24, marginBottom: 2 }} testID="todo-dep-section">
         <Tx s={10} lh={12} c={td.txs} ls={1.7} upper>
           {labels.blockedBy}

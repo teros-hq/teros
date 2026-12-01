@@ -49,12 +49,10 @@ import { VoiceOrbOverlay } from "../../src/components/voice/VoiceOrbOverlay"
 import { getTerosClient } from "../../src/services/terosClientSingleton"
 import { useNavigation, usePreventRemove } from "@react-navigation/native"
 import { useRecordingSessionStore, destroyRecordingSession } from "../../src/store/recordingSessionStore"
-import { useWorkspaceReady as useWorkspaceReadyHook, WorkspaceContext } from "./workspaceContext"
+import { useWorkspaceReady as useWorkspaceReadyHook, WorkspaceContext } from "../../src/contexts/workspaceContext"
 import i18n from "i18next"
 
 export { useWorkspaceReadyHook as useWorkspaceReady }
-
-const AUTO_SAVE_DELAY = 1000
 
 export default function WorkspaceLayout() {
   // Layout-restore gate (isReady for the shell routes): derived from the
@@ -88,7 +86,6 @@ export default function WorkspaceLayout() {
   const windows = useTilingStore((state) => state.windows)
   const floats = useTilingStore((state) => state.floats)
   const persistToStorage = useTilingStore((state) => state.persistToStorage)
-  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isFirstRender = useRef(true)
 
   useWorkspaceExtras()
@@ -163,22 +160,14 @@ export default function WorkspaceLayout() {
     }
   }, [isHydrated, isAuthenticated, isProfileSynced, impersonation, user])
 
-  // Auto-save workspace layout to PersistedDriver (debounced)
+  // Hand every layout change to the PersistedDriver at once; the driver owns
+  // the one capped wait before desktop-state.save (LAYOUT-REQ-1).
   useEffect(() => {
     if (isFirstRender.current || !workspaceLoaded) {
       isFirstRender.current = false
       return
     }
-
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
-
-    saveTimeoutRef.current = setTimeout(() => {
-      persistToStorage()
-    }, AUTO_SAVE_DELAY)
-
-    return () => {
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
-    }
+    persistToStorage()
   }, [desktops, windows, floats, workspaceLoaded])
 
   // Unread badges of chat windows — one store-level watcher (TABH-REQ-5), so

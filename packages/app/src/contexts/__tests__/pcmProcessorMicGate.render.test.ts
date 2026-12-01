@@ -229,9 +229,9 @@ describe('pcm-processor mic gate (F5f)', () => {
 
   describe('echo trade-off documentation (acceptance criterion)', () => {
     it('the worklet documents the trade-off: server-side tuning, never a client-side gate', () => {
-      expect(WORKLET_SRC).toContain('TRADE-OFF ECO')
-      expect(WORKLET_SRC).toContain('LADO SERVER')
-      expect(WORKLET_SRC).toContain('JAMÁS se')
+      expect(WORKLET_SRC).toContain('ECHO TRADE-OFF')
+      expect(WORKLET_SRC).toContain('SERVER SIDE')
+      expect(WORKLET_SRC).toContain('NEVER be re-added')
     })
   })
 })

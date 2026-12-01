@@ -1,13 +1,13 @@
 /**
  * token-counter tests (TER-458).
  *
- * Función pura que alimenta facturación + UI. El contrato CRÍTICO:
- * estimateCostUsd devuelve `null` (NO 0) cuando no hay pricing — un 0 le
- * mentiría al usuario diciendo "gratis". Cubre encodingForProvider (BPE por
- * familia), countTokensForProvider y resolveModelEntry (vía estimateCostUsd:
- * match directo, lowercase, substring, y los fallos).
+ * Pure function that feeds billing + UI. The CRITICAL contract:
+ * estimateCostUsd returns `null` (NOT 0) when there is no pricing — a 0 would
+ * lie to the user saying "free". Covers encodingForProvider (BPE per
+ * family), countTokensForProvider and resolveModelEntry (via estimateCostUsd:
+ * direct match, lowercase, substring, and the failures).
  *
- * Valores de pricing anclados a ai-tokenizer 1.x (verificados con probe):
+ * Pricing values anchored to ai-tokenizer 1.x (verified with a probe):
  *   anthropic/claude-3-haiku → input 2.5e-7, output 1.25e-6,
  *   input_cache_read 3e-8, input_cache_write 3e-7  ($/token).
  */
@@ -37,8 +37,8 @@ describe('encodingForProvider', () => {
   });
 
   it('canonical aliases openai-codex-oauth / google → o200k_base (GAP 3a)', () => {
-    // Los ids canónicos que persiste agentConfig.llm.provider — antes caían al
-    // fallback cl100k porque la función chequeaba sólo los alias legacy.
+    // The canonical ids that agentConfig.llm.provider persists — they used to fall to
+    // the cl100k fallback because the function only checked the legacy aliases.
     expect(encodingForProvider('openai-codex-oauth')).toBe('o200k_base');
     expect(encodingForProvider('google')).toBe('o200k_base');
   });
@@ -69,7 +69,7 @@ describe('countTokensForProvider', () => {
   });
 
   it('BPE compresses repeated chars far below chars/4', () => {
-    // 40 x's → 2 tokens con BPE (chars/4 daría 10).
+    // 40 x's → 2 tokens with BPE (chars/4 would give 10).
     expect(countTokensForProvider('x'.repeat(40), 'anthropic')).toBe(2);
   });
 
@@ -85,7 +85,7 @@ describe('countTokensForProvider', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// estimateCostUsd — el contrato null-NO-0
+// estimateCostUsd — the null-NOT-0 contract
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('estimateCostUsd — null when no pricing (NOT 0)', () => {
@@ -185,7 +185,7 @@ describe('estimateCostUsd — resolveModelEntry matching strategies', () => {
   });
 
   it('substring match: a partial modelId resolves to a registry entry', () => {
-    // 'claude-opus-4' es substring de la key real 'anthropic/claude-opus-4'.
+    // 'claude-opus-4' is a substring of the real key 'anthropic/claude-opus-4'.
     const cost = estimateCostUsd({
       provider: 'anthropic',
       modelId: 'claude-opus-4',
@@ -209,13 +209,13 @@ describe('estimateCostUsd — resolveModelEntry matching strategies', () => {
       inputTokens: 1000,
       outputTokens: 0,
     });
-    // Si la key existe en el registry, > 0; si no, null. Nunca 0 espurio.
+    // If the key exists in the registry, > 0; if not, null. Never a spurious 0.
     expect(cost === null || cost > 0).toBe(true);
   });
 
-  // GAP 3a: los ids CANÓNICOS que persiste agentConfig.llm.provider — antes
-  // resolvían null pese a tener pricing en el registry. Modelos anclados a
-  // entries que EXISTEN en ai-tokenizer (deterministas, no `|| null`).
+  // GAP 3a: the CANONICAL ids that agentConfig.llm.provider persists — they used to
+  // resolve null despite having pricing in the registry. Models anchored to
+  // entries that EXIST in ai-tokenizer (deterministic, not `|| null`).
   it('google (canonical alias of gemini) resolves gemini-2.5-flash pricing', () => {
     const cost = estimateCostUsd({
       provider: 'google',
@@ -239,8 +239,8 @@ describe('estimateCostUsd — resolveModelEntry matching strategies', () => {
   });
 
   it('unverified served models stay null — never a fabricated price', () => {
-    // glm-6.0 no tiene precio verificado (ni en ai-tokenizer ni owned) → NO se
-    // mapea por aproximación a glm-5/5.2. Honest "—".
+    // glm-6.0 has no verified price (neither in ai-tokenizer nor owned) → it is NOT
+    // mapped by approximation to glm-5/5.2. Honest "—".
     expect(
       estimateCostUsd({ provider: 'zhipu', modelId: 'glm-6.0', inputTokens: 1000, outputTokens: 500 }),
     ).toBeNull();

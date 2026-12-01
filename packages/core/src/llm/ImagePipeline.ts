@@ -157,10 +157,13 @@ export interface VisionResolution {
  * nothing: no name patterns. Distinguishes "declared, does not see"
  * (declared:true, vision:false) from "not declared" (declared:false).
  *
+ * Vision is a property of the (provider, modelString) PAIR — the same upstream
+ * model string can be served by different providers with different abilities.
+ *
  * No I/O: the catalog is an in-memory Map, safe on the per-request path.
  */
-export function resolveVision(modelString: string): VisionResolution {
-  const hit = lookupCatalogVision(modelString);
+export function resolveVision(provider: string, modelString: string): VisionResolution {
+  const hit = lookupCatalogVision(provider, modelString);
   if (hit.found) return { declared: true, vision: hit.vision === true, reason: 'catalog' };
   return { declared: false, vision: false, reason: 'not-in-catalog' };
 }
@@ -629,17 +632,17 @@ export class ImagePipeline {
    * Used by prepareImages and by call sites that drop images without processing
    * them (embedded document images, history re-sends). Returns the notice text.
    */
-  reportDroppedImages(modelString: string, count: number, source: string, declaredVision?: boolean): string {
-    const declared = declaredVision !== undefined ? true : resolveVision(modelString).declared;
+  reportDroppedImages(provider: string, modelString: string, count: number, source: string, declaredVision?: boolean): string {
+    const declared = declaredVision !== undefined ? true : resolveVision(provider, modelString).declared;
     const text = declared
       ? `Este modelo (${modelString}) no admite imágenes, por eso no puedo ver la imagen.`
       : `Este modelo (${modelString}) no está declarado en el catálogo, por eso no puedo ver la imagen. No es un fallo del agente: hay que declararlo en el catálogo de modelos.`;
     const code = declared ? 'vision_not_supported' : 'vision_model_not_in_catalog';
     log.error(
       'ImagePipeline',
-      `Dropped ${count} image(s) from ${source}: model "${modelString}" ${declared ? 'is declared without vision' : 'is not declared in the model catalog'} (reason=${declared ? 'no-vision' : 'not-in-catalog'})`,
+      `Dropped ${count} image(s) from ${source}: model "${modelString}" (provider "${provider}") ${declared ? 'is declared without vision' : 'is not declared in the model catalog'} (reason=${declared ? 'no-vision' : 'not-in-catalog'})`,
       undefined,
-      { model: modelString, code, source, count },
+      { model: modelString, provider, code, source, count },
     );
     emitUserNotice({ level: declared ? 'warning' : 'error', code, text });
     return text;
@@ -666,9 +669,9 @@ export class ImagePipeline {
     const r: VisionResolution =
       declaredVision !== undefined
         ? { declared: true, vision: declaredVision, reason: 'catalog' }
-        : resolveVision(modelString);
+        : resolveVision(provider, modelString);
     if (!r.vision) {
-      return { images: none, notice: this.reportDroppedImages(modelString, parts.length, source, declaredVision) };
+      return { images: none, notice: this.reportDroppedImages(provider, modelString, parts.length, source, declaredVision) };
     }
     try {
       return { images: await this.processImages(parts, provider), notice: null };
@@ -686,21 +689,21 @@ export class ImagePipeline {
     }
   }
 
-  /** Catalog-declared vision (undeclared → false). Use resolveVision to tell them apart. */
-  supportsVision(modelString: string): boolean {
-    return resolveVision(modelString).vision;
+  /** Catalog-declared vision for the (provider, modelString) pair (undeclared → false). Use resolveVision to tell them apart. */
+  supportsVision(provider: string, modelString: string): boolean {
+    return resolveVision(provider, modelString).vision;
   }
 
   /** Explicit resolution: declared / vision / reason. */
-  resolveVision(modelString: string): VisionResolution {
-    return resolveVision(modelString);
+  resolveVision(provider: string, modelString: string): VisionResolution {
+    return resolveVision(provider, modelString);
   }
 
-  static supportsVision(modelString: string): boolean {
-    return resolveVision(modelString).vision;
+  static supportsVision(provider: string, modelString: string): boolean {
+    return resolveVision(provider, modelString).vision;
   }
 
-  static resolveVision(modelString: string): VisionResolution {
-    return resolveVision(modelString);
+  static resolveVision(provider: string, modelString: string): VisionResolution {
+    return resolveVision(provider, modelString);
   }
 }

@@ -1,18 +1,18 @@
 /**
  * mca.context7 — Tool Call Renderer
  *
- * Cobertura 100%: cada tool del MCA Context7 tiene un sub-renderer dedicado
- * que pinta los datos devueltos componiendo primitivos globales.
+ * 100% coverage: every Context7 MCA tool has a dedicated sub-renderer
+ * that paints the returned data by composing global primitives.
  *
- * Tools cubiertas:
- *   - resolve-library  → tabla de candidatos con reputation + benchmarkScore
- *   - get-docs         → snippets estructurados con code blocks
- *   - -health-check    → header colapsado (interno)
+ * Covered tools:
+ *   - resolve-library  → candidate table with reputation + benchmarkScore
+ *   - get-docs         → structured snippets with code blocks
+ *   - -health-check    → collapsed header (internal)
  *
- * Patrón TER-281: constantes/tipos/helpers/factory en `./context7/shared.tsx`.
- * Sub-renderers viven aquí (alinear con filesystem-v2 monolítico). El único
- * componente local fuera de primitivos globales es `CodeSnippetBlock`, que
- * se promociona cuando un segundo MCA de docs lo requiera.
+ * TER-281 pattern: constants/types/helpers/factory in `./context7/shared.tsx`.
+ * Sub-renderers live here (aligned with monolithic filesystem-v2). The only
+ * local component outside the global primitives is `CodeSnippetBlock`, which
+ * gets promoted when a second docs MCA needs it.
  */
 
 import { Book } from '../primitives';
@@ -178,8 +178,8 @@ function GetDocsRenderer(props: ToolCallRendererProps): React.ReactNode {
         )
         : undefined;
 
-  // MetaStrip: metadata densa solo cuando hay datos válidos para resaltar
-  // limit applied vs returned, sin reemplazar la lista de snippets.
+  // MetaStrip: dense metadata only when there is valid data to highlight
+  // limit applied vs returned, without replacing the snippet list.
   const metaItems =
     data && snippets.length > 0
       ? [
@@ -240,7 +240,7 @@ function HealthCheckRenderer(props: ToolCallRendererProps): React.ReactNode {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// FALLBACK (señal de bug — no debería aparecer en producción)
+// FALLBACK (bug signal — it should not appear in production)
 // ────────────────────────────────────────────────────────────────────────────
 
 function FallbackRenderer(props: ToolCallRendererProps): React.ReactNode {

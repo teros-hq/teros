@@ -947,10 +947,10 @@ export class McaBackendClient {
           : `Backend request failed: ${response.status} ${response.statusText}`;
 
         const error = new Error(errorMessage) as BackendClientError;
-        // Un 401 en un callback significa que el MCA_CALLBACK_TOKEN del contenedor
-        // ya no es válido para el backend (token efímero desincronizado). Es fatal
-        // y no se recupera sin respawn — el código permite a los consumidores (p.ej.
-        // el watcher) detenerse limpiamente en vez de martillar el endpoint (TER-389).
+        // A 401 on a callback means the container's MCA_CALLBACK_TOKEN
+        // is no longer valid for the backend (ephemeral token out of sync). It is fatal
+        // and is not recovered without a respawn — the code lets consumers (e.g.
+        // the watcher) stop cleanly instead of hammering the endpoint (TER-389).
         error.code = response.status === 401 ? 'CALLBACK_TOKEN_INVALID' : 'BACKEND_ERROR';
         error.statusCode = response.status;
         error.response = errorBody;

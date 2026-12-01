@@ -4,8 +4,8 @@ export class StoreRegistryImpl {
   private stores = new Map<string, Resettable>()
 
   /**
-   * Registra un store. Se llama automáticamente al crear el store
-   * (via createSessionStore) o manualmente para stores especiales.
+   * Registers a store. It is called automatically when the store is created
+   * (via createSessionStore) or manually for special stores.
    */
   register(name: string, store: Resettable): void {
     if (this.stores.has(name)) {
@@ -15,8 +15,8 @@ export class StoreRegistryImpl {
   }
 
   /**
-   * Resetea TODOS los stores registrados.
-   * Continúa aunque alguno falle — un reset parcial se reporta a Sentry.
+   * Resets ALL registered stores.
+   * Continues even if one fails — a partial reset is reported (lib/observability).
    */
   async resetAll(): Promise<void> {
     const errors: Array<{ name: string; error: unknown }> = []
@@ -34,17 +34,17 @@ export class StoreRegistryImpl {
       const err = new Error(
         `Session reset incomplete: ${errors.map((e) => e.name).join(', ')}`,
       )
-      // Lazy import sentry so tests (which run without React Native) don't crash
+      // Lazy import observability so tests (which run without React Native) don't crash
       try {
-        const { captureException } = require('../../lib/sentry')
-        captureException(err, { failedStores: errors.map((e) => e.name) })
+        const { reportError } = require('../../lib/observability')
+        reportError(err, { extra: { failedStores: errors.map((e) => e.name) } })
       } catch {
         console.error('[StoreRegistry]', err)
       }
     }
   }
 
-  /** Para debugging y tests: lista todos los stores registrados */
+  /** For debugging and tests: lists all registered stores */
   getRegisteredStores(): string[] {
     return [...this.stores.keys()]
   }

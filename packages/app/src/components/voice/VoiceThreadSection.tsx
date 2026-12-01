@@ -18,8 +18,8 @@
  *      exist on the live WS. Rendered here as human rows (§2.4.3), with the
  *      live WorkerTimerChip while the worker is still working (§3.8,
  *      AC-UX3 — the wait is readable, not an eternal spinner).
- *   3. Overheard rows — the LIVE overheard utterances (REQ-9, decisión #5
- *      de Pablo). Persisted ones arrive as messages with source:'voice' +
+ *   3. Overheard rows — the LIVE overheard utterances (REQ-9, Pablo's decision #5).
+ *      Persisted ones arrive as messages with source:'voice' +
  *      overheard:true (routed to OverheardRow by MessageBubble); the LIVE
  *      ones only exist here. Until F2b lands, a flag-gated dev mock marks
  *      passive user speech as overheard in the context (the
@@ -50,7 +50,7 @@ import { ElapsedTimer } from "./WorkerTimerChip"
 
 /**
  * The LIVE interim STT phrase — the user's words appearing as they speak
- * (F5e, Pablo's "ver SU texto fluyendo en vivo"). Same tenue language as
+ * (F5e, Pablo's "ver SU texto fluyendo en vivo"). Same faint language as
  * OverheardRow (§3.4): text3 italic, no box, no border — it is not a said
  * thing yet, it is a being-said thing. Each interim replaces the last (the
  * context guarantees ONE at a time); the final consolidates it into the
@@ -86,12 +86,12 @@ export function InterimRow({ text }: { text: string }) {
  * (ui-evolution §2.4.3). The Approve button keeps its exact behavior: it
  * opens the worker's channel in a window.
  *
- * Densidad (feedback de Pablo, 20:20): una línea de texto plano, sin caja,
- * sin borde, sin color de fondo — la delegación se lee como una acotación
- * de la conversación, no como un panel. El único color es funcional: el
- * cronómetro vivo (ámbar, "corriendo ahora") y el enlace Aprobar (accent,
- * acción real). granted/denied van en texto plano — las palabras dicen
- * lo que pasó; el color no tiene que repetirlo.
+ * Density (Pablo's feedback, 20:20): one plain-text line, no box,
+ * no border, no background color — the delegation reads as an aside
+ * of the conversation, not as a panel. The only color is functional: the
+ * live stopwatch (amber, "corriendo ahora") and the Approve link (accent,
+ * real action). granted/denied go in plain text — the words say
+ * what happened; the color does not have to repeat it.
  */
 function DelegationRow({
   event,
@@ -215,7 +215,7 @@ export function VoiceThreadSection({ agentName }: VoiceThreadSectionProps) {
 
   // Delegation events are the only live content worth rendering here; plain
   // speech transcripts AND overheard phrases arrive as persisted messages
-  // (overheard ones render as the tenue OverheardRow in MessageBubble — fix
+  // (overheard ones render as the faint OverheardRow in MessageBubble — fix
   // 2026-10-05: the live WS frame used to add its OWN overheard row, so every
   // passive-mode phrase appeared TWICE — one live copy up top, one persisted
   // copy in the thread. One phrase, one row: the persisted one).

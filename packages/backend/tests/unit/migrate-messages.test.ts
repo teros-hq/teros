@@ -1,15 +1,15 @@
 /**
- * Invariantes de la migración embedded→collection (TER-462) contra Mongo
- * REAL (MONGODB_URI del entorno; :27019 contenedor teros-mongodb-test en local) — la migración es
- * IRREVERSIBLE y de alto blast-radius.
+ * Invariants of the embedded→collection migration (TER-462) against a REAL
+ * Mongo (MONGODB_URI from the environment; :27019 teros-mongodb-test container locally) — the migration is
+ * IRREVERSIBLE and high blast-radius.
  *
- * Incluye regression de 2 fixes de pérdida de datos:
- *   F1 — mensajes malformados se descartaban en el filter pero el $unset
- *        borraba los embedded igualmente → pérdida silenciosa. Ahora la
- *        sesión se SKIPEA entera con warning.
- *   F2 — un crash entre insertMany y $unset dejaba la sesión half-migrated
- *        y el re-run la skipeaba para siempre (embedded nunca limpiados).
- *        Ahora el re-run COMPLETA la limpieza si los counts cuadran.
+ * Includes regression for 2 data-loss fixes:
+ *   F1 — malformed messages were dropped in the filter but the $unset
+ *        deleted the embedded ones anyway → silent loss. Now the
+ *        whole session is SKIPPED with a warning.
+ *   F2 — a crash between insertMany and $unset left the session half-migrated
+ *        and the re-run skipped it forever (embedded never cleaned).
+ *        Now the re-run COMPLETES the cleanup if the counts match.
  */
 
 import { afterAll, beforeEach, describe, expect, it } from 'bun:test';
@@ -17,9 +17,9 @@ import { MongoClient, type Db } from 'mongodb';
 import { MongoSessionStore } from '../../src/session/MongoSessionStore';
 
 const DB_NAME = `teros_test_ter462_${process.pid}`;
-// El entorno inyecta MONGODB_URI (CI: mongodb://mongodb:27017). Fallback :27019
-// para el contenedor de dev local. Sin el env var el CI conectaba a un puerto
-// inexistente → 30s de timeout → "Unhandled error between tests".
+// The environment injects MONGODB_URI (CI: mongodb://mongodb:27017). Fallback :27019
+// for the local dev container. Without the env var CI connected to a nonexistent
+// port → 30s timeout → "Unhandled error between tests".
 const client = new MongoClient(process.env.MONGODB_URI ?? 'mongodb://localhost:27019', {
   serverSelectionTimeoutMS: 3000,
 });
@@ -93,7 +93,7 @@ describe('migrateSession — migración feliz', () => {
       .find({ sessionId: 'session_inv1' })
       .sort({ _id: 1 })
       .toArray();
-    // Todo tool_use tiene su tool_result a continuación — sin orphans
+    // Every tool_use has its tool_result right after — no orphans
     const uses = migrated.flatMap((d) =>
       (d.parts as Array<{ type: string; id?: string }>).filter((p) => p.type === 'tool_use'),
     );
@@ -147,7 +147,7 @@ describe('F1 — guard de pérdida de datos con shapes inesperados', () => {
 
     expect(await store.migrateSession('session_bad')).toBe(false);
 
-    // NADA migrado, NADA borrado
+    // NOTHING migrated, NOTHING deleted
     expect(await db.collection('session_messages').countDocuments({ sessionId: 'session_bad' })).toBe(0);
     const session = await db.collection('sessions').findOne({ id: 'session_bad' } as never);
     expect((session?.messages as unknown[]).length).toBe(2);
@@ -168,8 +168,8 @@ describe('F2 — resume tras crash entre insertMany y $unset', () => {
     const m1 = msg('user');
     const m2 = msg('assistant');
     await seedSession('session_half', [m1, m2], { summary: 'residuo', compactedMessageIds: [] });
-    // Crash tras insertMany, ANTES de createCompaction: mensajes en collection,
-    // embedded (incl. compaction) aún presentes, compaction NO en su colección.
+    // Crash after insertMany, BEFORE createCompaction: messages in the collection,
+    // embedded (incl. compaction) still present, compaction NOT in its collection.
     await db.collection('session_messages').insertMany([
       { sessionId: 'session_half', info: m1.info, parts: m1.parts },
       { sessionId: 'session_half', info: m2.info, parts: m2.parts },
@@ -180,7 +180,7 @@ describe('F2 — resume tras crash entre insertMany y $unset', () => {
     const session = await db.collection('sessions').findOne({ id: 'session_half' } as never);
     expect(session?.messages).toBeUndefined();
     expect(session?.compaction).toBeUndefined(); // el embedded se limpia…
-    // …PERO la compaction se migra a su colección, no se pierde (blocker TER-462 F2).
+    // …BUT the compaction is migrated to its collection, not lost (blocker TER-462 F2).
     expect((await db.collection('compactions').findOne({ sessionId: 'session_half' } as never))?.summary).toBe('residuo');
     expect(await db.collection('session_messages').countDocuments({ sessionId: 'session_half' })).toBe(2);
   });
@@ -193,8 +193,8 @@ describe('F2 — resume tras crash entre insertMany y $unset', () => {
       { sessionId: 'session_half2', info: m1.info, parts: m1.parts },
       { sessionId: 'session_half2', info: m2.info, parts: m2.parts },
     ] as never[]);
-    // La compaction YA aterrizó en su colección antes del crash (createCompaction
-    // es append-only → re-crear duplicaría).
+    // The compaction ALREADY landed in its collection before the crash (createCompaction
+    // is append-only → recreating would duplicate).
     await db.collection('compactions').insertOne({
       sessionId: 'session_half2',
       summary: 'residuo2',
@@ -204,7 +204,7 @@ describe('F2 — resume tras crash entre insertMany y $unset', () => {
 
     expect(await store.migrateSession('session_half2')).toBe(true);
 
-    // Exactamente UNA compaction, no dos.
+    // Exactly ONE compaction, not two.
     expect(await db.collection('compactions').countDocuments({ sessionId: 'session_half2' })).toBe(1);
     expect((await db.collection('sessions').findOne({ id: 'session_half2' } as never))?.compaction).toBeUndefined();
   });
@@ -223,9 +223,9 @@ describe('F2 — resume tras crash entre insertMany y $unset', () => {
   });
 
   it('counts DISTINTOS dirección col>emb (3 en collection, 2 embedded) → conflicto, false', async () => {
-    // Fixture ASIMÉTRICO en la otra dirección: caza un swap de los operandos del
-    // gate existingCount===validMessages.length (la memoria avisa: con simétricos
-    // un swap es invisible).
+    // ASYMMETRIC fixture in the other direction: catches a swap of the operands of the
+    // existingCount===validMessages.length gate (the memory warns: with symmetric ones
+    // a swap is invisible).
     await seedSession('session_asym', [msg('user'), msg('assistant')]);
     await db.collection('session_messages').insertMany([
       { sessionId: 'session_asym', info: { role: 'user' }, parts: [] },
@@ -245,7 +245,7 @@ describe('idempotencia y migrateAllSessions', () => {
   it('re-run tras migración completa → skip sin duplicar', async () => {
     await seedSession('session_re', [msg('user')]);
     expect(await store.migrateSession('session_re')).toBe(true);
-    // segunda pasada: la sesión ya no tiene embedded → false
+    // second pass: the session no longer has embedded → false
     expect(await store.migrateSession('session_re')).toBe(false);
     expect(await db.collection('session_messages').countDocuments({ sessionId: 'session_re' })).toBe(1);
   });

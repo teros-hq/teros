@@ -99,7 +99,7 @@ export class PromptAnalyzer {
    *
    * @param provider Optional `LLMUsage.provider` (or compatible string).
    *   When set, uses provider-specific BPE encoding via ai-tokenizer
-   *   (97%+ accuracy for Claude/GPT-4/5, ~85-90% para otros). When
+   *   (97%+ accuracy for Claude/GPT-4/5, ~85-90% for others). When
    *   undefined, falls back to the legacy chars/4 heuristic so callers
    *   that don't know the provider (older code) keep working.
    */

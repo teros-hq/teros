@@ -76,6 +76,8 @@ interface NavbarV2Props {
   userRole?: string
   onLogout?: () => void
   onWhatsNew?: () => void
+  /** Opens About Teros (LGL-REQ-4). */
+  onAbout?: () => void
   children?: React.ReactNode
 }
 
@@ -86,7 +88,7 @@ type MenuState =
   | null
 
 /** @spec NAV-REQ-1 */
-export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWhatsNew, children }: NavbarV2Props) {
+export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWhatsNew, onAbout, children }: NavbarV2Props) {
   const { t } = useTranslation()
   const c = useColors()
   const isDark = useUiPreferencesStore((st) => st.theme) === "dark"
@@ -248,7 +250,6 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
     ],
     [workspaces],
   )
-  const userInitials = userName.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("")
   const sidebarWidth = isExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH
 
   // Active window → "on" state of a pin (same identity rule as the backend key).
@@ -478,6 +479,7 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
         onClose={() => setMenu(null)}
         onOpen={openFromMenu}
         onWhatsNew={onWhatsNew}
+        onAbout={onAbout}
         onLogout={onLogout}
       />
     )
@@ -532,12 +534,11 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
         <VoicePresenceBlock collapsed />
         <DesktopIndicator collapsed />
         <TouchableOpacity
-          style={[styles.userAv, { width: 32, height: 32, borderRadius: 16 }]}
           onPress={() => setMenu({ kind: "user" })}
           accessibilityLabel={userName}
           testID="navbar-v2-user-rail"
         >
-          <Text style={styles.userAvText}>{userInitials || "U"}</Text>
+          <Avatar name={userName || "U"} size={32} />
         </TouchableOpacity>
         {!isMobile && <IconBtn icon="sidebar-simple" plain onPress={() => setExpanded(true)} title={t("nav.expand")} />}
       </View>
@@ -620,7 +621,7 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
         {/* The two zones (NAV-REQ-1) */}
         <View style={styles.sidebarContentWrapper}>
           {scrollState.canScrollUp && (
-            <LinearGradient colors={[c.bgFrame, "transparent"]} style={styles.scrollGradientTop} pointerEvents="none" />
+            <LinearGradient colors={[c.bgFrame, "transparent"]} style={[styles.scrollGradientTop, { pointerEvents: "none" }]} />
           )}
           <ScrollView
             ref={scrollViewRef}
@@ -635,7 +636,7 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
             <ZoneList {...zoneProps("personal", false)} />
           </ScrollView>
           {scrollState.canScrollDown && (
-            <LinearGradient colors={["transparent", c.bgFrame]} style={styles.scrollGradientBottom} pointerEvents="none" />
+            <LinearGradient colors={["transparent", c.bgFrame]} style={[styles.scrollGradientBottom, { pointerEvents: "none" }]} />
           )}
         </View>
 
@@ -647,9 +648,7 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
         {/* User row → the person's menu (NAV-REQ-13) */}
         <View style={styles.userRow}>
           <TouchableOpacity style={styles.userMain} onPress={() => setMenu({ kind: "user" })} activeOpacity={0.8} testID="navbar-v2-user">
-            <View style={styles.userAv}>
-              <Text style={styles.userAvText}>{userInitials || "U"}</Text>
-            </View>
+            <Avatar name={userName || "U"} size={36} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.userName} numberOfLines={1}>
                 {userName}
@@ -683,8 +682,8 @@ export function NavbarV2({ userName = "User", userRole = "user", onLogout, onWha
           {/* Phase 2 of the gesture: the link chip follows the cursor (NAV-REQ-15); a row drag has none (NAV-REQ-19) */}
           {drop.active && drop.kind === "window" && Platform.OS === "web" ? (
             <View
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "fixed" as any,
                 left: drop.x + 14,
                 top: drop.y + 12,

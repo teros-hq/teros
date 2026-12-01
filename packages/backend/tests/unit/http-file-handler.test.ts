@@ -2,16 +2,16 @@
  * Unit tests — HttpFileHandler (handlers/http-file-handler.ts)
  *
  * Verifies:
- *   1. workspaceId como parámetro de query (fast-path, sin lookup de canal)
- *   2. channelId como fallback (backward compat con mensajes viejos)
- *   3. workspaceId tiene prioridad sobre channelId cuando ambos están presentes
- *   4. 400 cuando faltan path y/o ambos identificadores
- *   5. 405 en métodos no GET
- *   6. 401 sin token de auth
- *   7. 200 cuando el archivo existe, 404 cuando no
+ *   1. workspaceId as a query parameter (fast path, no channel lookup)
+ *   2. channelId as a fallback (backward compat with old messages)
+ *   3. workspaceId takes priority over channelId when both are present
+ *   4. 400 when path and/or both identifiers are missing
+ *   5. 405 on non-GET methods
+ *   6. 401 without an auth token
+ *   7. 200 when the file exists, 404 when it does not
  *
- * No requiere servidor HTTP ni MongoDB real — todas las dependencias son mocks.
- * Usa /tmp para controlar fs sin mockear el módulo node:fs.
+ * Requires no HTTP server nor real MongoDB — all dependencies are mocks.
+ * Uses /tmp to control fs without mocking the node:fs module.
  */
 
 import { afterAll, beforeAll, describe, expect, it, mock } from 'bun:test';
@@ -119,7 +119,7 @@ function makeRes() {
 // ---------------------------------------------------------------------------
 
 function makeHandler(opts: { authValid?: boolean; hostPath?: string | null; workspaceVolumeId?: string | null; channelWorkspaceId?: string | null } = {}) {
-  // channelWorkspaceId puede ser explícitamente null (canal sin workspace) o undefined (usar default)
+  // channelWorkspaceId can be explicitly null (channel without workspace) or undefined (use default)
   const channelWsId = opts.channelWorkspaceId !== undefined ? opts.channelWorkspaceId : 'work_abc';
   return new HttpFileHandler(
     makeDb(channelWsId),
@@ -138,7 +138,7 @@ async function handle(handler: HttpFileHandler, url: string, reqOpts: Parameters
 }
 
 // ---------------------------------------------------------------------------
-// Routing — solo coincide con /api/files
+// Routing — only matches /api/files
 // ---------------------------------------------------------------------------
 
 describe('HttpFileHandler — routing', () => {
@@ -155,7 +155,7 @@ describe('HttpFileHandler — routing', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Validación de parámetros — 400
+// Parameter validation — 400
 // ---------------------------------------------------------------------------
 
 describe('HttpFileHandler — validación de parámetros', () => {
@@ -181,7 +181,7 @@ describe('HttpFileHandler — validación de parámetros', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Autenticación — 401
+// Authentication — 401
 // ---------------------------------------------------------------------------
 
 describe('HttpFileHandler — autenticación', () => {
@@ -204,7 +204,7 @@ describe('HttpFileHandler — autenticación', () => {
 });
 
 // ---------------------------------------------------------------------------
-// workspaceId — fast-path (sin lookup de canal)
+// workspaceId — fast path (no channel lookup)
 // ---------------------------------------------------------------------------
 
 describe('HttpFileHandler — workspaceId (fast-path)', () => {
@@ -218,12 +218,12 @@ describe('HttpFileHandler — workspaceId (fast-path)', () => {
   });
 
   it('workspaceId tiene prioridad sobre channelId cuando ambos están presentes', async () => {
-    // workspaceId resuelve a un volumen existente; channelId apuntaría a otro workspace
+    // workspaceId resolves to an existing volume; channelId would point to another workspace
     const { res } = await handle(
       makeHandler({ channelWorkspaceId: 'work_other' }),
       `/api/files?path=%2Fworkspace%2Freport.html&workspaceId=work_abc&channelId=ch_xyz`,
     );
-    // Debe usar workspaceId → vol existente → 200
+    // It must use workspaceId → existing vol → 200
     expect(res.statusCode).toBe(200);
   });
 

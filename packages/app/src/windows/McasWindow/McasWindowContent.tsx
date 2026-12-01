@@ -71,10 +71,11 @@ interface Mca {
   }
 }
 
+// A required role is not a status: no green/amber/red (DS status colours).
 const ROLE_TONE: Record<string, BadgeTone> = {
-  user: "g",
-  admin: "a",
-  super: "r",
+  user: "muted",
+  admin: "neutral",
+  super: "i",
 }
 
 interface McaCardProps {
@@ -760,7 +761,7 @@ export function McasWindowContent({ windowId, focus }: McasWindowContentProps) {
                   <Ph
                     name="users-three"
                     size={16}
-                    color={c.tint[ROLE_TONE[editForm.role] as "g" | "a" | "r"].tx}
+                    color={editForm.role === "super" ? c.tint.i.tx : c.text2}
                   />
                   <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
                     <View>

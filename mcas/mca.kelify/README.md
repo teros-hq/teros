@@ -181,7 +181,7 @@ bun run --cwd mcas/mca.kelify dev
 
 ## License
 
-See the repository LICENSE.md.
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE) in this directory.
 
 ## Support
 

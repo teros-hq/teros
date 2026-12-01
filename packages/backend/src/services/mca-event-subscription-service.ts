@@ -111,9 +111,9 @@ export class MCAEventSubscriptionService {
   }
 
   /**
-   * Inyecta el resolver de owner del channel. Sin esto, la verificación de
-   * Capa 4 queda desactivada (warn log). En producción este callback es
-   * REQUIRED — el bootstrap lo configura desde el ChannelManager.
+   * Injects the channel owner resolver. Without it, the
+   * Layer 4 verification stays disabled (warn log). In production this callback is
+   * REQUIRED — the bootstrap sets it from the ChannelManager.
    */
   setGetChannelOwnerUserIdFn(fn: GetChannelOwnerUserIdFn): void {
     this.getChannelOwnerUserIdFn = fn;
@@ -411,13 +411,13 @@ export class MCAEventSubscriptionService {
     await Promise.all(
       Array.from(byChannel.entries()).map(async ([channelId, effectiveMode]) => {
         try {
-          // -- Capa 4 (TER-358): defense-in-depth ownership check --
-          // Si el payload del evento incluye `userId`, verificar que el
-          // channel destino pertenece a ese user antes de inyectar. Esto
-          // cubre el caso donde el MCA scheduler (Capa 1), callback-routes
-          // (Capa 2) o el executor (Capa 3) fallan. Sin owner resoluble,
-          // abort. Cualquier MCA puede opt-in a esta verificación incluyendo
-          // `userId` en el payload del dispatch.
+          // -- Layer 4 (TER-358): defense-in-depth ownership check --
+          // If the event payload includes `userId`, verify that the
+          // target channel belongs to that user before injecting. This
+          // covers the case where the MCA scheduler (Layer 1), callback-routes
+          // (Layer 2) or the executor (Layer 3) fail. With no resolvable owner,
+          // abort. Any MCA can opt in to this verification by including
+          // `userId` in the dispatch payload.
           const expectedUserId =
             typeof event.payload.userId === 'string' ? event.payload.userId : undefined;
           if (expectedUserId) {
@@ -438,7 +438,7 @@ export class MCAEventSubscriptionService {
 
           // incident-2026-08-14: TTL freshness check for scheduler payloads.
           // If the payload includes `dispatchedAt`, reject events older than
-          // SCHEDULER_DISPATCH_TTL_MS. This prevents re-envíos caducados
+          // SCHEDULER_DISPATCH_TTL_MS. This prevents expired re-sends
           // (retry after subscription re-create, stale queue, etc.) from
           // waking the agent with a message that is no longer relevant.
           const dispatchedAt =

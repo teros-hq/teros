@@ -18,6 +18,7 @@ import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Animated, Easing, Platform, Pressable, ScrollView, View } from "react-native"
+import { nativeDriver } from "../../lib/nativeDriver"
 import { XStack, YStack } from "tamagui"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { colors as semantic } from "../../components/mca/primitives/colors"
@@ -46,6 +47,7 @@ import {
   Stat,
   Stats,
   T,
+  Note,
 } from "../../components/ui/ds"
 import type { BadgeTone } from "../../components/ui/ds"
 import {
@@ -184,7 +186,7 @@ function FormSection({
       toValue: open ? 1 : 0,
       duration: 150,
       easing: Easing.inOut(Easing.ease),
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     }).start()
   }, [open, rotate])
 
@@ -732,7 +734,7 @@ function CohortPanel({
                   bucket {entries[0].bucket}
                 </T>
               ) : (
-                <Badge tone="r" sm>
+                <Badge tone="r" hi sm>
                   {t("agentCores.noBucket")}
                 </Badge>
               )}
@@ -919,7 +921,7 @@ function OverridesPanel({
   )
 }
 
-/** Tinted notice box (amber / red / green). */
+/** Tinted notice (amber / red / green) — the ds `Note`: surfaces by fill, no edge (DS rule 17). */
 function Notice({
   tone,
   icon,
@@ -929,24 +931,11 @@ function Notice({
   icon?: string
   children: React.ReactNode
 }) {
-  const c = useWindowColors()
-  const tint = c.tint[tone]
+  const noteTone = tone === "a" ? "amber" : tone === "r" ? "red" : "green"
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 10,
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: tint.bg,
-        borderWidth: 1,
-        borderColor: tint.bd,
-      }}
-    >
-      {icon ? <Ph name={icon} size={15} color={tint.tx} style={{ marginTop: 1 }} /> : null}
-      <View style={{ flex: 1, gap: 10 }}>{children}</View>
-    </View>
+    <Note tone={noteTone} icon={icon ?? "info"}>
+      <View style={{ gap: 10 }}>{children}</View>
+    </Note>
   )
 }
 

@@ -19,6 +19,7 @@ export * from './monitoring-thresholds';
 export * from './mca/endpoints';
 export * from './mca-health';
 export * from './setup';
+export * from './setup-memory';
 export * from './local-service';
 export * from './mca-streams';
 export * from './mca-manifest';

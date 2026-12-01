@@ -316,7 +316,7 @@ describe('FileBubble — v1.3.4 feedback fixes', () => {
     // width now: strip + inline iframe.
     expect(getByTestId('file-bubble-strip')).toBeTruthy()
     expect(getByTestId('file-bubble-actions-row')).toBeTruthy()
-    // v1.3.8 single action: Abrir (new tab) — the native viewer that opens
+    // v1.3.8 single action: "Abrir" (new tab) — the native viewer that opens
     // carries the real download button itself.
     expect(getByTestId('file-bubble-actions-newtab')).toBeTruthy()
     expect(queryByTestId('file-bubble-actions-download')).toBeNull()

@@ -1,0 +1,151 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Internal health check. Verifies the Postiz API key presence and connectivity."
+    },
+    "list-channels": {
+      "name": "list-channels",
+      "description": "List the connected social channels (integrations) of the Postiz organization, optionally filtered by customer group. Returns { total, channels: [{ id, name, identifier, picture, disabled, profile, group }] }. Call this first to discover channel ids for posting.",
+      "params": {
+        "group": "Optional customer group id to filter by (from list-groups)."
+      }
+    },
+    "list-groups": {
+      "name": "list-groups",
+      "description": "List the customer groups of the Postiz organization (used to organize channels). Returns { total, groups: [{ id, name }] }."
+    },
+    "list-media": {
+      "name": "list-media",
+      "description": "List the media library of the Postiz organization (images/videos already uploaded), one page at a time. Returns { pages, total, media: [{ id, name, originalName, path, createdAt }] }.",
+      "params": {
+        "page": "Page number, 0-based (default 0).",
+        "search": "Optional name search."
+      }
+    },
+    "upload-media": {
+      "name": "upload-media",
+      "description": "Upload a file from the workspace volume to the Postiz media library (multipart POST /public/v1/upload). Returns the created media entry ({ id, name, path, ... }) — pass id+path to create-post as media. Poll media-status until the media is ready before posting.",
+      "params": {
+        "path": "Path of the file on the workspace volume (e.g. \"/workspace/banner.png\" or a relative path from /workspace).",
+        "adjust": "Let Postiz adjust/normalize the media (default false)."
+      }
+    },
+    "upload-media-from-url": {
+      "name": "upload-media-from-url",
+      "description": "Upload media to the Postiz library from a public URL — Postiz fetches the file server-side (no local download needed). Returns the created media entry ({ id, name, path, ... }). Poll media-status until the media is ready before posting.",
+      "params": {
+        "url": "Public URL of the image/video to upload (https, public — Postiz fetches it).",
+        "adjust": "Let Postiz adjust/normalize the media (default false)."
+      }
+    },
+    "media-status": {
+      "name": "media-status",
+      "description": "Get the processing status of an uploaded media item (\"uploaded\" → \"processing\" → \"ready\"/\"error\"). Returns the raw status object.",
+      "params": {
+        "id": "Media id (from upload-media / upload-media-from-url / list-media)."
+      }
+    },
+    "create-post": {
+      "name": "create-post",
+      "description": "Create a Postiz post for one or more connected channels: save it as a draft, schedule it at a date, or publish it now. The same content (and optional media) goes to every channel. Returns { created, post } with the post id. Media must be uploaded first (upload-media or upload-media-from-url) and referenced with both id and path.",
+      "params": {
+        "type": "\"draft\" saves it without a date; \"schedule\" queues it at \"date\"; \"now\" publishes immediately (date = now).",
+        "channels": "Channel ids to publish to (from list-channels), e.g. [\"cm8x...\"].",
+        "content": "Post text. Required unless media is provided (image-only posts are allowed).",
+        "media": "Optional media to attach (same media to every channel).",
+        "date": "Publish date (ISO 8601). Required for \"schedule\"; for \"now\"/\"draft\" it is filled automatically.",
+        "shortLink": "Shorten the links of the content (default false).",
+        "group": "Optional group id to link the per-channel posts (from list-groups).",
+        "tags": "Optional tags for the dashboard."
+      }
+    },
+    "list-posts": {
+      "name": "list-posts",
+      "description": "List posts of the Postiz organization between two dates (inclusive, full ISO datetimes). Returns { posts: [...] } — each post carries id, content, date, state and integration info.",
+      "params": {
+        "startDate": "Start of the range (ISO 8601, e.g. \"2026-12-01T00:00:00.000Z\").",
+        "endDate": "End of the range (ISO 8601, e.g. \"2026-12-31T23:59:59.999Z\").",
+        "customer": "Optional customer group id to filter by (from list-groups)."
+      }
+    },
+    "get-post": {
+      "name": "get-post",
+      "description": "Get one Postiz post with its full chain (the per-channel copies of a multi-channel post). Returns { post } or a NOT_FOUND error.",
+      "params": {
+        "id": "Post id (from list-posts or create-post)."
+      }
+    },
+    "delete-post": {
+      "name": "delete-post",
+      "description": "Delete a Postiz post — pass either id (the whole group of a multi-channel post is removed) or group (delete every post of a group). Returns the deleted rows.",
+      "params": {
+        "id": "Post id to delete (its whole group goes with it).",
+        "group": "Group id to delete every post of."
+      }
+    },
+    "find-slot": {
+      "name": "find-slot",
+      "description": "Get the next free publishing slot of the Postiz organization (honoring the daily posting limits and slot spacing). Returns { date } — an ISO datetime, or null when nothing is queued.",
+      "params": {
+        "integrationId": "Optional channel id to find the slot for (from list-channels)."
+      }
+    },
+    "change-post-status": {
+      "name": "change-post-status",
+      "description": "Move a Postiz post between draft and schedule (\"schedule\" makes a draft go live at its date). Returns { ok, result }.",
+      "params": {
+        "id": "Post id (from list-posts).",
+        "status": "Target state: \"draft\" takes it off the calendar, \"schedule\" queues it."
+      }
+    },
+    "get-notifications": {
+      "name": "get-notifications",
+      "description": "List the notifications of the Postiz organization (failed posts, channel issues, …), one page at a time. Returns { notifications: [...] }.",
+      "params": {
+        "page": "Page number, 0-based (default 0)."
+      }
+    },
+    "get-analytics": {
+      "name": "get-analytics",
+      "description": "Get analytics for a channel (integration) or a single post: followers, likes, comments, clicks… Pass exactly one of integrationId or postId. Returns { analytics }.",
+      "params": {
+        "integrationId": "Channel id (from list-channels) — channel analytics.",
+        "postId": "Post id (from list-posts) — post analytics.",
+        "date": "Day to query as YYYYMMDD (default: today)."
+      }
+    },
+    "get-integration-settings": {
+      "name": "get-integration-settings",
+      "description": "Get the posting rules of a channel's provider: content rules, max length, the settings schema and the provider tools available. Use it before create-post to respect the platform limits.",
+      "params": {
+        "integrationId": "Channel id (from list-channels)."
+      }
+    },
+    "trigger-integration-tool": {
+      "name": "trigger-integration-tool",
+      "description": "Call a provider tool on a connected channel (the tools listed by get-integration-settings), e.g. a Reddit upvote or a YouTube function. Returns { output }.",
+      "params": {
+        "integrationId": "Channel id (from list-channels).",
+        "methodName": "Tool methodName exactly as listed by get-integration-settings.",
+        "data": "Arguments the tool expects (see its definition)."
+      }
+    }
+  },
+  "name": "Postiz",
+  "description": "Postiz social media scheduler - upload media, create and schedule posts across X, LinkedIn, Instagram, Facebook, TikTok, YouTube and more, and check channels, media, posts and notifications.",
+  "uiResources": {
+    "post-calendar": {
+      "name": "Post calendar",
+      "description": "Scheduled and published posts grouped by day, as a calendar tree."
+    },
+    "post-detail": {
+      "name": "Post detail",
+      "description": "Full detail of one post: overview, content and per-channel copies."
+    },
+    "media-library": {
+      "name": "Media library",
+      "description": "The media library of the Postiz organization as a browsable tree."
+    }
+  }
+}

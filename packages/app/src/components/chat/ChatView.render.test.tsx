@@ -6,23 +6,23 @@ import { renderWithTamagui } from '../../test/renderWithTamagui'
 import { colors as semanticColors, surface } from '../mca/primitives/colors'
 
 /**
- * TER-461 — máquina de estados de VISTA de ChatView (no el render de mensajes).
+ * TER-461 — ChatView VIEW state machine (not the message render).
  *
- * ChatView decide, por precedencia de early-returns, qué pantalla mostrar:
- *   1. notFound  (gana sobre todo)        → texto conversation.notFound
- *   2. loading   (isLoading || !conversation || !user) → spinner, sin composer
- *   3. empty     (isChatReady && messageIds.length === 0, y no-voz) → startConversation
- *   4. lista     (resto)                  → FlatList + composer
+ * ChatView decides, by early-return precedence, which screen to show:
+ *   1. notFound  (wins over everything)   → conversation.notFound text
+ *   2. loading   (isLoading || !conversation || !user) → spinner, no composer
+ *   3. empty     (isChatReady && messageIds.length === 0, and no voice) → startConversation
+ *   4. list      (the rest)               → FlatList + composer
  *
- * Esa precedencia + los guards son lógica de plataforma que puede romperse a
- * distancia (invertir un guard, cambiar `||` por `&&`, quitar `isChatReady`).
+ * That precedence + the guards are platform logic that can break at
+ * a distance (invert a guard, change `||` to `&&`, drop `isChatReady`).
  *
- * El grafo real de ChatView es enorme (InputComposer/Lexical 60KB, MessageItem,
- * ChatHeader, hooks WS). Se aísla mockeando los hooks (para CONTROLAR el estado) y
- * los componentes pesados (no-ops). `useChatChannel` y `useChatStore` se controlan
- * por test; `react-i18next` se mockea con `t` determinista para afirmar la clave.
- * TerosLoading e InputComposer exponen un testid para distinguir spinner vs vista
- * principal (el composer solo se monta tras pasar los early-returns).
+ * ChatView's real graph is huge (InputComposer/Lexical 60KB, MessageItem,
+ * ChatHeader, WS hooks). It is isolated by mocking the hooks (to CONTROL the state) and
+ * the heavy components (no-ops). `useChatChannel` and `useChatStore` are controlled
+ * per test; `react-i18next` is mocked with a deterministic `t` to assert the key.
+ * TerosLoading and InputComposer expose a testid to tell spinner vs main
+ * view apart (the composer is only mounted after passing the early-returns).
  */
 
 const h = vi.hoisted(() => ({
@@ -34,7 +34,7 @@ const h = vi.hoisted(() => ({
   composerPrompts: { value: null as string[] | null },
 }))
 
-// --- hooks de chat: controlados por test ----------------------------------
+// --- chat hooks: controlled by test ---------------------------------------
 vi.mock('../../hooks/chat/useChatChannel', () => ({ useChatChannel: () => h.channel.value }))
 vi.mock('../../store/chatStore', () => ({
   useChatStore: Object.assign((selector: (s: unknown) => unknown) => selector(h.store.value), {
@@ -109,7 +109,7 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({}),
 }))
 
-// --- componentes pesados: no-ops (con testid donde hace falta) -------------
+// --- heavy components: no-ops (with testid where needed) ------------------
 vi.mock('../TerosLoading', async () => {
   const React = await import('react')
   // The mock exposes the resolved COLOR (bug 2026-10-06: the thinking dot drew
@@ -154,7 +154,7 @@ import { ChatView } from './ChatView'
 
 const CH = 'ch_test'
 
-/** Estado base "todo sano": canal cargado, listo, sin voz. Los tests sobrescriben. */
+/** Base state "all healthy": channel loaded, ready, no voice. Tests override it. */
 function setChannel(overrides: Record<string, unknown> = {}) {
   h.channel.value = {
     user: { userId: 'u1' },
@@ -212,7 +212,7 @@ describe('ChatView — máquina de estados de vista', () => {
     setChannel({ notFound: true, isLoading: true })
     const { getByText, queryByTestId } = renderWithTamagui(<ChatView channelId={CH} />)
     expect(getByText('conversation.notFound')).toBeTruthy()
-    // si loading ganara, no habría texto notFound y solo el spinner
+    // if loading won, there would be no notFound text and only the spinner
   })
 
   it('loading por isLoading=true: spinner, sin composer ni notFound', () => {
@@ -247,8 +247,8 @@ describe('ChatView — máquina de estados de vista', () => {
     // Since La Carta (d07e9c91e) the empty state renders LetterEmptyState
     // instead of the old startConversation button.
     await waitFor(() => expect(getByTestId('letter-empty-state')).toBeTruthy())
-    expect(queryByTestId('input-composer')).toBeTruthy() // ya en la vista principal
-    expect(queryByTestId('teros-loading')).toBeNull() // isChatReady=true → sin overlay
+    expect(queryByTestId('input-composer')).toBeTruthy() // already in the main view
+    expect(queryByTestId('teros-loading')).toBeNull() // isChatReady=true → no overlay
   })
 
   it('no-empty: canal listo con mensajes → sin La Carta (renderiza la lista)', () => {
@@ -263,16 +263,16 @@ describe('ChatView — máquina de estados de vista', () => {
     setChannel({ isChatReady: false })
     setMessages([])
     const { queryByTestId } = renderWithTamagui(<ChatView channelId={CH} />)
-    expect(queryByTestId('letter-empty-state')).toBeNull() // el guard isChatReady evita el empty
+    expect(queryByTestId('letter-empty-state')).toBeNull() // the isChatReady guard avoids the empty
     expect(queryByTestId('teros-loading')).toBeTruthy() // overlay !isChatReady
-    expect(queryByTestId('input-composer')).toBeTruthy() // ya en vista principal
+    expect(queryByTestId('input-composer')).toBeTruthy() // already in the main view
   })
 })
 
 describe('ChatView — spinner colors resolve the ACTIVE theme (bug 2026-10-06)', () => {
-  it('thinking indicator rides the dark accent (Purple/200) — the black-on-black repro', () => {
+  it('thinking indicator is the TerosThinking dot, never the mark (DS v0.3.0)', () => {
     // isTyping=true + agentPhase idle → showTypingIndicator → the inline
-    // thinking row renders TerosLoading (mocked) with the resolved color.
+    // thinking row renders the brand-sequence dot, not TerosLoading.
     setChannel({ isChatReady: true })
     setMessages(['m1'])
     h.store.value = {
@@ -280,29 +280,8 @@ describe('ChatView — spinner colors resolve the ACTIVE theme (bug 2026-10-06)'
       channels: { [CH]: { isTyping: true, agentPhase: 'idle' } },
     }
     const { queryByTestId } = renderWithTamagui(<ChatView channelId={CH} />)
-    expect(queryByTestId('teros-loading')).toBeTruthy()
-    // renderWithTamagui defaults to the DARK theme: the dot must ride the
-    // theme accent (Purple/200 #9C6BFF), NOT the near-black indigoDark.
-    expect(h.loadingColors.value).toContain(surface.dark.accent)
-    expect(h.loadingColors.value).not.toContain(semanticColors.indigoDark)
-  })
-
-  it('thinking indicator rides the light accent (Purple/300) in light', () => {
-    setChannel({ isChatReady: true })
-    setMessages(['m1'])
-    h.store.value = {
-      ...h.store.value,
-      channels: { [CH]: { isTyping: true, agentPhase: 'idle' } },
-    }
-    render(
-      <TamaguiProvider config={config} defaultTheme="light">
-        <Theme name="light">
-          <ChatView channelId={CH} />
-        </Theme>
-      </TamaguiProvider>,
-    )
-    expect(h.loadingColors.value).toContain(surface.light.accent)
-    expect(h.loadingColors.value).not.toContain(semanticColors.indigoDark)
+    expect(queryByTestId('teros-thinking')).toBeTruthy()
+    expect(queryByTestId('teros-loading')).toBeNull()
   })
 
   it('loading state spinner rides the dark accent too (not indigoDark)', () => {

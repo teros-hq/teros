@@ -12,8 +12,8 @@
 // bridge is missing something, extend the DS generator
 // (design-system/scripts/export-tokens-ts.mjs), not the output.
 //
-// NOTE: NODE_OPTIONS is cleared because dd-trace is not installed where the
-// DS volume lives; the generator does not need it.
+// NOTE: NODE_OPTIONS is cleared because a module the backend preloads through it
+// is not installed where the DS volume lives; the generator does not need it.
 
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

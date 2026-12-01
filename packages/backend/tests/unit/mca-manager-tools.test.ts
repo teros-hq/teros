@@ -2,12 +2,12 @@
  * Unit — mca-manager.tools: loadStaticTools / convertStaticTools / lookup /
  * executeTool (stdio + HTTP) (TER-484).
  *
- * Boundary real: tools.json se lee de un tmpdir REAL (fs auténtico). El client
- * MCP, el httpClient y el containerManager son fakes con la superficie exacta
- * que consume el módulo.
+ * Real boundary: tools.json is read from a REAL tmpdir (authentic fs). The MCP
+ * client, the httpClient and the containerManager are fakes with the exact
+ * surface the module consumes.
  *
- * El drift tools.json ↔ handler es incidente recurrente (TER-222, TER-312) y
- * la validación de annotations protege el badge de irreversibilidad (§8).
+ * The tools.json ↔ handler drift is a recurring incident (TER-222, TER-312) and
+ * the annotations validation protects the irreversibility badge (§8).
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,21 +52,21 @@ function makeManaged(overrides: Partial<ManagedMca> = {}): ManagedMca {
     lastUsed: new Date(0),
     restartCount: 0,
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fixture parcial
+    // biome-ignore lint/suspicious/noExplicitAny: partial fixture
   } as any;
 }
 
 function makeCtx(overrides: Partial<ToolsContext> = {}): ToolsContext {
   return {
     mcas: new Map(),
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+    // biome-ignore lint/suspicious/noExplicitAny: minimal fake
     mcaService: { getApp: mock(async () => null) } as any,
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+    // biome-ignore lint/suspicious/noExplicitAny: minimal fake
     containerManager: { touch: mock(() => {}) } as any,
     httpClients: new Map(),
     staticToolsCache: new Map(),
     containerBackendHost: 'host.docker.internal',
-    // biome-ignore lint/suspicious/noExplicitAny: config parcial requerida
+    // biome-ignore lint/suspicious/noExplicitAny: required partial config
     config: { mcaBasePath: BASE, serverPort: 10001 } as any,
     getOrSpawn: mock(async () => makeManaged()),
     registerApp: mock(async () => null),
@@ -122,7 +122,7 @@ describe('loadStaticTools', () => {
     ]);
     const ctx = makeCtx();
     expect(loadStaticTools(ctx, 'mca.test')).toEqual([]);
-    // Y NO cachea el rechazo a vacío de forma envenenada
+    // And does NOT poison-cache the rejection into an empty result
     expect(ctx.staticToolsCache.has('mca.test')).toBe(false);
   });
 
@@ -195,7 +195,7 @@ describe('convertStaticTools', () => {
 
   it('tool con inputSchema roto se SALTA (broken tools.json) y el resto sobrevive', () => {
     const { tools } = convertStaticTools(
-      // biome-ignore lint/suspicious/noExplicitAny: fixture rota a propósito
+      // biome-ignore lint/suspicious/noExplicitAny: fixture broken on purpose
       [{ name: 'rota', description: 'x' } as any, VALID_TOOL],
       'files',
     );
@@ -420,7 +420,7 @@ describe('executeTool (stdio)', () => {
   it('standby → getOrSpawn; si tras el spawn no queda ready → error con lastError', async () => {
     const ctx = makeCtx({
       getOrSpawn: mock(async () => {
-        // El spawn deja el estado en error (no actualiza a ready)
+        // The spawn leaves the status at error (it does not update to ready)
         return makeManaged({ status: 'error' });
       }),
     });
@@ -483,7 +483,7 @@ describe('executeToolViaHttp', () => {
 
     await executeToolViaHttp(ctx, managed, 't', {}, httpClient);
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado
+    // biome-ignore lint/suspicious/noExplicitAny: verified shape
     const execCtx = callTool.mock.calls[0][2] as any;
     expect(execCtx.userId).toBe('system');
     expect(execCtx.callbackUrl).toBe('http://localhost:10001/mca/callback/app_x');
@@ -497,8 +497,8 @@ describe('executeToolViaHttp', () => {
       {
         content: [
           { type: 'text', text: 'a' },
-          // resource CON campo text (filename) — un filter laxo que mire solo
-          // `typeof c.text === 'string'` lo colaría en el output (gap T16)
+          // resource WITH a text field (filename) — a lax filter looking only at
+          // `typeof c.text === 'string'` would slip it into the output (gap T16)
           { type: 'resource', text: 'no-debe-entrar.pdf' },
           { type: 'text', text: 'b' },
         ],

@@ -25,7 +25,7 @@ else
     echo "❌ expo-doctor found issues. Please fix them before building."
     echo ""
     echo "Common fixes:"
-    echo "  1. Delete node_modules and yarn.lock, then run 'yarn install'"
+    echo "  1. Delete node_modules and pnpm-lock.yaml, then run 'pnpm install'"
     echo "  2. Check package.json for version mismatches"
     echo "  3. Run 'bunx expo install --fix' to fix dependency versions"
     echo ""

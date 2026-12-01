@@ -12,7 +12,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from 'crypto';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import type { ContainerInfo, ContainerStartOptions, IContainerBackend } from './container-backend';
 import { appContainerPrefix } from './install-scope';
 
@@ -136,7 +136,7 @@ export class McaContainerManager {
       return info;
     } catch (error: any) {
       this.callbackTokens.delete(key);
-      captureException(error, { context: 'mca-container-start', mcaId, containerName });
+      reportError(error, { area: 'mca-container-start', extra: { mcaId, containerName } });
       throw error;
     } finally {
       this.inFlightStarts--;
@@ -287,7 +287,7 @@ export class McaContainerManager {
         }
       } catch (error) {
         console.error('[McaContainerManager] Cleanup error:', error);
-        captureException(error, { context: 'mca-container-cleanup' });
+        reportError(error, { area: 'mca-container-cleanup' });
       }
     }, 60 * 1000);
   }

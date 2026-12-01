@@ -1,15 +1,15 @@
 /**
  * Session lifecycle types
  *
- * Contrato que todo store con estado de sesión debe implementar.
- * Garantiza que el SessionManager puede limpiar cualquier store
- * sin conocer su implementación interna.
+ * Contract that every store with session state must implement.
+ * It guarantees the SessionManager can clear any store
+ * without knowing its internal implementation.
  */
 
 /**
- * Devuelve el store a su estado inicial (como si la app acabara de arrancar).
- * Debe limpiar tanto el estado en memoria como cualquier key de storage
- * que el store haya escrito.
+ * Returns the store to its initial state (as if the app had just started).
+ * It must clear both the in-memory state and any storage key
+ * that the store has written.
  */
 export interface Resettable {
   resetSession(): void | Promise<void>

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Linking, Pressable, TextInput, View } from "react-native"
 import { normalizeAuthUser, useAuthStore } from "../../../src/store/authStore"
-import { setUser as setSentryUser } from "../../../src/lib/sentry"
+import { setUser as setReportUser } from "../../../src/lib/observability"
 import { getTerosClient } from "../../../src/services/terosClientSingleton"
 import { setPendingEmailVerification } from "../../../src/services/pendingEmailVerification"
 import { Btn, Check, Field, FieldLabel, IconBtn, T } from "../../../src/components/ui/ds"
@@ -21,8 +21,8 @@ import { useEmailSignUpAvailable } from "../../../src/components/setup/useSignUp
 import { peekInviteParams } from "../../../src/lib/inviteParams"
 import { wsUrl } from "../../../src/config/runtime"
 import { usePublicEdition } from "../../../src/config/edition"
+import { LICENSE_URL } from "../../../src/config/legal"
 
-const LICENSE_URL = "https://github.com/teros-hq/teros/blob/main/LICENSE.md"
 
 export default function SignUp() {
   const [name, setName] = useState("")
@@ -114,7 +114,7 @@ export default function SignUp() {
           name: name.trim(),
         })
         authLogin(user, sessionToken)
-        setSentryUser({ id: user.userId, email: user.email, username: user.name })
+        setReportUser({ id: user.userId, email: user.email, username: user.name })
         client.setSessionToken(sessionToken)
 
         router.replace("/")

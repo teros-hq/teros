@@ -2,7 +2,7 @@ import type { Db } from 'mongodb';
 import type { Migration } from './types.js';
 
 /**
- * Voice Mode v2 — Fase 4 (spec v1.1.0, REQ-11 + UC-12):
+ * Voice Mode v2 — Phase 4 (spec v1.1.0, REQ-11 + UC-12):
  *
  * Create the `voice_telemetry_sessions` collection with its indexes — the
  * persisted half of the voice health telemetry (F4). One document per voice

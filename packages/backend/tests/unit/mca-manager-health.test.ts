@@ -2,8 +2,8 @@
  * Unit — mca-manager.health: checkHealth / performInitialHealthCheck /
  * updateHealthFromWebSocket / normalizeHealthStatus / isHealthReady (TER-484).
  *
- * El health-check decide si executeTool corta con MCA_NOT_READY — un mapeo
- * mal normalizado deja un MCA sano bloqueado (o uno roto pasando).
+ * The health-check decides whether executeTool cuts with MCA_NOT_READY — a
+ * badly normalized mapping leaves a healthy MCA blocked (or a broken one passing).
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -35,7 +35,7 @@ function makeManaged(overrides: Partial<ManagedMca> = {}): ManagedMca {
     lastUsed: new Date(0),
     restartCount: 0,
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fixture parcial
+    // biome-ignore lint/suspicious/noExplicitAny: partial fixture
   } as any;
 }
 
@@ -85,7 +85,7 @@ describe('normalizeHealthStatus / isHealthReady', () => {
     expect(isHealthReady({ status: 'degraded', checkedAt: new Date() })).toBe(true);
     expect(isHealthReady({ status: 'not_ready', checkedAt: new Date() })).toBe(false);
     expect(isHealthReady({ status: 'unhealthy', checkedAt: new Date() })).toBe(false);
-    // biome-ignore lint/suspicious/noExplicitAny: status fuera del union a propósito
+    // biome-ignore lint/suspicious/noExplicitAny: status outside the union on purpose
     expect(isHealthReady({ status: 'unknown' as any, checkedAt: new Date() })).toBe(false);
   });
 });
@@ -258,7 +258,7 @@ describe('resto de la superficie', () => {
     updateHealthFromWebSocket(ctx, 'app_x', 'not_ready', [
       { code: 'AUTH_EXPIRED', message: 'token caducado' },
       { code: 'OTRA', message: 'secundaria' },
-      // biome-ignore lint/suspicious/noExplicitAny: shape de HealthIssue parcial
+      // biome-ignore lint/suspicious/noExplicitAny: partial HealthIssue shape
     ] as any);
 
     expect(managed.health?.status).toBe('not_ready');

@@ -48,6 +48,8 @@ install_scripts() {
   mkdir -p "$1/docker"
   cp "$ROOT/docker/update.sh" "$1/docker/update.sh"
   cp "$ROOT/docker/ports.sh" "$1/docker/ports.sh"
+  mkdir -p "$1/docker/devmode"
+  cp "$ROOT/docker/devmode/compose-env.sh" "$1/docker/devmode/compose-env.sh"
   for stub in start.sh pull-runtimes.sh db-ports.sh; do
     printf '#!/bin/sh\necho "%s TEROS_IMAGE_TAG=${TEROS_IMAGE_TAG:-}" >> "$STUB_LOG"\n' "$stub" > "$1/docker/$stub"
   done

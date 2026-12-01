@@ -57,8 +57,8 @@ import { earconForModeChange, useEarcons } from '../hooks/voice/useEarcons';
 import { useTtsPlayer } from '../hooks/voice/useTtsPlayer';
 // F5i: the AirPods/media-key play-pause → mic-mute door (Media Session API).
 import { useMediaSession } from '../hooks/voice/useMediaSession';
-// F5i: the metadata title carries the agent's display name ("Alice — sesión
-// de voz") — resolved from the navbar cache (the same NavbarAgent list the
+// F5i: the metadata title carries the agent's display name
+// ("Alice — sesión de voz") — resolved from the navbar cache (the same NavbarAgent list the
 // sidebar renders), with a plain "Teros" fallback when the cache misses.
 import { useNavbarStore } from '../store/navbarStore';
 import { useChatStore } from '../store/chatStore';
@@ -109,7 +109,7 @@ export interface VoiceSession {
   // ── v2 axes (ui-evolution.md §2.1.1 — the new model) ──────────────────────
   /** Presence axis: is there a voice session at all? */
   presence: VoicePresence;
-  /** Mode axis: how the agent responds (REQ-6). Default `conversation` (decisión #4). */
+  /** Mode axis: how the agent responds (REQ-6). Default `conversation` (decision #4). */
   mode: VoiceMode;
   /**
    * PoC 2026-10-31: while set (epoch ms), the dialogue window is open — the
@@ -133,7 +133,7 @@ export interface VoiceSession {
   sessionStartedAt: number | null;
   /**
    * v2 (F3b): epoch ms when the current worker started (channel_started
-   * frame) — feeds the WorkerTimerChip's live cronómetro (§3.8). Null when
+   * frame) — feeds the WorkerTimerChip's live stopwatch (§3.8). Null when
    * no worker is running.
    */
   workerStartedAt: number | null;
@@ -258,7 +258,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
   const [lastSession, setLastSession] = useState<{ agentId: string; channelId: string; savedAt: number } | null>(null);
 
   // --- v2 state (ui-evolution §2.1) ---
-  /** Mode axis — synchronized by the `mode_changed` frame (F2b). Default `conversation` (decisión #4). */
+  /** Mode axis — synchronized by the `mode_changed` frame (F2b). Default `conversation` (decision #4). */
   const [mode, setModeState] = useState<VoiceMode>(VOICE_MODE_DEFAULT);
   const [dialogueWindowUntil, setDialogueWindowUntil] = useState<number | null>(null);
   /** waiting_worker: name of the worker the agent delegated to (null when none). */
@@ -614,7 +614,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
           isUser,
           timestamp: Date.now(),
           type: type ?? 'transcript',
-          // REQ-9: heard-but-not-addressed — rendered tenue by the UI
+          // REQ-9: heard-but-not-addressed — rendered faint by the UI
           overheard: overheard || undefined,
         },
       ]);
@@ -770,7 +770,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
    */
   const sendPcmBuffer = useCallback((buffer: ArrayBuffer) => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return;
-    // Codificar Int16Array → base64 sin pasar por string intermedio
+    // Encode Int16Array → base64 without going through an intermediate string
     const uint8 = new Uint8Array(buffer);
     let binary = '';
     for (let i = 0; i < uint8.length; i++) binary += String.fromCharCode(uint8[i]);
@@ -805,7 +805,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
     const workletNode = new AudioWorkletNode(audioContext, 'pcm-processor');
     workletNodeRef.current = workletNode;
 
-    // Sincronizar estado inicial
+    // Synchronize initial state
     workletNode.port.postMessage({ type: 'mute', value: isMutedRef.current });
     workletNode.port.postMessage({ type: 'agentSpeaking', value: agentSpeakingRef.current });
     // F5f: native engine → RMS mic gate OFF (the server-side VAD owns
@@ -813,7 +813,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
     // "mic cortado" bug). Legacy engine → gate ON (byte-identical).
     workletNode.port.postMessage({ type: 'micGate', value: !nativeEngineEnabled });
 
-    // Recibir chunks PCM del worklet (off main thread)
+    // Receive PCM chunks from the worklet (off main thread)
     workletNode.port.onmessage = (event) => {
       if (event.data.type === 'pcm') {
         sendPcmBuffer(event.data.buffer);
@@ -821,7 +821,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
     };
 
     source.connect(workletNode);
-    // Worklet no necesita conectarse a destination para procesar
+    // The worklet does not need to connect to destination in order to process
 
     mediaRecorderRef.current = {
       stream,
@@ -870,14 +870,14 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
 
       case 'user_transcript': {
         // REQ-9: in passive mode, non-addressed speech enters as
-        // overheard (rendered tenue). The legacy engine never flags it —
+        // overheard (rendered faint). The legacy engine never flags it —
         // the native loop (F2) will; the UI is ready for both.
         const text = message.user_transcription_event?.user_transcript;
         let overheard = message.overheard === true;
         // F3b MOCK (until F2b): the legacy engine has no invocation gate, so
         // in passive mode nothing the user says is *addressed* — the
         // engine simply injects it silently (see voice-handler's silent-mode
-        // injection). Flag it as overheard so the tenue row renders and the
+        // injection). Flag it as overheard so the faint row renders and the
         // contract is exercised. Dev-only + flag-gated: remove when F2b lands.
         if (
           !overheard &&
@@ -1441,8 +1441,8 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
   // LSB samples at volume 1 — F5i-b) keeps
   // the claim alive through the silences. Legacy engine (voice.engine ≠
   // 'native') or no session → nothing is ever claimed, the OS keeps its
-  // buttons (zero regression). The iOS lock screen shows "Teros · <agent>
-  // — sesión de voz" with the play/pause button — that press toggles too.
+  // buttons (zero regression). The iOS lock screen shows "Teros · <agent> — sesión de voz"
+  // with the play/pause button — that press toggles too.
   // @todo iria - 2026.10.05 : next/prev track (double/triple stem press)
   // could map to cycling the listening mode — open question with Pablo.
   const mediaSessionAgentName = useNavbarStore((s) => {
@@ -1476,7 +1476,7 @@ export function VoiceSessionProvider({ children }: { children: React.ReactNode }
     setError(err);
   }, []);
 
-  // Cleanup al desmontar el provider (cierre de browser/logout)
+  // Cleanup when the provider unmounts (browser close/logout)
   useEffect(() => {
     return () => {
       intentionalStopRef.current = true;

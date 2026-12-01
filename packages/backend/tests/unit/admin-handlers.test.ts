@@ -1,12 +1,12 @@
 /**
- * WS admin handlers — contract-boundary (TER-481, grupo admin/resto).
+ * WS admin handlers — contract-boundary (TER-481, admin/rest group).
  *
- * Lo CRÍTICO de admin: el gate de privilegios. Cada handler resuelve el rol del
- * caller con userService.getByUserId(ctx.userId) y rechaza con FORBIDDEN si no
- * es admin/super (o super para los super-only). Cubre el gate de cada handler,
- * las protecciones de auto-daño (self-demotion / self-suspension), y el flujo
- * de impersonación (super-only, no anidada, no a uno mismo, no a otro super, no
- * a suspendido) + stop-impersonation. Handlers mockeados (no Mongo).
+ * The CRITICAL part of admin: the privilege gate. Each handler resolves the caller's
+ * role with userService.getByUserId(ctx.userId) and rejects with FORBIDDEN if they are not
+ * admin/super (or super for the super-only ones). Covers the gate of each handler,
+ * the self-harm protections (self-demotion / self-suspension), and the
+ * impersonation flow (super-only, not nested, not to oneself, not to another super, not
+ * to a suspended user) + stop-impersonation. Mocked handlers (no Mongo).
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -39,7 +39,7 @@ function makeUser(userId: string, role: 'user' | 'admin' | 'super', over: any = 
   };
 }
 
-/** UserService fake: getByUserId devuelve según un registro userId→user. */
+/** UserService fake: getByUserId returns from a userId→user record. */
 function makeUserService(users: Record<string, any>, over: any = {}) {
   const all = () => Object.values(users) as any[];
   return {
@@ -59,7 +59,7 @@ function makeUserService(users: Record<string, any>, over: any = {}) {
   } as any;
 }
 
-/** db con counts/aggregate/find/findOne para list-users y get-user. */
+/** db with counts/aggregate/find/findOne for list-users and get-user. */
 function makeDb() {
   // Faithful to a real Mongo cursor: find().sort().limit().toArray() chains.
   const cursor = (rows: any[]) => {
@@ -83,7 +83,7 @@ function makeDb() {
 }
 
 // ===========================================================================
-// Gate de privilegios — todos los handlers (RIGHT-BICEP: Error path)
+// Privilege gate — all handlers (RIGHT-BICEP: Error path)
 // ===========================================================================
 
 describe('admin — gate de privilegios', () => {
@@ -368,7 +368,7 @@ describe('admin.grant-access', () => {
 });
 
 // ===========================================================================
-// impersonate — super only + todas las protecciones
+// impersonate — super only + all the protections
 // ===========================================================================
 
 function makeSessionService(over: any = {}) {

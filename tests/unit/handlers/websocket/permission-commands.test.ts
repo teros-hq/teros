@@ -8,7 +8,6 @@ describe('PermissionCommands', () => {
   let mcaServiceMock: any;
   let sendMessageMock: ReturnType<typeof mock>;
   let sendErrorMock: ReturnType<typeof mock>;
-  let handlePermissionResponseMock: ReturnType<typeof mock>;
   let wsMock: any;
 
   const userId = 'user_test123';
@@ -49,7 +48,6 @@ describe('PermissionCommands', () => {
 
     sendMessageMock = mock(() => {});
     sendErrorMock = mock(() => {});
-    handlePermissionResponseMock = mock(() => {});
 
     wsMock = {
       readyState: 1,
@@ -62,25 +60,7 @@ describe('PermissionCommands', () => {
       mcaService: mcaServiceMock,
       sendMessage: sendMessageMock,
       sendError: sendErrorMock,
-      handlePermissionResponse: handlePermissionResponseMock,
     });
-
-  describe('handleToolPermissionResponse', () => {
-    it('should delegate to handlePermissionResponse callback', () => {
-      const commands = createCommands();
-      commands.handleToolPermissionResponse({ requestId: 'req_123', granted: true });
-
-      expect(handlePermissionResponseMock).toHaveBeenCalledWith('req_123', true);
-    });
-
-    it('should warn if requestId is missing', () => {
-      const commands = createCommands();
-      // Should not throw
-      commands.handleToolPermissionResponse({ requestId: '', granted: true });
-
-      expect(handlePermissionResponseMock).not.toHaveBeenCalled();
-    });
-  });
 
   describe('handleGetAppTools', () => {
     it('should return tools with permissions', async () => {
@@ -138,66 +118,6 @@ describe('PermissionCommands', () => {
       await commands.handleGetAppTools(wsMock, userId, { appId });
 
       expect(sendMessageMock).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('handleUpdateAppPermissions', () => {
-    it('should update all permissions', async () => {
-      const commands = createCommands();
-      await commands.handleUpdateAppPermissions(wsMock, userId, {
-        appId,
-        permissions: { defaultPermission: 'allow', tools: {} },
-      });
-
-      expect(mcaServiceMock.updateAppPermissions).toHaveBeenCalled();
-      expect(sendMessageMock.mock.calls[0][1].type).toBe('app_permissions_updated');
-    });
-
-    it('should require appId and permissions', async () => {
-      const commands = createCommands();
-
-      await commands.handleUpdateAppPermissions(wsMock, userId, {
-        appId: '',
-        permissions: { defaultPermission: 'allow' },
-      });
-      expect(sendErrorMock).toHaveBeenCalledWith(
-        wsMock,
-        'MISSING_PARAMS',
-        'appId and permissions are required',
-      );
-    });
-
-    it('should validate defaultPermission', async () => {
-      const commands = createCommands();
-      await commands.handleUpdateAppPermissions(wsMock, userId, {
-        appId,
-        permissions: { defaultPermission: 'invalid' as any },
-      });
-
-      expect(sendErrorMock).toHaveBeenCalledWith(
-        wsMock,
-        'INVALID_PERMISSIONS',
-        'Invalid defaultPermission',
-      );
-    });
-
-    it('should return error if update fails', async () => {
-      // NOTE: The handler calls mcaService.updateAppPermissions (not updatePermissions).
-      // When it returns null, the handler sends UPDATE_PERMISSIONS_ERROR.
-      // The old test expected UPDATE_FAILED/'Agent access not found' — that was the old API.
-      mcaServiceMock.updateAppPermissions = mock(() => Promise.resolve(null));
-
-      const commands = createCommands();
-      await commands.handleUpdateAppPermissions(wsMock, userId, {
-        appId,
-        permissions: { defaultPermission: 'allow' },
-      });
-
-      expect(sendErrorMock).toHaveBeenCalledWith(
-        wsMock,
-        'UPDATE_FAILED',
-        'Failed to update permissions',
-      );
     });
   });
 

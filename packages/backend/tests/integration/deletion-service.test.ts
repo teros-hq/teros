@@ -137,4 +137,51 @@ describe("DeletionService", () => {
 
     expect(second).toEqual({})
   })
+
+  it("deleteAgent leaves one deletion_log row per cascade step that removed documents", async () => {
+    if (!available) return
+    await service.deleteAgent("a1", "u1")
+
+    const rows = await db
+      .collection("deletion_log")
+      .find(
+        {},
+        { projection: { _id: 0, collection: 1, count: 1, reason: 1, actor: 1, trigger: 1 } },
+      )
+      .sort({ _id: 1 })
+      .toArray()
+    const row = (collection: string, count: number, reason: string) => ({
+      collection,
+      count,
+      reason,
+      actor: "u1",
+      trigger: "agent.delete",
+    })
+    expect(rows).toEqual([
+      row("channel_messages", 2, "channel_close"),
+      row("session_messages", 1, "channel_close"),
+      row("compactions", 1, "channel_close"),
+      row("sessions", 1, "channel_close"),
+      row("message_feedback", 1, "channel_close"),
+      row("channel_subscriptions", 1, "channel_close"),
+      row("automate_starters", 1, "channel_close"),
+      row("channels", 1, "channel_close"),
+      row("channels", 1, "channel_close"),
+      row("agent_app_access", 1, "agent_delete"),
+      row("agent_skill_access", 1, "agent_delete"),
+      row("automate_starters", 1, "agent_delete"),
+      row("agents", 1, "agent_delete"),
+    ])
+  })
+
+  it("a deletion_log write the database refuses deletes nothing", async () => {
+    if (!available) return
+    await db.createCollection("deletion_log", { validator: { collection: { $exists: false } } })
+
+    await expect(service.deleteChannel("c1", "u1")).rejects.toThrow()
+
+    expect(await count("deletion_log")).toBe(0)
+    expect(await count("channels", { channelId: "c1" })).toBe(1)
+    expect(await count("channel_messages", { channelId: "c1" })).toBe(2)
+  })
 })

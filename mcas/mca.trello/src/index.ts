@@ -1,14 +1,14 @@
 #!/usr/bin/env npx tsx
 
 /**
- * Trello MCA v1.0 — portado al SDK real (TER-507).
+ * Trello MCA v1.0 — ported to the real SDK (TER-507).
  *
- * El archivo original importaba `'../mca-sdk-dist/index.js'` (un dist local
- * fosilizado que NO existe en el repo) con una API antigua (McaServer
- * genérico + onConfig/healthCheck en el constructor + server.tool de 3
- * argumentos) → el proceso moría al arrancar con Cannot find module,
- * teniendo enabled: true en el manifest. Las 19 tools viven ahora en
- * ./tools.ts con la firma HttpToolConfig actual.
+ * The original file imported `'../mca-sdk-dist/index.js'` (a fossilised local
+ * dist that does NOT exist in the repo) with an old API (generic McaServer
+ * + onConfig/healthCheck in the constructor + a 3-argument server.tool)
+ * → the process died on startup with Cannot find module,
+ * despite enabled: true in the manifest. The 19 tools now live in
+ * ./tools.ts with the current HttpToolConfig signature.
  */
 
 import { HealthCheckBuilder, McaServer } from '@teros/mca-sdk';

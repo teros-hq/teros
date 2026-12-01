@@ -5,17 +5,18 @@ import { colors } from "./colors"
 import { surface } from "./colors"
 import { useMcaTheme } from "./useColors"
 import { useImageWithFallback } from "../../../hooks/useImageWithFallback"
+import { FONT_SANS } from "./fonts"
 
 interface AvatarProps {
-  /** URL de la imagen. Si falta, se pinta el fallback con inicial. */
+  /** Image URL. If missing, the fallback with the initial is painted. */
   src?: string
-  /** Texto para extraer inicial cuando no hay src (e.g., fullName). */
+  /** Text to extract the initial from when there is no src (e.g., fullName). */
   name?: string
-  /** Tamaño en px. Default 20. */
+  /** Size in px. Default 20. */
   size?: number
-  /** Color de fondo del fallback. Default auto según `isAgent`. */
+  /** Fallback background color. Default auto depending on `isAgent`. */
   bg?: string
-  /** Si es un agente (accent ring) o un humano (Essentials ring). Default: humano. */
+  /** Whether it is an agent (accent ring) or a human (Essentials ring). Default: human. */
   isAgent?: boolean
 }
 
@@ -88,6 +89,8 @@ export function Avatar({
         height={size + w * 2}
         borderRadius={radius + w}
         flexShrink={0}
+        alignItems="center"
+        justifyContent="center"
         {...(Platform.OS === "web"
           ? {
               style: { background: colors.avatarRingHuman },
@@ -114,8 +117,8 @@ export function Avatar({
       justifyContent="center"
       flexShrink={0}
     >
-      {/* Brand rule: 400 always — the DS initials glyph is Prody 400. */}
-      <Text color={textColor} fontSize={fontSize} fontFamily="Prody">
+      {/* DS v0.3.0: initials are Geist 400 — an initial stands in for a photo, it is not a name. */}
+      <Text color={textColor} fontSize={fontSize} fontFamily={FONT_SANS}>
         {initial}
       </Text>
     </XStack>
@@ -141,6 +144,8 @@ export function Avatar({
       height={size + w * 2}
       borderRadius={radius + w}
       flexShrink={0}
+      alignItems="center"
+      justifyContent="center"
       {...(Platform.OS === "web"
         ? {
             style: { background: colors.avatarRingHuman },

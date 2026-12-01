@@ -12,18 +12,20 @@
  */
 
 import type { Node, Edge } from "@xyflow/react"
+import i18n from "../../i18n"
 import type { WorkflowNode, WorkflowEdge, Gate, Flow, NodeType, Artifact } from "@teros/workflows"
-import {
-  Play,
-  Zap,
-  CircleStop,
-  FunctionSquare,
-  Pin,
-  Plug,
-  Split,
-  Merge,
-} from "@tamagui/lucide-icons"
+import { phIcon } from "../../components/ui/ds/phIcon"
 import type { ComponentType } from "react"
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const Play = phIcon("play")
+const Zap = phIcon("lightning")
+const CircleStop = phIcon("stop-circle")
+const FunctionSquare = phIcon("function")
+const Pin = phIcon("push-pin")
+const Plug = phIcon("plug")
+const Split = phIcon("git-fork")
+const Merge = phIcon("git-merge")
 
 // Re-export types that other components in this directory need
 export type {
@@ -246,14 +248,16 @@ export interface NodeTypeMeta {
   defaultDirection: string
 }
 
+// Node kinds take Teros palette steps (DS v0.3.0), never status colours: an End
+// node is not an error, so it is Main/500, not red.
 export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   start: {
     type: "start",
-    label: "Start",
-    description: "Entry point — receives trigger data",
-    color: "#10B981",
+    get label() { return i18n.t("flowExecution.nodeType.start", { defaultValue: "Start" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.start", { defaultValue: "Entry point — receives trigger data" }) },
+    color: "#00D1A3",
     bgColor: "#064E3B",
-    borderColor: "#10B981",
+    borderColor: "#00D1A3",
     icon: Play,
     phIcon: "play",
     defaultInputs: 0,
@@ -266,11 +270,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   action: {
     type: "action",
-    label: "Action",
-    description: "Creates a task for an agent or human",
-    color: "#3B82F6",
+    get label() { return i18n.t("flowExecution.nodeType.action", { defaultValue: "Action" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.action", { defaultValue: "Creates a task for an agent or human" }) },
+    color: "#6F27FF",
     bgColor: "#1E3A5F",
-    borderColor: "#3B82F6",
+    borderColor: "#6F27FF",
     icon: Zap,
     phIcon: "lightning",
     defaultInputs: 1,
@@ -283,11 +287,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   end: {
     type: "end",
-    label: "End",
-    description: "Terminal node — flow completes here",
-    color: "#EF4444",
+    get label() { return i18n.t("flowExecution.nodeType.end", { defaultValue: "End" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.end", { defaultValue: "Terminal node — flow completes here" }) },
+    color: "#968FA7",
     bgColor: "#5B1D1D",
-    borderColor: "#EF4444",
+    borderColor: "#968FA7",
     icon: CircleStop,
     phIcon: "stop-circle",
     defaultInputs: 1,
@@ -300,11 +304,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   function: {
     type: "function",
-    label: "Function",
-    description: "Programmatic node — executes code automatically",
-    color: "#F59E0B",
+    get label() { return i18n.t("flowExecution.nodeType.function", { defaultValue: "Function" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.function", { defaultValue: "Programmatic node — executes code automatically" }) },
+    color: "#9C6BFF",
     bgColor: "#5B4211",
-    borderColor: "#F59E0B",
+    borderColor: "#9C6BFF",
     icon: FunctionSquare,
     phIcon: "function",
     defaultInputs: 1,
@@ -317,11 +321,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   pin: {
     type: "pin",
-    label: "Pin",
-    description: "Proxy/rerouting — passes data through unchanged",
-    color: "#8B5CF6",
+    get label() { return i18n.t("flowExecution.nodeType.pin", { defaultValue: "Pin" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.pin", { defaultValue: "Proxy/rerouting — passes data through unchanged" }) },
+    color: "#968FA7",
     bgColor: "#3D2D5B",
-    borderColor: "#8B5CF6",
+    borderColor: "#968FA7",
     icon: Pin,
     phIcon: "push-pin",
     defaultInputs: 1,
@@ -334,11 +338,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   integration: {
     type: "integration",
-    label: "Integration",
-    description: "Executes an external integration via MCA",
-    color: "#EC4899",
+    get label() { return i18n.t("flowExecution.nodeType.integration", { defaultValue: "Integration" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.integration", { defaultValue: "Executes an external integration via MCA" }) },
+    color: "#6F27FF",
     bgColor: "#5B1D3D",
-    borderColor: "#EC4899",
+    borderColor: "#6F27FF",
     icon: Plug,
     phIcon: "plugs",
     defaultInputs: 1,
@@ -351,11 +355,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   split: {
     type: "split",
-    label: "Split",
-    description: "Fans out one artifact array into parallel branches",
-    color: "#F59E0B",
+    get label() { return i18n.t("flowExecution.nodeType.split", { defaultValue: "Split" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.split", { defaultValue: "Fans out one artifact array into parallel branches" }) },
+    color: "#9C6BFF",
     bgColor: "#5B4211",
-    borderColor: "#F59E0B",
+    borderColor: "#9C6BFF",
     icon: Split,
     phIcon: "arrows-split",
     defaultInputs: 1,
@@ -368,11 +372,11 @@ export const NODE_TYPE_META: Record<NodeType, NodeTypeMeta> = {
   },
   join: {
     type: "join",
-    label: "Join",
-    description: "Waits for parallel branches and merges their outputs",
-    color: "#8B5CF6",
+    get label() { return i18n.t("flowExecution.nodeType.join", { defaultValue: "Join" }) },
+    get description() { return i18n.t("flowEditor.nodeTypeDesc.join", { defaultValue: "Waits for parallel branches and merges their outputs" }) },
+    color: "#9C6BFF",
     bgColor: "#2E1065",
-    borderColor: "#8B5CF6",
+    borderColor: "#9C6BFF",
     icon: Merge,
     phIcon: "arrows-merge",
     defaultInputs: 2,

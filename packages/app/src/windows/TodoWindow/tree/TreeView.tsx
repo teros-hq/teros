@@ -963,7 +963,7 @@ export function TreeView({ appId, workspaceId, windowId, rootId, phone, narrow, 
       ) : null}
 
       {toast ? (
-        <View style={{ position: "absolute", left: 12, right: 12, bottom: 12, alignItems: "center", zIndex: 90 }} pointerEvents="box-none">
+        <View style={{ position: "absolute", left: 12, right: 12, bottom: 12, alignItems: "center", zIndex: 90, pointerEvents: "box-none" }}>
           <View
             accessibilityRole="alert"
             style={[
@@ -1044,7 +1044,7 @@ function ConfirmArchiveFinished({ count, onCancel, onConfirm }: { count: number;
       <Pressable
         accessibilityLabel={t("todo.cancel")}
         onPress={onCancel}
-        style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: td.dark ? "rgba(13,11,17,0.5)" : "rgba(52,47,61,0.18)" }}
+        style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: td.dark ? "rgba(32,28,39,0.60)" : "rgba(32,28,39,0.40)" }}
       />
       <View
         accessibilityRole="alert"

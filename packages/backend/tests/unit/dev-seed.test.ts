@@ -6,7 +6,7 @@
  * The seed tests run against a throwaway database on MONGODB_URI.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -109,7 +109,6 @@ async function devFootprint(): Promise<Record<string, number>> {
   }
 }
 
-// Tests below share one database and run in order
 beforeAll(async () => {
   originalLoaded = secretsInternals.loaded
   originalEncryption = secretsInternals.systemSecrets.get("encryption")
@@ -119,6 +118,11 @@ beforeAll(async () => {
   client = new MongoClient(process.env.MONGODB_URI || "mongodb://localhost:27017")
   await client.connect()
   db = client.db(TEST_DB)
+}, 120_000)
+
+beforeEach(async () => {
+  await db.dropDatabase()
+  rmSync(volumesBasePath, { recursive: true, force: true })
   await consolidateAgentCores.up(db) // the agent / super-agent cores a fresh db gets at boot
   await db
     .collection("users")
@@ -179,6 +183,7 @@ describe("seedDevUser (MongoDB) — auto-seed and idempotency", () => {
   }, 120_000)
 
   it("re-running fills nothing twice", async () => {
+    await seedDevUser(db, { volumesBasePath })
     const before = await devFootprint()
     const report = await seedDevUser(db, { volumesBasePath })
     await seedDevUser(db, { volumesBasePath })
@@ -223,6 +228,7 @@ describe("seedDevUser (MongoDB) — provider", () => {
 
 describe("seedDevUser (MongoDB) — reset", () => {
   it("reset recreates only the dev user's artifacts", async () => {
+    await seedDevUser(db, { volumesBasePath })
     const oldUser = await db.collection("users").findOne({ "profile.email": DEV_SEED_EMAIL })
     const catalog = await db.collection("mca_catalog").countDocuments()
 

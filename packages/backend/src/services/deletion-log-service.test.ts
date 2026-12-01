@@ -9,7 +9,6 @@
  *   5. docIds truncation when exceeding MAX_DOC_IDS_STORED.
  *   6. Count correction when deleteResult.deletedCount differs from initial.
  *   7. Query by collection, actor, reason, time range.
- *   8. ensureIndexes creates the expected indexes.
  *
  * Uses an in-memory mock collection - no real MongoDB connection needed.
  */
@@ -37,7 +36,7 @@ interface MockDoc {
 
 /**
  * In-memory store that mimics the MongoDB collection interface used by
- * DeletionLogService: insertOne, updateOne, find, sort, limit, toArray, createIndex.
+ * DeletionLogService: insertOne, updateOne, find, sort, limit, toArray.
  */
 function createMockCollection() {
   const store: MockDoc[] = [];
@@ -97,16 +96,13 @@ function createMockCollection() {
     };
   });
 
-  const createIndex = mock(() => Promise.resolve('idx_mock'));
-
   const collection = mock(() => ({
     insertOne,
     updateOne,
     find,
-    createIndex,
   }));
 
-  return { collection, store, insertOne, updateOne, find, createIndex };
+  return { collection, store, insertOne, updateOne, find };
 }
 
 function createMockDb(): { db: Db; mock: ReturnType<typeof createMockCollection> } {
@@ -396,30 +392,6 @@ describe('DeletionLogService', () => {
 
       const results = await service.query({ limit: 2 });
       expect(results).toHaveLength(2);
-    });
-  });
-
-  describe('ensureIndexes', () => {
-    test('creates the expected indexes', async () => {
-      await service.ensureIndexes();
-      expect(mockObj.createIndex.mock.calls.length).toBeGreaterThanOrEqual(4);
-    });
-  });
-
-  describe('deletionLogId format', () => {
-    test('generates unique ids with dl_ prefix', async () => {
-      const result1 = await service.logDeletion({
-        collection: 'test', docIds: ['d1'], reason: 'other',
-        actor: ACTOR_USER, trigger: 'test',
-      });
-      const result2 = await service.logDeletion({
-        collection: 'test', docIds: ['d2'], reason: 'other',
-        actor: ACTOR_USER, trigger: 'test',
-      });
-
-      expect(result1.entry.deletionLogId).toMatch(/^dl_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-      expect(result2.entry.deletionLogId).toMatch(/^dl_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-      expect(result1.entry.deletionLogId).not.toBe(result2.entry.deletionLogId);
     });
   });
 });

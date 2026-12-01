@@ -5,7 +5,7 @@
  * the LLM segment is ~70% of the measured 5-6s voice-turn latency — voice
  * turns run the agent's LARGE model with the FULL channel context. Nobody in
  * the market does that; everyone runs a fast model with a trimmed context for
- * the spoken turn (§4 Fase A).
+ * the spoken turn (§4 Phase A).
  *
  * This module is the pure, unit-testable core of the fix:
  *

@@ -1,8 +1,8 @@
 /**
  * IStorageDriver
  *
- * Contrato mínimo para todos los drivers de almacenamiento.
- * Los consumers dependen de esta interfaz, nunca de implementaciones concretas.
+ * Minimal contract for every storage driver.
+ * Consumers depend on this interface, never on concrete implementations.
  */
 export interface IStorageDriver {
   getItem(key: string): Promise<string | null>

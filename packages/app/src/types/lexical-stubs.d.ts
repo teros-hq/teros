@@ -74,6 +74,7 @@ declare module '@lexical/react/LexicalComposerContext' {
 
 declare module 'react-dom' {
   export function createPortal(children: any, container: Element | DocumentFragment): any;
+  export function flushSync<R>(fn: () => R): R;
 }
 
 declare module 'react-test-renderer' {

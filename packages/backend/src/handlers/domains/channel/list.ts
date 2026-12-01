@@ -14,7 +14,14 @@ interface ListChannelData {
   cursor?: string
 }
 
-export function createListChannelsHandler(channelManager: ChannelManager) {
+/**
+ * @param isAwaitingUser whether a conversation waits for the person (ATTN-REQ-5)
+ * @spec ATTN-REQ-5
+ */
+export function createListChannelsHandler(
+  channelManager: ChannelManager,
+  isAwaitingUser: (channelId: string) => boolean,
+) {
   return async function listChannels(ctx: WsHandlerContext, rawData: unknown) {
     const data = (rawData ?? {}) as ListChannelData
     const { workspaceId, status, limit, cursor } = data
@@ -36,7 +43,11 @@ export function createListChannelsHandler(channelManager: ChannelManager) {
     console.log(`[channel.list] Found ${result.channels.length} channels, hasMore: ${result.hasMore}`)
 
     return {
-      channels: result.channels,
+      // What waits for the person is known on load, not only from live events (ATTN-REQ-5).
+      channels: result.channels.map((channel) => ({
+        ...channel,
+        externalActionRequested: isAwaitingUser(channel.channelId),
+      })),
       nextCursor: result.nextCursor,
       hasMore: result.hasMore,
       workspaceId: workspaceId ?? undefined,

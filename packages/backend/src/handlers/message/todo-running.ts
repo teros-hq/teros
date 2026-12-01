@@ -53,6 +53,25 @@ export async function updateTodoNodeRunning(
 }
 
 /**
+ * Whether the conversation `channelId` runs or reviews a task: a task node of
+ * its workspace has it as `channelId` (the work conversation) or as
+ * `reviewChannelId` (the review conversation). One query, served by the
+ * `workspaceId_1_channelId_1` and `workspaceId_1_reviewChannelId_1` indexes.
+ * @spec TODOAP-REQ-19
+ */
+export async function isTaskConversation(
+  db: Db,
+  workspaceId: string,
+  channelId: string,
+): Promise<boolean> {
+  const node = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOne(
+    { $or: [{ workspaceId, channelId }, { workspaceId, reviewChannelId: channelId }] },
+    { projection: { _id: 1 } },
+  );
+  return node !== null;
+}
+
+/**
  * Set the `reviewRunning` flag of the task whose review conversation is
  * `channelId`: true while a turn of the reviewer runs in it, and only while
  * the task is in review. Returns the updated task, or null when no task has

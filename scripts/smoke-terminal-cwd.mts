@@ -1,26 +1,26 @@
 /**
- * Smoke E2E del fix T-005 (audit 2026-10-18): terminal-create con cwd.
+ * E2E smoke for the T-005 fix (audit 2026-10-18): terminal-create with cwd.
  *
- * Cubre el contrato nuevo de cwdApplied/cwdError/startCursor con el proceso
- * MCA real corriendo mcas/mca.teros.terminal/src/index.ts contra el bridge
- * WS → dominio terminal del backend en modo DOCKER (el path real de
- * producción, no el modo host — que rechaza llamadas del bridge):
+ * Covers the new cwdApplied/cwdError/startCursor contract with the real
+ * MCA process running mcas/mca.teros.terminal/src/index.ts against the
+ * WS bridge → backend terminal domain in DOCKER mode (the real production
+ * path, not the host mode — which rejects calls coming from the bridge):
  *
- *   1. cwd válido (/tmp)   → cwdApplied: true, cwdError: null, pwd == /tmp
- *   2. cwd inexistente     → cwdApplied: false, cwdError con el error del shell
- *   3. sin cwd             → cwdApplied: false, cwdError: null, cwd: null
+ *   1. valid cwd (/tmp)    → cwdApplied: true, cwdError: null, pwd == /tmp
+ *   2. missing cwd         → cwdApplied: false, cwdError with the shell error
+ *   3. no cwd              → cwdApplied: false, cwdError: null, cwd: null
  *
- * Cómo se monta el escenario (mismo patrón que tests/integration/terminal-mca.test.ts):
- *   - Se levanta un contenedor Docker real (`sleep infinity`) con el nombre
- *     que ensureContainerRunning busca (mca-teros-bash-<suffix del appId>).
- *   - PtyManager.create se sustituye por una versión que spawna /bin/bash
- *     local con node-pty (bajo node/tsx es estable; bajo bun muere a ~15ms).
- *     El shell es real: cd/pwd/errores se comportan igual que en el contenedor.
- *   - Todo lo demás — proceso MCA, bridge WS, handlers, waitFor/read — es
- *     código de producción real.
+ * How the scenario is set up (same pattern as tests/integration/terminal-mca.test.ts):
+ *   - A real Docker container is started (`sleep infinity`) with the name
+ *     that ensureContainerRunning looks for (mca-teros-bash-<appId suffix>).
+ *   - PtyManager.create is replaced by a version that spawns a local /bin/bash
+ *     with node-pty (stable under node/tsx; it dies after ~15ms under bun).
+ *     The shell is real: cd/pwd/errors behave the same as inside the container.
+ *   - Everything else — MCA process, WS bridge, handlers, waitFor/read — is
+ *     real production code.
  *
- * Uso:  npx tsx scripts/smoke-terminal-cwd.mts
- * Requiere: Docker y MongoDB local (packages/backend/.env.test), bash en el host.
+ * Usage:  npx tsx scripts/smoke-terminal-cwd.mts
+ * Requires: Docker and local MongoDB (packages/backend/.env.test), bash on the host.
  */
 
 import { spawn, execSync } from 'node:child_process';
@@ -44,7 +44,7 @@ const MCA_ENTRY = join(ROOT, 'mcas', 'mca.teros.terminal', 'src', 'index.ts');
 const OWNER_EMAIL = 'owner@cwd-smoke.test';
 const OWNER_ID = 'user:test_owner';
 const WORKSPACE_ID = 'work_cwd_smoke';
-// ensureContainerRunning busca mca-teros-bash-<últimos 8 chars del appId>
+// ensureContainerRunning looks for mca-teros-bash-<last 8 chars of the appId>
 const TERMINAL_APP_ID = 'app_cwdsmk0smoke001';
 const CONTAINER_NAME = 'mca-teros-bash-smoke001';
 
@@ -58,7 +58,7 @@ function step(name: string, ok: boolean, detail = ''): void {
   console.log(`${ok ? '✅' : '❌'} ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
-/** Sustituye create() por un spawn de bash local (mismo seam que los tests). */
+/** Replaces create() with a local bash spawn (the same seam the tests use). */
 function patchPtyManagerCreate(manager: PtyManager): void {
   (manager as any).create = (terminalId: string, containerId: string, cols: number, rows: number, owner?: string) => {
     if ((manager as any).sessions.has(terminalId)) return; // contrato real: no-op si existe
@@ -89,7 +89,7 @@ async function callTool<T = any>(name: string, args: Record<string, unknown> = {
   const r: any = result.result;
   // MCA 1.2.0: text for the model, the data as structuredContent.
   if (r && typeof r === 'object' && r.structuredContent) return r.structuredContent as T;
-  // Respuesta directa (sin envelope MCP content): devolverla tal cual.
+  // Direct response (without the MCP content envelope): return it as is.
   if (r && typeof r === 'object' && !Array.isArray(r.content) && r.terminalId !== undefined) return r as T;
   if (r && typeof r === 'object' && Array.isArray(r.content)) {
     const text = r.content.filter((c: any) => c?.type === 'text').map((c: any) => c.text).join('\n');
@@ -105,8 +105,8 @@ async function callTool<T = any>(name: string, args: Record<string, unknown> = {
 async function main(): Promise<void> {
   console.log('=== Smoke E2E T-005: terminal-create cwd semantics ===\n');
 
-  // Contenedor real para que `docker ps` de ensureContainerRunning lo encuentre.
-  // --entrypoint sleep: la imagen exige /app/mca montado y saldría al instante.
+  // Real container so ensureContainerRunning's `docker ps` finds it.
+  // --entrypoint sleep: the image requires /app/mca mounted and would exit instantly.
   execSync(`docker rm -f ${CONTAINER_NAME} 2>/dev/null || true`, { stdio: 'ignore' });
   execSync(
     `docker run -d --name ${CONTAINER_NAME} --entrypoint sleep ${process.env.TERMINAL_TEST_IMAGE ?? "teros/mca-runtime-bash:latest"} infinity`,
@@ -162,8 +162,8 @@ async function main(): Promise<void> {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    // mcaId 'mca.teros.bash' → rama Docker de terminal.create (no el gate de
-    // host, que rechaza llamadas del bridge).
+    // mcaId 'mca.teros.bash' → Docker branch of terminal.create (not the host
+    // gate, which rejects bridge calls).
     await db.collection('apps').insertOne({
       appId: TERMINAL_APP_ID,
       mcaId: 'mca.teros.bash',
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
     step('MCA + bridge operativos', true);
 
     // ======================================================================
-    // 1. cwd válido → cwdApplied: true, pwd correcto
+    // 1. valid cwd → cwdApplied: true, correct pwd
     // ======================================================================
     const ok: any = await callTool('terminal-create', { cwd: '/tmp' });
     step('cwd válido: cwdApplied === true', ok.cwdApplied === true, JSON.stringify({ cwdApplied: ok.cwdApplied, cwdError: ok.cwdError }));
@@ -228,10 +228,10 @@ async function main(): Promise<void> {
 
     const pwdMarker = 'PWD_IS_' + Math.random().toString(36).slice(2, 8);
     await callTool('terminal-write', { terminalId: ok.terminalId, text: `echo "${pwdMarker}:$(pwd)"` });
-    // Read con reintentos: el output tarda unos ms en llegar al buffer. El
-    // waitFor del smoke no se usa aquí porque el patrón colisiona con el eco
-    // del propio comando (el texto tecleado contiene el marcador); el read
-    // sobre el buffer completo es suficiente para esta aserción.
+    // Read with retries: the output takes a few ms to reach the buffer. The
+    // smoke's waitFor is not used here because the pattern collides with the echo
+    // of the command itself (the typed text contains the marker); the read
+    // over the whole buffer is enough for this assertion.
     let pwdOut = '';
     for (let i = 0; i < 20 && !pwdOut.includes(`${pwdMarker}:/tmp`); i++) {
       await sleep(300);
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
     await callTool('terminal-destroy', { terminalId: ok.terminalId });
 
     // ======================================================================
-    // 2. cwd inexistente → cwdApplied: false + cwdError del shell
+    // 2. missing cwd → cwdApplied: false + cwdError from the shell
     // ======================================================================
     const bad: any = await callTool('terminal-create', { cwd: '/no/existe/este/path' });
     step('cwd inválido: cwdApplied === false', bad.cwdApplied === false, JSON.stringify({ cwdApplied: bad.cwdApplied, cwdError: bad.cwdError }));
@@ -251,13 +251,13 @@ async function main(): Promise<void> {
       typeof bad.cwdError === 'string' && /cd:.*No such file or directory/i.test(bad.cwdError),
       `cwdError=${JSON.stringify(bad.cwdError)}`);
 
-    // La sesión sigue viva en el workdir por defecto — el agente puede usarla.
+    // The session is still alive in the default workdir — the agent can use it.
     const stillAlive: any = await callTool('terminal-write', { terminalId: bad.terminalId, text: 'echo STILL_$((6*7))' });
     step('cwd inválido: la sesión sigue usable', stillAlive.sent === true);
     await callTool('terminal-destroy', { terminalId: bad.terminalId });
 
     // ======================================================================
-    // 3. sin cwd → cwdApplied: false, cwdError: null, cwd: null
+    // 3. no cwd → cwdApplied: false, cwdError: null, cwd: null
     // ======================================================================
     const plain: any = await callTool('terminal-create', {});
     step('sin cwd: cwdApplied === false', plain.cwdApplied === false);

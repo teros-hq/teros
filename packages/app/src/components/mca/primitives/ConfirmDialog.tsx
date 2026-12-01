@@ -47,7 +47,7 @@ export function ConfirmDialog({
       <Pressable
         style={{
           flex: 1,
-          backgroundColor: "rgba(32,28,39,0.55)",
+          backgroundColor: c.scrim,
           justifyContent: "center",
           alignItems: "center",
           padding: 20,

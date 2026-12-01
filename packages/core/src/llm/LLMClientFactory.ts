@@ -12,6 +12,7 @@
  * - 'zhipu-coding': Z.ai coding API
  * - 'ollama': Local Ollama models
  * - 'helmcode': Helmcode (EU private inference, OpenAI-compatible)
+ * - 'nan-builders': NaN Builders (OpenAI-compatible BYOK endpoint)
  */
 
 import { isCloudEdition } from "@teros/shared"
@@ -44,7 +45,7 @@ import { MockLLMAdapter, RecordingLLMAdapter } from '../testing/LLMRecorder';
 const MODULE = "LLMClientFactory"
 
 export interface LLMConfig {
-  provider: 'anthropic' | 'anthropic-oauth' | 'openai' | 'openai-codex-oauth' | 'openrouter' | 'google' | 'zhipu' | 'zhipu-coding' | 'ollama' | 'ollama-cloud' | 'openai-compatible' | 'minimax' | 'teros' | 'cloudflare' | 'fireworks' | 'together' | 'helmcode';
+  provider: 'anthropic' | 'anthropic-oauth' | 'openai' | 'openai-codex-oauth' | 'openrouter' | 'google' | 'zhipu' | 'zhipu-coding' | 'ollama' | 'ollama-cloud' | 'openai-compatible' | 'minimax' | 'teros' | 'cloudflare' | 'fireworks' | 'together' | 'helmcode' | 'nan-builders';
   anthropic?: {
     apiKey?: string // Optional for 'anthropic' - can use env or Claude Code CLI
     model: string // Model is required
@@ -154,6 +155,11 @@ export interface LLMConfig {
   helmcode?: {
     apiKey: string // Helmcode API key (user secret, BYOK)
     model: string // Model name (e.g., 'glm5.3')
+    maxTokens?: number
+  }
+  'nan-builders'?: {
+    apiKey: string // NaN Builders API key (user secret, BYOK)
+    model: string // Model name (e.g., 'qwen3.6')
     maxTokens?: number
   }
 }
@@ -391,16 +397,16 @@ export class LLMClientFactory {
   /**
    * Create an LLM client based on configuration.
    *
-   * Determinismo en tests E2E (sin tocar a los callers ni al provider real):
-   * - TEROS_LLM_REPLAY=<recording.json> → MockLLMAdapter que reproduce respuestas grabadas
-   *   (no llama a NINGÚN provider → sin API key, sin coste, determinista). TER-553.
-   * - TEROS_LLM_RECORD=<recording.json> → envuelve el adapter real para grabar las llamadas
-   *   (one-time, en local con la key real) y generar el recording que CI reproduce.
+   * Determinism in E2E tests (without touching the callers or the real provider):
+   * - TEROS_LLM_REPLAY=<recording.json> → MockLLMAdapter that replays recorded responses
+   *   (calls NO provider → no API key, no cost, deterministic). TER-553.
+   * - TEROS_LLM_RECORD=<recording.json> → wraps the real adapter to record the calls
+   *   (one-time, locally with the real key) and produce the recording CI replays.
    */
   static async create(config: LLMConfig): Promise<ILLMClient> {
-    // Record tiene prioridad sobre replay: al RE-grabar en local el override añade
-    // TEROS_LLM_RECORD sobre un compose que ya trae TEROS_LLM_REPLAY → debe grabar, no reproducir
-    // (e intentar reproducir un recording recién borrado petaría).
+    // Record takes priority over replay: when RE-recording locally the override adds
+    // TEROS_LLM_RECORD on top of a compose that already carries TEROS_LLM_REPLAY → it must record, not replay
+    // (and trying to replay a just-deleted recording would blow up).
     const recordPath = process.env.TEROS_LLM_RECORD
     if (recordPath) {
       log.info(MODULE, "LLM record mode", { recording: recordPath, provider: config.provider })
@@ -777,6 +783,32 @@ export class LLMClientFactory {
           model: config.helmcode.model,
           defaultMaxTokens: config.helmcode.maxTokens,
           actualProvider: 'helmcode',
+        })
+      }
+      case 'nan-builders': {
+        if (!config['nan-builders']?.model) {
+          throw new Error("NaN Builders model is required")
+        }
+
+        const nanBuildersApiKey = config['nan-builders'].apiKey
+        if (!nanBuildersApiKey) {
+          throw new Error(
+            "No NaN Builders API key available.\n" +
+              "Configure a provider in the UI with your NaN Builders API key.",
+          )
+        }
+        const nanBuildersBaseUrl = 'https://api.nan.builders/v1'
+
+        log.info(MODULE, "✅ Using NaN Builders provider (BYOK OpenAI-compatible)", {
+          model: config['nan-builders'].model,
+        })
+
+        return new OpenAICompatibleLLMAdapter({
+          baseUrl: nanBuildersBaseUrl,
+          apiKey: nanBuildersApiKey,
+          model: config['nan-builders'].model,
+          defaultMaxTokens: config['nan-builders'].maxTokens,
+          actualProvider: 'nan-builders',
         })
       }
 

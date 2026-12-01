@@ -24,12 +24,9 @@ const jsonByName = new Map<string, { description: string; inputSchema: unknown }
 const mod = await import("../../src/tools")
 
 describe("registry-sync — tools.json ↔ src", () => {
-  it("registers 86 tools (85 API tools + health check)", () => {
-    expect(registered.length).toBe(86)
-  })
-
   it("names 1:1 between server.tool() and tools.json", () => {
     const srcNames = [...indexSource.matchAll(/server\.tool\('([^']+)'/g)].map((m) => m[1]).sort()
+    expect(registered.map((r) => r.name).sort()).toEqual(srcNames)
     // biome-ignore lint/suspicious/noExplicitAny: tools.json shape
     const jsonNames = toolsJson.tools.map((t: any) => t.name).sort()
     expect(srcNames).toEqual(jsonNames)

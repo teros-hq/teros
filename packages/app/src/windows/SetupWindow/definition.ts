@@ -9,6 +9,7 @@ const SetupWindowContent = lazyWithRetry(() =>
 
 export type SetupWindowProps = {
   focus?: string
+  page?: string
 }
 
 export const setupWindowDefinition: WindowTypeDefinition<SetupWindowProps> = {
@@ -27,6 +28,6 @@ export const setupWindowDefinition: WindowTypeDefinition<SetupWindowProps> = {
   allowMultiple: false,
   getTitle: () => i18n.t("windows.setup"),
   getSubtitle: () => i18n.t("windows.setupSub"),
-  serialize: (props) => ({ focus: props.focus }),
-  deserialize: (data) => ({ focus: data.focus }),
+  serialize: (props) => ({ focus: props.focus, page: props.page }),
+  deserialize: (data) => ({ focus: data.focus, page: data.page }),
 }

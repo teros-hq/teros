@@ -1,8 +1,8 @@
 /**
- * ChatWindowContent - Wrapper del ChatView para el sistema de ventanas
+ * ChatWindowContent - ChatView wrapper for the window system
  *
- * Este componente:
- * - Envuelve ChatView para usarlo dentro del WindowManager
+ * This component:
+ * - Wraps ChatView so it can be used inside the WindowManager
  * - Handles notifications when the window is not active
  * - Syncs the title with the tiling store
  */
@@ -17,7 +17,7 @@ interface Props extends ChatWindowProps {
   windowId: string
 }
 
-// Helper para encontrar container que contiene una ventana
+// Helper to find the container that holds a window
 function findContainerWithWindow(node: LayoutNode | null, windowId: string): any {
   if (!node) return null
   if (node.type === "container") {
@@ -65,7 +65,7 @@ export function ChatWindowContent({
   // Ref to avoid calling clearWindowNotification multiple times
   const clearingNotification = useRef(false)
 
-  // Cuando se crea el canal (primer mensaje en draft), actualizar props y guardar inmediatamente
+  // When the channel is created (first message in draft), update props and save immediately
   const handleChannelCreated = (newChannelId: string) => {
     console.log("[ChatWindowContent] Channel created, updating window props:", {
       windowId,
@@ -79,7 +79,7 @@ export function ChatWindowContent({
   }
 
   // When the title changes, the tab updates automatically
-  // porque DraggableTab se suscribe al chatStore
+  // because DraggableTab subscribes to the chatStore
   const handleTitleChange = (newTitle: string) => {
     // We don't need to do anything here, the title is obtained reactively
   }

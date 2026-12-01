@@ -13,14 +13,14 @@ import { TamaguiProvider } from "tamagui"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import config from "../../../../tamagui.config"
 import i18n from "../../../i18n"
-import { captureException } from "../../../lib/sentry"
+import { reportError } from "../../../lib/observability"
 import { PermissionContext, type PermissionContextValue } from "../../mca/types"
 import { ToolCallBlock } from "./ToolCallBlock"
 import type { ToolCall } from "./types"
 
 const tr = (key: string, opts?: Record<string, unknown>) => i18n.t(key, opts) as string
 
-vi.mock("../../../lib/sentry", () => ({ captureException: vi.fn() }))
+vi.mock("../../../lib/observability", () => ({ reportError: vi.fn() }))
 
 const useToolDetails = vi.hoisted(() => vi.fn())
 vi.mock("../../../hooks/mca/useToolDetails", () => ({
@@ -191,23 +191,24 @@ describe("RISO — tool cards are isolated", () => {
     const { rerender } = render(ui(<ToolCallBlock tool={t} />))
     const afterFirst = attempts.n
     const reportsAfterFirst = vi
-      .mocked(captureException)
-      .mock.calls.filter(([, ctx]) => ctx?.boundary === "tool-card").length
+      .mocked(reportError)
+      .mock.calls.filter(([, ctx]) => ctx?.extra?.boundary === "tool-card").length
     expect(reportsAfterFirst).toBe(1)
 
     rerender(ui(<ToolCallBlock tool={{ ...t }} />))
     rerender(ui(<ToolCallBlock tool={{ ...t }} />))
     expect(attempts.n).toBe(afterFirst)
     expect(
-      vi.mocked(captureException).mock.calls.filter(([, ctx]) => ctx?.boundary === "tool-card"),
+      vi.mocked(reportError).mock.calls.filter(([, ctx]) => ctx?.extra?.boundary === "tool-card"),
     ).toHaveLength(1)
   })
 
   it("[RISO-AC-8] the report carries the boundary kind, the app, the tool and the component stack, and none of the input or output", () => {
     h.renderers.set("mca.broken", Boom)
     render(ui(<ToolCallBlock tool={tool({ mcaId: "mca.broken" })} />))
-    expect(captureException).toHaveBeenCalledTimes(1)
-    const [error, context] = vi.mocked(captureException).mock.calls[0]
+    expect(reportError).toHaveBeenCalledTimes(1)
+    const [error, report] = vi.mocked(reportError).mock.calls[0]
+    const context = report?.extra
     expect((error as Error).message).toBe("renderer boom")
     expect(context).toMatchObject({
       boundary: "tool-card",
@@ -225,6 +226,6 @@ describe("RISO — tool cards are isolated", () => {
     const withBoundary = render(ui(<ToolCallBlock tool={tool({ toolCallId: "tc_same" })} />))
     const bare = render(ui(<Text>healthy tc_same</Text>))
     expect(withBoundary.container.innerHTML).toBe(bare.container.innerHTML)
-    expect(captureException).not.toHaveBeenCalled()
+    expect(reportError).not.toHaveBeenCalled()
   })
 })
