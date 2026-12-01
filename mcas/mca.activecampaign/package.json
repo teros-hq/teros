@@ -1,6 +1,7 @@
 {
   "name": "@teros/mca-activecampaign",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "module",
   "private": true,
   "main": "src/index.ts",

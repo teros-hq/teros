@@ -46,6 +46,7 @@ import {
   PermissionGroupHeader,
 } from "../mca/primitives/GroupedPermissionPanel"
 import { TerosLoading } from "../TerosLoading"
+import { TerosThinking } from "../ui/ds/TerosThinking"
 import { useToast } from "../Toast"
 import { VoiceControlsBar } from "../voice/VoiceControlsBar"
 import { VoiceErrorBanner } from "../voice/VoiceErrorBanner"
@@ -552,7 +553,14 @@ export function ChatView({
                 {agentName || t("chatView.typing.label", { name: t("chatView.agentFallback") })}
               </T>
               <XStack alignItems="center" gap={8}>
-                <TerosLoading size={18} color={c.accent} />
+                {/* DS: thinking is the TerosThinking dot, never the mark. The canvas
+                    needs room to drift (DS ratio 18 in 64), so it bleeds past an
+                    18px slot without moving the text. */}
+                <View testID="teros-thinking" style={{ width: 18, height: 18, overflow: "visible" }}>
+                  <View style={{ position: "absolute", width: 52, height: 52, left: -17, top: -17 }}>
+                    <TerosThinking size={14} />
+                  </View>
+                </View>
                 <T step="sm" tone="text2">
                   {t("chatView.typing.thinking")}
                 </T>

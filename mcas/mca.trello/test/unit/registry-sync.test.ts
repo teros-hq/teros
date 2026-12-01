@@ -24,10 +24,10 @@ const jsonByName = new Map<string, { description: string; inputSchema: unknown }
 const tools = await import("../../src/tools")
 
 describe("registry-sync — tools.json ↔ src", () => {
-  it("hay 19 tools con symbol + -health-check inline (20 total)", () => {
-    expect(registered.length).toBe(19)
-    const allNames = [...indexSource.matchAll(/server\.tool\('([^']+)'/g)].map((m) => m[1])
-    expect(allNames.length).toBe(20)
+  it("every tools.json tool except -health-check is registered with its config symbol", () => {
+    // biome-ignore lint/suspicious/noExplicitAny: shape del tools.json
+    const jsonNames = toolsJson.tools.map((t: any) => t.name).filter((n: string) => n !== "-health-check").sort()
+    expect(registered.map((r) => r.name).sort()).toEqual(jsonNames)
   })
 
   it("names 1:1 entre server.tool() y tools.json", () => {

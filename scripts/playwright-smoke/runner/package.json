@@ -1,0 +1,12 @@
+{
+  "name": "teros-playwright-smoke-runner",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "What the e2e browser container installs to run scripts/playwright-smoke: no monorepo node_modules",
+  "dependencies": {
+    "@playwright/test": "1.65.1",
+    "bcrypt": "6.0.0",
+    "mongodb": "6.21.0"
+  }
+}

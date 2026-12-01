@@ -2,7 +2,6 @@
  * GA4 Renderer — Health check. Shape: HealthCheckResult from @teros/mca-sdk.
  */
 
-import { CheckCircle2, XCircle } from '@tamagui/lucide-icons';
 import { Text, YStack } from 'tamagui';
 
 import {
@@ -19,6 +18,7 @@ import {
 } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { GoogleAnalyticsToolShell } from './shared';
+import { Ph } from "../../../ui/ds"
 
 type HealthStatus = 'ready' | 'not_ready' | 'degraded';
 type HealthActionType = 'user_action' | 'admin_action' | 'auto_retry';
@@ -124,9 +124,9 @@ export function HealthCheckRenderer({
               accent={accent}
               icon={
                 healthy ? (
-                  <CheckCircle2 size={16} color={accent} />
+                  <Ph name="check-circle" size={16} color={accent} />
                 ) : (
-                  <XCircle size={16} color={accent} />
+                  <Ph name="x-circle" size={16} color={accent} />
                 )
               }
               size={28}

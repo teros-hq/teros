@@ -1044,7 +1044,7 @@ function ConfirmArchiveFinished({ count, onCancel, onConfirm }: { count: number;
       <Pressable
         accessibilityLabel={t("todo.cancel")}
         onPress={onCancel}
-        style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: td.dark ? "rgba(13,11,17,0.5)" : "rgba(52,47,61,0.18)" }}
+        style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: td.dark ? "rgba(32,28,39,0.60)" : "rgba(32,28,39,0.40)" }}
       />
       <View
         accessibilityRole="alert"

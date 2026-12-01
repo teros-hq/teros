@@ -2,15 +2,6 @@
 
 Paquete de tests end-to-end para Teros. Proporciona un entorno aislado con Docker para ejecutar tests completos del sistema.
 
-## ✅ Tests Incluidos
-
-| Suite | Tests | Estado |
-|-------|-------|--------|
-| Authentication | 6 | ✅ |
-| Channels | 3 | ✅ |
-| Messaging | 3 | ✅ |
-| **Total** | **12** | **✅** |
-
 ## Arquitectura
 
 ```
@@ -22,10 +13,6 @@ packages/e2e/
 │   │   └── test-data.ts         # Datos de prueba (usuarios, agentes)
 │   ├── scripts/
 │   │   └── seed-test-data.ts    # Script para poblar la BD
-│   ├── tests/
-│   │   ├── auth.test.ts         # Tests de autenticación
-│   │   ├── channels.test.ts     # Tests de canales
-│   │   └── messaging.test.ts    # Tests de mensajería
 │   └── utils/
 │       ├── TestClient.ts        # Cliente WebSocket para tests
 │       └── setup.ts             # Helpers de setup/teardown
@@ -92,26 +79,6 @@ Variables de entorno (opcionales):
 | `E2E_DB_NAME` | `teros_e2e` | Nombre de la base de datos |
 | `E2E_TIMEOUT` | `10000` | Timeout por defecto (ms) |
 | `E2E_DEBUG` | `false` | Habilitar logs de debug |
-
-## 🧪 Estructura de Tests
-
-### auth.test.ts
-- ✅ Conexión WebSocket
-- ✅ Login con credenciales válidas
-- ✅ Rechazo de credenciales inválidas
-- ✅ Rechazo de usuario inexistente
-- ✅ Autenticación con token
-- ✅ Rechazo de token inválido
-
-### channels.test.ts
-- ✅ Crear canal
-- ✅ Listar canales
-- ✅ Cerrar canal
-
-### messaging.test.ts
-- ✅ Enviar mensaje y recibir confirmación
-- ✅ Obtener historial de mensajes
-- ✅ Recibir indicador de typing
 
 ## 🔌 TestClient API
 

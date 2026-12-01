@@ -812,6 +812,10 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
       return hasOtherPendingInChannel(channelId)
     },
 
+    getPendingChannelId(requestId: string): string | undefined {
+      return registry.get(requestId)?.channelId
+    },
+
     /**
      * requestIds of every pending request for one app tool. Used when the
      * user persists a per-tool permission ("Allow always" / "Deny always"):

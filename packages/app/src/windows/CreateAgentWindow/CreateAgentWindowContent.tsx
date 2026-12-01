@@ -17,7 +17,7 @@ import { generateRandomPersonality } from "../../data/agentPersonalities"
 import { useNavbarStore } from "../../store/navbarStore"
 import { useTilingStore } from "../../store/tilingStore"
 import { useColors } from "../../components/mca/primitives/useColors"
-import { Btn, Grid, Page, PageHead, Ph, SectionLabel, T } from "../../components/ui/ds"
+import { Btn, Grid, Page, PageHead, Ph, SectionLabel, T, Note } from "../../components/ui/ds"
 import {
   AGENT_ROLE_TEMPLATES,
   RoleTemplateCard,
@@ -114,25 +114,9 @@ export function CreateAgentWindowContent({ windowId, workspaceId }: Props) {
       />
 
       {error && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            padding: 12,
-            paddingHorizontal: 14,
-            borderRadius: 10,
-            backgroundColor: c.tint.r.bg,
-            borderWidth: 1,
-            borderColor: c.tint.r.bd,
-            marginBottom: 16,
-          }}
-        >
-          <Ph name="warning-circle" size={16} color={c.tint.r.tx} />
-          <T step="sm" color={c.tint.r.tx} style={{ flex: 1 }}>
-            {error}
-          </T>
-        </View>
+        <Note tone="red" icon="warning-circle" style={{ marginBottom: 16 }}>
+          {error}
+        </Note>
       )}
 
       <SectionLabel label={t("agent.selectEngineSubtitle")} count={AGENT_ROLE_TEMPLATES.length} />

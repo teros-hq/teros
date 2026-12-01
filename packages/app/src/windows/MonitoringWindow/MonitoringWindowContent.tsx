@@ -314,7 +314,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
     },
     {
       key: "model",
-      header: "Provider · Model",
+      header: i18n.t("monitoring.colModel"),
       width: 220,
       flex: 1,
       align: "left",
@@ -338,7 +338,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
     },
     {
       key: "status",
-      header: "Status",
+      header: i18n.t("monitoring.colStatus"),
       width: 128,
       align: "left",
       render: (s) => (
@@ -352,7 +352,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
     },
     {
       key: "tokens",
-      header: "Tokens",
+      header: i18n.t("monitoring.colTokens"),
       width: 92,
       align: "right",
       mono: true,
@@ -360,7 +360,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
     },
     {
       key: "dur",
-      header: "Duration",
+      header: i18n.t("monitoring.colDuration"),
       width: 92,
       align: "right",
       mono: true,
@@ -368,7 +368,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
     },
     {
       key: "cost",
-      header: "Cost",
+      header: i18n.t("monitoring.colCost"),
       width: 84,
       align: "right",
       mono: true,
@@ -382,7 +382,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
   return (
     <Page>
       <MonitoringHeader
-        title="Monitoring Hub"
+        title={i18n.t("monitoring.hubTitle")}
         lead={i18n.t("monitoring.hubLead")}
         activeView="hub"
         statusLevel={kpis ? HEADER_LEVEL[kpis.global] : "ok"}
@@ -403,9 +403,9 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
               sm
               disabled={refreshing}
               onPress={bump}
-              title="Refresh"
-              accessibilityLabel="Refresh"
-              {...({ "aria-label": "Refresh" } as any)}
+              title={i18n.t("monitoring.refresh")}
+              accessibilityLabel={i18n.t("monitoring.refresh")}
+              {...({ "aria-label": i18n.t("monitoring.refresh") } as any)}
             />
             <T step="codenote" tone="text3">
               auto 60s · {new Date(range.to).toLocaleTimeString("en-US", { hour12: false })}
@@ -417,7 +417,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
       {/* KPI strip */}
       <KpiStrip>
         <KpiTile
-          label="Global health"
+          label={i18n.t("monitoring.globalHealth")}
           value={kpis ? LEVEL_LABELS[kpis.global] : "—"}
           statusColor={
             kpis
@@ -435,28 +435,29 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
                   : "check-circle"
               : undefined
           }
-          sub={kpis ? `${hub.providersOk}/${hub.providerCount} providers OK` : undefined}
+          sub={kpis ? i18n.t("monitoring.providersOk", { ok: hub.providersOk, total: hub.providerCount }) : undefined}
         />
         <KpiTile
           icon="currency-dollar"
-          label="Spend"
+          label={i18n.t("monitoring.spend")}
           value={fmtUSD(hub.totalCost)}
           unit={period}
           delta={hub.dCost?.text}
-          deltaColor={semanticColors.amber}
+          // DS: spend is not a warning — amber is only what waits on you.
+          deltaColor={c.text3}
           sparkline={
             hub.cost.length > 1 ? (
-              <Sparkline values={hub.cost} color={semanticColors.amber} />
+              <Sparkline values={hub.cost} color={c.text3} />
             ) : undefined
           }
         />
         <KpiTile
           icon="clock"
-          label="Agent-hours"
+          label={i18n.t("monitoring.agentHours")}
           value={hub.totalHours >= 1 ? hub.totalHours.toFixed(1) : hub.totalHours.toFixed(2)}
           unit="h"
           delta={hub.dHours?.text}
-          deltaColor={hub.dHours?.up ? semanticColors.green : semanticColors.amber}
+          deltaColor={hub.dHours?.up ? semanticColors.green : c.text3}
           sparkline={
             hub.hours.length > 1 ? (
               <Sparkline values={hub.hours} color={semanticColors.green} />
@@ -465,25 +466,26 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
         />
         <KpiTile
           icon="warning"
-          label="Error rate"
+          label={i18n.t("monitoring.errorRate")}
           value={kpis ? fmtPct(kpis.errorRate) : "—"}
           valueColor={kpis ? metricTone("err", kpis.errorRate * 100) : undefined}
           delta={hub.dErr?.text}
           deltaColor={hub.dErr?.up ? semanticColors.red : semanticColors.green}
           sparkline={
             hub.errSeries.length > 1 ? (
-              <Sparkline values={hub.errSeries} color={semanticColors.red} />
+              // The trend is neutral; only the value turns red, past its threshold (metricTone).
+              <Sparkline values={hub.errSeries} color={c.text3} />
             ) : undefined
           }
         />
-        <KpiTile icon="gauge" label="In-flight" value={fmtInt(inflight.total)} unit="req" />
+        <KpiTile icon="gauge" label={i18n.t("monitoring.inFlight")} value={fmtInt(inflight.total)} unit="req" />
         <KpiTile
           icon="lightning"
-          label="Throughput"
+          label={i18n.t("monitoring.throughput")}
           value={kpis ? fmtInt(kpis.throughput) : "—"}
           unit="req/min"
           delta={hub.dThr?.text}
-          deltaColor={hub.dThr?.up ? semanticColors.green : semanticColors.amber}
+          deltaColor={hub.dThr?.up ? semanticColors.green : c.text3}
           sparkline={
             hub.thrSeries.length > 1 ? (
               <Sparkline values={hub.thrSeries} color={c.accent} />
@@ -498,8 +500,8 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
           <DrillCard
             icon="pulse"
             tone="mint"
-            title="Agent Activity"
-            desc="Live sessions, tokens, drill to traces"
+            title={i18n.t("monitoring.agentActivity")}
+            desc={i18n.t("monitoring.agentActivityDesc")}
             metric={`${sessions.length}`}
             metricSub="latest traces shown"
             onPress={() => nav("agent-usage")}
@@ -507,8 +509,8 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
           <DrillCard
             icon="chart-bar"
             tone="amber"
-            title="Model Health"
-            desc="Reliability by provider × model"
+            title={i18n.t("monitoring.modelHealth")}
+            desc={i18n.t("monitoring.modelHealthDesc")}
             metric={kpis ? fmtMs(kpis.worstP95) : "—"}
             metricSub="worst p95"
             onPress={() => nav("model-health")}
@@ -516,14 +518,14 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
         </View>
 
         {error ? (
-          <Badge tone="a" icon="warning">
+          <Badge tone="a" hi icon="warning">
             {error}
           </Badge>
         ) : null}
 
         {chart.series.length > 0 ? (
           <SectionCard
-            title="Requests by model"
+            title={i18n.t("monitoring.requestsByModel")}
             right={
               <T step="codenote" tone="text3">
                 {period} · tap a bar to drill
@@ -554,7 +556,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
               flexWrap: "wrap",
             }}
           >
-            <T step="base">Recent traces</T>
+            <T step="base">{i18n.t("monitoring.recentTraces")}</T>
             <T step="12" tone="text3">
               each row opens its Session Trace →
             </T>
@@ -573,7 +575,7 @@ export function MonitoringWindowContent({ initialPeriod }: MonitoringWindowProps
               <EmptyState
                 icon="tree-structure"
                 title={i18n.t("monitoring.noRecentSessions")}
-                text="No recent sessions in this range."
+                text={i18n.t("monitoring.noRecentSessionsText")}
               />
             </Card>
           )}

@@ -72,43 +72,6 @@ beforeAll(async () => {
     status: 'active',
     workspaceId: WORKSPACE_A,
   })
-  // A group and a task in the workspace's to-do tree.
-  await db.collection('todo_nodes').insertOne({
-    nodeId: GROUP_A,
-    parentId: null,
-    workspaceId: WORKSPACE_A,
-    text: 'Inbox',
-    description: '',
-    instructions: '',
-    completed: false,
-    collapsed: false,
-    position: 0,
-    log: [],
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    kind: 'group',
-  })
-  await db.collection('todo_nodes').insertOne({
-    nodeId: TASK_LEAF,
-    parentId: null,
-    workspaceId: WORKSPACE_A,
-    text: 'A task',
-    description: '',
-    instructions: '',
-    completed: false,
-    collapsed: false,
-    position: 1,
-    log: [],
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    kind: 'task',
-    state: 'pending',
-    blockedReason: null,
-    progress: null,
-    output: null,
-    input: null,
-  })
-
   // The todo subscription service with a bus spy — the runner emits todo.*
   // events through the shared emitters.
   todoEvents = []
@@ -145,12 +108,44 @@ afterAll(async () => {
 
 beforeEach(async () => {
   for (const col of ['automate_starters', 'automate_executions', 'todo_nodes']) {
-    if (col === 'todo_nodes') continue // keep the seeded group/task
     await db.collection(col).deleteMany({})
   }
   todoEvents.length = 0
-  // Clean nodes created by tests, keep the seeds.
-  await db.collection('todo_nodes').deleteMany({ nodeId: { $nin: [GROUP_A, TASK_LEAF] } })
+  await db.collection('todo_nodes').insertOne({
+    nodeId: GROUP_A,
+    parentId: null,
+    workspaceId: WORKSPACE_A,
+    text: 'Inbox',
+    description: '',
+    instructions: '',
+    completed: false,
+    collapsed: false,
+    position: 0,
+    log: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    kind: 'group',
+  })
+  await db.collection('todo_nodes').insertOne({
+    nodeId: TASK_LEAF,
+    parentId: null,
+    workspaceId: WORKSPACE_A,
+    text: 'A task',
+    description: '',
+    instructions: '',
+    completed: false,
+    collapsed: false,
+    position: 1,
+    log: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    kind: 'task',
+    state: 'pending',
+    blockedReason: null,
+    progress: null,
+    output: null,
+    input: null,
+  })
 })
 
 // ===========================================================================

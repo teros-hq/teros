@@ -448,20 +448,6 @@ export const buildStyles = (c: ReturnType<typeof useColors>) =>
       alignItems: "center",
       gap: 10,
     },
-    userAv: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: c.tint.m.bg,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    userAvText: {
-      fontFamily: FONT_SANS,
-      fontSize: 11,
-      letterSpacing: 0.5,
-      color: c.tint.m.tx,
-    },
     userName: {
       fontFamily: FONT_SANS,
       fontSize: 13,
@@ -514,7 +500,7 @@ export const buildStyles = (c: ReturnType<typeof useColors>) =>
 
     // ── Mobile drawer ──
     modalOverlay: { flex: 1, flexDirection: "row" },
-    modalBackdrop: { flex: 1, backgroundColor: "rgba(32,28,39,0.35)" },
+    modalBackdrop: { flex: 1, backgroundColor: c.scrim },
     mobileSidebar: {
       position: "absolute",
       left: 0,
@@ -529,7 +515,7 @@ export const buildStyles = (c: ReturnType<typeof useColors>) =>
     // ── Create project modal ──
     scrim: {
       flex: 1,
-      backgroundColor: "rgba(32,28,39,0.35)",
+      backgroundColor: c.scrim,
       alignItems: "center",
       justifyContent: "center",
       padding: 16,

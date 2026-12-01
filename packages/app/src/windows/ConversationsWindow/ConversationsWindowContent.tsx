@@ -1210,7 +1210,7 @@ export function ConversationItem({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           {isTyping && <TerosLoading size={14} color={c.accent} />}
           {!isTyping && externalActionRequested && (
-            <Badge tone="a" pill icon="shield">
+            <Badge tone="a" hi pill icon="shield">
               {t("conversations.waitingOnYou", { defaultValue: "Te espera" })}
             </Badge>
           )}

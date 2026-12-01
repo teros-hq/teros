@@ -1,7 +1,8 @@
 {
   "name": "teros",
-  "version": "1.5.0",
+  "version": "1.6.0-rc.1",
   "private": true,
+  "license": "AGPL-3.0-only",
   "packageManager": "yarn@1.22.22",
   "engines": {
     "node": ">=26 <27"
@@ -25,13 +26,13 @@
     "build:ios:preview": "cd packages/app && ./scripts/build-ios.sh preview",
     "build:ios:production": "cd packages/app && ./scripts/build-ios.sh production",
     "test": "yarn test:backend",
-    "test:unit": "bun test tests/unit/",
+    "test:unit": "bun test ./tests/unit/",
     "test:backend:unit": "bun test packages/backend/tests/unit/",
     "test:backend": "yarn test:unit && yarn test:backend:unit",
     "test:core": "yarn workspace @teros/core test",
     "test:integration": "docker compose -f docker-compose.test.yml exec backend bun test packages/backend/tests/integration/",
-    "test:all": "docker compose -f docker-compose.test.yml exec backend sh -c 'bun test tests/unit/ && bun test packages/backend/tests/unit/ && bun test packages/backend/tests/integration/'",
-    "test:watch": "bun test tests/unit/ --watch",
+    "test:all": "docker compose -f docker-compose.test.yml exec backend sh -c 'bun test ./tests/unit/ && bun test packages/backend/tests/unit/ && bun test packages/backend/tests/integration/'",
+    "test:watch": "bun test ./tests/unit/ --watch",
     "smoke": "playwright test -c scripts/playwright-smoke/playwright.config.ts",
     "smoke:health": "playwright test -c scripts/playwright-smoke/playwright.config.ts --grep @health",
     "smoke:no-llm": "playwright test -c scripts/playwright-smoke/playwright.config.ts --grep-invert @llm",
@@ -97,7 +98,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.11",
-    "@playwright/test": "1.58.0",
+    "@playwright/test": "1.65.1",
     "@types/node": "^22.10.1",
     "typescript": "^5.7.2"
   }

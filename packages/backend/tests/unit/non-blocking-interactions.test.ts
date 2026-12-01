@@ -54,6 +54,7 @@ function makeManager() {
   const contentWrites: Array<{ messageId: string; fields: Record<string, unknown> }> = []
   const manager = createFormManager({
     broadcastToChannel: (_channelId, message) => broadcasts.push(message),
+    channelManager: { getMessage: async () => null, getChannel: async () => null },
     updateMessageContentFields: async (messageId, fields) => {
       contentWrites.push({ messageId, fields })
     },
@@ -92,6 +93,7 @@ describe("FormManager — non-blocking (v2)", () => {
     const resolved: any[] = []
     const managerWithHook = createFormManager({
       broadcastToChannel: (_c, message) => broadcasts.push(message),
+      channelManager: { getMessage: async () => null, getChannel: async () => null },
       updateMessageContentFields: async (messageId, fields) => {
         contentWrites.push({ messageId, fields })
       },

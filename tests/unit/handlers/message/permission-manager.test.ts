@@ -15,19 +15,13 @@ describe('PermissionManager', () => {
     manager = createPermissionManager({
       broadcastToChannel: broadcastMock,
     });
-    // BUG: pendingPermissions is a module-level Map (not per-instance), so tests
-    // contaminate each other if pending requests are not cleared. clearAll() flushes
-    // the global state before each test. This should be fixed in the source by moving
-    // the Map inside the factory function.
-    manager.clearAll();
   });
 
   describe('createAskPermissionCallback', () => {
     it('should broadcast permission request to channel', async () => {
       const callback = manager.createAskPermissionCallback(channelId);
 
-      // Start the permission request (don't await yet)
-      const promise = callback('test_tool', 'app_123', { key: 'value' });
+      const result = await callback('test_tool', 'app_123', { key: 'value' });
 
       // Should have broadcast the permission request.
       // NOTE: The handler also calls broadcastToChannel with a 'channel_status' message
@@ -41,39 +35,19 @@ describe('PermissionManager', () => {
       expect(permCall![1].appId).toBe('app_123');
       expect(permCall![1].input).toEqual({ key: 'value' });
       expect(permCall![1].requestId).toMatch(/^perm_[0-9a-f-]+$/);
-
-      // Resolve the promise to avoid timeout
-      const requestId = permCall![1].requestId;
-      manager.handleResponse(requestId, true);
-
-      const result = await promise;
-      expect(result).toBe('granted');
+      expect(result).toEqual({ kind: 'requested', requestId: permCall![1].requestId });
+      expect(manager.getPendingCount()).toBe(1);
     });
 
-    it('should resolve with true when granted', async () => {
+    it('resolves a grant or a deny once, then treats a repeat as idempotent', async () => {
       const callback = manager.createAskPermissionCallback(channelId);
+      const first = await callback('tool_a', 'app_123', {});
+      const second = await callback('tool_b', 'app_123', {});
 
-      const promise = callback('test_tool', 'app_123', {});
-      const permCall = broadcastMock.mock.calls.find((c: any[]) => c[1]?.type === 'tool_permission_request');
-      const requestId = permCall![1].requestId;
-
-      manager.handleResponse(requestId, true);
-
-      const result = await promise;
-      expect(result).toBe('granted');
-    });
-
-    it('should resolve with false when denied', async () => {
-      const callback = manager.createAskPermissionCallback(channelId);
-
-      const promise = callback('test_tool', 'app_123', {});
-      const permCall = broadcastMock.mock.calls.find((c: any[]) => c[1]?.type === 'tool_permission_request');
-      const requestId = permCall![1].requestId;
-
-      manager.handleResponse(requestId, false);
-
-      const result = await promise;
-      expect(result).toBe('denied');
+      expect(await manager.handleResponse(first.requestId, true)).toEqual({ channelId, toolName: 'tool_a' });
+      expect(await manager.handleResponse(second.requestId, false)).toEqual({ channelId, toolName: 'tool_b' });
+      expect(manager.getPendingCount()).toBe(0);
+      expect(await manager.handleResponse(first.requestId, false)).toEqual({ channelId: '', toolName: '', idempotent: true });
     });
 
     it('should auto-forbid when getToolCallContext returns null (no messageId to link)', async () => {
@@ -113,17 +87,12 @@ describe('PermissionManager', () => {
         () => ({ messageId: 'msg_123', toolCallId: 'call_abc123' }),
       );
 
-      const promise = callback('test_tool', 'app_123', {});
+      const result = await callback('test_tool', 'app_123', {});
       const permCall = broadcastMock.mock.calls.find((c: any[]) => c[1]?.type === 'tool_permission_request');
       expect(permCall).toBeDefined();
       expect(permCall![1].messageId).toBe('msg_123');
       expect(permCall![1].toolCallId).toBe('call_abc123');
-
-      const requestId = permCall![1].requestId;
-      manager.handleResponse(requestId, true);
-
-      const result = await promise;
-      expect(result).toBe('granted');
+      expect(result).toEqual({ kind: 'requested', requestId: permCall![1].requestId });
     });
   });
 
@@ -150,24 +119,16 @@ describe('PermissionManager', () => {
   });
 
   describe('clearAll', () => {
-    it('should resolve all pending requests with false', async () => {
+    it('drops every pending request so a late answer resolves nothing', async () => {
       const callback = manager.createAskPermissionCallback(channelId);
-
-      const promise1 = callback('tool1', 'app_1', {});
-      const promise2 = callback('tool2', 'app_2', {});
-
+      const first = await callback('tool1', 'app_1', {});
+      await callback('tool2', 'app_2', {});
       expect(manager.getPendingCount()).toBe(2);
 
       manager.clearAll();
 
-      const [result1, result2] = await Promise.all([promise1, promise2]);
-      expect(result1).toBe('denied');
-      expect(result2).toBe('denied');
       expect(manager.getPendingCount()).toBe(0);
+      expect(await manager.handleResponse(first.requestId, true)).toBeNull();
     });
   });
-
-  // bug tracker
-  // @todo alice - 2026-04-02: fix bug — move pendingPermissions inside createPermissionManager so each factory instance gets its own Map, eliminating cross-test contamination
-  it.todo('bug: pendingPermissions is module-level, causes cross-test contamination — should be local to factory (createPermissionManager)');
 });

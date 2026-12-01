@@ -284,6 +284,17 @@ const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
 
   // What's New (WNEW-REQ-1): off for everyone. A new user has seen no entry,
   // so the modal opened with the whole changelog right after onboarding.
+  // Read by the window registry (useWindowViewer, the launcher): an admin with this flag
+  // on sees the `dev` audience windows outside development builds. It was read but never
+  // registered, so every read warned "Unregistered flag key" in the console.
+  'devtools.enabled': {
+    key: 'devtools.enabled',
+    type: 'boolean',
+    defaultValue: false,
+    description: "Show the developer windows (audience 'dev', e.g. UI test) to admins outside development builds.",
+    category: 'devtools',
+  },
+
   'whats-new.enabled': {
     key: 'whats-new.enabled',
     type: 'boolean',

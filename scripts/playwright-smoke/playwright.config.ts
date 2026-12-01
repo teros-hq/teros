@@ -15,9 +15,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  // Retries absorb @llm/timing flakes (real-model latency). 0 locally so a determin-
-  // istic regression shows as red while developing; 2 in CI for resilience.
-  retries: process.env.CI ? 2 : 0,
+  retries: 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { outputFolder: `${__dirname}/.report`, open: "never" }]],

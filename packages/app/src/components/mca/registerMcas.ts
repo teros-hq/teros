@@ -49,6 +49,7 @@ import { SlackToolCallRenderer } from './renderers/SlackRenderer';
 import { RemoteToolCallRenderer } from './renderers/RemoteRenderer';
 import { TwilioToolCallRenderer } from './renderers/TwilioRenderer';
 import { TerosCoreToolCallRenderer } from './renderers/TerosCoreRenderer';
+import { AdminCommunityToolCallRenderer } from './renderers/AdminCommunityRenderer';
 import { WhatsappToolCallRenderer } from './renderers/WhatsappRenderer';
 import { TelegramToolCallRenderer } from './renderers/TelegramRenderer';
 import { ActiveCampaignToolCallRenderer } from './renderers/ActiveCampaignRenderer';
@@ -351,6 +352,14 @@ export function registerAllMcas(): void {
     name: 'Telegram',
     toolNames: [],
     ToolCallRenderer: TelegramToolCallRenderer,
+  });
+
+  // Register Teros Admin for community installs (CADM): Setup rows shown in the chat
+  McaRegistry.register({
+    mcaId: 'mca.teros.admin.community',
+    name: 'Teros Admin',
+    toolNames: [],
+    ToolCallRenderer: AdminCommunityToolCallRenderer,
   });
 
   // Register Automate MCA (agent tools over the automate.* API)

@@ -14,6 +14,7 @@ cd "$(dirname "$0")/.."
 [ "${TEROS_DB_PORTS_DONE:-}" = 1 ] && exit 0
 
 . ./docker/ports.sh
+. ./docker/devmode/compose-env.sh
 OVERRIDE=docker-compose.override.yml
 
 env_value() {
@@ -49,6 +50,7 @@ remove_ours() {
 }
 
 compose_config() {
+  devmode_compose_env
   CONTAINER_AGENT_TOKEN=${CONTAINER_AGENT_TOKEN:-unused} docker compose config 2>/dev/null
 }
 

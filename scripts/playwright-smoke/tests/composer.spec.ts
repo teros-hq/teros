@@ -41,8 +41,8 @@ test.describe("composer @composer", () => {
     await input.press("Enter")
 
     // the user's message bubble renders in the chat, and the composer clears
+    await expect(input).toHaveValue("", { timeout: 10_000 })
     await expect(terosPage.getByText(msg, { exact: false })).toBeVisible({ timeout: 10_000 })
-    await expect(input).toHaveValue("")
 
     // it really went through the WS (not just an optimistic bubble)
     const sent = await evalTeros(

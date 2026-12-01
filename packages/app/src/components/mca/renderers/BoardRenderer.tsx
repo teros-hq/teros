@@ -1399,7 +1399,7 @@ function LinkConversationRenderer(props: ToolCallRendererProps) {
       {task && (
         <DualEntity
           left={{
-            visual: <IconTile label="💬" size={24} radius={5} />,
+            visual: <IconTile ph="chat-circle" size={24} radius={5} />,
             title: shortId(channelId),
             subtitle: 'conversation',
           }}
@@ -1745,7 +1745,7 @@ function SubscribeToBoardRenderer(props: ToolCallRendererProps) {
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={description}>
       <DualEntity
         left={{
-          visual: <IconTile label="💬" size={24} radius={5} />,
+          visual: <IconTile ph="chat-circle" size={24} radius={5} />,
           title: 'this conversation',
           subtitle: 'subscriber',
         }}
@@ -1782,7 +1782,7 @@ function UnsubscribeFromBoardRenderer(props: ToolCallRendererProps) {
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={description}>
       <DualEntity
         left={{
-          visual: <IconTile label="💬" size={24} radius={5} />,
+          visual: <IconTile ph="chat-circle" size={24} radius={5} />,
           title: 'this conversation',
           subtitle: 'subscriber',
         }}
@@ -1816,7 +1816,7 @@ function HealthCheckRenderer(props: ToolCallRendererProps) {
   return (
     <ToolShell toolName={toolName} status={status} error={error} appIcon={props.appIcon} description={description}>
       <EntityCard
-        leading={<IconTile label={ok ? '✓' : '!'} size={22} radius={5} accent={ok ? colors.green : colors.red} />}
+        leading={<IconTile ph={ok ? 'check' : 'warning'} size={22} radius={5} accent={ok ? colors.green : colors.red} />}
         title={ok ? 'ready' : healthStatus}
         subtitle={parsed?.version ? `v${parsed.version}` : undefined}
         meta={<Badge text={healthStatus} variant={ok ? 'success' : healthStatus === 'degraded' ? 'warning' : 'error'} />}

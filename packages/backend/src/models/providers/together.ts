@@ -255,7 +255,7 @@ export const MODELS_TOGETHER: ModelDefinition[] = [
       thinking: false,
     },
     context: {
-      maxTokens: 128000,
+      maxTokens: 131072,
       maxOutputTokens: 131072,
     },
     defaults: {

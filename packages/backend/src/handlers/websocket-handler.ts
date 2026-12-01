@@ -22,6 +22,7 @@ import { type SecretsManager, secrets as defaultSecrets } from "../secrets/secre
 import { bootSetupService } from "../services/setup/boot"
 import { bootCommunityTelemetry, getCommunityTelemetry } from "../services/telemetry/boot"
 import { register as registerSetupDomain } from "./domains/setup"
+import { register as registerAdminCommunityDomain } from "./domains/admin-community"
 import type { DesktopStateService } from "../services/desktop-state-service"
 import type { SkillService } from "../services/skill-service"
 import type { ChannelManager } from "../services/channel-manager"
@@ -318,6 +319,13 @@ export class WebSocketHandler {
       userService: options?.userService ?? null,
       telemetry: getCommunityTelemetry,
     })
+    // Community Admin App (CADM): reload, catalogue, status and Setup from a conversation.
+    registerAdminCommunityDomain(this.wsRouter, {
+      db,
+      setupService,
+      userService: options?.userService ?? null,
+      telemetry: getCommunityTelemetry,
+    })
     registerAgentDomain(this.wsRouter, {
       db,
       providerService: this.providerService,
@@ -359,12 +367,12 @@ export class WebSocketHandler {
       mcaManager: options?.mcaManager,
       workspaceService: options?.workspaceService,
       pubSubService: this.pubSubService ?? null,
-      handlePermissionResponse: (requestId, granted) =>
-        this.messageHandler.handlePermissionResponse(requestId, granted),
+      handlePermissionResponse: (requestId, granted, userId) =>
+        this.messageHandler.handlePermissionResponse(requestId, granted, userId),
       applyPermissionToPendingRequests: (appId, toolName, permission) =>
         this.messageHandler.applyToolPermissionToPendingRequests(appId, toolName, permission),
-      handleFormResponse: (formRequestId, payload) =>
-        this.messageHandler.handleFormResponse(formRequestId, payload),
+      handleFormResponse: (formRequestId, payload, userId) =>
+        this.messageHandler.handleFormResponse(formRequestId, payload, userId),
       // Pass the shared McaService so grant/revoke-access trigger onToolCacheInvalidate
       // and active conversations pick up the change without a backend restart.
       mcaService: this.mcaService,

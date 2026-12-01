@@ -181,12 +181,22 @@ describe('classification freshness guard', () => {
   // test forces a periodic re-audit: when it goes red, re-verify every provider
   // against current official policy and bump RETENTION_VERIFIED_AT.
   const MAX_AGE_MONTHS = 6;
+  const ageInMonths = (verifiedAt: string, at: Date) =>
+    (at.getTime() - new Date(`${verifiedAt}T00:00:00Z`).getTime()) / (1000 * 60 * 60 * 24 * 30.44);
+  const commitDate = () => {
+    const epoch = process.env.SOURCE_DATE_EPOCH;
+    const date = epoch
+      ? new Date(Number(epoch) * 1000)
+      : new Date(
+          Bun.spawnSync(['git', 'log', '-1', '--format=%cI'], { cwd: import.meta.dir }).stdout.toString().trim(),
+        );
+    if (Number.isNaN(date.getTime())) {
+      throw new Error('No commit date: set SOURCE_DATE_EPOCH (seconds) where git log is unavailable');
+    }
+    return date;
+  };
 
-  it(`was verified within the last ${MAX_AGE_MONTHS} months — re-audit if red`, () => {
-    const verified = new Date(`${RETENTION_VERIFIED_AT}T00:00:00Z`);
-    expect(Number.isNaN(verified.getTime())).toBe(false);
-    const ageMs = Date.now() - verified.getTime();
-    const ageMonths = ageMs / (1000 * 60 * 60 * 24 * 30.44);
-    expect(ageMonths).toBeLessThan(MAX_AGE_MONTHS);
+  it(`was verified within ${MAX_AGE_MONTHS} months of the commit under test — re-audit if red`, () => {
+    expect(ageInMonths(RETENTION_VERIFIED_AT, commitDate())).toBeLessThan(MAX_AGE_MONTHS);
   });
 });

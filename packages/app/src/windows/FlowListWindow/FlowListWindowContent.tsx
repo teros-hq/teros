@@ -73,7 +73,7 @@ const STATUS_META: Record<
 > = {
   draft: { label: "Draft", tone: "muted", icon: "pencil-simple-line" },
   active: { label: "Active", tone: "g", icon: "play" },
-  archived: { label: "Archived", tone: "a", icon: "archive" },
+  archived: { label: "Archived", tone: "muted", icon: "archive" },
 }
 
 // ============================================================================

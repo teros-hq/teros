@@ -13,6 +13,7 @@ import type {
   Message,
   UserId,
 } from '@teros/shared';
+import { obfuscateText } from '@teros/shared';
 import type { Collection, Db } from 'mongodb';
 import { buildAvatarUrl } from '../lib/avatar-url';
 import { isOwnSyntheticTestChannel } from '../lib/mca-test-context';
@@ -247,7 +248,7 @@ export class ChannelManager {
   async listUserChannels(
     userId: UserId,
     status?: 'active' | 'closed',
-    options?: { workspaceId?: string | null; limit?: number; cursor?: string },
+    options?: { workspaceId?: string | null; limit?: number; cursor?: string; viewerKind?: 'human' | 'agent' },
   ): Promise<ListChannelsResult> {
     const limit = Math.min(options?.limit ?? DEFAULT_PAGE_SIZE, 100);
 
@@ -378,7 +379,13 @@ export class ChannelManager {
     const enrichedChannels = await Promise.all(
       pageChannels.map(async (channel) => {
         const unreadCount = unreadCounts.get(channel.channelId) ?? 0;
-        const lastMessage = lastMessages.get(channel.channelId);
+        const preview = lastMessages.get(channel.channelId);
+        const hidden = preview?.redacted && (channel.userId !== userId || options?.viewerKind === 'agent');
+        const lastMessage = preview && {
+          content: !hidden ? preview.content : options?.viewerKind === 'agent' ? '[redacted]' : obfuscateText(preview.content),
+          timestamp: preview.timestamp,
+          role: preview.role,
+        };
         const agentInfo = agentInfos.get(channel.agentId) ?? null;
 
         return {
@@ -446,10 +453,10 @@ export class ChannelManager {
    */
   private async getLastMessages(
     channelIds: ChannelId[],
-  ): Promise<Map<string, { content: string; timestamp: string; role?: 'user' | 'assistant' }>> {
+  ): Promise<Map<string, { content: string; timestamp: string; role?: 'user' | 'assistant'; redacted?: boolean }>> {
     const previews = new Map<
       string,
-      { content: string; timestamp: string; role?: 'user' | 'assistant' }
+      { content: string; timestamp: string; role?: 'user' | 'assistant'; redacted?: boolean }
     >();
     if (channelIds.length === 0) return previews;
 
@@ -470,6 +477,7 @@ export class ChannelManager {
         content: truncated,
         timestamp: textMessage.timestamp,
         role: textMessage.role as 'user' | 'assistant',
+        redacted: textMessage.redacted,
       });
     }
 
@@ -872,11 +880,12 @@ export class ChannelManager {
 
     // Build context from messages
     const messageContext = messages
-      .filter((m) => m.content.type === 'text')
+      .filter((m) => m.content.type === 'text' && !m.redacted)
       .map((m) => ({
         role: m.role,
         text: (m.content as { text: string }).text,
       }));
+    if (messageContext.length === 0) return null;
 
     try {
       // Use InternalLLMService (configurable model)

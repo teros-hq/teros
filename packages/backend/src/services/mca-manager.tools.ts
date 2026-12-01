@@ -492,6 +492,19 @@ export async function executeTool(
  * `teros-remote start`" without depending on the agent relaying it. The
  * notifier rate-limits per device (5 min) so retry loops don't spam.
  */
+/**
+ * The backend's wait for a remote `bash` call: the command's own `timeout` (the
+ * tool contract: default 120 s, at most 600 s; the daemon kills the process group
+ * then) plus a margin for the daemon to answer with the partial output. The
+ * default tool-call budget (30 s) cut long commands such as a `yarn add`.
+ * @spec docs/specs/remote/teros-remote.md AC-4 (bash with cwd + timeout)
+ */
+export function remoteBashBudgetMs(timeout: unknown): number {
+  const requested =
+    typeof timeout === 'number' && Number.isFinite(timeout) && timeout > 0 ? timeout : 120_000;
+  return Math.min(requested, 600_000) + 15_000;
+}
+
 export async function executeToolViaRemote(
   ctx: ToolsContext,
   managed: ManagedMca,
@@ -583,13 +596,18 @@ export async function executeToolViaRemote(
       originalToolName === 'pull-directory' ||
       originalToolName === 'push-directory' ||
       originalToolName === 'sync-directory';
+    const timeoutMs = isDirectoryTool
+      ? 30 * 60_000
+      : originalToolName === 'bash'
+        ? remoteBashBudgetMs(input.timeout)
+        : undefined;
     result = await ctx.remoteGateway.dispatch(
       { appId: managed.appId },
       {
         tool: originalToolName,
         arguments: input,
         signal: context?.signal,
-        ...(isDirectoryTool ? { timeoutMs: 30 * 60_000 } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       },
     );
   }

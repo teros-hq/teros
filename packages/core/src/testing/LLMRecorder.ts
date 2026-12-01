@@ -54,31 +54,47 @@ export interface Recording {
   };
 }
 
-/**
- * Create a hash from LLM input for matching recordings
- */
-export function hashInput(options: StreamMessageOptions): string {
-  // Normalize messages to remove timestamps and IDs that would vary
-  const normalized = {
-    messages: options.messages.map((m) => ({
-      role: m.info.role,
-      parts: m.parts.map((p) => {
-        if (p.type === 'text') return { type: 'text', text: (p as any).text };
-        if (p.type === 'tool')
-          return {
-            type: 'tool',
-            name: (p as any).tool,
-            input: (p as any).state?.input,
-          };
-        return { type: p.type };
-      }),
-    })),
-    tools: options.tools?.map((t) => t.name).sort(),
-    // Ignore systemPrompt variations - they often contain dynamic content
-  };
+type ReplayMessage = { role?: string; info?: { role?: string }; parts: any[] };
 
-  const json = JSON.stringify(normalized, null, 0);
-  return createHash('sha256').update(json).digest('hex').slice(0, 16);
+const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
+const WEEKDAYS = 'Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday';
+const VOLATILE: [RegExp, string][] = [
+  [/\bhttps?:\/\/[^\s/)\]"']+(?=\/static\/)/g, '<origin>'],
+  [/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, '<time>'],
+  [new RegExp(`\\b(?:(?:${WEEKDAYS}),? )?\\d{1,2} (?:${MONTHS}) \\d{4}(?: at \\d{1,2}:\\d{2})?`, 'g'), '<time>'],
+  [/\b\d{4}-\d{2}-\d{2}\b/g, '<date>'],
+  [/\b[a-z]{2,10}_[0-9a-f]{8,}\b/g, '<id>'],
+];
+
+function scrub(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return VOLATILE.reduce((text, [pattern, token]) => text.replace(pattern, token), value);
+  }
+  if (Array.isArray(value)) return value.map(scrub);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrub(v)]));
+  }
+  return value;
+}
+
+export function replayKey(messages: ReplayMessage[]): string {
+  const conversation = messages
+    .map((m) => ({
+      role: m.info?.role ?? m.role,
+      parts: m.parts
+        .filter((p) => !(p.synthetic && String(p.messageID ?? '').startsWith('synthetic-context')))
+        .map((p) => {
+          if (p.type === 'text') return { type: 'text', text: scrub(p.text) };
+          if (p.type === 'tool') return { type: 'tool', name: p.tool, input: scrub(p.state?.input) };
+          return { type: p.type };
+        }),
+    }))
+    .filter((m) => m.parts.length > 0);
+  return createHash('sha256').update(JSON.stringify(conversation)).digest('hex').slice(0, 16);
+}
+
+export function hashInput(options: StreamMessageOptions): string {
+  return replayKey(options.messages as unknown as ReplayMessage[]);
 }
 
 /**
@@ -234,6 +250,7 @@ export class MockLLMAdapter implements ILLMClient {
   private recording: Recording;
   private callIndex = 0;
   private mode: 'sequential' | 'hash-match' = 'hash-match';
+  private byKey = new Map<string, RecordedCall>();
 
   constructor(
     recordingOrPath: Recording | string,
@@ -249,6 +266,13 @@ export class MockLLMAdapter implements ILLMClient {
     if (options?.mode) {
       this.mode = options.mode;
     }
+
+    const byRecency = [...this.recording.calls].sort((x, y) =>
+      (x.recordedAt ?? '').localeCompare(y.recordedAt ?? ''),
+    );
+    for (const call of byRecency) {
+      this.byKey.set(call.input?.messages ? replayKey(call.input.messages) : call.inputHash, call);
+    }
   }
 
   async streamMessage(options: StreamMessageOptions): Promise<LLMResponse> {
@@ -263,10 +287,10 @@ export class MockLLMAdapter implements ILLMClient {
       // engañoso (un turno reproducía otra cassette). Un miss en replay debe ser
       // RUIDOSO → regrabar o arreglar el determinismo. TER-563.
       const inputHash = hashInput(options);
-      call = this.recording.calls.find((c) => c.inputHash === inputHash);
+      call = this.byKey.get(inputHash);
 
       if (!call) {
-        const available = this.recording.calls.map((c) => c.inputHash).join(', ');
+        const available = [...this.byKey.keys()].join(', ');
         throw new Error(
           `No recorded LLM response for input hash ${inputHash}. ` +
             `Available hashes: [${available}]. El input cambió respecto a la ` +
@@ -284,6 +308,23 @@ export class MockLLMAdapter implements ILLMClient {
           `Available calls: ${this.recording.calls.length}, ` +
           `Call index: ${this.callIndex}`,
       );
+    }
+
+    if (this.mode === 'hash-match') {
+      const offered = new Set((options.tools ?? []).map((t) => t.name));
+      const missing = [
+        ...new Set(
+          call.events.flatMap((e) =>
+            e.type === 'tool_call' && !offered.has(e.toolCall.name) ? [e.toolCall.name] : [],
+          ),
+        ),
+      ];
+      if (missing.length > 0) {
+        throw new Error(
+          `Recorded LLM response for input hash ${call.inputHash} calls tools this agent does not have: ` +
+            `${missing.join(', ')}. Re-record it: scripts/playwright-smoke/recordings/README.md.`,
+        );
+      }
     }
 
     // Replay events honrando el ritmo grabado y la cancelación:

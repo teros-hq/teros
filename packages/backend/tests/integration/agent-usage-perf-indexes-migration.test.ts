@@ -10,7 +10,7 @@
  * Uses MONGODB_URI (default local :27017) with a unique db name that is dropped
  * afterwards — never touches real collections. Skips silently if Mongo is down.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { type Db, MongoClient } from 'mongodb';
 import migration from '../../src/migrations/20260708_002_agent_usage_perf_indexes';
 
@@ -28,6 +28,7 @@ beforeAll(async () => {
     available = true;
   } catch {
     console.warn('[perf-index migration test] Mongo unreachable — skipping');
+    if (process.env.CI) throw new Error('MongoDB is unreachable: in CI this suite must run, not skip');
   }
 });
 
@@ -53,12 +54,16 @@ async function indexNames(col: string): Promise<string[]> {
 }
 
 describe('20260708_002 perf indexes', () => {
-  it('creates the additive indexes and re-runs idempotently', async () => {
+  beforeEach(async () => {
     if (!available) return;
+    await db.dropDatabase();
     await db.collection('agent_usage_sessions').insertOne({ sessionUsageId: 's1', startedAt: new Date() });
     await db.collection('tool_executions').insertOne({ toolExecutionId: 't1', workspaceId: 'w1', startedAt: new Date() });
     await db.collection('agents').insertMany([{ agentId: 'agent_a' }, { agentId: 'agent_b' }]);
+  });
 
+  it('creates the additive indexes and re-runs idempotently', async () => {
+    if (!available) return;
     await migration.up(db);
     await migration.up(db); // idempotent: a second run must not throw
 
@@ -72,6 +77,7 @@ describe('20260708_002 perf indexes', () => {
 
   it('serves the default sort-by-startedAt query from the index (no blocking SORT)', async () => {
     if (!available) return;
+    await migration.up(db);
     const explain = await db
       .collection('agent_usage_sessions')
       .find({})
@@ -85,6 +91,7 @@ describe('20260708_002 perf indexes', () => {
 
   it('serves tool_executions filtered by workspaceId from an index', async () => {
     if (!available) return;
+    await migration.up(db);
     const explain = await db
       .collection('tool_executions')
       .find({ workspaceId: 'w1' })
@@ -97,6 +104,7 @@ describe('20260708_002 perf indexes', () => {
 
   it('enforces agentId uniqueness after the migration', async () => {
     if (!available) return;
+    await migration.up(db);
     let threw = false;
     try {
       await db.collection('agents').insertOne({ agentId: 'agent_a' }); // dup
@@ -120,6 +128,7 @@ describe('20260708_002 perf indexes', () => {
 
   it('down() drops the added indexes', async () => {
     if (!available) return;
+    await migration.up(db);
     await migration.down(db);
     const s = await indexNames('agent_usage_sessions');
     expect(s).not.toContain('startedAt_desc');

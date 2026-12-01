@@ -5,14 +5,14 @@ FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6
 
 # The official Node image no longer ships yarn (gone in node:26); the version is the
 # root package.json's packageManager.
-RUN npm install -g yarn@1.22.22
+RUN timeout 300 npm install -g yarn@1.22.22
 
 WORKDIR /app
 
 # node-pty (dependencia transitiva vía xterm/terminal) se compila con node-gyp y necesita
 # Python + toolchain en Alpine. Sin esto, `yarn install` peta con "Could not find any Python
 # installation to use". El Dockerfile.browser ya lo hace; lo replicamos aquí. TER-553.
-RUN apk add --no-cache python3 make g++
+RUN timeout 300 apk add --no-cache python3 make g++
 
 # Build arguments for environment variables (injected at build time)
 # These MUST be provided — no defaults to prevent accidental production usage
@@ -27,9 +27,6 @@ ENV EXPO_PUBLIC_BACKEND_URL=$EXPO_PUBLIC_BACKEND_URL
 RUN if [ -z "$EXPO_PUBLIC_WS_URL" ]; then echo "ERROR: EXPO_PUBLIC_WS_URL is required" && exit 1; fi && \
     if [ -z "$EXPO_PUBLIC_BACKEND_URL" ]; then echo "ERROR: EXPO_PUBLIC_BACKEND_URL is required" && exit 1; fi
 
-# Layer caching (TER-548): manifests → install → código. El builder es multi-stage (la imagen
-# final es nginx + dist/), así que NO necesita `yarn cache clean` — el cache del builder no llega
-# a la imagen final. COPY --parents (1.7-labs) preserva la estructura de dirs de los globs.
 # yarn workspaces necesita TODOS los package.json (packages/* + mcas/*) para resolver.
 # mcas/*/*.tgz: deps vendorizadas `file:./x.tgz` (p.ej. @teros/ocr en file-processor) — sin ellas
 # `yarn install --frozen-lockfile` falla con "Tarball is not in network".
@@ -38,9 +35,10 @@ COPY --parents package.json yarn.lock packages/*/package.json mcas/*/package.jso
 # otras deps descargan binarios de GitHub en su postinstall; sin token GitHub limita a 60 req/h
 # → 504. Con el token de Actions, 1000 req/h. TER-553.
 RUN --mount=type=secret,id=github_token \
-    GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
-COPY . .
+    --mount=type=cache,id=yarn-app,target=/yarn-cache,sharing=locked \
+    GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" YARN_CACHE_FOLDER=/yarn-cache \
+    timeout 1200 yarn install --frozen-lockfile --ignore-engines --network-timeout 120000
+COPY --parents packages/app packages/shared packages/workflows ./
 
 # Build @teros/shared first (generates dist/ needed by the app)
 WORKDIR /app/packages/shared
@@ -56,6 +54,7 @@ WORKDIR /app/packages/app
 # Same heap fix as the production Dockerfile (765b2e6da): expo export with
 # 43 React.lazy window imports OOMs on the default 4GB Node heap.
 ENV NODE_OPTIONS="--max-old-space-size=8192"
+ENV EXPO_EXPORT_FLAGS=--no-minify
 RUN yarn build
 
 # Stage 2: Serve with nginx

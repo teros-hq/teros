@@ -27,6 +27,7 @@ beforeAll(async () => {
     available = true;
   } catch {
     console.warn('[provision test] Mongo unreachable — skipping');
+    if (process.env.CI) throw new Error('MongoDB is unreachable: in CI this suite must run, not skip');
     return;
   }
 
@@ -98,6 +99,7 @@ describe('ensureProvisionedApps + core defaultApps', () => {
 
   it('seeds the install-time permission map (read-only → allow, mutation → ask)', async () => {
     if (!available) return;
+    await mcaService.ensureProvisionedApps('a1', 'work_1');
     const app = await db.collection('apps').findOne({ mcaId: 'mca.teros.core', ownerId: 'work_1' });
     expect(app).not.toBeNull();
 
@@ -121,6 +123,7 @@ describe('ensureProvisionedApps + core defaultApps', () => {
 
   it('provisions SYSTEM apps with the full permission seed (read-only and safe-write → allow, mutation → ask)', async () => {
     if (!available) return;
+    await mcaService.ensureProvisionedApps('a1', 'work_1');
     // ensureProvisionedApps ran in the first test — the system MCAs (memory,
     // guide) were provisioned alongside the core-default app.
     const memoryApp = await db

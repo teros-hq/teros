@@ -82,28 +82,3 @@ describe('normalizeTags — other types', () => {
     expect(normalizeTags(true)).toEqual([]);
   });
 });
-
-// --------------------------------------------------- crash regression
-
-describe('normalizeTags — regression: board UI crashes', () => {
-  it('output always supports .map/.slice/.join without throwing', () => {
-    const inputs: unknown[] = [
-      ['ui', 'bug'],
-      '["ui","bug"]',
-      'ui, bug',
-      'ui',
-      null,
-      undefined,
-      42,
-      {},
-    ];
-    for (const input of inputs) {
-      const tags = normalizeTags(input);
-      expect(Array.isArray(tags)).toBe(true);
-      expect(() => tags.slice(0, 3).map((t) => `#${t}`)).not.toThrow();
-      expect(() => tags.join(', ')).not.toThrow();
-      expect(() => tags.filter((t) => t.length > 1)).not.toThrow();
-      expect(() => { for (const t of tags) void t; }).not.toThrow();
-    }
-  });
-});

@@ -174,7 +174,7 @@ describe('Sandbox — executeSandbox', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
-    expect(result.error!).toContain('SyntaxError');
+    expect(result.error).toContain("Unexpected identifier 'is'");
   });
 
   it('handles runtime errors', async () => {

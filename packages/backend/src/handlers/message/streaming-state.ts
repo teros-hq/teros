@@ -8,7 +8,8 @@
  * and we need to track each one independently to update the correct message when it completes.
  */
 
-import type { Message } from '@teros/shared';
+import type { Message, UserId } from '@teros/shared';
+import { redactMessageForViewer } from '../../auth/redact-messages';
 import type { ChannelManager } from '../../services/channel-manager';
 import type { EventHandler } from '../event-handler';
 
@@ -66,7 +67,7 @@ export interface StreamingStateDeps {
   channelManager: ChannelManager;
   channelId: string;
   agentId: string;
-  broadcastToChannel: (channelId: string, message: any) => void;
+  broadcastToChannel: BroadcastToChannel;
   /** Sender info for assistant messages */
   agentSender?: { type: 'agent'; id: string; name: string };
   /** EventHandler for emitting observer events (channel_permission, etc.) */
@@ -633,7 +634,17 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
         timestamp: new Date().toISOString(),
       };
       await channelManager.updateMessageContent(trackedTool.messageId, toolMessage.content);
-      broadcastToChannel(channelId, { type: 'message', channelId, message: toolMessage });
+      await broadcastAboutMessage(
+        { channelManager, broadcastToChannel },
+        channelId,
+        trackedTool.messageId,
+        { type: 'message', channelId, message: toolMessage },
+        (stored) => ({
+          type: 'message',
+          channelId,
+          message: redactMessageForViewer({ ...toolMessage, redacted: true, redactedBy: stored.redactedBy, redactedAt: stored.redactedAt }, false),
+        }),
+      );
       state.savedMessages.push({ messageId: trackedTool.messageId, type: 'tool_execution' });
       console.log(`🔧 Completed tool ${trackedTool.toolName} (${toolCallId}): ${toolData.status}`);
       await handleTerosMessage(toolData.output);
@@ -743,3 +754,32 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
 }
 
 export type StreamingHelpers = ReturnType<typeof createStreamingHelpers>;
+
+export type OwnerEvent = { userId: UserId; event: Record<string, unknown> };
+
+export type BroadcastToChannel = (channelId: string, event: any, owner?: OwnerEvent) => void;
+
+export async function broadcastAboutMessage(
+  deps: {
+    channelManager: Pick<ChannelManager, 'getMessage' | 'getChannel'>;
+    broadcastToChannel: BroadcastToChannel;
+  },
+  channelId: string,
+  messageId: string | undefined,
+  event: Record<string, unknown>,
+  forNonOwner: (stored: Message) => Record<string, unknown>,
+): Promise<void> {
+  const stored = messageId ? await deps.channelManager.getMessage(messageId) : null;
+  if (!stored?.redacted) return deps.broadcastToChannel(channelId, event);
+  const owner = (await deps.channelManager.getChannel(channelId))?.userId;
+  deps.broadcastToChannel(channelId, forNonOwner(stored), owner ? { userId: owner, event } : undefined);
+}
+
+export function withoutToolResult({
+  toolOutput,
+  toolError,
+  attachments,
+  ...rest
+}: Record<string, unknown>): Record<string, unknown> {
+  return rest;
+}

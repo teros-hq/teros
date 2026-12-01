@@ -14,7 +14,7 @@
  * Uses the ephemeral test MongoDB (MONGODB_URI, default :27019). Skips
  * silently if unreachable.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { type Db, MongoClient } from 'mongodb';
 import { McaService } from '../../src/services/mca-service';
 
@@ -33,6 +33,7 @@ beforeAll(async () => {
     available = true;
   } catch {
     console.warn('[caps test] Mongo unreachable — skipping');
+    if (process.env.CI) throw new Error('MongoDB is unreachable: in CI this suite must run, not skip');
     return;
   }
 
@@ -97,6 +98,15 @@ const agentAppMcaIds = async (agentId: string): Promise<string[]> => {
 };
 
 describe('ensureProvisionedApps — system capability toggles', () => {
+  beforeEach(async () => {
+    if (!available) return;
+    await db
+      .collection('agents')
+      .updateOne({ agentId: 'a1' }, { $unset: { enabledSystemApps: '', disabledSystemApps: '' } });
+    await db.collection('apps').deleteMany({});
+    await db.collection('agent_app_access').deleteMany({});
+  });
+
   it('default agent: default-ON capabilities provisioned, default-OFF not', async () => {
     if (!available) return;
     await mcaService.ensureProvisionedApps('a1', 'work_1');
@@ -156,7 +166,11 @@ describe('ensureProvisionedApps — system capability toggles', () => {
 
   it('Terminal group: disabling via bash turns the whole group off', async () => {
     if (!available) return;
-    // Agent has terminal enabled (from previous test). Now disable bash explicitly.
+    await db
+      .collection('agents')
+      .updateOne({ agentId: 'a1' }, { $set: { enabledSystemApps: ['mca.teros.terminal'] } });
+    await mcaService.ensureProvisionedApps('a1', 'work_1');
+    expect(await agentAppMcaIds('a1')).toContain('mca.teros.terminal');
     await db.collection('agents').updateOne(
       { agentId: 'a1' },
       {

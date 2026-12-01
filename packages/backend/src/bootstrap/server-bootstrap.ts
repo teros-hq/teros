@@ -78,6 +78,11 @@ import { TerminalStreamServer } from '../services/terminal/stream-server'
 import { McaStreamRelay } from '../services/mca-stream-relay'
 import { RemoteOfflineNotifier } from '../services/remote-offline-notifier'
 import { createAuthManagerKeyResolver } from '../services/remote-device-key-resolver'
+import {
+  mongoDevmodeRemotePairings,
+  readDevmodeRemoteKey,
+  startDevmodeRemotePairing,
+} from '../services/devmode/remote-pairing'
 import { MongoRemoteDeviceRegistry } from '../models/remote-devices'
 import { ActionBridgeManager } from "../services/workflow-action-bridge"
 import { WorkflowToolExecutor } from "../services/workflow-tool-executor"
@@ -533,9 +538,9 @@ export async function bootstrapServer({
     },
     // Wire permission resolution to the in-memory PermissionManager so that
     // when the G2 Terminal user taps "Allow" or "Deny", the agent loop unblocks.
-    resolvePermission: (requestId: string, granted: boolean) => {
+    resolvePermission: (requestId: string, granted: boolean, userId: string) => {
       if (!wsHandlerRef) return Promise.resolve()
-      return wsHandlerRef.getMessageHandler().handlePermissionResponse(requestId, granted)
+      return wsHandlerRef.getMessageHandler().handlePermissionResponse(requestId, granted, userId)
     },
   })
 
@@ -962,6 +967,17 @@ export async function bootstrapServer({
       gateway: remoteDeviceGateway,
     })
     remoteKeepaliveService.start()
+
+    // Developer Mode (DEVM-REQ-22): Teros Remote comes paired with the source copy
+    // for the admin the installer created; with Developer Mode off, that app and its
+    // pairing go away.
+    startDevmodeRemotePairing({
+      pairings: mongoDevmodeRemotePairings(db),
+      findUserByEmail: (email) => userService.getByEmail(email),
+      apps: mcaService,
+      credentials: authManager,
+      readKey: () => readDevmodeRemoteKey(),
+    })
     console.log('RemoteKeepaliveService started (daily keepalive, 72h inactivity TTL)')
 
     // T-REM-7: notify the user in-channel when a remote machine is unreachable

@@ -148,7 +148,8 @@ export function AgentHero({
               },
               Platform.OS === "web"
                 ? ({
-                    boxShadow: `0 0 0 1px ${c.border}, 0 2px 8px rgba(52,47,61,0.15)`,
+                    // DS: one shadow per theme — the camera chip only needs its hairline.
+                    boxShadow: `0 0 0 1px ${c.border}`,
                     transition: "transform 0.3s cubic-bezier(.16,1,.3,1), color 0.2s",
                   } as any)
                 : null,

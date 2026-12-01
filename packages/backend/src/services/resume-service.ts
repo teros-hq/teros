@@ -31,6 +31,7 @@ import { reconcileChannel, type SessionStore } from '@teros/core';
 import type { Db } from 'mongodb';
 import type { EventHandler } from '../handlers/event-handler';
 import type { ChannelManager } from './channel-manager';
+import { owesWayBackNotice, takeWayBackNotice } from './devmode/way-back-notice';
 import type { InstanceRegistry } from './instance-registry';
 
 // Channels running for more than this threshold are considered zombies and just reset
@@ -83,7 +84,9 @@ export class ResumeService {
         const channelId = channel.channelId || channel._id.toString();
         const runningAt: string | undefined = channel.runningAt;
 
-        if (!runningAt || runningAt < zombieCutoff) {
+        // DEVM-REQ-9: a Developer Mode way back can outlast the threshold; the
+        // conversation that asked for that reload is still resumed, to be told.
+        if ((!runningAt || runningAt < zombieCutoff) && !owesWayBackNotice(channelId)) {
           // No timestamp or too old — treat as zombie
           zombies.push(channelId);
         } else {
@@ -289,9 +292,15 @@ export class ResumeService {
 
     console.log(`🔄 ResumeService: Triggering direct resume for channel ${channelId} (still running)`);
 
+    const restarted =
+      'The backend was restarted while a task was in progress. Check the conversation history to see what was already completed before continuing — do not repeat actions that already succeeded.';
+    // DEVM-REQ-9: the conversation that asked for a reload that did not start
+    // learns about the way back, once.
+    const wayBack = takeWayBackNotice(channelId);
+
     await this.eventHandler.handleScheduledEvent({
       channelId,
-      message: 'The backend was restarted while a task was in progress. Check the conversation history to see what was already completed before continuing — do not repeat actions that already succeeded.',
+      message: wayBack ? `${restarted}\n\n${wayBack}` : restarted,
       eventType: 'system_resume',
       wakeUpAgent: true,
       metadata: {

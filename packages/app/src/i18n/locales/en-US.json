@@ -434,7 +434,8 @@
       "moreSuffix": "…and {{count}} more",
       "ariaLabel": "Pending message queue"
     },
-    "agentFallback": "Agent"
+    "agentFallback": "Agent",
+    "jumpToLatest": "Jump to the latest"
   },
   "chat": {
     "queued": "Queued",
@@ -461,7 +462,9 @@
       "invalidJson": "Invalid JSON — showing plain text",
       "download": "Download",
       "open": "Open"
-    }
+    },
+    "sendFailed": "Not sent",
+    "retry": "Retry"
   },
   "common": {
     "cancel": "Cancel",
@@ -491,7 +494,9 @@
     "new": "New",
     "nameRequired": "Name is required",
     "descriptionOptional": "Description (optional)",
-    "soonInline": "soon"
+    "soonInline": "soon",
+    "more": "More",
+    "clear": "Clear"
   },
   "auth": {
     "continueWithGoogle": "Continue with Google",
@@ -568,7 +573,7 @@
     "selfHosted": "Self-hosted",
     "selfHostedLead": "This Teros runs on your own infrastructure",
     "selfHostedNotice1": "Your data is stored on this machine or server; what you send to a model goes to the provider you connect",
-    "selfHostedNotice2": "Fair source under FSL-1.1: each release becomes Apache 2.0 after two years",
+    "selfHostedNotice2": "Open source under the GNU AGPL v3",
     "selfHostedNotice3": "Early alpha: features change and rough edges are expected",
     "selfHostedNotice4": "Back up the data folder and Docker volumes before updating",
     "termsCheckboxSelfHosted": "I understand Teros is in early alpha and I accept the <1>license</1>",
@@ -587,7 +592,14 @@
     "codeVerifiedFor": "Code verified for {{email}}",
     "ruleMinLength": "At least 8 characters",
     "ruleMatch": "Both passwords match",
-    "resetSignsOut": "You will be signed in, and other devices signed out."
+    "resetSignsOut": "You will be signed in, and other devices signed out.",
+    "footerAbout": "About",
+    "orWithEmail": "or with your email",
+    "footerNote": "Teros · private alpha · Your session lasts 30 days in this browser",
+    "helpLine": "Can't get in? Write to ",
+    "helpLineTail": " and the support team restores your access.",
+    "hidePassword": "Hide password",
+    "showPassword": "Show password"
   },
   "nav": {
     "agents": "Agents",
@@ -615,6 +627,7 @@
     "newConversation": "New conversation",
     "manageWorkspaces": "Manage workspaces",
     "noProjects": "No projects",
+    "noConversations": "No conversations",
     "newProject": "New project",
     "nameLabel": "NAME",
     "descriptionLabel": "DESCRIPTION",
@@ -892,6 +905,7 @@
   },
   "conversation": {
     "typeMessage": "Type a message...",
+    "typeMessageTo": "Write to {{name}}…",
     "dropFilesHere": "Drop files to attach",
     "addNote": "Add a note...",
     "newChat": "New chat",
@@ -1005,7 +1019,16 @@
     "share": "Share",
     "refresh": "Refresh",
     "pickAgentTitle": "Who do you want to talk to?",
-    "searchAgentPlaceholder": "Search agent…"
+    "searchAgentPlaceholder": "Search agent…",
+    "attachFile": "Attach files",
+    "recordVoice": "Record a voice note (Alt+X)",
+    "awaitingForm": "Waiting for you — form",
+    "awaitingPermission": "Waiting for you — approval",
+    "awaitingAuth": "Waiting for you — connection",
+    "formResponseDismissed": "Form dismissed",
+    "formResponseTitle": "Form response",
+    "formResponseNotes": "Notes",
+    "respondsToForm": "answered the form"
   },
   "permission": {
     "required": "Permission required",
@@ -1046,7 +1069,12 @@
     "failed": "Failed to start recording. Please try again.",
     "sendFailed": "Failed to send recording. Your audio has been saved.",
     "transcribeFailed": "Transcription failed. Your audio is still available.",
-    "leaveConfirm": "You're recording audio — leave and discard it?"
+    "leaveConfirm": "You're recording audio — leave and discard it?",
+    "for": "For",
+    "pause": "Pause",
+    "transcribe": "Transcribe to text",
+    "discard": "Discard",
+    "play": "Play"
   },
   "voice": {
     "sending": "Sending...",
@@ -1146,9 +1174,11 @@
       "toggle": "Presence sounds"
     },
     "interim": {
-      "meta": "speaking…"
+      "meta": "speaking…",
+      "ellipsis": "…"
     },
-    "mediaSessionTitle": "{{name}} — voice session"
+    "mediaSessionTitle": "{{name}} — voice session",
+    "retry": "Retry"
   },
   "windows": {
     "windowMenu": "Window menu",
@@ -1360,7 +1390,9 @@
     "emptyLead": "Start a chat with an agent or open a window from the launcher.",
     "emptyPane": "Empty pane",
     "emptyTitle": "What shall we open?",
-    "openLauncher": "Open launcher"
+    "openLauncher": "Open launcher",
+    "flowExecution": "Execution Monitor",
+    "optionsMenu": "Window options"
   },
   "archivedConversations": {
     "searchPlaceholder": "Search archived...",
@@ -1599,7 +1631,11 @@
         "userNotFound": "Your account could not be found. It may already have been deleted.",
         "failed": "Could not delete your account. Please try again."
       }
-    }
+    },
+    "theme": "Theme",
+    "themeSub": "Light or dark interface",
+    "themeLight": "Light",
+    "themeDark": "Dark"
   },
   "board": {
     "autoplay": "Autoplay",
@@ -2163,7 +2199,42 @@
       "connectProvider": "Connect {{provider}} account",
       "configureCredentials": "Set up credentials",
       "telegramInstructions": "This app connects through the agent. Ask it in the chat to link your Telegram account: it asks for your phone number, sends a verification code to your Telegram and you type it in the chat (if you have 2FA on, it also asks for the password). You can also ask it to check the connection or to disconnect the account."
-    }
+    },
+    "idle": "Idle",
+    "noAuthRequired": "No auth required",
+    "connectionError": "Connection error",
+    "disconnect": "Disconnect",
+    "connect": "Connect",
+    "reconnect": "Reconnect",
+    "tabOverview": "Overview",
+    "tabSettings": "Settings",
+    "connectedAs": "as",
+    "refreshStatus": "Refresh status",
+    "connection": "Connection",
+    "permissionsHint": "Per tool: Auto runs without asking · Confirm asks you each time · Block forbids it entirely.",
+    "noTools": "This app exposes no tools yet.",
+    "noAgents": "No agents in this workspace yet.",
+    "instructions": "Instructions",
+    "addInstructions": "Add instructions",
+    "editInstructions": "Edit",
+    "uninstallDescription": "Removes the app and all its settings from this workspace. This cannot be undone.",
+    "attentionConnect": "{{count}} to connect",
+    "attentionExpired": "{{count}} expired",
+    "attentionError": "{{count}} with errors",
+    "attentionAdmin": "{{count}} waiting for an admin",
+    "filterAll": "All",
+    "filterReady": "Ready",
+    "filterAttention": "Need attention",
+    "filterIdle": "Idle",
+    "eyebrow": "Apps",
+    "lead_one": "{{count}} installed · {{ready}} ready for your agents.",
+    "lead_other": "{{count}} installed · {{ready}} ready for your agents.",
+    "exploreCatalog": "Explore catalog",
+    "attentionTitle_one": "{{count}} app needs your attention so your agents can use it.",
+    "attentionTitle_other": "{{count}} apps need your attention so your agents can use them.",
+    "seeWhich": "See which",
+    "noAppsInstalledHint": "Install apps from the catalog so your agents can use them.",
+    "sectionInstalled": "Installed"
   },
   "usage": {
     "loadingData": "Loading usage data...",
@@ -2241,7 +2312,9 @@
       "after": "? This affects every user without an active override.",
       "cancel": "Cancel",
       "confirm": "Confirm"
-    }
+    },
+    "overrideCount_one": "{{count}} override",
+    "overrideCount_other": "{{count}} overrides"
   },
   "feedbackAdmin": {
     "eyebrow": "Triage",
@@ -2328,7 +2401,13 @@
     "loadModeAlways": "Always loaded",
     "loadModeOnDemand": "On-demand",
     "noSkills": "No skills in this workspace",
-    "noSkillsHint": "Create a skill to add reusable instructions to your agents"
+    "noSkillsHint": "Create a skill to add reusable instructions to your agents",
+    "loadModeAlwaysHint": "Injected into every turn of the agents that have it.",
+    "loadModeOnDemandHint": "Loaded only when the agent asks for it.",
+    "assignHint": "Assigned in each agent’s editor.",
+    "headline": "What your agents know how to do.",
+    "headlineAccent": "know how to do.",
+    "lead": "Reusable instructions. Write them once and assign them to the agents that need them."
   },
   "academy": {
     "title": "Academy",
@@ -2575,7 +2654,8 @@
         "placeholder": "your-helmcode-api-key"
       }
     },
-    "noModelForAdmin": "No model is connected to this Teros. Open Providers to connect one, or to set one as the default; your agents answer as soon as you do."
+    "noModelForAdmin": "No model is connected to this Teros. Open Providers to connect one, or to set one as the default; your agents answer as soon as you do.",
+    "stepNote": "Step {{n}} · {{total}}"
   },
   "catalog": {
     "title": "Catalog",
@@ -2650,7 +2730,18 @@
     "eventsDescription": "Events let agents react to things happening in {{name}}.",
     "dependenciesTitle": "Missing dependencies",
     "dependenciesBody": "{{name}} needs the following apps installed in this workspace to work properly:",
-    "installDependency": "Install {{name}}"
+    "installDependency": "Install {{name}}",
+    "tabOverview": "Overview",
+    "headline": "Where your agents get work done.",
+    "headlineAccent": "get work done.",
+    "searchPlaceholder": "Search apps…",
+    "statsAll": "{{apps}} Agent Apps · {{cats}} categories · {{tools}} tools",
+    "statsCategory": "{{apps}} Agent Apps · {{tools}} tools",
+    "availability": {
+      "system": "System",
+      "multi": "Multi-instance",
+      "admin": "Admin only"
+    }
   },
   "browserbase": {
     "reloadLiveView": "Reload Live View",
@@ -2921,7 +3012,9 @@
       "leave": "Leave workspace",
       "leftTitle": "You left the workspace",
       "left": "You are no longer a member of {{name}}.",
-      "leaveError": "Could not leave the workspace"
+      "leaveError": "Could not leave the workspace",
+      "leaveConfirmTitle": "Leave “{{name}}”?",
+      "leaveConfirmBody": "You will stop seeing its conversations, projects and agents. To come back you will need a new invitation."
     },
     "workspaceContext": "Workspace Context",
     "workspaceContextDescription": "The context is included in the prompts of agents in this workspace. Use it to provide project-specific information, coding standards, or any other relevant information that agents should know.",
@@ -2933,7 +3026,9 @@
     "privateBanner": "Your private space. It can't be deleted or archived.",
     "youAreHere": "You're here",
     "yourRole": "Your role",
-    "invitedBy": "Invited by {{name}}"
+    "invitedBy": "Invited by {{name}}",
+    "archiveConfirmTitle": "Archive “{{name}}”?",
+    "archiveConfirmBody": "It will stop showing for all its members. You can restore it from the archived workspaces."
   },
   "workspaces": {
     "active": "Active",
@@ -3081,7 +3176,9 @@
       "calendarColors": "Calendar colors",
       "moveEvent": "Move event",
       "importEvent": "Import event",
-      "eventInstances": "Event instances"
+      "eventInstances": "Event instances",
+      "hideJson": "Hide JSON",
+      "viewJson": "View JSON"
     },
     "terosCore": {
       "providersConfig": "Providers configuration",
@@ -4175,7 +4272,7 @@
       "riskAriaLabel": "Elevated risk: this action affects security or has a wide blast radius"
     },
     "permissionGroup": {
-      "allowAll": "Allow all",
+      "allowAll": "Allow reversible",
       "denyAll": "Deny all",
       "awaiting_one": "{{count}} action needs your approval",
       "awaiting_other": "{{count}} actions need your approval",
@@ -4454,7 +4551,8 @@
       "close": "Close",
       "dismiss": "Got it",
       "progress": "{{current}} of {{total}}"
-    }
+    },
+    "title": "What's new"
   },
   "todo": {
     "title": "Tasks",
@@ -5154,7 +5252,14 @@
       "scheduleHint": "Plain language: \"every monday at 9\", \"weekdays at 8\", \"every 2 hours\", \"every day at 9:30\".",
       "schedulePlaceholder": "every monday at 9",
       "defaultSchedule": "weekdays at 9",
-      "state": "State"
+      "state": "State",
+      "scheduleRequired": "Describe the schedule in plain language",
+      "scheduleInvalid": "Could not understand that schedule",
+      "cronInvalid": "Not a valid 5-field cron: minute · hour · day · month · weekday",
+      "scheduleMismatch": "The two fields do not match — edit either one and the other will update",
+      "schedule": "Schedule (plain language)",
+      "nextRuns": "Next: {{first}} · {{second}}",
+      "noChannels": "No conversations are visible to you in this workspace yet. Conversations are private to their creator until shared — open one and toggle \"Make shared\", or create a new conversation here."
     },
     "webhook": {
       "section": "Webhook",
@@ -5786,7 +5891,14 @@
   },
   "fileBrowser": {
     "errorTitle": "Couldn't read the folder",
-    "summary": "{{folders}} folders · {{files}} files"
+    "summary": "{{folders}} folders · {{files}} files",
+    "loading": "Loading…",
+    "retry": "Retry",
+    "empty": "This folder is empty.",
+    "colName": "Name",
+    "colSize": "Size",
+    "colModified": "Modified",
+    "truncated": "Showing first 1,000 entries. The directory contains more files."
   },
   "launcher": {
     "lead": "Each window opens in this pane. Drag its tab to the edge to split.",
@@ -5796,7 +5908,9 @@
       "account": "Account",
       "start": "Start",
       "tools": "Tools",
-      "work": "Work"
+      "work": "Work",
+      "apps": "Apps",
+      "admin": "Admin"
     },
     "sub": {
       "new-chat": "Pick an agent and start",
@@ -5816,12 +5930,14 @@
       "terminal": "A shell in the volume",
       "flowList": "Step-by-step automations"
     },
-    "title": "What shall we open?"
+    "title": "What shall we open?",
+    "eyebrow": "Launcher"
   },
   "users": {
     "eyebrow": "PLATFORM ADMINISTRATION",
     "kpi": {
-      "activeSub": "of {{total}} with access"
+      "activeSub": "of {{total}} with access",
+      "filterHint": "press to filter"
     }
   },
   "desktops": {
@@ -5869,7 +5985,28 @@
   "monitoring": {
     "eyebrow": "Monitoring",
     "hubLead": "Global health, spend and agent activity in one place.",
-    "noRecentSessions": "No recent sessions"
+    "noRecentSessions": "No recent sessions",
+    "colModel": "Provider · Model",
+    "colStatus": "Status",
+    "colTokens": "Tokens",
+    "colDuration": "Duration",
+    "colCost": "Cost",
+    "hubTitle": "Monitoring Hub",
+    "refresh": "Refresh",
+    "globalHealth": "Global health",
+    "providersOk": "{{ok}}/{{total}} providers OK",
+    "spend": "Spend",
+    "agentHours": "Agent-hours",
+    "errorRate": "Error rate",
+    "inFlight": "In-flight",
+    "throughput": "Throughput",
+    "agentActivity": "Agent Activity",
+    "agentActivityDesc": "Live sessions, tokens, drill to traces",
+    "modelHealth": "Model Health",
+    "modelHealthDesc": "Reliability by provider × model",
+    "requestsByModel": "Requests by model",
+    "recentTraces": "Recent traces",
+    "noRecentSessionsText": "No recent sessions in this range."
   },
   "flowEditor": {
     "taskTarget": {
@@ -5884,6 +6021,228 @@
       "task_blocked": "Task blocked",
       "task_state_changed": "Task state changed",
       "task_assigned": "Task assigned"
+    },
+    "status": {
+      "draft": "Draft",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "save": {
+      "failed": "Save failed",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "failedHint": "Save failed — click to dismiss"
+    },
+    "palette": {
+      "title": "Node types",
+      "hint": "Drag onto the canvas, or click to add"
+    },
+    "drawer": {
+      "properties": "Properties"
+    },
+    "alerts": {
+      "executionStartedTitle": "Execution started",
+      "executionStartedMessage": "Flow execution has been started.\nExecution ID: {{id}}",
+      "noProjectsTitle": "No projects",
+      "noProjectsMessage": "Create a project on the board first — execution requires a target project.",
+      "saveRequiredTitle": "Save required",
+      "saveRequiredMessage": "Please save the flow before executing it.",
+      "activateRequiredTitle": "Activate required",
+      "activateRequiredMessage": "The flow must be activated before it can be executed. Activate it now?",
+      "activateAndExecute": "Activate & Execute"
+    },
+    "errors": {
+      "updateArtifact": "Failed to update artifact",
+      "createArtifact": "Failed to create artifact",
+      "toggleActive": "Failed to toggle active status",
+      "executionFailed": "Execution failed"
+    },
+    "node": {
+      "emptyTitle": "Nothing selected",
+      "emptyText": "Select a node to edit its properties",
+      "properties": "{{label}} Properties",
+      "duplicate": "Duplicate node",
+      "delete": "Delete node",
+      "label": "Label",
+      "labelPlaceholder": "Node label",
+      "description": "Description",
+      "descriptionPlaceholder": "What does this node do?",
+      "instructions": "Instructions",
+      "instructionsPlaceholder": "Instructions sent to the agent. Supports Markdown and {{token}} interpolation.",
+      "projectOverride": "Project (override)",
+      "useFlowDefault": "Use flow default",
+      "projectHelp": "Override which project board this node's task goes to. Leave empty to use the flow's default.",
+      "functionCode": "Function Code",
+      "functionPlaceholder": "// JavaScript function code",
+      "functionHelp": "Function nodes execute code automatically. In Phase 1, they pass data through unchanged.",
+      "integrationMca": "Integration MCA",
+      "integrationPlaceholder": "e.g. mca.teros.gmail",
+      "integrationHelp": "The MCA to execute. In Phase 1, integration nodes pass data through unchanged.",
+      "inputGates": "Input Gates",
+      "outputGates": "Output Gates",
+      "addGate": "Add",
+      "noInputGates": "No input gates",
+      "noOutputGates": "No output gates",
+      "assignee": {
+        "label": "Assignee (who executes this)",
+        "placeholder": "— Select assignee —",
+        "agents": "Agents",
+        "humans": "Humans",
+        "typeAgent": "agent",
+        "typeHuman": "human",
+        "notFound": "Assignee \"{{id}}\" not found in workspace — it may have been removed",
+        "hint": "Select an agent or human to assign this task"
+      },
+      "trigger": {
+        "title": "Trigger",
+        "manual": "Manual",
+        "schedule": "Schedule",
+        "webhook": "Webhook",
+        "event": "Event",
+        "manualHelp": "The flow can only be executed manually via the Execute button.",
+        "cronExpression": "Cron Expression",
+        "cronHelp": "Format: min hour day month weekday (5-field cron). Save and activate to enable.",
+        "secret": "Secret (optional)",
+        "secretPlaceholder": "Optional auth secret",
+        "webhookHelp": "Send POST requests to the webhook URL with JSON body. If a secret is set, include it in the x-webhook-secret header. The URL is generated after saving and activating.",
+        "eventTopic": "Event Topic",
+        "selectEvent": "Select an event…",
+        "eventHelp": "The flow will execute automatically when this event fires. Wildcards supported: todo.* matches all task events. Save and activate to enable.",
+        "groups": {
+          "scheduler": "Scheduler",
+          "workflows": "Workflows",
+          "channel": "Channel"
+        },
+        "events": {
+          "emailReceived": "Email Received",
+          "reminder": "Reminder Triggered",
+          "recurringTask": "Recurring Task",
+          "executionCompleted": "Execution Completed",
+          "executionFailed": "Execution Failed",
+          "turnStart": "Conversation Turn Start",
+          "turnEnd": "Conversation Turn End"
+        }
+      }
+    },
+    "settings": {
+      "title": "Flow settings",
+      "name": "Name",
+      "namePlaceholder": "Untitled Flow",
+      "description": "Description",
+      "descriptionPlaceholder": "Describe what this flow does…",
+      "project": "Associated Project",
+      "noProject": "No project (select at execution time)",
+      "projectHelp": "Tasks created by this flow will be placed on this project's board by default.",
+      "status": "Status",
+      "activate": "Activate",
+      "deactivate": "Deactivate",
+      "execute": "Execute",
+      "activeHelp": "Flow is live and can be executed or triggered.",
+      "inactiveHelp": "Activate the flow to make it executable.",
+      "statusDesc": {
+        "draft": "Work in progress — not executable",
+        "active": "Live and ready to execute",
+        "archived": "Stored but inactive"
+      },
+      "metadata": "Metadata",
+      "nodeCount_one": "{{count}} node",
+      "nodeCount_other": "{{count}} nodes",
+      "edgeCount_one": "{{count}} edge",
+      "edgeCount_other": "{{count}} edges",
+      "created": "Created {{date}}",
+      "updated": "Updated {{date}}",
+      "save": "Save settings",
+      "nameRequired": "Flow name is required",
+      "saveFailed": "Failed to save settings"
+    },
+    "gate": {
+      "input": "Input",
+      "output": "Output",
+      "remove": "Remove gate",
+      "label": "Label",
+      "labelPlaceholder": "Gate label",
+      "artifact": "Artifact (Schema)",
+      "clearTitle": "Set to signal-only (no data)",
+      "editTitle": "Edit artifact schema",
+      "loadingArtifacts": "Loading artifacts…",
+      "selectArtifact": "Signal-only — click to select an artifact",
+      "searchPlaceholder": "Search artifacts…",
+      "createNew": "Create new artifact…",
+      "signalOnly": "Signal-only (no data)",
+      "noArtifacts": "No artifacts found",
+      "loading": "Loading…",
+      "allowModifying": "Allow modifying input",
+      "signalOnlyHint": "Signal-only gate — carries control flow, no data"
+    },
+    "artifact": {
+      "editTitle": "Edit artifact",
+      "newTitle": "New artifact",
+      "metadata": "Artifact metadata",
+      "name": "Name",
+      "namePlaceholder": "e.g. Lead, Email, Report",
+      "title": "Title",
+      "titlePlaceholder": "Human-readable title",
+      "description": "Description",
+      "descriptionPlaceholder": "What this artifact represents",
+      "color": "Color",
+      "icon": "Icon",
+      "schemaProperties": "Schema properties",
+      "addProperty": "Add property",
+      "noProperties": "No properties yet. Click \"Add Property\" to define the schema shape.",
+      "strict": "Strict mode (reject extra properties not in schema)",
+      "update": "Update artifact",
+      "create": "Create artifact",
+      "titleRequired": "Title is required",
+      "required": "req",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "removeProperty": "Remove property",
+      "label": "Label",
+      "labelPlaceholder": "Display name",
+      "format": "Format",
+      "placeholder": "Placeholder",
+      "placeholderPlaceholder": "Input placeholder text",
+      "defaultValue": "Default value",
+      "defaultValuePlaceholder": "Pre-loaded value",
+      "hint": "Hint",
+      "hintPlaceholder": "Help text shown below the field",
+      "propertyDescriptionPlaceholder": "Internal description of this property",
+      "preview": "Preview",
+      "formats": {
+        "none": "— None —",
+        "text": "Text",
+        "email": "Email",
+        "phone": "Phone",
+        "date": "Date"
+      }
+    },
+    "notInstalled": {
+      "title": "Workflows app not installed",
+      "text": "Install mca.teros.workflows from the catalog to use the Flow Editor."
+    },
+    "loading": "Loading flow editor…",
+    "toolbar": {
+      "togglePalette": "Toggle node palette",
+      "namePlaceholder": "Flow name",
+      "run": "Run",
+      "settingsHint": "Flow settings — execute, activate, configure",
+      "settings": "Settings",
+      "toggleProperties": "Toggle node properties"
+    },
+    "dismissError": "Dismiss error",
+    "projectPicker": {
+      "title": "Select a project",
+      "text": "Choose the board project where the flow tasks will be created."
+    },
+    "nodeTypeDesc": {
+      "start": "Entry point — receives trigger data",
+      "action": "Creates a task for an agent or human",
+      "end": "Terminal node — flow completes here",
+      "function": "Programmatic node — executes code automatically",
+      "pin": "Proxy/rerouting — passes data through unchanged",
+      "integration": "Executes an external integration via MCA",
+      "split": "Fans out one artifact array into parallel branches",
+      "join": "Waits for parallel branches and merges their outputs"
     }
   },
   "tasks": {
@@ -5937,5 +6296,126 @@
       "close": "Close"
     },
     "complete": "Complete {{title}}"
+  },
+  "agentState": {
+    "needsYou": "Needs you",
+    "working": "Working"
+  },
+  "legal": {
+    "aboutTeros": "About Teros",
+    "license": "Teros is open source, licensed under the GNU Affero General Public License v3 with additional terms. Read the <1>license</1> and the <2>additional terms</2>.",
+    "noWarranty": "This program comes with no warranty, to the extent permitted by the license.",
+    "sourceCode": "Source code"
+  },
+  "composer": {
+    "manageApps": "Manage",
+    "canUse": "{{name}} can use"
+  },
+  "contextEditor": {
+    "unsaved": "Unsaved changes",
+    "allSaved": "All changes saved"
+  },
+  "mcas": {
+    "eyebrow": "MCAs"
+  },
+  "flowList": {
+    "tabs": {
+      "all": "All",
+      "draft": "Drafts",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "meta": {
+      "nodes_one": "{{count}} node",
+      "nodes_other": "{{count}} nodes",
+      "edges_one": "{{count}} edge",
+      "edges_other": "{{count}} edges",
+      "triggers_one": "{{count}} trigger",
+      "triggers_other": "{{count}} triggers"
+    },
+    "linkedProject": "Project",
+    "delete": "Delete flow",
+    "noDescription": "No description",
+    "notInstalled": {
+      "title": "Workflows app not installed",
+      "text": "Install mca.teros.workflows from the catalog to use Flows"
+    },
+    "eyebrow": "Flows",
+    "lead_one": "{{count}} flow in this workspace",
+    "lead_other": "{{count}} flows in this workspace",
+    "searchPlaceholder": "Search flows…",
+    "create": "New flow",
+    "loading": "Loading flows…",
+    "empty": {
+      "searchTitle": "No flows match your search",
+      "title": "No flows yet",
+      "text": "Create your first workflow to orchestrate agents and tasks."
+    },
+    "deleteDialog": {
+      "title": "Delete flow",
+      "body": "Are you sure you want to delete \"{{name}}\"? This action is irreversible — the flow and all its nodes, edges, and triggers will be permanently removed.",
+      "confirm": "Delete",
+      "cancel": "Cancel"
+    }
+  },
+  "flowExecution": {
+    "selectNode": "Select a node to see its details",
+    "field": {
+      "type": "Type",
+      "role": "Role",
+      "task": "Task",
+      "started": "Started",
+      "completed": "Completed",
+      "duration": "Duration",
+      "error": "Error",
+      "input": "Input data",
+      "output": "Output data",
+      "instructions": "Instructions"
+    },
+    "role": {
+      "human": "Human"
+    },
+    "title": "Execution",
+    "notInstalled": {
+      "title": "Workflows app not installed",
+      "text": "Install mca.teros.workflows from the catalog to monitor executions"
+    },
+    "loading": "Loading execution monitor…",
+    "retry": "Retry",
+    "autoRefresh": "Auto",
+    "manualRefresh": "Manual",
+    "refresh": "Refresh",
+    "noGraph": {
+      "title": "No flow graph available",
+      "waiting": "Waiting for execution steps…",
+      "noFlow": "Flow data could not be loaded. Execution ID: {{id}}"
+    },
+    "steps": "Steps",
+    "status": {
+      "pending": "Pending",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "blocked": "Blocked",
+      "retry": "Retry",
+      "idle": "Idle"
+    },
+    "execStatus": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "paused": "Paused",
+      "cancelled": "Cancelled"
+    },
+    "nodeType": {
+      "start": "Start",
+      "action": "Action",
+      "end": "End",
+      "function": "Function",
+      "pin": "Pin",
+      "integration": "Integration",
+      "split": "Split",
+      "join": "Join"
+    }
   }
 }

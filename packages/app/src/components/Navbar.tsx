@@ -84,6 +84,8 @@ interface NavbarProps {
   userRole?: string
   onLogout?: () => void
   onWhatsNew?: () => void
+  /** Opens About Teros (LGL-REQ-4). */
+  onAbout?: () => void
   children?: React.ReactNode
 }
 
@@ -92,6 +94,7 @@ export function Navbar({
   userRole = "user",
   onLogout,
   onWhatsNew,
+  onAbout,
   children,
 }: NavbarProps) {
   const { t } = useTranslation()
@@ -649,12 +652,6 @@ export function Navbar({
   const firstSuperAgent = superAgents[0]
   const extraSuperAgents = Math.max(0, superAgents.length - 1)
   const superFirstName = firstSuperAgent ? firstSuperAgent.name.split(" ")[0] : null
-  const userInitials = userName
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w.charAt(0).toUpperCase())
-    .join("")
 
   const startChatWith = (agent: { agentId: string; name: string }, e?: any) => {
     setMobileMenuOpen(false)
@@ -1215,6 +1212,10 @@ export function Navbar({
                   onPress={onWhatsNew}
                 />
               )}
+              {/* LGL-REQ-4 */}
+              {onAbout && (
+                <SideItem testID="nav-about" icon="info" label={t("legal.aboutTeros")} onPress={onAbout} />
+              )}
             </View>
 
             {/* Admin */}
@@ -1249,9 +1250,7 @@ export function Navbar({
             onPress={(e) => handleOpenProfile(e)}
             activeOpacity={0.8}
           >
-            <View style={styles.userAv}>
-              <Text style={styles.userAvText}>{userInitials || "U"}</Text>
-            </View>
+            <Avatar name={userName || "U"} size={36} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.userName} numberOfLines={1}>
                 {userName}
@@ -1586,20 +1585,6 @@ const buildStyles = (c: ReturnType<typeof useColors>) =>
       alignItems: "center",
       gap: 10,
     },
-    userAv: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: c.tint.m.bg,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    userAvText: {
-      fontFamily: FONT_SANS,
-      fontSize: 11,
-      letterSpacing: 0.5,
-      color: c.tint.m.tx,
-    },
     userName: {
       fontFamily: FONT_SANS,
       fontSize: 13,
@@ -1652,7 +1637,7 @@ const buildStyles = (c: ReturnType<typeof useColors>) =>
 
     // ── Mobile drawer ──
     modalOverlay: { flex: 1, flexDirection: "row" },
-    modalBackdrop: { flex: 1, backgroundColor: "rgba(32,28,39,0.35)" },
+    modalBackdrop: { flex: 1, backgroundColor: c.scrim },
     mobileSidebar: {
       position: "absolute",
       left: 0,
@@ -1667,7 +1652,7 @@ const buildStyles = (c: ReturnType<typeof useColors>) =>
     // ── Create project modal ──
     scrim: {
       flex: 1,
-      backgroundColor: "rgba(32,28,39,0.35)",
+      backgroundColor: c.scrim,
       alignItems: "center",
       justifyContent: "center",
       padding: 16,

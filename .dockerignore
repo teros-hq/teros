@@ -74,3 +74,8 @@ packages/app/node_modules/
 packages/app/dist/
 packages/app/logs/
 data/
+
+packages/app/**/*.test.ts
+packages/app/**/*.test.tsx
+packages/app/tests/
+packages/app/desktop/

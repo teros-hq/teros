@@ -394,4 +394,4 @@ Use the `-health-check` tool to verify:
 
 ## License
 
-See the repository LICENSE.md.
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE) in this directory.

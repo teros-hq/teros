@@ -1,7 +1,13 @@
 /**
- * Badge (`.badge`) — the small status label of the OS prototype.
+ * Badge — the small label chip (DS v0.3.0 TerosBadge contract).
  *   tone: g (green) · a (amber) · r (red) · i (info/violet) · m (mint) · muted · neutral
  *   <Badge tone="g" dot>Lista</Badge>  <Badge mono sm>v1.2</Badge>  <Badge pill cap>beta</Badge>
+ *
+ * Drawn by fill, never by a line, at a fixed 22px height (lg grows from its text).
+ * IMPORTANCE DECIDES THE FILL: by default (low) the grey wash with the tone in the
+ * text — it describes; `hi` takes the tone's own wash — it asks you to act (waiting
+ * for your approval, a missing key, an error to fix). At most one `hi` per card.
+ * Radius sm (4); the pill (full) is reserved for a live state.
  */
 import React from "react"
 import { View, type ViewStyle } from "react-native"
@@ -22,6 +28,8 @@ export interface BadgeProps {
   /** 9px uppercase tracked label. */
   cap?: boolean
   dot?: boolean
+  /** High importance: the tone's own wash. Only when the badge asks you to act. */
+  hi?: boolean
   icon?: string
   /** Dashed "Propuesta" style. */
   dashed?: boolean
@@ -47,6 +55,7 @@ export function Badge({
   mono,
   cap,
   dot,
+  hi,
   icon,
   dashed,
   style,
@@ -54,9 +63,9 @@ export function Badge({
 }: BadgeProps) {
   const c = useColors()
   const tinted = tone === "g" || tone === "a" || tone === "r" || tone === "i" || tone === "m"
-  const bg = tinted ? c.tint[tone].bg : c.wash
+  const bg = tinted && hi ? c.tint[tone].bg : c.wash
+  // The label ink is the tone's in both importances (DS.chip); only the fill changes.
   const fg = tinted ? c.tint[tone].tx : tone === "muted" ? c.text3 : c.text2
-  const bd = dashed ? c.borderStrong : "transparent"
   const fs = lg ? 13 : cap ? 9 : 10
   return (
     <View
@@ -67,13 +76,12 @@ export function Badge({
           gap: 5,
           alignSelf: "flex-start",
           flexShrink: 0,
-          paddingVertical: lg ? 4 : sm ? 2 : 3,
-          paddingHorizontal: lg ? 12 : sm ? 7 : 9,
-          borderRadius: pill ? 100 : 5,
+          ...(lg ? { paddingVertical: 4 } : { height: 22 }),
+          paddingHorizontal: lg ? 12 : sm ? 4 : 8,
+          borderRadius: pill ? 100 : 4,
           backgroundColor: bg,
-          borderWidth: 1,
-          borderColor: bd,
-          borderStyle: dashed ? "dashed" : "solid",
+          // The dashed «Propuesta» chip is the one badge that draws a line.
+          ...(dashed ? { borderWidth: 1, borderColor: c.borderStrong, borderStyle: "dashed" as const } : null),
         },
         style,
       ]}

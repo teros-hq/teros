@@ -315,12 +315,12 @@ describe('publishMessageComplete', () => {
     expect(received[0].text).toBe('');
   });
 
-  it('publishes idle phase and cleans the session (phase map + buffer)', () => {
+  it('publishes idle phase and cleans the session (phase map + buffer)', async () => {
     const p = new StreamPublisher('agent_1', { throttleMs: 1_000, maxChunkSize: 999 });
     p.publishAgentPhase(CHANNEL, USER, 'thinking', THREAD);
     expect(p.getAgentPhase(CHANNEL)).toBe('thinking');
 
-    p.publishMessageComplete(CHANNEL, CHANNEL, USER, THREAD, 'msg_1');
+    await p.publishMessageComplete(CHANNEL, CHANNEL, USER, THREAD, 'msg_1');
     // Phase pasó a idle y después cleanupSession la borró del Map.
     expect(p.getAgentPhase(CHANNEL)).toBeUndefined();
   });

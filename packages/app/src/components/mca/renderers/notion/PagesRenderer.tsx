@@ -9,7 +9,7 @@
  * relied on a backend block-walk + `marked` parsing on the frontend.
  */
 
-import { ExternalLink, FileText, Database } from '@tamagui/lucide-icons';
+import { phIcon } from "../../../ui/ds/phIcon"
 import type React from 'react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,6 +42,11 @@ import {
   useNotionColors,
   WarningBlock,
 } from './shared';
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const ExternalLink = phIcon("arrow-square-out")
+const FileText = phIcon("file-text")
+const Database = phIcon("database")
 
 // ============================================================================
 // Content Blocks

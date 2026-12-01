@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useTranslation } from "react-i18next"
 import RecordRTC, { StereoAudioRecorder } from "recordrtc"
 import { Pressable, ScrollView, TextInput, View as RNView } from "react-native"
@@ -35,6 +36,9 @@ import { createPasteHandler } from "./InputComposer.paste"
 import { useAtMention, type MentionResource } from "../hooks/useAtMention"
 import { MentionDropdown } from "./mention/MentionDropdown"
 import { MentionChip } from "./mention/MentionChip"
+import { VoiceWave } from "./voice/VoiceWave"
+import { Avatar } from "./Avatar"
+import { useNavbarStore } from "../store/navbarStore"
 import { fx } from "../styles/fx"
 import { backendUrl } from "../config/runtime"
 import { useSetupGuidance } from "../store/setupStore"
@@ -344,6 +348,8 @@ export function InputComposer({
   const cloudEdition = useEdition() === "cloud"
   const c = useColors()
   const pane = useChatPane()
+  // The agent's portrait for the voice pill («Para Iria»), from the navbar's agents cache.
+  const agentAvatarUrl = useNavbarStore((st) => st.agents.find((ag) => ag.agentId === agentId)?.avatarUrl)
   const openWindow = useTilingStore((s) => s.openWindow)
   const toast = useToast()
   const resolvedPlaceholder = placeholder ?? t("conversation.typeMessage")
@@ -1596,13 +1602,8 @@ export function InputComposer({
             textRef.current.substring(0, start) + "\n" + textRef.current.substring(end)
           const newCursorPos = start + 1
 
-          setText(newText)
-          requestAnimationFrame(() => {
-            const currentInput = getNativeInput(inputRef.current)
-            if (currentInput) {
-              currentInput.setSelectionRange(newCursorPos, newCursorPos)
-            }
-          })
+          flushSync(() => setText(newText))
+          input.setSelectionRange(newCursorPos, newCursorPos)
           return
         }
 
@@ -2001,7 +2002,81 @@ export function InputComposer({
 
   // Render the inside of the pill based on state
   const renderPillContent = () => {
-    // Recording or Paused: waveform layout (`.recorder`)
+    // Recording: the voice pill (motion piece «Nota de voz»). The pill turns
+    // violet; the mic sits in a soft circle that swells with the voice (press
+    // it to pause, as before); the three-stroke wave follows the live level;
+    // then the time, who it is for, and the quiet actions in white.
+    if (isRecording) {
+      const level = normalizeMetering(metering)
+      return (
+        <XStack testID="composer-recording" flex={1} minWidth={0} alignItems="center" gap={12}>
+          <Pressable
+            onPress={stopRecording}
+            accessibilityRole="button"
+            accessibilityLabel={t("recording.pause", { defaultValue: "Pause" })}
+            // @ts-ignore web-only tooltip
+            title={t("recording.pause", { defaultValue: "Pause" })}
+            style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}
+          >
+            <RNView
+              style={{
+                position: "absolute",
+                inset: 0,
+                borderRadius: 18,
+                backgroundColor: "rgba(255,255,255,0.16)",
+                transform: [{ scale: 1 + 0.28 * level }],
+              }}
+            />
+            <RNView
+              style={{ position: "absolute", inset: 0, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.16)" }}
+            />
+            <Ph name="microphone" weight="fill" size={17} color="#FFFFFF" />
+          </Pressable>
+          <RNView style={{ flex: 1, minWidth: 60 }}>
+            <VoiceWave level={level} />
+          </RNView>
+          <T
+            step="code13"
+            color="rgba(255,255,255,0.88)"
+            style={{ minWidth: 36, fontVariant: ["tabular-nums"] }}
+          >
+            {formatDuration(recordingDuration)}
+          </T>
+          {agentName && !pane.compact ? (
+            <>
+              <RNView style={{ width: 1, height: 20, backgroundColor: "rgba(255,255,255,0.25)" }} />
+              <T step="sm" color="rgba(255,255,255,0.72)" numberOfLines={1}>
+                {t("recording.for", { defaultValue: "For" })}{" "}
+                <T step="sm" color="#FFFFFF">
+                  {agentName.split(" ")[0]}
+                </T>
+              </T>
+              <Avatar name={agentName} imageUrl={agentAvatarUrl} size={30} isAgent />
+            </>
+          ) : null}
+          {onTranscribe && (
+            <IconBtn
+              icon="pencil-simple-line"
+              plain
+              color="rgba(255,255,255,0.72)"
+              onPress={handleTranscribe}
+              disabled={isTranscribing}
+              title={t("recording.transcribe", { defaultValue: "Transcribe to text" })}
+            />
+          )}
+          <IconBtn
+            icon="x"
+            plain
+            color="rgba(255,255,255,0.72)"
+            onPress={discardRecording}
+            disabled={isDiscarding}
+            title={t("recording.discard", { defaultValue: "Discard" })}
+          />
+        </XStack>
+      )
+    }
+
+    // Paused: the preview layout (`.recorder`) — play it back, then send or discard
     if (isRecordingOrPaused) {
       return (
         <XStack
@@ -2482,18 +2557,19 @@ export function InputComposer({
             paddingLeft={4}
             paddingRight={8}
             borderRadius={COMPOSE_PILL_RADIUS}
-            backgroundColor={c.bgHeader}
+            backgroundColor={isRecording ? semanticColors.purple300 : c.bgHeader}
             borderWidth={1}
             borderColor={
               isFocused && !isRecordingOrPaused ? "rgba(111,39,255,0.30)" : "transparent"
             }
             // @ts-ignore web-only focus ring
             style={{
-              boxShadow:
-                isFocused && !isRecordingOrPaused
+              boxShadow: isRecording
+                ? "0 0 0 1px rgba(52,24,110,.08), 0 14px 30px -14px rgba(66,20,170,.45), 0 34px 60px -34px rgba(52,24,110,.35)"
+                : isFocused && !isRecordingOrPaused
                   ? "0 0 0 3px rgba(111,39,255,0.07), 0 10px 30px -18px rgba(111,39,255,0.4)"
                   : "none",
-              transition: "border-color 0.25s, box-shadow 0.25s",
+              transition: "border-color 0.25s, box-shadow 0.25s, background-color 0.25s",
             }}
           >
             {renderPillContent()}

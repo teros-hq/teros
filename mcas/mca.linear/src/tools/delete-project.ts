@@ -3,7 +3,7 @@ import { getLinearClient } from '../lib';
 import { validateUuid } from './_linear-helpers';
 
 export const deleteProject: ToolConfig = {
-  annotations: { readOnlyHint: false, version: '1.1.0', stability: 'experimental' },
+  annotations: { readOnlyHint: false, irreversible: true, version: '1.1.0', stability: 'experimental' },
   description:
     'Permanently delete a Linear project. Irreversible. Issues in the project become detached (not deleted). Returns { success, projectId }.',
   parameters: {

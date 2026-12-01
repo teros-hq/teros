@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { pendingAppIds } from '../components/setup/appRequirements';
 import { useEdition } from '../config/edition';
 import { captureException } from '../lib/sentry';
+import { registerSessionStore } from './session/createSessionStore';
 import { useSetupStore } from './setupStore';
 
 const STORAGE_KEY = 'teros-agent-apps-seen';
@@ -68,3 +69,5 @@ export function useAgentAppsUnseen(): boolean {
   const seen = useAgentAppsSeenStore((s) => s.seen);
   return pending !== '' && unseenPendingApps(pending.split('\n'), seen).length > 0;
 }
+
+registerSessionStore('agentAppsSeen', useAgentAppsSeenStore);

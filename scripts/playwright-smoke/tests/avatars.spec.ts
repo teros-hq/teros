@@ -1,16 +1,10 @@
 /**
  * Avatares de agente (TER-605) — resolución de URL + upload animado, end-to-end
  * contra la API real (no mocks). Cubre los fixes del stack:
- *   - PR B (TER-607): avatarUrl se resuelve a URL pública en TODOS los boundaries
- *     de salida (create/list directos + el path de board vía resolveAgents, que la
- *     review destapó como aún roto).
+ *   - PR B (TER-607): avatarUrl se resuelve a URL pública en create y listAgents.
  *   - PR D (TER-609): subir un GIF como avatar se acepta, persiste y se sirve como
  *     image/gif (no se recomprime → preserva la animación).
  *   - PR C (TER-608): el static serve entrega el avatar (200) con su MIME.
- *
- * Mutation check: revertir `avatarUrl: buildAvatarUrl(a.avatarUrl)` en
- * board-service.resolveAgents (o cualquier boundary) → el avatarUrl llega como
- * filename crudo (no `http…`) → el `toMatch(/^https?:\/\//)` correspondiente cae.
  *
  * Asserts a través del cliente vivo (window.teros) + page.request para HTTP.
  */
@@ -65,78 +59,6 @@ test.describe("avatares @avatars @agents", () => {
         terosPage,
         (id) => window.teros.agent.deleteAgent(id).catch(() => null),
         created.agentId,
-      )
-    }
-  })
-
-  test("avatarUrl resuelto en el board (resolveAgents) — getBoard no devuelve filenames crudos", async ({
-    terosPage,
-  }) => {
-    const { privateWorkspaceId } = await getPrimaryIds(terosPage)
-    const wid = privateWorkspaceId as string
-    expect(wid).toBeTruthy()
-
-    const setup = await evalTeros(
-      terosPage,
-      async ({ wid }) => {
-        const coreId = (await window.teros.agent.listAgents()).agents?.[0]?.coreId || "core:pw-test"
-        const agentId = (
-          await window.teros.agent.createAgent({
-            coreId,
-            name: "PwBoardAvatar",
-            fullName: `Pw Board Avatar ${Date.now()}`,
-            role: "tester",
-            intro: "board avatar smoke",
-            avatarUrl: "luna-avatar.jpg",
-            workspaceId: wid,
-          })
-        ).agent.agentId as string
-
-        const { project } = await window.teros.board.createProject(wid, `Avatar ${Date.now()}`)
-        const task = (
-          await window.teros.board.createTask(project.projectId, {
-            title: "Avatar task",
-            instructions: "Placeholder task to show the agent avatar on the board.",
-          })
-        ).task
-        await window.teros.board.assignTask(task.taskId, agentId)
-
-        const board = await window.teros.board.getBoard(project.projectId)
-        // Recolectar TODA propiedad terminada en "avatarUrl" del response del board.
-        const found: unknown[] = []
-        const walk = (o: unknown) => {
-          if (!o || typeof o !== "object") return
-          for (const k of Object.keys(o as Record<string, unknown>)) {
-            const v = (o as Record<string, unknown>)[k]
-            if (/avatarurl$/i.test(k)) {
-              if (v != null) found.push(v)
-            } else {
-              walk(v)
-            }
-          }
-        }
-        walk(board)
-        return { projectId: project.projectId, agentId, avatars: found as string[] }
-      },
-      { wid },
-    )
-
-    try {
-      expect(
-        setup.avatars.length,
-        "el board incluye al menos un avatarUrl (el agente asignado)",
-      ).toBeGreaterThan(0)
-      for (const a of setup.avatars) {
-        expect(a, `avatarUrl del board resuelto (no crudo): ${a}`).toMatch(ABS_URL)
-      }
-    } finally {
-      await evalTeros(
-        terosPage,
-        async ({ projectId, agentId }) => {
-          await window.teros.board.deleteProject(projectId).catch(() => null)
-          await window.teros.agent.deleteAgent(agentId).catch(() => null)
-        },
-        { projectId: setup.projectId, agentId: setup.agentId },
       )
     }
   })

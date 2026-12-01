@@ -7,7 +7,7 @@
  * Renders the real NavbarShell over the real flags store and hook; only the
  * two navbars and the transport are stand-ins.
  */
-import { act, render, screen } from "@testing-library/react"
+import { act, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../components/Navbar", () => ({ Navbar: () => <div data-testid="old" /> }))
@@ -15,6 +15,7 @@ vi.mock("../components/navbarV2/NavbarV2", () => ({ NavbarV2: () => <div data-te
 
 import { NavbarShell } from "../components/navbarV2/NavbarShell"
 import { useFeatureFlagsStore } from "../store/featureFlagsStore"
+import { renderWithTamagui } from "../test/renderWithTamagui"
 import { subscribeFeatureFlags } from "./featureFlagsSync"
 
 /** A transport stand-in: listeners by event, `emit` delivers a frame. */
@@ -40,7 +41,7 @@ describe("feature flags sync → navbar_v2 switch", () => {
   it("a session started on the sign-in screen loads the flags and the shell switches to navbar v2 without a reload", async () => {
     const client = fakeClient(NAVBAR_V2_ON)
     const unsubscribe = subscribeFeatureFlags(client)
-    render(<NavbarShell />)
+    renderWithTamagui(<NavbarShell />)
     // Before any session the flag is at its default: navbar v1.
     expect(screen.getByTestId("old")).toBeTruthy()
 
@@ -58,7 +59,7 @@ describe("feature flags sync → navbar_v2 switch", () => {
   it("a featureFlags.changed push switches the mounted shell back, and unsubscribing stops both", async () => {
     const client = fakeClient(NAVBAR_V2_ON)
     const unsubscribe = subscribeFeatureFlags(client)
-    render(<NavbarShell />)
+    renderWithTamagui(<NavbarShell />)
     await act(async () => {
       client.emit("authenticated")
     })

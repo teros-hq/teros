@@ -674,7 +674,7 @@ export class TurnDriver {
             // 181k input tokens x2).
             if (this.deps.streamPublisher) {
               result.streamingUsed = true
-              this.publishCompletedTurn(input, result, turnAcc)
+              await this.publishCompletedTurn(input, result, turnAcc)
             }
             throw new MessageOutputLengthError(
               `The model exhausted its output token budget (${failedOutputTokens} tokens, ` +
@@ -775,7 +775,7 @@ export class TurnDriver {
             result.parts = await this.deps.sessionStore.listParts(result.info.id)
             if (this.deps.streamPublisher) {
               result.streamingUsed = true
-              this.publishCompletedTurn(input, result, turnAcc)
+              await this.publishCompletedTurn(input, result, turnAcc)
             }
             return result
           }
@@ -791,7 +791,7 @@ export class TurnDriver {
 
         if (this.deps.streamPublisher) {
           result.streamingUsed = true
-          this.publishCompletedTurn(input, result, turnAcc)
+          await this.publishCompletedTurn(input, result, turnAcc)
         }
 
         return result
@@ -925,11 +925,11 @@ export class TurnDriver {
     }
   }
 
-  private publishCompletedTurn(
+  private async publishCompletedTurn(
     input: PromptInput,
     result: MessageWithParts,
     turnAcc: TurnAccumulator,
-  ): void {
+  ): Promise<void> {
     if (!this.deps.streamPublisher) return
     const finalText = result.parts
       .filter((p) => p.type === "text")
@@ -939,7 +939,7 @@ export class TurnDriver {
     const toolCalls = turnAcc.getToolCalls()
     const telemetry = turnAcc.getTelemetry()
     log.debug("ConversationManager", "Publishing turn complete", { tools: toolCalls?.length ?? 0 })
-    this.deps.streamPublisher.publishMessageComplete(
+    await this.deps.streamPublisher.publishMessageComplete(
       input.sessionID,
       input.channelId,
       input.userId,

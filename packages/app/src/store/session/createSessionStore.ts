@@ -1,4 +1,4 @@
-import { create, type StateCreator } from 'zustand'
+import { create, type StateCreator, type StoreApi } from 'zustand'
 import { storeRegistry } from './StoreRegistry'
 import type { Resettable } from './types'
 
@@ -18,4 +18,16 @@ export function createSessionStore<T extends Resettable>(
   })
 
   return store
+}
+
+export function registerSessionStore<T>(
+  name: string,
+  store: StoreApi<T> & { persist?: { clearStorage: () => void } },
+) {
+  storeRegistry.register(name, {
+    resetSession: () => {
+      store.setState(store.getInitialState(), true)
+      store.persist?.clearStorage()
+    },
+  })
 }

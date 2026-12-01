@@ -1,6 +1,7 @@
 {
   "name": "mca.homey",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Homey smart home controller MCA - Control devices, manage flows, and monitor your home",
   "main": "src/index.ts",

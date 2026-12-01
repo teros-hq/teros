@@ -11,7 +11,7 @@
  * @spec NAV-REQ-22
  */
 import type React from "react"
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
 import { useTranslation } from "react-i18next"
 import { useChatStore } from "../../store/chatStore"
@@ -21,13 +21,14 @@ import { useWorkspaceStore } from "../../store/workspaceStore"
 import { getResolvedFlag, useFeatureFlagsStore } from "../../store/featureFlagsStore"
 import { useVoiceSession } from "../../contexts/VoiceSessionContext"
 import { useClickModifiers } from "../../hooks/useClickModifiers"
+import { agentStateKey, useAgentStateColor, useAgentStates } from "../../hooks/useAgentStates"
 import type { RecentConversation, ConversationTotals } from "../../hooks/navbar/useRecentConversations"
 import { openTasks } from "../../windows/TodoWindow/scope/openTasks"
 import { Avatar } from "../Avatar"
 import { PresenceDot } from "../voice/PresenceDot"
-import { useColors } from "../mca/primitives/useColors"
+import { useColors, useMcaTheme } from "../mca/primitives/useColors"
 import { fx } from "../../styles/fx"
-import { EmptyHint, IconBtn, Ph } from "../ui/ds"
+import { CountPill, EmptyHint, IconBtn, Ph } from "../ui/ds"
 import { findActiveWindowId, relTime, useNavbarStyles } from "../navbarV2/primitives"
 
 // ========================================
@@ -37,6 +38,8 @@ import { findActiveWindowId, relTime, useNavbarStyles } from "../navbarV2/primit
 export interface SideItemProps {
   label: string
   sub?: string
+  /** Ink for `sub` — a live state word ("Te necesita") is written in its colour. */
+  subColor?: string
   icon?: string
   leading?: React.ReactNode
   trailing?: React.ReactNode
@@ -54,6 +57,7 @@ export interface SideItemProps {
 export function SideItem({
   label,
   sub,
+  subColor,
   icon,
   leading,
   trailing,
@@ -106,7 +110,12 @@ export function SideItem({
         </Text>
         {sub ? (
           <Text
-            style={[styles.itemSub, { minWidth: 0 }, on && { color: c.accent, opacity: 0.8 }]}
+            style={[
+              styles.itemSub,
+              { minWidth: 0 },
+              subColor ? { color: subColor } : null,
+              on && { color: c.accent, opacity: 0.8 },
+            ]}
             numberOfLines={1}
           >
             · {sub}
@@ -117,6 +126,35 @@ export function SideItem({
       {trailing}
     </Pressable>
   )
+}
+
+/**
+ * Unread messages since the row was last opened. A count below what was seen
+ * means the channel was read and counted again from zero, so all of it is new.
+ */
+export function unreadSince(count: number, seenAtOpen: number): number {
+  return count >= seenAtOpen ? count - seenAtOpen : count
+}
+
+/**
+ * What a sidebar conversation row asks of you, in the time's place: the amber
+ * shield while it waits for your approval (live, from the chat store), else its
+ * unread count, else the time of the last message.
+ */
+function ConversationSignal({ channelId, unread, time }: { channelId: string; unread: number; time?: string }) {
+  const { t } = useTranslation()
+  const styles = useNavbarStyles()
+  const waiting = useChatStore((state) => state.channels[channelId]?.externalActionRequested ?? false)
+  const theme = useMcaTheme()
+  if (waiting) {
+    return (
+      <View testID={`nav-waiting-${channelId}`} accessibilityLabel={t("agentState.needsYou")}>
+        <Ph name="shield" size={13} color={theme === "light" ? "#B87708" : "#F5B544"} />
+      </View>
+    )
+  }
+  if (unread > 0) return <CountPill n={unread} tone="mint" />
+  return time ? <Text style={styles.itemMeta}>{time}</Text> : null
 }
 
 /**
@@ -170,9 +208,15 @@ function useRowOpen() {
 // AGENTS
 // ========================================
 
-/** The agents section's rows: avatar (with the voice presence dot), first name · role, chat on hover. */
+/**
+ * The agents section's rows: avatar (with the voice presence dot), first name ·
+ * role, chat on hover. While the agent is not idle its live state takes the
+ * role's place, in the state's colour ("Iria · Te necesita").
+ */
 export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
   const { t } = useTranslation()
+  const states = useAgentStates()
+  const stateColor = useAgentStateColor()
   const isOn = useIsWindowOn()
   const { openWindow, setMobileMenuOpen, shouldOpenInNewTab } = useRowOpen()
 
@@ -215,6 +259,8 @@ export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
     <>
       {agents.map((agent) => {
         const firstName = agent.name.split(" ")[0]
+        const state = states.get(agent.agentId) ?? "idle"
+        const stateKey = agentStateKey(state)
         return (
           <SideItem
             key={agent.agentId}
@@ -223,7 +269,13 @@ export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
             onPress={(e) => handleOpenAgent(agent.agentId, e)}
             leading={
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Avatar name={agent.name} imageUrl={agent.avatarUrl} size={28} isAgent />
+                <Avatar
+                  name={agent.name}
+                  imageUrl={agent.avatarUrl}
+                  size={28}
+                  isAgent
+                  status={state === "working" ? "busy" : "live"}
+                />
                 {voiceActiveAgentId === agent.agentId && (
                   <PresenceDot
                     presence={voiceSession.presence}
@@ -234,7 +286,8 @@ export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
               </View>
             }
             label={firstName}
-            sub={agent.role}
+            sub={stateKey ? t(stateKey) : agent.role}
+            subColor={stateColor(state)}
             action={
               <IconBtn
                 icon="chat-circle"
@@ -318,8 +371,24 @@ export function ConversationRows({
   const { openWindow, setMobileMenuOpen, shouldOpenInNewTab } = useRowOpen()
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
   const { active: totalActiveConvs, inactive: totalInactiveConvs, archived: totalArchivedConvs } = totals
+  // The unread count each row had when it was last on screen: what came before is read.
+  const [seen, setSeen] = useState<Record<string, number>>({})
+  // A conversation open in the focused window is being read, however it was opened.
+  const onIds = conversations.filter((conv) => isOn("chat", (p) => p.channelId === conv.channelId))
+  const onKey = onIds.map((conv) => `${conv.channelId}:${conv.unreadCount ?? 0}`).join(",")
+  useEffect(() => {
+    if (onIds.length === 0) return
+    setSeen((prev) => {
+      const next = { ...prev }
+      for (const conv of onIds) next[conv.channelId] = conv.unreadCount ?? 0
+      return next
+    })
+    // biome-ignore lint/correctness/useExhaustiveDependencies: onKey carries onIds
+  }, [onKey])
 
   const handleOpenConversation = (channelId: string, e?: any) => {
+    const conv = conversations.find((c) => c.channelId === channelId)
+    setSeen((prev) => ({ ...prev, [channelId]: conv?.unreadCount ?? 0 }))
     setMobileMenuOpen(false)
     const inNewTab = e && shouldOpenInNewTab(e)
     openWindow("chat", { channelId }, inNewTab)
@@ -327,6 +396,9 @@ export function ConversationRows({
 
   return (
     <>
+      {conversations.length === 0 && totalArchivedConvs === 0 ? (
+        <EmptyHint>{t("nav.noConversations")}</EmptyHint>
+      ) : null}
       {conversations.map((conv) => (
         <SideItem
           key={conv.channelId}
@@ -341,7 +413,17 @@ export function ConversationRows({
             />
           }
           label={conv.title || t("nav.newConversation")}
-          meta={relTime(conv.lastMessageAt)}
+          trailing={
+            <ConversationSignal
+              channelId={conv.channelId}
+              time={relTime(conv.lastMessageAt)}
+              unread={
+                isOn("chat", (p) => p.channelId === conv.channelId)
+                  ? 0
+                  : unreadSince(conv.unreadCount ?? 0, seen[conv.channelId] ?? 0)
+              }
+            />
+          }
           tight
         />
       ))}

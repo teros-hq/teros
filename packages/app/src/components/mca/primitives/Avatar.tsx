@@ -5,6 +5,7 @@ import { colors } from "./colors"
 import { surface } from "./colors"
 import { useMcaTheme } from "./useColors"
 import { useImageWithFallback } from "../../../hooks/useImageWithFallback"
+import { FONT_SANS } from "./fonts"
 
 interface AvatarProps {
   /** URL de la imagen. Si falta, se pinta el fallback con inicial. */
@@ -114,8 +115,8 @@ export function Avatar({
       justifyContent="center"
       flexShrink={0}
     >
-      {/* Brand rule: 400 always — the DS initials glyph is Prody 400. */}
-      <Text color={textColor} fontSize={fontSize} fontFamily="Prody">
+      {/* DS v0.3.0: initials are Geist 400 — an initial stands in for a photo, it is not a name. */}
+      <Text color={textColor} fontSize={fontSize} fontFamily={FONT_SANS}>
         {initial}
       </Text>
     </XStack>

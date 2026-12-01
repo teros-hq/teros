@@ -6,11 +6,13 @@ El mock NO llama al provider real → los specs `@llm` corren **deterministas, s
 coste, sin flakiness**. En CI basta una API key **dummy** (el provider `teros` se resuelve, pero el
 mock ignora el valor); el job E2E la escribe solo.
 
-El matching es por **hash del input** (mensajes + nombres de tools; ignora `systemPrompt`). El hash
-exige que el input sea **determinista**: por eso el modo determinista (`TEROS_DETERMINISTIC=1`,
-TER-563) **congela el reloj** (`FixedClock`) y **siembra los IDs** (`SeededIdGenerator` → `channelId`),
-de modo que el `[Current Context]` del prompt es idéntico entre grabación y replay. Los specs `@llm`
-además usan **texto fijo** (sin `Date.now()`) y el upload deriva el nombre de archivo del contenido.
+El matching es por la **clave de replay** (`replayKey` en `LLMRecorder.ts`): la conversación tal como
+la escribieron el usuario y el agente (rol, texto, llamadas a tools con su input), sin el `systemPrompt`,
+sin el catálogo de tools y sin las partes sintéticas (el `[Current Context]` con canal y hora). En el
+texto que queda, los tokens volátiles se normalizan: IDs con prefijo (`ch_…`, `task_…`), fechas y horas,
+y el origen de las URLs (el servidor donde se grabó vs `http://localhost:3000`). Así un cambio de
+`tools.json`, del prompt de sistema o del orden de la suite (que desplaza los `channelId` sembrados) no
+invalida las cassettes. Si dos cassettes dan la misma clave, gana la grabada más tarde.
 Si el input cambia, el replay **lanza** (no devuelve una cassette equivocada en silencio). Cada evento
 guarda su `delay` real → el replay reproduce el ritmo (necesario para el botón Stop); el
 `MockLLMAdapter` respeta `options.signal` para reproducir la cancelación.
@@ -42,18 +44,12 @@ En local, con el stack containerizado + una key Fireworks **real**:
 4. `bun run src/scripts/sync-mcas.ts` + `sync-models.ts` + `node scripts/playwright-smoke/seed.mjs`.
 5. **Graba con la SUITE COMPLETA — NO `--grep "@llm"`**:
    `docker compose ... exec -T -w /app browser yarn smoke` → graba a `llm.json`.
-   El `channelId` se siembra con un counter **por proceso de backend**, así que el ordinal de cada
-   turno `@llm` depende de cuántos canales creó **toda la suite** antes de él. Grabar solo `--grep
-   "@llm"` da un orden distinto al que CI reproduce (suite completa) → todos los hashes salvo el
-   primero fallan en replay. Atajo para ahorrar tiempo: `--grep-invert "@security"` salta los specs
-   lentos/flaky que corren **después** de los `@llm` (no afectan sus ordinales) — válido solo
-   mientras ningún spec saltado cree canales **antes** de un `@llm`.
 6. **Re-inyectar a mano** la cassette sintética del Stop test (no se graba sola, ver arriba):
    `python3` que busca el cassette cuyo último user-message contiene `"Cuenta del 1 al 40"` y le
    sustituye `events` por los 81 sintéticos (1..40) + `response.content` por el texto del contador.
 7. Restaurar la key dummy en `.secrets-ci` y commitear el `llm.json` actualizado.
 
-> **Contrato (throw-on-miss):** el match es EXACTO. Cambiar prompts/tools, o añadir/reordenar specs
-> que crean canales **antes** de los `@llm`, desplaza el `channelId` → el replay **lanza** con el
-> hash esperado y los disponibles. Es la señal de que toca regrabar (suite completa); no hay fallback
-> silencioso que devuelva una cassette equivocada.
+> **Contrato (throw-on-miss):** el match por clave de replay es EXACTO. Si cambia lo que el usuario o
+> el agente dicen en una conversación (el texto de un spec, el prompt de una llamada interna como la carta
+> de bienvenida), el replay **lanza** con la clave esperada y las disponibles: toca regrabar. No hay
+> fallback que devuelva la cassette de otra conversación.

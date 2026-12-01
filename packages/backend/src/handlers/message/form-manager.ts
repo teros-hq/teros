@@ -32,6 +32,8 @@ import {
   type PendingForm,
 } from "./pending-forms-registry"
 import type { UserFormResolution } from "../../services/mca-tool-executor"
+import type { ChannelManager } from "../../services/channel-manager"
+import { type BroadcastToChannel, broadcastAboutMessage, withoutToolResult } from "./streaming-state"
 
 export type { FormResolution, PendingForm }
 
@@ -64,7 +66,8 @@ function generateFormRequestId(): string {
 }
 
 export interface FormManagerDeps {
-  broadcastToChannel: (channelId: string, message: any) => void
+  broadcastToChannel: BroadcastToChannel
+  channelManager: Pick<ChannelManager, "getMessage" | "getChannel">
   /** Database for restore-after-restart. */
   db?: Db
   /** Field-level content update (channelManager.updateMessageContentFields). */
@@ -115,7 +118,7 @@ export function createFormManager(deps: FormManagerDeps) {
     // receives the output — otherwise its local copy keeps the stale
     // form_displayed marker and the widget stays live forever. The app's
     // tool_call_complete branch applies status+output and clears formRequestId.
-    broadcastToChannel(pending.channelId, {
+    const chunk = {
       type: "message_chunk",
       channelId: pending.channelId,
       messageId: pending.messageId,
@@ -124,7 +127,8 @@ export function createFormManager(deps: FormManagerDeps) {
       toolStatus: "completed",
       toolOutput: output,
       timestamp: Date.now(),
-    })
+    }
+    await broadcastAboutMessage(deps, pending.channelId, pending.messageId, chunk, () => withoutToolResult(chunk))
   }
 
   /** v2: finalize into the channel + wake via onFormResolved. Shared by every
@@ -438,6 +442,10 @@ export function createFormManager(deps: FormManagerDeps) {
      */
     hasPendingInChannel(channelId: string): boolean {
       return registry.hasPendingInChannel(channelId)
+    },
+
+    getPendingChannelId(formRequestId: string): string | undefined {
+      return registry.get(formRequestId)?.channelId
     },
 
     /**

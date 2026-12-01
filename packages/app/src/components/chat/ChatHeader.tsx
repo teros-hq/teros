@@ -429,7 +429,7 @@ export function ChatHeader({
           animation="medium"
           enterStyle={{ opacity: 0 }}
           exitStyle={{ opacity: 0 }}
-          backgroundColor="rgba(32,28,39,0.45)"
+          backgroundColor={c.scrim}
         />
         <Sheet.Frame
           backgroundColor={c.bgStep}
@@ -505,7 +505,7 @@ export function ChatHeader({
         onRequestClose={() => setShowTokens(false)}
       >
         <Pressable
-          style={[styles.modalOverlay, { backgroundColor: "rgba(32,28,39,0.45)" }]}
+          style={[styles.modalOverlay, { backgroundColor: c.scrim }]}
           onPress={() => setShowTokens(false)}
         >
           <Pressable

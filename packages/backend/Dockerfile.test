@@ -12,7 +12,8 @@ FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a4203
 # scrollback resume, teros-agent-state). Alpine ships busybox ash only —
 # without bash those tests fail with `out.status === null` in CI while
 # passing on dev machines (2026-10-26, run 40310824941).
-RUN apk add --no-cache bash curl git nodejs npm python3 make g++ && npm install -g yarn
+RUN timeout 300 apk add --no-cache bash curl git nodejs npm python3 make g++ \
+    && timeout 300 npm install -g yarn
 
 WORKDIR /app
 
@@ -26,11 +27,10 @@ COPY --parents package.json yarn.lock packages/*/package.json mcas/*/package.jso
 
 # --ignore-engines: bun's bundled Node may be older than what some RN packages
 # declare as minimum. The backend never runs RN code, so this is safe.
-# yarn cache clean: el cache de DESCARGAS (~4.8GB) no hace falta en la imagen final — se
-# borra en el mismo layer → la imagen baja ~11GB→~6GB y el layer cacheable cabe en gha. TER-548.
 RUN --mount=type=secret,id=github_token \
-    GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    yarn install --frozen-lockfile --ignore-engines --network-timeout 600000 && yarn cache clean
+    --mount=type=cache,id=yarn-backend,target=/yarn-cache,sharing=locked \
+    GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" YARN_CACHE_FOLDER=/yarn-cache \
+    timeout 1200 yarn install --frozen-lockfile --ignore-engines --network-timeout 120000
 
 # El código va DESPUÉS del install → un cambio de código no invalida la capa cacheada.
 COPY . .

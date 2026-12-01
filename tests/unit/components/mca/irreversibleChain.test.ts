@@ -15,7 +15,7 @@
  * with the full signature it actually receives (toolName, appId, input,
  * irreversible, toolCallId), assert that the captured
  * `onPendingPermission` callback receives `irreversible` verbatim,
- * and then resolve the pending request to verify the cleanup path.
+ * and that the ask answers with the requested marker for that request.
  *
  * The full cross-process broadcast pipeline (message-handler →
  * streaming-state.updateToolStatus → broadcastToChannel) has its own
@@ -73,23 +73,13 @@ describe('irreversible flag — cross-layer chain', () => {
       callbacks,
     );
 
-    // Fire the request (don't await — we only care that
-    // onPendingPermission was invoked synchronously inside the
-    // promise). Resolve immediately afterwards.
-    const promise = ask('mca.test_delete-x', 'app-7', { id: 'a' }, true, 'tc-99');
-
-    // Allow the microtask that calls statusCallbacks to flush.
-    await new Promise<void>((r) => setImmediate(r));
+    const resolution = await ask('mca.test_delete-x', 'app-7', { id: 'a' }, true, 'tc-99');
 
     expect(captured).toHaveLength(1);
     expect(captured[0].appId).toBe('app-7');
     expect(captured[0].irreversible).toBe(true);
     expect(captured[0].toolCallId).toBe('tc-99');
-
-    // Resolve the request so the test doesn't leak a pending Promise.
-    await manager.handleResponse(captured[0].requestId, true);
-    const resolution = await promise;
-    expect(resolution).toBe('granted');
+    expect(resolution).toEqual({ kind: 'requested', requestId: captured[0].requestId });
   });
 
   it('propagates irreversible=false when the manifest does not declare it', async () => {

@@ -19,7 +19,8 @@
  * Mock fiel del boundary: globalThis.fetch (lo que hubspotRequest acaba llamando).
  */
 
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test';
+import { clock } from '../../src/lib';
 import { createEngagement } from '../../src/tools/create-engagement';
 import { createAssociation } from '../../src/tools/create-association';
 import { listAssociations } from '../../src/tools/list-associations';
@@ -28,6 +29,14 @@ import { ASSOCIATION_TYPE_IDS, resolveAssociationTypeId } from '../../src/lib';
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+const realSleep = clock.sleep;
+beforeAll(() => {
+  clock.sleep = async () => {};
+});
+afterAll(() => {
+  clock.sleep = realSleep;
 });
 
 const ctx = {

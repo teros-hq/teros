@@ -344,7 +344,31 @@ export async function buildIssueListShape(issue: any): Promise<CuratedIssue> {
     issue.assignee,
     issue.team,
   ]);
-  return extractIssueShape(issue, { state, assignee, team });
+  return extractIssueShape(issue, {
+    state,
+    assignee: slimUser(assignee),
+    team: slimTeam(team),
+  });
+}
+
+function slimUser(u: any): CuratedUser | null {
+  if (!u || typeof u !== 'object' || !u.id) return null;
+  return {
+    id: u.id,
+    name: u.name ?? u.displayName ?? '',
+    avatarUrl: u.avatarUrl ?? null,
+  };
+}
+
+function slimTeam(t: any): CuratedTeam | null {
+  if (!t || typeof t !== 'object' || !t.id) return null;
+  return {
+    id: t.id,
+    name: t.name ?? '',
+    key: t.key ?? '',
+    icon: t.icon ?? null,
+    color: t.color ?? null,
+  };
 }
 
 // ============================================================================

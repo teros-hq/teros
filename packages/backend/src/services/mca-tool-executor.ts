@@ -157,7 +157,7 @@ const DEFAULT_GUARD_APPS = [
   'mca.teros.gmail',
   'mca.teros.web-fetch',
   'mca.teros.replicate',
-  'mca.teros.holded',
+  'mca.holded',
 ];
 
 /**

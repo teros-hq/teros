@@ -21,8 +21,8 @@ import { useEmailSignUpAvailable } from "../../../src/components/setup/useSignUp
 import { peekInviteParams } from "../../../src/lib/inviteParams"
 import { wsUrl } from "../../../src/config/runtime"
 import { usePublicEdition } from "../../../src/config/edition"
+import { LICENSE_URL } from "../../../src/config/legal"
 
-const LICENSE_URL = "https://github.com/teros-hq/teros/blob/main/LICENSE.md"
 
 export default function SignUp() {
   const [name, setName] = useState("")

@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test"
 import { resolve } from "node:path"
 
 const LIB_PATH = resolve(import.meta.dir, "../../src/lib/index.ts")
-const realLib = await import(LIB_PATH)
+const realLib = { ...(await import(LIB_PATH)) }
 
 const posts: Array<{ route: string; body: unknown }> = []
 let postResponse: Record<string, unknown> = {}

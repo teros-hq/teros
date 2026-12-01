@@ -55,6 +55,7 @@ import {
 import type { SecretsManager } from "../secrets/secrets-manager"
 import { assertTerosHoursAvailable, getUserTerosProviderConfig } from "../services/billing-gate"
 import type { ChannelManager } from "../services/channel-manager"
+import { HandlerError } from "../ws-framework/WsRouter"
 import type { FeatureFlagService } from "../services/feature-flag-service"
 import type { McaManager } from "../services/mca-manager"
 import { ChannelRunningTracker } from "../services/channel-running-tracker"
@@ -113,6 +114,7 @@ import {
 } from "./message"
 import type { AwaitingAuthRegistry } from "./message/awaiting-auth-registry"
 import { updateTodoNodeRunning } from "./message/todo-running"
+import { broadcastAboutMessage, type OwnerEvent, withoutToolResult } from "./message/streaming-state"
 import type { TodoAutoplayService } from "../services/todo-autoplay-service"
 import { createLogger } from '../lib/logger'
 import { isMemoryConfigured } from '../mca-actions/memory-settings'
@@ -351,6 +353,7 @@ export class MessageHandler {
     // form_response user message + wakes the agent in a NEW turn.
     this.formManager = createFormManager({
       broadcastToChannel: this.broadcastToChannel.bind(this),
+      channelManager: this.channelManager,
       db: this.db,
       updateMessageContentFields: async (messageId, fields) => {
         await this.channelManager.updateMessageContentFields(messageId, fields)
@@ -782,7 +785,18 @@ export class MessageHandler {
    * Handle permission response from client
    * For restored permissions, executes the tool if granted
    */
-  async handlePermissionResponse(requestId: string, granted: boolean): Promise<void> {
+  async handlePermissionResponse(requestId: string, granted: boolean, userId: UserId): Promise<void> {
+    await this.assertCanAnswer(this.permissionManager.getPendingChannelId(requestId), userId)
+    await this.resolvePermissionRequest(requestId, granted)
+  }
+
+  private async assertCanAnswer(channelId: string | undefined, userId: UserId): Promise<void> {
+    if (channelId && !(await this.channelManager.canAccessChannel(channelId, userId))) {
+      throw new HandlerError("ACCESS_DENIED", "Only someone who can open this conversation can answer it")
+    }
+  }
+
+  private async resolvePermissionRequest(requestId: string, granted: boolean): Promise<void> {
     const result = await this.permissionManager.handleResponse(
       requestId,
       granted,
@@ -824,7 +838,7 @@ export class MessageHandler {
    * always" must cover every pending request of the same (appId, toolName) —
    * not only the widget the user clicked — otherwise the sibling widgets of
    * a multi-call batch keep asking for something the user already decided.
-   * Each request goes through handlePermissionResponse so restored tools
+   * Each request goes through resolvePermissionRequest so restored tools
    * execute and observer channels get their channel_resolved event.
    *
    * Returns the number of pending requests resolved.
@@ -844,7 +858,7 @@ export class MessageHandler {
     )
     for (const requestId of requestIds) {
       try {
-        await this.handlePermissionResponse(requestId, granted)
+        await this.resolvePermissionRequest(requestId, granted)
       } catch (err) {
         log.error(
           { err, requestId, appId, toolName },
@@ -977,8 +991,7 @@ export class MessageHandler {
       { $set: updateSet },
     )
 
-    // Broadcast the completion
-    this.broadcastToChannel(channelId, {
+    const chunk = {
       type: "message_chunk",
       channelId,
       messageId,
@@ -992,7 +1005,14 @@ export class MessageHandler {
         ? { attachments: result.attachments }
         : {}),
       timestamp: Date.now(),
-    })
+    }
+    await broadcastAboutMessage(
+      { channelManager: this.channelManager, broadcastToChannel: this.broadcastToChannel.bind(this) },
+      channelId,
+      messageId,
+      chunk,
+      () => withoutToolResult(chunk),
+    )
 
     log.info({ toolName, status, durationMs: duration }, "Restored tool completed")
 
@@ -1157,7 +1177,9 @@ export class MessageHandler {
   async handleFormResponse(
     formRequestId: string,
     payload: FormResponsePayload,
+    userId: UserId,
   ): Promise<{ channelId: string; idempotent?: boolean; errors?: string[] } | null> {
+    await this.assertCanAnswer(this.formManager.getPendingChannelId(formRequestId), userId)
     return this.formManager.handleResponse(formRequestId, payload)
   }
 
@@ -3160,10 +3182,10 @@ export class MessageHandler {
   /**
    * Broadcast message to all channel subscribers
    */
-  private broadcastToChannel(channelId: string, message: any): void {
+  private broadcastToChannel(channelId: string, message: any, owner?: OwnerEvent): void {
     log.debug({ messageType: message.type, channelId }, "Broadcasting to channel")
     // PubSubService handles both WebSocket sessions and virtual listeners (voice handler)
-    this.pubSubService?.broadcastToTopic(`channel:${channelId}`, message)
+    this.pubSubService?.broadcastToTopic(`channel:${channelId}`, message, owner)
   }
 
   /**

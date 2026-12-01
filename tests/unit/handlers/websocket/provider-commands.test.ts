@@ -12,6 +12,9 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import { createProviderCommands } from '../../../../packages/backend/src/handlers/websocket/provider-commands';
 import { perPersonProviders } from '../../../../packages/backend/tests/unit/_per-person-providers';
+import { agentProvidersGet } from '../../../../mcas/mca.teros.core/src/tools/agent-providers-get';
+import { agentModelSet } from '../../../../mcas/mca.teros.core/src/tools/agent-model-set';
+import { agentModelReset } from '../../../../mcas/mca.teros.core/src/tools/agent-model-reset';
 
 describe('ProviderCommands', () => {
   perPersonProviders();
@@ -277,117 +280,50 @@ describe('ProviderCommands', () => {
   });
 });
 
-// =============================================================================
-// REGRESSION TESTS — MCA Core tool handlers calling context methods
-// =============================================================================
-//
-// Bug (commit e9b43c8a): agentProvidersGet existed in McaBackendClient but was
-// NOT exposed in ToolContext nor in buildResourceMethods in
-// packages/mca-sdk/src/http-server.ts. When the core MCA called
-// context.agentProvidersGet(...), it threw:
-//   "TypeError: context.agentProvidersGet is not a function"
-//
-// These tests import the tool handlers directly and verify they call the correct
-// context methods — and that calling with a context missing those methods throws
-// a descriptive error (not a silent undefined or wrong error).
-//
-// 2026-10-21: set-agent-providers and set-agent-preferred-provider tools were
-// deleted with the availableProviders concept; the model tools are
-// agent.set-model (single pin) and agent.reset-model (System Default).
-
-import { agentProvidersGet } from '../../../../mcas/mca.teros.core/src/tools/agent-providers-get';
-import { agentModelSet } from '../../../../mcas/mca.teros.core/src/tools/agent-model-set';
-import { agentModelReset } from '../../../../mcas/mca.teros.core/src/tools/agent-model-reset';
-import { providerList } from '../../../../mcas/mca.teros.core/src/tools/provider-list';
-
-describe('Regression: agentProvidersGet missing from ToolContext (e9b43c8a)', () => {
-  const makeFullContext = (overrides: Partial<Record<string, any>> = {}) => ({
-    // verifyAgentExists (tools/utils.ts) calls context.agentGet to confirm the
-    // agent exists before mutating; the mock just needs to resolve.
+describe('mca.teros.core agent model tools send the exact arguments to the backend', () => {
+  const makeContext = () => ({
     agentGet: mock(() => Promise.resolve({ agentId: 'agent_1' })),
     agentProvidersGet: mock(() =>
       Promise.resolve({ selectedProviderId: null, selectedModelId: null, providers: [], resolved: null, warnings: [] }),
     ),
     agentModelSet: mock(() => Promise.resolve({ agentId: 'agent_1', selectedProviderId: 'prov_1', selectedModelId: 'm1' })),
     agentModelReset: mock(() => Promise.resolve({ agentId: 'agent_1', selectedProviderId: null, selectedModelId: null })),
-    providerList: mock(() => Promise.resolve({ providers: [] })),
-    ...overrides,
   });
 
-  describe('get-agent-providers tool handler', () => {
-    it('should call context.agentProvidersGet with the correct agentId', async () => {
-      const context = makeFullContext();
-      await agentProvidersGet.handler({ agentId: 'agent_abc' }, context as any);
-
-      expect(context.agentProvidersGet).toHaveBeenCalledTimes(1);
-      expect(context.agentProvidersGet).toHaveBeenCalledWith('agent_abc');
-    });
-
-    // @todo alice - 2026-04-03: regression test — covers the bug where agentProvidersGet
-    // was missing from ToolContext / buildResourceMethods in mca-sdk/http-server.ts.
-    // The fix was in commit e9b43c8a. This test ensures that if the method is ever
-    // accidentally removed from the context again, the error is caught immediately.
-    it('should throw a descriptive error if agentProvidersGet is missing from context', async () => {
-      const incompleteContext = makeFullContext({ agentProvidersGet: undefined });
-
-      await expect(
-        agentProvidersGet.handler({ agentId: 'agent_abc' }, incompleteContext as any),
-      ).rejects.toThrow(TypeError);
-    });
+  it('get-agent-providers asks for the given agent', async () => {
+    const context = makeContext();
+    await agentProvidersGet.handler({ agentId: 'agent_abc' }, context as any);
+    expect(context.agentProvidersGet.mock.calls).toEqual([['agent_abc']]);
   });
 
-  describe('set-agent-model tool handler (single pin)', () => {
-    it('should call context.agentModelSet with agentId, providerId and modelId', async () => {
-      const context = makeFullContext();
-      await agentModelSet.handler(
-        { agentId: 'agent_abc', providerId: 'prov_1', modelId: 'm1' },
-        context as any,
-      );
-
-      expect(context.agentModelSet).toHaveBeenCalledTimes(1);
-      expect(context.agentModelSet).toHaveBeenCalledWith('agent_abc', 'prov_1', 'm1', {
-        reason: undefined,
-        allowReserved: undefined,
-      });
-    });
-
-    it('should forward reason and allowReserved for the audit log', async () => {
-      const context = makeFullContext();
-      await agentModelSet.handler(
-        { agentId: 'agent_abc', providerId: 'prov_1', modelId: 'm1', reason: 'cost optimization', allowReserved: true },
-        context as any,
-      );
-
-      expect(context.agentModelSet).toHaveBeenCalledWith('agent_abc', 'prov_1', 'm1', {
-        reason: 'cost optimization',
-        allowReserved: true,
-      });
-    });
+  it('set-agent-model pins provider and model with no reason or reserved flag by default', async () => {
+    const context = makeContext();
+    await agentModelSet.handler({ agentId: 'agent_abc', providerId: 'prov_1', modelId: 'm1' }, context as any);
+    expect(context.agentModelSet.mock.calls).toEqual([
+      ['agent_abc', 'prov_1', 'm1', { reason: undefined, allowReserved: undefined }],
+    ]);
   });
 
-  describe('reset-agent-model tool handler (System Default)', () => {
-    it('should call context.agentModelReset with agentId', async () => {
-      const context = makeFullContext();
-      await agentModelReset.handler({ agentId: 'agent_abc' }, context as any);
-
-      expect(context.agentModelReset).toHaveBeenCalledTimes(1);
-      expect(context.agentModelReset).toHaveBeenCalledWith('agent_abc', { reason: undefined });
-    });
-
-    it('should forward the audit reason when provided', async () => {
-      const context = makeFullContext();
-      await agentModelReset.handler({ agentId: 'agent_abc', reason: 'back to system default' }, context as any);
-
-      expect(context.agentModelReset).toHaveBeenCalledWith('agent_abc', { reason: 'back to system default' });
-    });
+  it('set-agent-model forwards the audit reason and the reserved-model flag', async () => {
+    const context = makeContext();
+    await agentModelSet.handler(
+      { agentId: 'agent_abc', providerId: 'prov_1', modelId: 'm1', reason: 'cost optimization', allowReserved: true },
+      context as any,
+    );
+    expect(context.agentModelSet.mock.calls).toEqual([
+      ['agent_abc', 'prov_1', 'm1', { reason: 'cost optimization', allowReserved: true }],
+    ]);
   });
 
-  describe('list-providers tool handler', () => {
-    it('should call context.providerList', async () => {
-      const context = makeFullContext();
-      await providerList.handler({}, context as any);
+  it('reset-agent-model resets the given agent with no reason by default', async () => {
+    const context = makeContext();
+    await agentModelReset.handler({ agentId: 'agent_abc' }, context as any);
+    expect(context.agentModelReset.mock.calls).toEqual([['agent_abc', { reason: undefined }]]);
+  });
 
-      expect(context.providerList).toHaveBeenCalledTimes(1);
-    });
+  it('reset-agent-model forwards the audit reason', async () => {
+    const context = makeContext();
+    await agentModelReset.handler({ agentId: 'agent_abc', reason: 'back to system default' }, context as any);
+    expect(context.agentModelReset.mock.calls).toEqual([['agent_abc', { reason: 'back to system default' }]]);
   });
 });

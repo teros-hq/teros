@@ -118,6 +118,7 @@ import migration_20261126_006 from './20261126_006_navbar_factory_widgets_integr
 import migration_20261126_007 from './20261126_007_review_conversation.js';
 import migration_20261126_008 from './20261126_008_blocked_from.js';
 import migration_20261126_009 from './20261126_009_drop_delegation_subscriptions.js';
+import migration_20261130_001 from './20261130_001_rename_third_party_mcas.js';
 
 export interface MigrationEntry {
   name: string;
@@ -510,6 +511,11 @@ export const MIGRATIONS: MigrationEntry[] = [
     // No delegation: the parent subscriptions of delegated conversations go (APO-REQ-3).
     name: '20261126_009_drop_delegation_subscriptions',
     migration: migration_20261126_009,
+  },
+  {
+    // Granola, Holded and 1Password drop the teros prefix from their MCA id (MPR-REQ-2).
+    name: '20261130_001_rename_third_party_mcas',
+    migration: migration_20261130_001,
   },
 ];
 

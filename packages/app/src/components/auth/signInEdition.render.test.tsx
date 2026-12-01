@@ -76,8 +76,9 @@ describe("sign-in page per edition", () => {
     )
     expect(container.textContent).not.toMatch(/@teros\.ai/)
     expect(container.textContent).not.toMatch(/private alpha/i)
+    // LGL-REQ-4: the footer note ends with the About link
     expect(getByTestId("auth-footer-note").textContent).toBe(
-      "Teros · Your session lasts 30 days in this browser",
+      "Teros · Your session lasts 30 days in this browser · About",
     )
   })
 

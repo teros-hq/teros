@@ -451,6 +451,7 @@
       },
       "annotations": {
         "readOnlyHint": false,
+        "irreversible": true,
         "version": "1.1.0",
         "stability": "experimental"
       }

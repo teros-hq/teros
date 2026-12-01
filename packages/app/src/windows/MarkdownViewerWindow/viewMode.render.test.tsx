@@ -97,7 +97,7 @@ describe("Markdown viewer, Formatted / Source", () => {
     expect(block.textContent).toBe(RAW)
     expect(block.textContent).toContain("**")
     expect(block.textContent).toContain("|")
-    expect(block.style.fontFamily).toContain("Reddit Mono")
+    expect(block.style.fontFamily).toContain("Geist Mono")
     expect(block.style.fontSize).toBe("13px")
     expect(block.style.lineHeight).toBe("20px")
     expect(getComputedStyle(block).userSelect).not.toBe("none")

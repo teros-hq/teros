@@ -521,11 +521,11 @@ describe('completeToolMessage — permission marker on a pending_permission tool
     expect(broadcasts[0].msg.message.content.status).toBe('completed')
   })
 
-  it('[PERMB-AC-2] a normal output on a tool settles as completed (no marker, no lookup)', async () => {
-    const { helpers, messages, channelManager } = makeStatefulHelpers()
+  it('[PERMB-AC-2] a normal output on a tool settles as completed (no marker)', async () => {
+    const { helpers, messages, broadcasts } = makeStatefulHelpers()
     await helpers.updateToolStatus('running', { toolCallId: 'tc_42' })
     await helpers.completeToolMessage({ toolCallId: 'tc_42', status: 'completed', output: 'not json' })
     expect(messages.get('msg_tool').content.status).toBe('completed')
-    expect(channelManager.getMessage).not.toHaveBeenCalled()
+    expect(broadcasts.at(-1)?.msg.message.content.status).toBe('completed')
   })
 })

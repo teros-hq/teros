@@ -88,14 +88,15 @@ class FakeQdrantClient {
     for (const p of args.points) col.points.set(p.id, p);
   }
 
-  async search(name: string, args: { vector: number[]; limit: number; filter?: QdrantFilter }) {
+  async query(name: string, args: { query: number[]; limit: number; filter?: QdrantFilter }) {
     const col = this.collections.get(name);
     if (!col) throw new Error(`Collection ${name} not found`);
-    return [...col.points.values()]
+    const points = [...col.points.values()]
       .filter((p) => matchesFilter(p.payload, args.filter))
-      .map((p) => ({ id: p.id, score: cosine(args.vector, p.vector), payload: p.payload }))
+      .map((p) => ({ id: p.id, score: cosine(args.query, p.vector), payload: p.payload }))
       .sort((a, b) => b.score - a.score)
       .slice(0, args.limit);
+    return { points };
   }
 
   async scroll(name: string, args: { limit: number; filter?: QdrantFilter }) {

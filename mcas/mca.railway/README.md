@@ -108,4 +108,4 @@ This MCA uses Railway's GraphQL API. For more information:
 
 ## License
 
-See the repository LICENSE.md.
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE) in this directory.

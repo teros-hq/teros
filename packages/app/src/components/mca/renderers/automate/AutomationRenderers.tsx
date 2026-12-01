@@ -7,7 +7,6 @@
  * user reveals them.
  */
 
-import { Eye, EyeOff } from '@tamagui/lucide-icons';
 import { useState } from 'react';
 import { Pressable } from 'react-native';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
@@ -45,6 +44,7 @@ import {
   unwrapList,
   useAutomateDescription,
 } from './shared';
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // Building blocks (prop compositions, not components with own styling)
@@ -86,7 +86,7 @@ function SecretUrl({ url, label }: { url: string; label: string }) {
           {shown ? url : masked}
         </Text>
         <Pressable onPress={() => setShown((s) => !s)} accessibilityRole="button" accessibilityLabel={shown ? 'Hide' : 'Reveal'}>
-          {shown ? <EyeOff size={14} color={c.text3} /> : <Eye size={14} color={c.text3} />}
+          {shown ? <Ph name="eye-slash" size={14} color={c.text3} /> : <Ph name="eye" size={14} color={c.text3} />}
         </Pressable>
       </XStack>
       <Text fontSize={10} color={globalColors.warning}>

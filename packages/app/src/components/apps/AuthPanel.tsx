@@ -302,7 +302,7 @@ function OAuthSection({
                   </Badge>
                 ) : null}
                 {inst.suspended ? (
-                  <Badge tone="r" sm>
+                  <Badge tone="r" hi sm>
                     {t("authPanel.github.suspended")}
                   </Badge>
                 ) : null}

@@ -21,7 +21,14 @@ import type { McaToolExecutor } from "../../services/mca-tool-executor"
 import type { UsageService } from "../../services/usage-service"
 import type { UsageTrackingService } from "../../services/usage-tracking-service"
 import type { SessionTokenBreakdown } from "../../types/database"
-import { isPermissionRequestedMarker, type StreamingHelpers, type StreamingState } from "./streaming-state"
+import {
+  type BroadcastToChannel,
+  broadcastAboutMessage,
+  isPermissionRequestedMarker,
+  type StreamingHelpers,
+  type StreamingState,
+  withoutToolResult,
+} from "./streaming-state"
 import type { TypingManager } from "./typing-manager"
 
 const log = createLogger("AgentLoop")
@@ -86,7 +93,7 @@ export interface AgentLoopContext {
    * llm_usage. If null, the legacy behaviour applies (no session-level event).
    */
   agentUsageSessionService: AgentUsageSessionService | null
-  broadcastToChannel: (channelId: string, message: any) => void
+  broadcastToChannel: BroadcastToChannel
   broadcastChannelListStatus: (
     channelId: string,
     action: "created" | "deleted" | "updated",
@@ -196,19 +203,22 @@ export async function handleStreamEvent(
     // pending_permission (completeToolMessage leaves the record alone); the
     // grant/deny settles it later through its own chunks.
     const awaitingPermission = isPermissionRequestedMarker(msg.output)
-    if (!awaitingPermission) ctx.broadcastToChannel(channelId, {
-      type: "message_chunk",
-      channelId,
-      messageId,
-      chunkType: "tool_call_complete",
-      toolCallId: msg.toolId,
-      toolStatus: msg.status,
-      toolOutput: msg.output,
-      toolError: msg.error,
-      toolDuration: msg.duration,
-      ...(msg.attachments ? { attachments: msg.attachments } : {}),
-      timestamp: Date.now(),
-    })
+    if (!awaitingPermission) {
+      const chunk = {
+        type: "message_chunk",
+        channelId,
+        messageId,
+        chunkType: "tool_call_complete",
+        toolCallId: msg.toolId,
+        toolStatus: msg.status,
+        toolOutput: msg.output,
+        toolError: msg.error,
+        toolDuration: msg.duration,
+        ...(msg.attachments ? { attachments: msg.attachments } : {}),
+        timestamp: Date.now(),
+      }
+      await broadcastAboutMessage(ctx, channelId, messageId, chunk, () => withoutToolResult(chunk))
+    }
 
     // Broadcast todo_node_changed when an agent calls a todo-list tool via LLM,
     // so the TodoWindow refreshes in real-time (mirrors the execute-tool.ts path).

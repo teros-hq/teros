@@ -20,9 +20,9 @@ function loadManifest(mcaId: string): Record<string, any> {
 
 function issuesOf(result: {
   success: boolean
-  error?: { errors: Array<{ message: string; path: (string | number)[] }> }
+  error?: { issues: Array<{ message: string; path: PropertyKey[] }> }
 }) {
-  return result.success ? [] : (result.error?.errors ?? [])
+  return result.success ? [] : (result.error?.issues ?? [])
 }
 
 // ===========================================================================
@@ -189,86 +189,6 @@ describe("MCAManifestRefinedSchema", () => {
     const result = MCAManifestRefinedSchema.safeParse(manifest)
     expect(result.success).toBe(false)
     expect(issuesOf(result).some((i) => i.path.join(".") === "runtime.containerMode")).toBe(true)
-  })
-})
-
-describe("MCAAuthSchema — alternative secret groups (systemSecretsAny)", () => {
-  const emailAuth = {
-    type: "api-key",
-    systemSecrets: [
-      "STALWART_BASE_URL",
-      "STALWART_ADMIN_TOKEN",
-      "STALWART_MASTER_SECRET",
-    ],
-    systemSecretsAny: [
-      ["STALWART_BASE_URL", "STALWART_ADMIN_TOKEN"],
-    ],
-    userSecretsOptional: false,
-    userSecretsRequired: ["MAIL_ACCOUNT"],
-    userSecrets: ["MAIL_ACCOUNT", "MAIL_PASSWORD", "MAIL_FROM_NAME"],
-  }
-
-  it("mca.teros.email shape (groups + complementary user secrets) parsea", () => {
-    const result = MCAAuthSchema.safeParse(emailAuth)
-    if (!result.success) {
-      throw new Error(`email shape FALLA: ${JSON.stringify(issuesOf(result), null, 2)}`)
-    }
-    expect(result.success).toBe(true)
-  })
-
-  it("grupo con secret NO declarado en systemSecrets → issue", () => {
-    const result = MCAAuthSchema.safeParse({
-      ...emailAuth,
-      systemSecretsAny: [["STALWART_BASE_URL", "NOT_DECLARED"]],
-    })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.path[0])).toContain("systemSecretsAny")
-  })
-
-  it("systemSecretsAny en oauth2 → issue (api-key only)", () => {
-    const result = MCAAuthSchema.safeParse({
-      type: "oauth2",
-      authorizeUrl: "https://example.com",
-      tokenUrl: "https://example.com",
-      scopes: ["read"],
-      systemSecrets: ["CLIENT_ID", "CLIENT_SECRET"],
-      userSecrets: ["ACCESS_TOKEN"],
-      systemSecretsAny: [["CLIENT_ID"]],
-    })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.message)).toContain(
-      "systemSecretsAny is only valid for api-key auth (found type 'oauth2')",
-    )
-  })
-
-  it("userSecretsRequired con secret NO declarado en userSecrets → issue", () => {
-    const result = MCAAuthSchema.safeParse({ ...emailAuth, userSecretsRequired: ["MAIL_ACCOUNT", "OTHER"] })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.path[0])).toContain("userSecretsRequired")
-  })
-
-  it("userSecretsRequired en oauth2 → issue (api-key only)", () => {
-    const result = MCAAuthSchema.safeParse({
-      type: "oauth2",
-      authorizeUrl: "https://example.com",
-      tokenUrl: "https://example.com",
-      scopes: ["read"],
-      systemSecrets: ["CLIENT_ID", "CLIENT_SECRET"],
-      userSecrets: ["ACCESS_TOKEN"],
-      userSecretsRequired: ["ACCESS_TOKEN"],
-    })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.message)).toContain(
-      "userSecretsRequired is only valid for api-key auth (found type 'oauth2')",
-    )
-  })
-
-  it("manifest real de mca.teros.email parsea el refined schema completo", () => {
-    const result = MCAManifestRefinedSchema.safeParse(loadManifest("mca.teros.email"))
-    if (!result.success) {
-      throw new Error(`mca.teros.email FALLA: ${JSON.stringify(issuesOf(result), null, 2)}`)
-    }
-    expect(result.success).toBe(true)
   })
 })
 

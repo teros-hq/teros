@@ -34,6 +34,23 @@ const SESSION = 'session_t1';
  * clock. See TurnDriver's wrapper-timing fallback (TER-615 follow-up). */
 const FIXED_NOW = 1_720_000_000_000;
 
+describe('TurnDriver.runTurn — the turn ends after its completion handlers', () => {
+  it('does not return until every turn-complete handler has finished', async () => {
+    const t = mkDeps();
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.llm.scripts = [{ onText: ['PONG'], response: r('end_turn', 10, 2) }];
+    let saved = false;
+    t.publisher.onMessageComplete(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      saved = true;
+    });
+
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+
+    expect(saved).toBe(true);
+  });
+});
+
 describe('TurnDriver.runTurn — happy path', () => {
   it('runs a 2-step turn (tool → text) and publishes the exact turn-complete payload', async () => {
     const t = mkDeps();

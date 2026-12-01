@@ -1,20 +1,26 @@
-import { fireEvent, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-const state: { providers: any[] } = { providers: [] }
-const providerTest = vi.fn(async () => ({ ok: true }))
-const providerList = vi.fn(async () => ({ providers: state.providers }))
+const { state, providerTest, providerList } = vi.hoisted(() => {
+  const state: { providers: any[] } = { providers: [] }
+  return {
+    state,
+    providerTest: vi.fn(async () => ({ ok: true })),
+    providerList: vi.fn(async () => ({ providers: state.providers })),
+  }
+})
 
-vi.mock("../../services/terosClientSingleton", () => ({
-  getTerosClient: () => ({
+vi.mock("../../services/terosClientSingleton", () => {
+  const client = {
     isConnected: () => true,
     on: () => {},
     off: () => {},
     agent: { listAgents: async () => ({ agents: [] }) },
     provider: { list: providerList, test: providerTest, update: vi.fn(), delete: vi.fn(), add: vi.fn() },
     setup: { createAccount: vi.fn() },
-  }),
-}))
+  }
+  return { getTerosClient: () => client }
+})
 
 import i18n from "../../i18n"
 import { useAuthStore } from "../../store/authStore"
@@ -41,6 +47,7 @@ async function stepsOf(view: ReturnType<typeof renderWithTamagui>) {
 }
 
 afterEach(() => {
+  cleanup()
   useAuthStore.setState({ user: null } as any)
   useSetupStore.setState({ capabilities: null } as any)
   providerTest.mockClear()

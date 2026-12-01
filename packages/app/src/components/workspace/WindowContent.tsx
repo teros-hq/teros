@@ -112,6 +112,7 @@ function WindowError({
   retryLabel?: string
 }) {
   const c = useColors()
+  const { t } = useTranslation()
   return (
     <YStack
       flex={1}
@@ -132,7 +133,7 @@ function WindowError({
       )}
       {onRetry && (
         <Btn variant="sec" icon="arrow-clockwise" onPress={onRetry} style={{ marginTop: 6 }}>
-          {retryLabel ?? "Retry"}
+          {retryLabel ?? t("common.retry")}
         </Btn>
       )}
     </YStack>

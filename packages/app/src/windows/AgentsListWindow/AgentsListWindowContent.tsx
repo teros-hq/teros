@@ -5,13 +5,14 @@
  *
  * @spec NAV-REQ-12
  */
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import { useNavbarStore } from "../../store/navbarStore"
+import { agentStateKey, agentStateRank, useAgentStateColor, useAgentStates } from "../../hooks/useAgentStates"
 import { Avatar } from "../../components/Avatar"
 import { FullscreenLoader } from "../../components/ui"
 import { Btn, EmptyState, LGroup, LRow, Page, PageHead, T } from "../../components/ui/ds"
@@ -34,6 +35,16 @@ export function AgentsListWindowContent({ windowId, workspaceId }: AgentsListWin
   const wsName = useNavbarStore((s) => s.workspaces.find((w) => w.workspaceId === wsId)?.name)
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
+  const states = useAgentStates()
+  const stateColor = useAgentStateColor()
+  // Most urgent first ("Te necesita", then "Trabajando"); the order is otherwise the list's.
+  const sorted = useMemo(
+    () =>
+      rows
+        .map((r, i) => ({ r, i, s: states.get(r.agentId) ?? "idle" }))
+        .sort((a, b) => agentStateRank(a.s) - agentStateRank(b.s) || a.i - b.i),
+    [rows, states],
+  )
 
   const load = async () => {
     try {
@@ -76,9 +87,9 @@ export function AgentsListWindowContent({ windowId, workspaceId }: AgentsListWin
         <EmptyState icon="robot" title={t("nav.noAgents")} />
       ) : (
         <LGroup>
-          {rows.map((a) => (
+          {sorted.map(({ r: a, s: state }) => (
             <LRow key={a.agentId} onPress={() => openWindow("agent", { agentId: a.agentId, workspaceId: wsId }, false, windowId)} testID={`agents-row-${a.agentId}`}>
-              <Avatar name={a.name} imageUrl={a.avatarUrl} size={32} isAgent />
+              <Avatar name={a.name} imageUrl={a.avatarUrl} size={32} isAgent status={state === "working" ? "busy" : "live"} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T step="sm">{a.name}</T>
                 {a.role ? (
@@ -87,6 +98,11 @@ export function AgentsListWindowContent({ windowId, workspaceId }: AgentsListWin
                   </T>
                 ) : null}
               </View>
+              {agentStateKey(state) ? (
+                <T step="12" color={stateColor(state)} testID={`agents-row-state-${a.agentId}`}>
+                  {t(agentStateKey(state) as string)}
+                </T>
+              ) : null}
             </LRow>
           ))}
         </LGroup>

@@ -63,8 +63,8 @@ function retryDelayMs(response: Response, attempt: number): number {
   return backoffMs(attempt)
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+export const clock = {
+  sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
 }
 
 export interface GraphRequestOptions {
@@ -253,7 +253,7 @@ export async function createGraphClient(
         if (RETRYABLE_STATUS.has(response.status) && isIdempotent(method)) {
           lastError = await buildGraphError(response, requiredScope)
           if (attempt < MAX_ATTEMPTS - 1) {
-            await sleep(retryDelayMs(response, attempt))
+            await clock.sleep(retryDelayMs(response, attempt))
             continue
           }
           throw lastError
@@ -307,7 +307,7 @@ export async function createGraphClient(
 
         if (retriable && attempt < MAX_ATTEMPTS - 1) {
           lastError = error
-          await sleep(backoffMs(attempt))
+          await clock.sleep(backoffMs(attempt))
           continue
         }
         throw error

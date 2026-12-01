@@ -16,7 +16,6 @@
  *     file mimetype) mapped to brand-aligned accents in `shared.tsx`.
  */
 
-import { CheckCircle2, ExternalLink, Hash, XCircle } from '@tamagui/lucide-icons';
 import type React from 'react';
 import { Linking, ScrollView } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
@@ -83,6 +82,7 @@ import {
 } from './slack/shared';
 import type { ToolCallRendererProps } from '../types';
 import { withPermissionSupport } from '../withPermissionSupport';
+import { Ph } from "../../ui/ds"
 
 // ============================================================================
 // Common helpers
@@ -127,7 +127,7 @@ function externalLink(url: string | null | undefined, label = 'open') {
       <Text color={SLACK_BRAND.aubergine} fontSize={9} fontFamily="$mono">
         {label}
       </Text>
-      <ExternalLink size={9} color={SLACK_BRAND.aubergine} />
+      <Ph name="arrow-square-out" size={9} color={SLACK_BRAND.aubergine} />
     </XStack>
   );
 }
@@ -213,9 +213,9 @@ function HealthCheckRenderer({ toolName, status, output, error, duration }: Tool
               accent={accent}
               icon={
                 healthy ? (
-                  <CheckCircle2 size={16} color={accent} />
+                  <Ph name="check-circle" size={16} color={accent} />
                 ) : (
-                  <XCircle size={16} color={accent} />
+                  <Ph name="x-circle" size={16} color={accent} />
                 )
               }
               size={28}
@@ -429,7 +429,7 @@ function ArchiveChannelRenderer({ toolName, status, output, error, duration }: T
           leading={
             <IconTile
               accent={c.text3}
-              icon={<Hash size={12} color={c.text3} />}
+              icon={<Ph name="hash" size={12} color={c.text3} />}
               size={26}
             />
           }
@@ -588,7 +588,7 @@ function SendMessageRenderer({ toolName, status, output, error, duration }: Tool
           leading={
             <IconTile
               accent={SLACK_BRAND.aubergine}
-              icon={<Hash size={12} color={SLACK_BRAND.aubergine} />}
+              icon={<Ph name="hash" size={12} color={SLACK_BRAND.aubergine} />}
               size={26}
             />
           }
@@ -650,7 +650,7 @@ function SendThreadReplyRenderer({
           leading={
             <IconTile
               accent={SLACK_BRAND.aubergine}
-              icon={<Hash size={12} color={SLACK_BRAND.aubergine} />}
+              icon={<Ph name="hash" size={12} color={SLACK_BRAND.aubergine} />}
               size={26}
             />
           }
@@ -1351,7 +1351,7 @@ function DeleteMessageRenderer({ toolName, status, output, error, duration }: To
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -1380,7 +1380,7 @@ function GetPermalinkRenderer({ toolName, status, output, error, duration }: Too
           leading={
             <IconTile
               accent={SLACK_BRAND.aubergine}
-              icon={<ExternalLink size={12} color={SLACK_BRAND.aubergine} />}
+              icon={<Ph name="arrow-square-out" size={12} color={SLACK_BRAND.aubergine} />}
               size={26}
             />
           }
@@ -1516,7 +1516,7 @@ function DeleteScheduledRenderer({ toolName, status, output, error, duration }: 
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -1666,7 +1666,7 @@ function ListPinsRenderer({ toolName, status, output, error, duration }: ToolCal
                       leading={
                         <IconTile
                           accent={SLACK_BRAND.aubergine}
-                          icon={<Text fontSize={12}>{isMsg ? '💬' : '📎'}</Text>}
+                          ph={isMsg ? 'chat-circle' : 'paperclip'}
                           size={22}
                         />
                       }
@@ -1869,7 +1869,7 @@ function DeleteFileRenderer({ toolName, status, output, error, duration }: ToolC
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -1902,7 +1902,7 @@ function LeaveChannelRenderer({ toolName, status, output, error, duration }: Too
           leading={
             <IconTile
               accent={c.text3}
-              icon={<Hash size={12} color={c.text3} />}
+              icon={<Ph name="hash" size={12} color={c.text3} />}
               size={26}
             />
           }
@@ -2412,7 +2412,7 @@ function DeleteListRenderer({ toolName, status, output, error, duration }: ToolC
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -2594,7 +2594,7 @@ function DeleteListItemRenderer({ toolName, status, output, error, duration }: T
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -2689,7 +2689,7 @@ function DeleteCanvasRenderer({ toolName, status, output, error, duration }: Too
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -2805,7 +2805,7 @@ function StopStreamRenderer({ toolName, status, output, error, duration }: ToolC
           leading={
             <IconTile
               accent={globalColors.green}
-              icon={<CheckCircle2 size={14} color={globalColors.green} />}
+              icon={<Ph name="check-circle" size={14} color={globalColors.green} />}
               size={26}
             />
           }
@@ -3065,7 +3065,7 @@ function SetChannelPurposeRenderer({ toolName, status, output, error, duration }
           leading={
             <IconTile
               accent={SLACK_BRAND.aubergine}
-              icon={<Hash size={12} color={SLACK_BRAND.aubergine} />}
+              icon={<Ph name="hash" size={12} color={SLACK_BRAND.aubergine} />}
               size={26}
             />
           }
@@ -3091,7 +3091,7 @@ function SetChannelTopicRenderer({ toolName, status, output, error, duration }: 
           leading={
             <IconTile
               accent={SLACK_BRAND.aubergine}
-              icon={<Hash size={12} color={SLACK_BRAND.aubergine} />}
+              icon={<Ph name="hash" size={12} color={SLACK_BRAND.aubergine} />}
               size={26}
             />
           }
@@ -3122,7 +3122,7 @@ function KickFromChannelRenderer({ toolName, status, output, error, duration }: 
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -3171,7 +3171,7 @@ function MarkChannelReadRenderer({ toolName, status, output, error, duration }: 
           leading={
             <IconTile
               accent={globalColors.green}
-              icon={<CheckCircle2 size={14} color={globalColors.green} />}
+              icon={<Ph name="check-circle" size={14} color={globalColors.green} />}
               size={26}
             />
           }
@@ -3447,7 +3447,7 @@ function RemoveRemoteFileRenderer({ toolName, status, output, error, duration }:
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -3567,7 +3567,7 @@ function UnfurlLinkRenderer({ toolName, status, output, error, duration }: ToolC
           leading={
             <IconTile
               accent={SLACK_BRAND.green}
-              icon={<ExternalLink size={12} color={SLACK_BRAND.green} />}
+              icon={<Ph name="arrow-square-out" size={12} color={SLACK_BRAND.green} />}
               size={26}
             />
           }
@@ -3653,7 +3653,7 @@ function DeleteUserPhotoRenderer({ toolName, status, output, error, duration }: 
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -4073,7 +4073,7 @@ function RemoveEmojiRenderer({ toolName, status, output, error, duration }: Tool
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -4383,7 +4383,7 @@ function DeleteListFieldRenderer({ toolName, status, output, error, duration }: 
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -4539,7 +4539,7 @@ function DeclineSharedInviteRenderer({ toolName, status, output, error, duration
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }
@@ -4567,7 +4567,7 @@ function ApproveSharedInviteRenderer({ toolName, status, output, error, duration
           leading={
             <IconTile
               accent={globalColors.green}
-              icon={<CheckCircle2 size={14} color={globalColors.green} />}
+              icon={<Ph name="check-circle" size={14} color={globalColors.green} />}
               size={26}
             />
           }
@@ -4595,7 +4595,7 @@ function RevokeAuthRenderer({ toolName, status, output, error, duration }: ToolC
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<XCircle size={14} color={globalColors.red} />}
+              icon={<Ph name="x-circle" size={14} color={globalColors.red} />}
               size={26}
             />
           }

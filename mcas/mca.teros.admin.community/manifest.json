@@ -1,0 +1,55 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.teros.admin.community",
+  "name": "Teros Admin",
+  "version": "1.0.0",
+  "description": "Look after this Teros install from a conversation: reload the backend, read the apps from disk into the catalogue, check the install's status, and read and change everything Setup offers. Secrets are never passed through the agent: the person types them in a form shown in the chat.",
+  "type": "system",
+  "icon": "icon.svg",
+  "category": "system",
+  "entrypoint": "src/index.ts",
+  "author": {
+    "name": "Teros",
+    "email": "hello@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": false,
+    "system": false,
+    "hidden": false,
+    "role": "admin",
+    "editions": ["self-hosted"]
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app"
+  },
+  "backend": {
+    "actions": ["admin-community.*"]
+  },
+  "keywords": [
+    "admin",
+    "setup",
+    "reload",
+    "restart",
+    "catalogue",
+    "status",
+    "settings",
+    "configuration"
+  ],
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": false,
+    "permissions": false,
+    "auth": false,
+    "agent": false
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-30",
+      "notes": "Reload the backend, sync the catalogue, check the install's status, and read and change every Setup setting, with secrets typed by the person in a form in the chat"
+    }
+  ]
+}

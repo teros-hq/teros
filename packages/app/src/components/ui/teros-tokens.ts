@@ -282,9 +282,9 @@ export type UiStep = keyof typeof ui;
 
 // ─── Font stacks (DS.fonts) ─────────────────────────────────────────────────
 export const fonts = {
-  "sans": "'Saans', system-ui, sans-serif",
-  "serif": "'Prody', Georgia, serif",
-  "mono": "'Reddit Mono', ui-monospace, SFMono-Regular, monospace"
+  "sans": "'Geist', system-ui, sans-serif",
+  "serif": "'Goudy Bookletter', Georgia, serif",
+  "mono": "'Geist Mono', ui-monospace, monospace"
 } as const;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────

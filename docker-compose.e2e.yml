@@ -1,6 +1,6 @@
 # docker-compose.e2e.yml — override del job E2E (Playwright), SOLO encima del base.
 #
-# El base (docker-compose.test.yml) lo usa el job Tests por sí solo: backend + browser + mongo +
+# El base (docker-compose.test.yml) lo usa el job Tests por sí solo: backend + mongo +
 # qdrant. Aquí va lo que ÚNICAMENTE el e2e necesita — el frontend (Expo→nginx), el replay de
 # cassettes y el volumen del secret del provider — para que el job Tests no construya el frontend
 # ni monte el secret (que de otro modo Docker crearía como directorio → EISDIR). TER-553.

@@ -98,10 +98,7 @@ export const sendTransactionalEmail: ToolConfig = {
   annotations: { readOnlyHint: false,
     version: '1.0.0',
     stability: 'stable',
-    // Sends mail to an arbitrary recipient — there is no undo. `destructiveHint`
-    // is the MCP-standard signal; the Teros backend gate also reads
-    // `irreversible: true` from tools.json (not part of the MCP annotation type,
-    // so it cannot live here) to exclude this tool from grouped "Allow all".
+    irreversible: true,
     destructiveHint: true,
     openWorldHint: true,
     idempotentHint: false,

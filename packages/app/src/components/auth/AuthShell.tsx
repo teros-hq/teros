@@ -34,6 +34,7 @@ import { AuthColumns } from "./AuthColumns"
 import { Ph, T } from "../ui/ds"
 import { usePublicEdition } from "../../config/edition"
 import { cloudAuthFooterNote } from "../../cloud/AuthExtras"
+import { AboutTerosDialog } from "../legal/AboutTerosDialog"
 
 // ─── Welcome background (web) ────────────────────────────────────────────────
 
@@ -77,6 +78,7 @@ export function AuthShell({
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
   const cloudEdition = usePublicEdition() === "cloud"
+  const [aboutOpen, setAboutOpen] = React.useState(false)
   const width = maxWidth ?? (wide ? 480 : 416)
 
   const card = bare ? (
@@ -136,7 +138,20 @@ export function AuthShell({
                   t("auth.footerNoteSelfHosted", {
                     defaultValue: "Teros · Your session lasts 30 days in this browser",
                   })}
+                {" · "}
+                {/* LGL-REQ-4: the sign-in footer ends with a link to About Teros */}
+                <T
+                  step="12"
+                  tone="text3"
+                  accessibilityRole="link"
+                  testID="auth-footer-about"
+                  onPress={() => setAboutOpen(true)}
+                  style={{ textDecorationLine: "underline" }}
+                >
+                  {t("auth.footerAbout")}
+                </T>
               </T>
+              <AboutTerosDialog open={aboutOpen} onOpenChange={setAboutOpen} />
             </View>
           ) : null}
         </ScrollView>

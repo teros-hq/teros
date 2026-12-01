@@ -27,6 +27,7 @@ import { requestCloseWindow } from "./windowClose"
 import { TabStatusSlot } from "./TabStatusSlot"
 import { TabMarks, TabTitleInput, WindowMenuButton, WindowRing } from "./WindowChrome"
 import { useWindowChromeOf } from "../../store/windowChromeStore"
+import { FONT_SANS } from "../mca/primitives/fonts"
 
 /** Collect all windows from all containers in the layout tree */
 function collectAllWindows(node: LayoutNode | null): string[] {
@@ -319,6 +320,7 @@ interface MobileTabProps {
 }
 
 function MobileTab({ window, isActive, onSelect, onClose, onPin }: MobileTabProps) {
+  const { t } = useTranslation()
   const c = useColors()
   const tabState = useTabState(window, isActive)
   const { title } = tabState
@@ -354,7 +356,7 @@ function MobileTab({ window, isActive, onSelect, onClose, onPin }: MobileTabProp
           <TabTitleInput edit={tabState.chrome.titleEdit} />
         </XStack>
       ) : (
-        <Text fontSize={13} fontFamily="Saans" color={fg} numberOfLines={1} maxWidth={140}>
+        <Text fontSize={13} fontFamily={FONT_SANS} color={fg} numberOfLines={1} maxWidth={140}>
           {title}
         </Text>
       )}
@@ -376,7 +378,7 @@ function MobileTab({ window, isActive, onSelect, onClose, onPin }: MobileTabProp
             onPin()
           }}
           accessibilityRole="button"
-          accessibilityLabel="Pin tab"
+          accessibilityLabel={t("windows.pinTab")}
         >
           <Ph name="push-pin" size={12} color={fg} />
         </XStack>
@@ -392,7 +394,7 @@ function MobileTab({ window, isActive, onSelect, onClose, onPin }: MobileTabProp
           pressStyle={{ opacity: 1 }}
           onPress={handleCloseClick}
           accessibilityRole="button"
-          accessibilityLabel="Close tab"
+          accessibilityLabel={t("windows.closeTab")}
         >
           <Ph name="x" size={12} color={fg} />
         </XStack>

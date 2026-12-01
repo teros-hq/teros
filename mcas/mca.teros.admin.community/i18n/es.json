@@ -1,0 +1,90 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "Verificación interna. Comprueba la conexión con el backend de Teros."
+    },
+    "status": {
+      "name": "status",
+      "description": "Informa del estado de la instalación: versión de Teros, el commit que sirve el backend, edición, tiempo desde que arrancó el backend y el modo desarrollador (activo o no, la última versión que arrancó y la última vuelta atrás)."
+    },
+    "reload": {
+      "name": "reload",
+      "description": "Reinicia el backend de Teros con el código que tiene configurado (en modo desarrollador, la copia del código). Responde al momento; el backend se para unos 10 segundos después y esta conversación se reanuda sola cuando vuelve. Lo primero tras reanudar: llama a status y comprueba el commit que sirve."
+    },
+    "sync-catalog": {
+      "name": "sync-catalog",
+      "description": "Lee las apps del disco al catálogo, como hace el backend al arrancar. Informa de qué apps se añadieron, cambiaron o quitaron, y qué carpetas se rechazaron y por qué; una carpeta rechazada se salta y conserva su entrada actual del catálogo."
+    },
+    "list-setup-rows": {
+      "name": "list-setup-rows",
+      "description": "Lista todas las filas de Setup que ve un administrador (la ventana Setup y las filas de inicio de sesión de la pestaña Login de Agent Apps; los proveedores de modelos no están), con el estado de cada fila, sus campos y el interruptor de telemetría. Un campo secreto solo dice si está puesto, nunca su valor."
+    },
+    "read-setup-row": {
+      "name": "read-setup-row",
+      "description": "Lee una fila de Setup: estado, motivo, campos (un campo secreto solo dice si está puesto) y servicio local.",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\")."
+      }
+    },
+    "save-setup-row": {
+      "name": "save-setup-row",
+      "description": "Guarda los campos no secretos de una fila de Setup, con las mismas comprobaciones y el mismo efecto que guardarla en Setup. Los campos secretos se rechazan: para poner un secreto, llama a show-setup-row-form para que la persona lo escriba en el chat.",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\").",
+        "values": "Claves de los campos no secretos de la fila y sus nuevos valores, como texto."
+      }
+    },
+    "test-setup-row": {
+      "name": "test-setup-row",
+      "description": "Ejecuta la prueba de una fila de Setup con sus valores guardados, como el botón Probar de Setup (en el correo te envía un mensaje real).",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\")."
+      }
+    },
+    "clear-setup-row": {
+      "name": "clear-setup-row",
+      "description": "Borra lo guardado en una fila de Setup, como Quitar en Setup.",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\")."
+      }
+    },
+    "local-service-status": {
+      "name": "local-service-status",
+      "description": "Lee el estado del servicio local de una fila de Setup (por ejemplo el modelo de notas de voz instalado en esta máquina).",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\")."
+      }
+    },
+    "local-service": {
+      "name": "local-service",
+      "description": "Instala, cancela o quita el servicio local de una fila de Setup, como sus botones en Setup.",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\").",
+        "op": "Qué hacer.",
+        "variant": "Al instalar: la variante que instalar, tal como la lista la fila."
+      }
+    },
+    "set-telemetry": {
+      "name": "set-telemetry",
+      "description": "Activa o desactiva los informes de uso de la instalación a Teros, como la fila Telemetría de Setup.",
+      "params": {
+        "enabled": "true para enviar el informe diario, false para dejar de enviarlo."
+      }
+    },
+    "show-setup-row-form": {
+      "name": "show-setup-row-form",
+      "description": "Muestra una fila de Setup como formulario en el chat para que la persona escriba ahí sus secretos; tú nunca los ves. Úsalo siempre que una fila necesite un secreto (una clave de API, un secreto de cliente). Después llama a read-setup-row: te dice si el secreto está puesto y el estado de la fila.",
+      "params": {
+        "id": "Id de la fila de Setup, tal como lo da list-setup-rows (p. ej. \"email\")."
+      }
+    }
+  },
+  "name": "Teros Admin",
+  "description": "Cuida esta instalación de Teros desde una conversación: reinicia el backend, lee las apps del disco al catálogo, consulta el estado de la instalación y lee y cambia todo lo que ofrece Setup. Los secretos nunca pasan por el agente: la persona los escribe en un formulario que aparece en el chat.",
+  "changelog": [
+    {
+      "notes": "Reiniciar el backend, sincronizar el catálogo, ver el estado de la instalación y leer y cambiar todos los ajustes de Setup, con los secretos escritos por la persona en un formulario en el chat"
+    }
+  ]
+}

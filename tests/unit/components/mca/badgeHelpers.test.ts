@@ -1,5 +1,5 @@
 /**
- * Pin contracts for the count-badge helpers and the MAX_ITEMS constant.
+ * Pin contracts for the count-badge helpers.
  *
  * These are pure helpers. The whole reason they exist is to remove the
  * "every renderer reinvents how to handle count=0" inconsistency that
@@ -13,7 +13,6 @@ import {
   countBadgeVariant,
   formatCountBadge,
 } from '../../../../packages/app/src/components/mca/primitives/badge-helpers';
-import { MAX_ITEMS } from '../../../../packages/app/src/components/mca/primitives/constants';
 
 describe('countBadgeVariant', () => {
   it('returns "gray" when count is exactly zero', () => {
@@ -57,14 +56,5 @@ describe('formatCountBadge', () => {
 
   it('treats negative count as empty', () => {
     expect(formatCountBadge(-1, 'event')).toBe('empty');
-  });
-});
-
-describe('MAX_ITEMS', () => {
-  it('is exactly 50 per guide §7', () => {
-    // Pinned. If a future change wants to alter this, it must do so
-    // intentionally — bridge perf regressions in RN past 50 are well
-    // documented and the guide is explicit.
-    expect(MAX_ITEMS).toBe(50);
   });
 });

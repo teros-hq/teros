@@ -270,9 +270,9 @@ describe('ChatView — máquina de estados de vista', () => {
 })
 
 describe('ChatView — spinner colors resolve the ACTIVE theme (bug 2026-10-06)', () => {
-  it('thinking indicator rides the dark accent (Purple/200) — the black-on-black repro', () => {
+  it('thinking indicator is the TerosThinking dot, never the mark (DS v0.3.0)', () => {
     // isTyping=true + agentPhase idle → showTypingIndicator → the inline
-    // thinking row renders TerosLoading (mocked) with the resolved color.
+    // thinking row renders the brand-sequence dot, not TerosLoading.
     setChannel({ isChatReady: true })
     setMessages(['m1'])
     h.store.value = {
@@ -280,29 +280,8 @@ describe('ChatView — spinner colors resolve the ACTIVE theme (bug 2026-10-06)'
       channels: { [CH]: { isTyping: true, agentPhase: 'idle' } },
     }
     const { queryByTestId } = renderWithTamagui(<ChatView channelId={CH} />)
-    expect(queryByTestId('teros-loading')).toBeTruthy()
-    // renderWithTamagui defaults to the DARK theme: the dot must ride the
-    // theme accent (Purple/200 #9C6BFF), NOT the near-black indigoDark.
-    expect(h.loadingColors.value).toContain(surface.dark.accent)
-    expect(h.loadingColors.value).not.toContain(semanticColors.indigoDark)
-  })
-
-  it('thinking indicator rides the light accent (Purple/300) in light', () => {
-    setChannel({ isChatReady: true })
-    setMessages(['m1'])
-    h.store.value = {
-      ...h.store.value,
-      channels: { [CH]: { isTyping: true, agentPhase: 'idle' } },
-    }
-    render(
-      <TamaguiProvider config={config} defaultTheme="light">
-        <Theme name="light">
-          <ChatView channelId={CH} />
-        </Theme>
-      </TamaguiProvider>,
-    )
-    expect(h.loadingColors.value).toContain(surface.light.accent)
-    expect(h.loadingColors.value).not.toContain(semanticColors.indigoDark)
+    expect(queryByTestId('teros-thinking')).toBeTruthy()
+    expect(queryByTestId('teros-loading')).toBeNull()
   })
 
   it('loading state spinner rides the dark accent too (not indigoDark)', () => {

@@ -14,7 +14,9 @@
  * Lives under `.render.test.ts` because importing the store pulls
  * react-native via services/storage, which the render harness shims.
  */
+import type { UiPane } from '@teros/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CommandDedup, applyUiCommand } from '../services/uiSync/executor'
 import { type WindowTypeDefinition, windowRegistry } from '../services/windowRegistry'
 import {
   type ContainerNode,
@@ -420,5 +422,56 @@ describe('openNewTab (+ button: pin the old preview, new tab becomes preview)', 
     expect(s().windows[p1].preview).toBe(false)
     expect(s().windows[a].preview).toBe(false)
     expect(previews().map((w) => w.id)).toEqual([b])
+  })
+})
+
+describe('agent open-window with a pane', () => {
+  let commandSeq = 0
+  const agentOpen = (windowType: string, props: Record<string, unknown>, pane: UiPane) =>
+    applyUiCommand(
+      {
+        type: 'ui_command',
+        workspaceId: 'work_1',
+        userId: 'user_1',
+        target: 'all',
+        command: { commandId: `c_${++commandSeq}`, command: 'open-window', target: 'all', windowType, props, pane },
+      },
+      { ...useTilingStore.getState(), getState: () => useTilingStore.getState() },
+      new CommandDedup(),
+      'dev_me',
+    )
+  const paneTypes = () => containers(layout()).map((c) => c.windowIds.map((id) => s().windows[id].type))
+
+  it('a new window opens in its own pane on that side', () => {
+    const list = s().openWindow(LIST, {})!
+    expect(agentOpen(DETAIL, { n: 1 }, 'left')).toBe('applied')
+    const panes = containers(layout())
+    expect(panes).toHaveLength(2)
+    expect(panes[1].windowIds).toEqual([list])
+  })
+
+  it('two pane-commanded opens give three panes, each window on its side', () => {
+    s().openWindow(LIVE, {})
+    agentOpen(DETAIL, { n: 1 }, 'left')
+    agentOpen(LIST, {}, 'right')
+    expect(paneTypes()).toEqual([[DETAIL], [LIST], [LIVE]])
+  })
+
+  it("the user's preview tab survives a pane-commanded open", () => {
+    s().openWindow(LIVE, {})
+    const preview = s().openWindow(LIST, {})!
+    expect(s().windows[preview].preview).toBe(true)
+    agentOpen(DETAIL, { n: 1 }, 'right')
+    expect(paneTypes()).toEqual([[LIVE, LIST], [DETAIL]])
+    expect(s().windows[preview]).toMatchObject({ type: LIST, props: {}, preview: true })
+  })
+
+  it('a window that is already open is focused where it is, no new pane', () => {
+    s().openWindow(LIVE, {})
+    const list = s().openWindow(LIST, {}, true)!
+    s().openWindow(DETAIL, { n: 1 }, true)
+    expect(agentOpen(LIST, {}, 'right')).toBe('applied')
+    expect(paneTypes()).toEqual([[LIVE, LIST, DETAIL]])
+    expect(paneOf(list).activeWindowId).toBe(list)
   })
 })

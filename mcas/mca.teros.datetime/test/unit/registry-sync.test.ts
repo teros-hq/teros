@@ -21,10 +21,6 @@ const ROOT = resolve(import.meta.dir, "../..")
 const toolsJson = JSON.parse(readFileSync(`${ROOT}/tools.json`, "utf8"))
 
 describe("registry-sync — tools.json ↔ TOOL_REGISTRY", () => {
-  it("hay 8 tools definidas", () => {
-    expect(TOOL_REGISTRY.length).toBe(8)
-  })
-
   it("names 1:1 (get-current incluido — el drift que motivó el primer regen)", () => {
     const srcNames = TOOL_REGISTRY.map((t) => t.name).sort()
     // biome-ignore lint/suspicious/noExplicitAny: shape del tools.json

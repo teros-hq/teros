@@ -1,6 +1,7 @@
 {
   "name": "mca-github",
   "version": "5.4.0",
+  "license": "Apache-2.0",
   "private": true,
   "scripts": {
     "start": "bun src/index.ts",

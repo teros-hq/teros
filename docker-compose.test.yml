@@ -8,7 +8,7 @@
 #   qdrant    — ephemeral Qdrant
 #   backend   — real backend server (packages/backend/Dockerfile.test)
 #   frontend  — Expo web estático servido por nginx (TARGET_URL de la suite Playwright)
-#   browser   — Playwright + Cucumber e2e runner
+#   browser   — Playwright e2e runner (scripts/playwright-smoke)
 #
 # El frontend (TER-553) se sirve estático (build de producción → nginx); window.teros
 # se expone siempre (no dev-only), así que la suite Playwright navega contra él.
@@ -21,9 +21,6 @@
 #
 # Run integration tests:
 #   docker compose -f docker-compose.test.yml exec -T backend bun test packages/backend/tests/integration/
-#
-# Run sanity tests:
-#   docker compose -f docker-compose.test.yml exec -T browser yarn sanity
 #
 # Tear down:
 #   docker compose -f docker-compose.test.yml down -v
@@ -98,20 +95,14 @@ services:
       retries: 20
       start_period: 15s
 
-  # ── Browser: Playwright + Cucumber ───────────────────────────────────────────
+  # ── Browser: Playwright ──────────────────────────────────────────────────────
   # (el frontend, TARGET_URL de la suite, vive en docker-compose.e2e.yml — solo el job E2E)
   browser:
     image: teros-test-browser
     build:
       context: .
       dockerfile: packages/e2e/Dockerfile.browser
-      secrets:
-        - github_token
     environment:
-      E2E_WS_URL: ws://backend:3099/ws
-      E2E_HTTP_URL: http://backend:3099
-      E2E_MONGO_URI: mongodb://mongodb:27017
-      E2E_DB_NAME: teros_test
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       # Playwright smoke suite (TER-553): navega el frontend nginx, habla con el backend
       # y siembra Mongo. Mismos endpoints que el harness espera por env (override de los

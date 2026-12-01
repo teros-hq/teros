@@ -46,6 +46,7 @@ import {
   Stat,
   Stats,
   T,
+  Note,
 } from "../../components/ui/ds"
 import type { BadgeTone } from "../../components/ui/ds"
 import {
@@ -732,7 +733,7 @@ function CohortPanel({
                   bucket {entries[0].bucket}
                 </T>
               ) : (
-                <Badge tone="r" sm>
+                <Badge tone="r" hi sm>
                   {t("agentCores.noBucket")}
                 </Badge>
               )}
@@ -919,7 +920,7 @@ function OverridesPanel({
   )
 }
 
-/** Tinted notice box (amber / red / green). */
+/** Tinted notice (amber / red / green) — the ds `Note`: surfaces by fill, no edge (DS rule 17). */
 function Notice({
   tone,
   icon,
@@ -929,24 +930,11 @@ function Notice({
   icon?: string
   children: React.ReactNode
 }) {
-  const c = useWindowColors()
-  const tint = c.tint[tone]
+  const noteTone = tone === "a" ? "amber" : tone === "r" ? "red" : "green"
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 10,
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: tint.bg,
-        borderWidth: 1,
-        borderColor: tint.bd,
-      }}
-    >
-      {icon ? <Ph name={icon} size={15} color={tint.tx} style={{ marginTop: 1 }} /> : null}
-      <View style={{ flex: 1, gap: 10 }}>{children}</View>
-    </View>
+    <Note tone={noteTone} icon={icon ?? "info"}>
+      <View style={{ gap: 10 }}>{children}</View>
+    </Note>
   )
 }
 

@@ -13,7 +13,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test"
 
 // --- Fake @sentry/node, faithful to the v8+ scope model -------------------------
 // A scope holds user/tags/extras. withScope / withIsolationScope fork the active
@@ -105,7 +105,9 @@ mock.module("@sentry/node", () => ({
 
 // Dynamic import AFTER the mock is registered — a static import would be hoisted
 // above mock.module and load the real @sentry/node (gotcha TER-459).
-const sentry = await import("../../src/lib/sentry")
+type SentryModule = typeof import("../../src/lib/sentry")
+const freshSentry = (): Promise<SentryModule> => import(`../../src/lib/sentry?instance=${crypto.randomUUID()}`)
+let sentry: SentryModule
 
 const origNodeEnv = process.env.NODE_ENV
 const origDsn = process.env.SENTRY_DSN
@@ -115,6 +117,7 @@ describe("sentry wrapper", () => {
   beforeEach(() => {
     baseScope = new FakeScope()
     captured = []
+    sentryInit.mockClear()
     sentryCaptureException.mockClear()
     sentryWithScope.mockClear()
     sentryWithIsolationScope.mockClear()
@@ -134,6 +137,10 @@ describe("sentry wrapper", () => {
 
   // ---- Virgin state: MUST run before any initSentry({ dsn }) in this file ------
   describe("uninitialized (runs first)", () => {
+    beforeEach(async () => {
+      sentry = await freshSentry()
+    })
+
     it("captureException without init returns undefined and never touches the SDK", () => {
       expect(sentry.isInitialized()).toBe(false)
       const id = sentry.captureException(new Error("x"), { context: "c" }, { userId: "user_a" })
@@ -162,7 +169,8 @@ describe("sentry wrapper", () => {
 
   // ---- Initialized -------------------------------------------------------------
   describe("initialized", () => {
-    beforeAll(() => {
+    beforeEach(async () => {
+      sentry = await freshSentry()
       sentryInit.mockClear()
       sentry.initSentry({
         dsn: "https://abc@o1.ingest.sentry.io/1",

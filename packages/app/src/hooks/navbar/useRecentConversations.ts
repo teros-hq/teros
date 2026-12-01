@@ -26,6 +26,8 @@ export interface RecentConversation {
   agentName?: string
   agentAvatarUrl?: string
   lastMessageAt?: string
+  /** Unread messages, as the Conversations window counts them. */
+  unreadCount?: number
 }
 
 export interface ConversationTotals {
@@ -106,6 +108,7 @@ export function useRecentConversations() {
           agentName: agent?.name,
           agentAvatarUrl: agent?.avatarUrl,
           lastMessageAt: ch.lastMessageAt || ch.lastMessage?.timestamp || ch.updatedAt,
+          unreadCount: ch.unreadCount || 0,
         }
       }),
     )
@@ -158,6 +161,14 @@ export function useRecentConversations() {
             agentName: payload.agentName ?? prevEntry?.agentName ?? agent?.name,
             agentAvatarUrl: payload.agentAvatarUrl ?? prevEntry?.agentAvatarUrl ?? agent?.avatarUrl,
             lastMessageAt: payload.lastMessageAt ?? prevEntry?.lastMessageAt,
+            // A read event clears; an unread one makes it at least 1. It does not add one per
+            // event: a streaming reply sends many, and the real count comes with the next list.
+            unreadCount:
+              payload.hasUnread === undefined
+                ? prevEntry?.unreadCount
+                : payload.hasUnread
+                  ? Math.max(prevEntry?.unreadCount ?? 0, 1)
+                  : 0,
           },
           ...next,
         ]

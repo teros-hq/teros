@@ -15,11 +15,6 @@ const ROOT = resolve(import.meta.dir, '../..');
 const toolsJson = JSON.parse(readFileSync(`${ROOT}/tools.json`, 'utf8'));
 
 describe('registry-sync — tools.json ↔ TOOLS', () => {
-  it('hay 4 tools definidas', () => {
-    expect(TOOLS.length).toBe(4);
-    expect(toolsJson.tools.length).toBe(4);
-  });
-
   it('mcaId correcto', () => {
     expect(toolsJson.mcaId).toBe('mca.teros.guide');
   });

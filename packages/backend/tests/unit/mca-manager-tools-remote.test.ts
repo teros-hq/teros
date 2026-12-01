@@ -236,3 +236,37 @@ describe("executeToolViaRemote — T-REM-7 offline UX", () => {
     expect(sent).toHaveLength(0)
   })
 })
+
+describe("executeToolViaRemote — bash waits for its own timeout (teros-remote AC-4)", () => {
+  const ok = (): RemoteToolResultPayload => ({
+    success: true,
+    duration: 1,
+    result: { exitCode: 0 },
+  })
+  async function budgetFor(input: Record<string, unknown>, tool = "midgar_bash") {
+    const dispatch = mock(async () => ok())
+    const ctx = makeCtx({ remoteGateway: { dispatch } as unknown as RemoteDeviceGateway })
+    const managed = makeManagedRemote({
+      toolNameMapping: new Map([
+        ["midgar_bash", "bash"],
+        ["midgar_read-file", "read-file"],
+      ]),
+    })
+    await executeToolViaRemote(ctx, managed, tool, input, { appId: "app_remote_1" })
+    // biome-ignore lint/suspicious/noExplicitAny: mock call args
+    return (dispatch.mock.calls[0] as any)[1].timeoutMs
+  }
+
+  it("[DEVM-AC-25] a long command such as a yarn install is not cut at the default call budget", async () => {
+    expect(await budgetFor({ command: "yarn add left-pad", timeout: 300_000 })).toBe(315_000)
+  })
+
+  it("uses the tool's default of 120 s, and never more than its 600 s maximum", async () => {
+    expect(await budgetFor({ command: "ls" })).toBe(135_000)
+    expect(await budgetFor({ command: "ls", timeout: 9_999_999 })).toBe(615_000)
+  })
+
+  it("leaves other tools on the gateway's default budget", async () => {
+    expect(await budgetFor({ filePath: "/x" }, "midgar_read-file")).toBeUndefined()
+  })
+})

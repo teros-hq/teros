@@ -259,7 +259,7 @@ export function FileBubble({
           <XStack padding="$3" backgroundColor={c.nest} alignItems="center" gap="$2">
             <Ph name="warning-circle" size={16} color={c.tint.r.tx} />
             <T step="sm" tone="text3">
-              {`⚠ ${textError}`}
+              {textError}
             </T>
           </XStack>
         ) : (

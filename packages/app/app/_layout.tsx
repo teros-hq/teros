@@ -208,8 +208,13 @@ export default function RootLayout() {
         return
       }
 
-      console.log("🔌 Connecting to Teros:", serverUrl)
-      client.connect(serverUrl)
+      // A hot reload in development remounts this layout while the client is
+      // still connected; connecting again would drop that socket together with
+      // the requests the open windows just sent on it (DEVM-REQ-19).
+      if (!client.isConnectedOrConnecting()) {
+        console.log("🔌 Connecting to Teros:", serverUrl)
+        client.connect(serverUrl)
+      }
 
       // Hydrate workspace store BEFORE the RootResolver runs — otherwise the
       // resolver falls back to the private workspace on mobile (no URL).

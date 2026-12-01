@@ -5,6 +5,7 @@ on:
     branches:
       - dev
       - main
+      - 'release/**'
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -12,86 +13,62 @@ on:
     branches:
       - dev
       - main
+      - 'release/**'
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label for every job; empty uses the CI_RUNNER repository variable, then ubuntu-latest
+        type: string
+        default: ''
 
 # Cancela runs obsoletos por rama: un push nuevo mata el run anterior de esa rama.
-# NUNCA en main (cancel-in-progress=false cuando ref==refs/heads/main) → protege el
+# NUNCA en main ni en release/* (cancel-in-progress=false) → protege el
 # deploy a prod. Detonante: el 11-jun, 34 pushes a dev = 34 runs completos sin cancelar,
 # agotando los 3000 min/mes del plan. github.head_ref (PRs) con fallback a github.ref
 # (push). TER-548.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    name: Tests
-    runs-on: ubuntu-latest
-    # Red de seguridad: un step patológico (p.ej. un cache que se atasca) muere a los 30 min
-    # en vez del default de 360. TER-548. 60 desde v1.5.0: con la caché fría (Node 26) solo
-    # construir las imágenes de test pasa de 30 min.
-    timeout-minutes: 60
-    # Cache de capas en GHCR (registry): el push del cache requiere packages:write. TER-557.
+    name: Tests (${{ matrix.suite }})
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, integration]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # The ubuntu runner boots with only ~17GB free (72G disk, 56G used by
-      # preinstalled SDKs). Building the docker-compose test stack on top
-      # (backend + e2e/Expo image + mongo + qdrant) exceeds it and dies with
-      # "ENOSPC: no space left on device" during yarn install — every PR (and
-      # dev/main) fails at "Start test environment".
-      #
-      # Measured reclaim on our runner (workflow disk-diag, run 26813898856):
-      #   android 11G + dotnet 5G + ghcup 3.7G + CodeQL 1.7G  →  17G free → 37G.
-      # (/opt/ghc and /usr/local/share/boost don't exist on ubuntu-24.04.)
-      - name: Free disk space
-        run: |
-          before=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          after=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
-          echo "Disk freed: $((after - before))G  (was ${before}G free, now ${after}G)"
-          df -h /
+      - name: Free disk space in the background
+        if: runner.environment == 'github-hosted'
+        run: sudo nohup rm -rf /usr/local/lib/android /usr/share/dotnet > /dev/null 2>&1 &
 
-      # `bake` construye los servicios con `build:` del compose y `up` los reusa (sin --build).
-      # Las imágenes ya van adelgazadas (yarn cache clean ~4.8GB + COPY --parents → backend 11→~4GB,
-      # TER-548); el cache de capas se externaliza a GHCR (registry) en el step de build. TER-557.
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      # Login a GHCR para el registry cache (type=registry). El GITHUB_TOKEN del run trae
-      # packages:write por el bloque permissions del job. TER-557.
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - name: Set up the Docker builder with its layer cache
+        if: runner.environment != 'github-hosted'
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          cache-key: teros-test-images
 
-      # Cache de capas en GHCR con mode=max: cachea TODAS las capas intermedias (no solo la imagen
-      # final como el mode=min de TER-548) → sin el techo de 10GB de la GHA cache. Un ref POR imagen
-      # (varios targets al mismo ref se pisan); backend+browser son los únicos con `build:`
-      # (mongo/qdrant son `image:`). TER-557.
-      - name: Build test images (registry cache, mode=max)
-        run: |
-          CACHE=ghcr.io/${{ github.repository }}/ci-cache
-          docker buildx bake -f docker-compose.test.yml \
-            --set "backend.cache-from=type=registry,ref=$CACHE:tests-backend" \
-            --set "backend.cache-to=type=registry,ref=$CACHE:tests-backend,mode=max" \
-            --set "browser.cache-from=type=registry,ref=$CACHE:tests-browser" \
-            --set "browser.cache-to=type=registry,ref=$CACHE:tests-browser,mode=max" \
-            --load
+      - name: Build the backend image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/ci-images.sh backend
 
       - name: Start test environment
-        run: docker compose -f docker-compose.test.yml up -d
+        run: docker compose -f docker-compose.test.yml up -d --no-build --wait backend qdrant
 
       # SEC-7 (TER-726): security exploit golden set, run ISOLATED and BEFORE
       # the broad unit suite below. These files pass fine inside the
@@ -106,9 +83,11 @@ jobs:
       # Tolerant of SEC-N branches not merged yet (see script header);
       # becomes a real 100% gate once SEC-1..6 all land on dev.
       - name: Run security golden set (SEC-1..4, SEC-7 invariant)
+        if: matrix.suite == 'integration'
         run: docker compose -f docker-compose.test.yml exec -T backend sh /app/scripts/run-security-golden-set.sh
 
       - name: Run unit tests
+        if: matrix.suite == 'unit'
         run: docker compose -f docker-compose.test.yml exec -T backend bun test tests/unit/
 
       # @teros/core: every test is a bun:test file (vitest retired from core,
@@ -117,24 +96,23 @@ jobs:
       # container (COPY . . brings the whole monorepo; bun's "bun"→src export
       # resolves @teros/* without a build).
       - name: Run core unit tests
+        if: matrix.suite == 'integration'
         run: >-
           docker compose -f docker-compose.test.yml exec -T backend
           bun test ../core/src ../core/test
 
       - name: Run integration tests
+        if: matrix.suite == 'integration'
         run: docker compose -f docker-compose.test.yml exec -T backend bun test tests/integration/
 
-      # @todo alice - 2026-04-04: re-enable sanity tests once seed-test-data.ts script is created
-      # - name: Seed test users for sanity
-      #   run: docker compose -f docker-compose.test.yml exec -T browser bun run src/scripts/seed-test-data.ts
-      # - name: Run sanity tests (Cucumber)
-      #   run: docker compose -f docker-compose.test.yml exec -T browser yarn sanity
+      - name: Run backend src tests
+        if: matrix.suite == 'integration'
+        run: docker compose -f docker-compose.test.yml exec -T backend bun test src/
 
       - name: Dump container logs on failure
         if: failure()
         run: |
           echo "=== backend logs ===" && docker compose -f docker-compose.test.yml logs backend || true
-          echo "=== browser logs ===" && docker compose -f docker-compose.test.yml logs browser || true
           echo "=== mongodb logs ===" && docker compose -f docker-compose.test.yml logs mongodb || true
 
       - name: Tear down
@@ -142,8 +120,13 @@ jobs:
         run: docker compose -f docker-compose.test.yml down -v
 
   frontend:
-    name: Frontend (types + render)
-    runs-on: ubuntu-latest
+    name: Frontend (render ${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout
@@ -153,29 +136,34 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: yarn
+
+      - name: Restore node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+            mcas/*/node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('yarn.lock', '**/package.json', '!**/node_modules/**') }}
+          restore-keys: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-
 
       - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: yarn install --frozen-lockfile --ignore-engines
 
-      # The app resolves @teros/* from dist, so build the deps before type-checking.
-      # @teros/workflows added as dep of app+backend (Phase 2-5) — must be built too.
       - name: Build workspace deps
         run: yarn workspace @teros/shared build && yarn workspace @teros/core build && yarn workspace @teros/workflows build
-
-      # Static layer (Testing Trophy): type-check the WHOLE frontend — the
-      # broadest, cheapest catch (every file, not just tested components).
-      - name: Type-check
-        run: yarn workspace @teros/app typecheck
 
       # React Native for Web render harness (TER-385): Vitest + jsdom against the
       # exact code that ships in the PWA. Runs the *.render.test.tsx suite.
       - name: Run render harness
-        run: yarn workspace @teros/app test:render
+        run: yarn workspace @teros/app test:render --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=2
 
   backend-types:
-    name: Backend (types)
-    runs-on: ubuntu-latest
+    name: Types (backend + frontend)
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -185,13 +173,27 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: yarn
+
+      - name: Restore node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+            mcas/*/node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('yarn.lock', '**/package.json', '!**/node_modules/**') }}
+          restore-keys: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-
 
       # One Node major, declared in .nvmrc: Dockerfiles, engines and CI agree (NODERT-REQ-6).
       - name: Check the Node major
         run: node scripts/check-node-version.mjs
 
+      - name: Check the Playwright version of the e2e container
+        run: node scripts/check-playwright-version.mjs
+
       - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: yarn install --frozen-lockfile --ignore-engines
 
       # Backend resolves @teros/* from dist, so build the deps before type-checking.
@@ -204,14 +206,17 @@ jobs:
       - name: Type-check backend
         run: yarn workspace @teros/backend typecheck
 
+      - name: Type-check frontend
+        run: yarn workspace @teros/app typecheck
+
   data-layer:
     name: Data layer (lint + ratchet)
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -228,12 +233,12 @@ jobs:
 
   mca-github:
     name: mca.github (unit)
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -248,138 +253,14 @@ jobs:
   # stack real containerizado — backend + frontend (Expo→nginx) + mongo + qdrant. Job
   # separado para no bloquear los rápidos (types/render). TER-553.
   e2e:
-    name: E2E (Playwright)
-    runs-on: ubuntu-latest
-    # COSTE: el job E2E (3 imágenes + suite) cuesta ~12-27 min. Para NO quemar minutos en cada push
-    # de cada rama, corre SOLO al INTEGRAR a dev/main (evento `push`), no en los PRs (pull_request)
+    name: E2E
+    # COSTE: corre SOLO al INTEGRAR a dev/main (evento `push`), no en los PRs (pull_request)
     # — las ramas de feature se validan en local. Es una red de seguridad post-merge, no un gate
-    # por-commit. Esto recupera el objetivo de ahorro de TER-548. TER-553.
+    # por-commit. TER-553.
     # workflow_dispatch: para validar una rama ANTES del merge sin hacerlo gate por-PR
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    # Suite completa (incl. @llm) + 3 imágenes → más lento que Tests. Medido (oct-2026): build de
-    # imágenes 19-24 min (frontend sin cache) + la suite (123 tests, workers:1) no caben en 40 min
-    # → el job moría cancelado a mitad de suite y sin artefactos. Red de seguridad a 60. TER-553.
-    timeout-minutes: 60
-    # Cache de capas en GHCR (registry): el push del cache requiere packages:write. TER-557.
     permissions:
       contents: read
-      packages: write
-    # El base (docker-compose.test.yml) lo comparte el job Tests; el override e2e añade el frontend,
-    # el secret del provider y el replay. COMPOSE_FILE hace que todos los `docker compose` usen ambos
-    # (el bake no lee COMPOSE_FILE → lleva -f explícito).
-    env:
-      COMPOSE_FILE: docker-compose.test.yml:docker-compose.e2e.yml
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      # El runner no tiene disco para 3 imágenes + node_modules (mismo motivo que Tests).
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
-      # Los specs @llm corren en REPLAY determinista (TEROS_LLM_REPLAY en el compose → MockLLMAdapter
-      # reproduce scripts/playwright-smoke/recordings/llm.json). El mock NO llama al provider real,
-      # así que NO hace falta ninguna API key: basta un valor dummy para que el provider `teros` se
-      # resuelva (resolveProviderForAgent rechaza key vacía con "No AI provider"). Cero secrets, cero
-      # coste, cero flakiness. Para RE-grabar cassettes: en local, override con TEROS_LLM_RECORD + key
-      # real (scripts/playwright-smoke/recordings/README). TER-553.
-      - name: Write dummy provider key (replay no usa el key real)
-        run: |
-          mkdir -p .secrets-ci/system
-          echo '{"apiKey":"dummy-key-replay-ignored-by-mock"}' > .secrets-ci/system/fireworks.json
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      # Login a GHCR para el registry cache. packages:write viene del bloque permissions. TER-557.
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # GITHUB_TOKEN al build vía secret (no a ninguna capa): @vscode/ripgrep y otras deps descargan
-      # binarios de GitHub en su postinstall → sin token, GitHub limita a 60 req/h → 504; con el token
-      # de Actions, 1000 req/h.
-      #
-      # Cache de capas en GHCR con mode=max (TER-557, sustituye el gha/mode=min de TER-553): cachea las
-      # capas intermedias → el builder multi-stage del frontend Expo (el step más caro) SÍ se cachea.
-      # Un ref POR imagen (varios targets al mismo ref se pisan); refs e2e-* aislados de los tests-*.
-      # El package de cache es PRIVADO (los packages GHCR nuevos nacen privados; al estar vinculado a
-      # un repo privado, hereda su visibilidad). TER-557.
-      - name: Build images (registry cache, mode=max)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CACHE=ghcr.io/${{ github.repository }}/ci-cache
-          docker buildx bake -f docker-compose.test.yml -f docker-compose.e2e.yml \
-            --set "backend.cache-from=type=registry,ref=$CACHE:e2e-backend" \
-            --set "backend.cache-to=type=registry,ref=$CACHE:e2e-backend,mode=max" \
-            --set "browser.cache-from=type=registry,ref=$CACHE:e2e-browser" \
-            --set "browser.cache-to=type=registry,ref=$CACHE:e2e-browser,mode=max" \
-            --set "frontend.cache-from=type=registry,ref=$CACHE:e2e-frontend" \
-            --set "frontend.cache-to=type=registry,ref=$CACHE:e2e-frontend,mode=max" \
-            --load
-
-      - name: Start stack
-        run: docker compose up -d
-
-      # El catálogo de MCAs (mca_catalog) no se siembra al arrancar el backend en modo test
-      # → app.install/list-tools fallan con MCA_NOT_FOUND. Carga los MCAs desde mcas/ (60, ~4s).
-      # Con BUN (no `yarn sync`, que usa tsx): el script importa @teros/shared, que con node/tsx
-      # resuelve a dist/ (gitignored, ausente en CI → ERR_MODULE_NOT_FOUND). bun usa el export
-      # "bun"→src, igual que el backend en runtime — sin necesidad de buildear dist. TER-553.
-      - name: Sync MCA catalog
-        run: |
-          docker compose exec -T backend bun run src/scripts/sync-mcas.ts
-          docker compose exec -T backend bun run src/scripts/sync-models.ts
-
-      # -w /app: el WORKDIR del browser es /app/packages/e2e (Cucumber legacy), pero el
-      # seed y los scripts `smoke` viven en el package.json raíz (/app).
-      - name: Seed test users
-        run: docker compose exec -T -w /app browser node scripts/playwright-smoke/seed.mjs
-
-      # Suite completa. Los @llm corren en REPLAY determinista (no Kimi real): el backend lleva
-      # TEROS_LLM_REPLAY + TEROS_DETERMINISTIC (docker-compose.e2e.yml) → MockLLMAdapter reproduce
-      # las cassettes con reloj/IDs congelados (TER-563). Ojo: el contenedor browser NO tiene CI=true
-      # (el `exec` no hereda el env del runner) → retries:0 (playwright.config.ts), un fallo es real.
-      # TARGET_URL/BACKEND_URL se inyectan por env al browser.
-      # @stripe (9 tests) NO corre aquí: necesitan un sandbox de Stripe que este stack no tiene —
-      # el secret de sistema `stripe` (clave test), BILLING_BOOST_HOUR_PRICE y un customer con
-      # método de pago test vaultado. Sin eso boostPricing es null y las compras dan
-      # PURCHASE_UNAVAILABLE. Se corren a mano contra un stack con Stripe (yarn smoke --grep @stripe).
-      - name: Run e2e suite (Playwright)
-        run: docker compose exec -T -w /app browser yarn smoke --grep-invert @stripe
-
-      # El report y los test-results (screenshots, traces) se escriben DENTRO del contenedor browser
-      # (sin bind mount) → hay que sacarlos al runner antes de subirlos.
-      - name: Copy Playwright report out of the browser container
-        if: failure() || cancelled()
-        run: |
-          docker compose cp browser:/app/scripts/playwright-smoke/.report scripts/playwright-smoke/.report || true
-          docker compose cp browser:/app/test-results scripts/playwright-smoke/test-results || true
-
-      - name: Upload Playwright report on failure
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: |
-            scripts/playwright-smoke/.report
-            scripts/playwright-smoke/test-results
-
-      - name: Dump container logs on failure
-        if: failure() || cancelled()
-        run: |
-          echo "=== backend ===" && docker compose logs backend || true
-          echo "=== frontend ===" && docker compose logs frontend || true
-          echo "=== browser ===" && docker compose logs browser || true
-
-      - name: Tear down
-        if: always()
-        run: docker compose down -v
+    uses: ./.github/workflows/e2e.yml
+    with:
+      runner: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}

@@ -290,6 +290,79 @@
       "homey": "https://tools.developer.homey.app/api/clients",
       "hubspot": "https://developers.hubspot.com/",
       "intuit": "https://developer.intuit.com/app/developer/dashboard"
+    },
+    "local": {
+      "generic": {
+        "choice": "Ejecutarlo en esta máquina",
+        "otherChoice": "Usar un servicio",
+        "what": "Teros lo descarga y lo ejecuta en esta máquina.",
+        "size": "Tamaño",
+        "variantSub": "{{download}} de descarga · unos {{memory}} de memoria",
+        "recommended": "Recomendado",
+        "processor": "Ocupa {{disk}} de disco en total.",
+        "start": "Descargar e iniciar",
+        "cancel": "Cancelar",
+        "keepsGoing": "Puedes cerrar esta ventana; sigue en marcha.",
+        "retry": "Intentar de nuevo",
+        "remove": "Eliminar",
+        "keep": "Mantenerlo",
+        "removeFrees": "Eliminar (libera {{size}})",
+        "removeConfirm": "¿Pararlo y borrar sus descargas? Libera {{size}}.",
+        "removed": "Eliminado. {{size}} liberados.",
+        "ready": "Se ejecuta en esta máquina. Listo.",
+        "memoryNow": "Usando {{size}} de memoria ahora mismo.",
+        "stopped": "Parado ahora mismo; Teros lo vuelve a iniciar cuando hace falta.",
+        "useIt": "Usarlo",
+        "installedNotUsed": "Instalado en esta máquina, pero sin usar.",
+        "step": {
+          "image": "Obteniendo el entorno",
+          "files": "Obteniendo los archivos",
+          "start": "Iniciándolo",
+          "test": "Probándolo"
+        }
+      },
+      "problem": {
+        "no_disk": "No hay disco suficiente: necesita {{need}} y hay {{free}} libres. Libera espacio en esta máquina e inténtalo de nuevo.",
+        "no_memory": "No hay memoria suficiente: este tamaño necesita unos {{need}} y hay {{free}} libres. Elige un tamaño menor o cierra otros programas.",
+        "network": "La descarga se ha parado: esta máquina no llega a internet. Revisa su conexión e inténtalo de nuevo; seguirá donde se quedó.",
+        "pull_failed": "La descarga se ha rechazado ({{message}}). Inténtalo más tarde o usa un servicio.",
+        "start_failed": "No ha arrancado. Inténtalo de nuevo; si sigue fallando, elimínalo y usa un servicio.",
+        "test_failed": "Arrancó pero no pasó su prueba ({{message}}). Inténtalo de nuevo o elimínalo.",
+        "unsupported_arch": "El procesador de esta máquina ({{arch}}) no está soportado. Usa un servicio.",
+        "cancelled": "Se paró antes de terminar. Inténtalo de nuevo para continuar, o elimínalo para liberar el espacio.",
+        "agent_unreachable": "Teros no llega a su container agent, así que no puede ejecutar nada en esta máquina. Comprueba que teros-container-agent está en marcha (docker compose ps) y actualiza.",
+        "checksum": "Un archivo descargado estaba dañado ({{file}}). Inténtalo de nuevo.",
+        "busy": "Ya se está configurando. Espera a que termine."
+      },
+      "whisper": {
+        "choice": "Ejecutar Whisper en esta máquina",
+        "otherChoice": "Usar un servicio de transcripción",
+        "what": "Teros descarga Whisper y lo ejecuta aquí, en el procesador (no en la tarjeta gráfica). Las grabaciones nunca salen de esta máquina y no hace falta ninguna clave.",
+        "size": "Tamaño del modelo",
+        "variant": {
+          "small": "Pequeño",
+          "medium": "Mediano"
+        },
+        "variantSub": "{{download}} de descarga · unos {{memory}} de memoria al transcribir · unos {{seconds}} s por nota",
+        "processor": "Medido en el procesador de un portátil reciente: una nota de hasta 30 segundos tarda unos {{seconds}} segundos, y la primera nota tras una pausa tarda más mientras se carga el modelo; una máquina más antigua es más lenta. Ocupa {{disk}} de disco en total.",
+        "ready": "Whisper {{variant}} se ejecuta en esta máquina. Listo.",
+        "installedNotUsed": "Whisper {{variant}} está instalado en esta máquina, pero las notas de voz no lo usan.",
+        "removeConfirm": "¿Parar Whisper y borrarlo? Libera {{size}} y las notas de voz vuelven a «Sin configurar».",
+        "removed": "Whisper eliminado. {{size}} liberados. Las notas de voz están sin configurar.",
+        "stopped": "Whisper está parado ahora mismo; Teros lo vuelve a iniciar antes de la siguiente nota de voz.",
+        "step": {
+          "image": "Obteniendo el entorno de Whisper",
+          "files": "Obteniendo el modelo {{variant}}",
+          "start": "Iniciando Whisper",
+          "test": "Probándolo con un clip de prueba"
+        },
+        "problem": {
+          "pull_failed": "No se pudo descargar el entorno de Whisper ({{message}}). Inténtalo más tarde o usa un servicio de transcripción.",
+          "test_failed": "Whisper arrancó pero no transcribió el clip de prueba ({{message}}). Inténtalo de nuevo, o elimínalo y usa un servicio de transcripción.",
+          "start_failed": "Whisper no ha arrancado. Inténtalo de nuevo; si sigue fallando, elimínalo y usa un servicio de transcripción.",
+          "unsupported_arch": "Whisper no puede ejecutarse en el procesador de esta máquina ({{arch}}). Usa un servicio de transcripción."
+        }
+      }
     }
   },
   "dataRetention": {
@@ -361,7 +434,8 @@
       "moreSuffix": "…y {{count}} más",
       "ariaLabel": "Cola de mensajes pendientes"
     },
-    "agentFallback": "Agente"
+    "agentFallback": "Agente",
+    "jumpToLatest": "Ir a lo último"
   },
   "chat": {
     "queued": "En cola",
@@ -388,7 +462,9 @@
       "invalidJson": "JSON inválido — mostrando texto plano",
       "download": "Descargar",
       "open": "Abrir"
-    }
+    },
+    "sendFailed": "No enviado",
+    "retry": "Reintentar"
   },
   "common": {
     "cancel": "Cancelar",
@@ -418,7 +494,9 @@
     "new": "Nuevo",
     "nameRequired": "El nombre es obligatorio",
     "descriptionOptional": "Descripción (opcional)",
-    "soonInline": "pronto"
+    "soonInline": "pronto",
+    "more": "Más",
+    "clear": "Limpiar"
   },
   "auth": {
     "continueWithGoogle": "Continuar con Google",
@@ -495,7 +573,7 @@
     "selfHosted": "Self-hosted",
     "selfHostedLead": "Este Teros funciona en tu propia infraestructura",
     "selfHostedNotice1": "Tus datos se guardan en esta máquina o servidor; lo que envías a un modelo va al proveedor que conectes",
-    "selfHostedNotice2": "Fair source bajo FSL-1.1: cada versión pasa a Apache 2.0 a los dos años",
+    "selfHostedNotice2": "Open source bajo la licencia GNU AGPL v3",
     "selfHostedNotice3": "Alpha temprana: las funciones cambian y habrá cosas por pulir",
     "selfHostedNotice4": "Haz copia de la carpeta data y de los volúmenes de Docker antes de actualizar",
     "termsCheckboxSelfHosted": "Entiendo que Teros está en alpha temprana y acepto la <1>licencia</1>",
@@ -514,7 +592,14 @@
     "codeVerifiedFor": "Código verificado para {{email}}",
     "ruleMinLength": "Al menos 8 caracteres",
     "ruleMatch": "Las dos contraseñas coinciden",
-    "resetSignsOut": "Iniciarás sesión y se cerrará en tus otros dispositivos."
+    "resetSignsOut": "Iniciarás sesión y se cerrará en tus otros dispositivos.",
+    "footerAbout": "Acerca de",
+    "orWithEmail": "o con tu email",
+    "footerNote": "Teros · alpha privada · Tu sesión dura 30 días en este navegador",
+    "helpLine": "¿No puedes entrar? Escribe a ",
+    "helpLineTail": " y el equipo de soporte restaurará tu acceso.",
+    "hidePassword": "Ocultar contraseña",
+    "showPassword": "Mostrar contraseña"
   },
   "nav": {
     "agents": "Agentes",
@@ -542,6 +627,7 @@
     "newConversation": "Nueva conversación",
     "manageWorkspaces": "Gestionar workspaces",
     "noProjects": "No hay proyectos",
+    "noConversations": "No hay conversaciones",
     "newProject": "Nuevo proyecto",
     "nameLabel": "NOMBRE",
     "descriptionLabel": "DESCRIPCIÓN",
@@ -819,6 +905,7 @@
   },
   "conversation": {
     "typeMessage": "Escribe un mensaje...",
+    "typeMessageTo": "Escribe a {{name}}…",
     "dropFilesHere": "Suelta los archivos aquí",
     "addNote": "Añadir una nota...",
     "newChat": "Nuevo chat",
@@ -932,7 +1019,16 @@
     "share": "Compartir",
     "refresh": "Refrescar",
     "pickAgentTitle": "¿Con quién hablamos?",
-    "searchAgentPlaceholder": "Buscar agente…"
+    "searchAgentPlaceholder": "Buscar agente…",
+    "attachFile": "Adjuntar archivos",
+    "recordVoice": "Grabar una nota de voz (Alt+X)",
+    "awaitingForm": "Te espera — formulario",
+    "awaitingPermission": "Te espera — aprobación",
+    "awaitingAuth": "Te espera — conexión",
+    "formResponseDismissed": "Formulario descartado",
+    "formResponseTitle": "Respuesta al formulario",
+    "formResponseNotes": "Notas",
+    "respondsToForm": "respondió al formulario"
   },
   "permission": {
     "required": "Permiso requerido",
@@ -973,7 +1069,12 @@
     "failed": "No se pudo iniciar la grabación. Por favor, inténtalo de nuevo.",
     "sendFailed": "No se pudo enviar la grabación. Tu audio ha sido guardado.",
     "transcribeFailed": "La transcripción falló. Tu audio sigue disponible.",
-    "leaveConfirm": "Estás grabando un audio — ¿salir y descartarlo?"
+    "leaveConfirm": "Estás grabando un audio — ¿salir y descartarlo?",
+    "for": "Para",
+    "pause": "Pausar",
+    "transcribe": "Transcribir a texto",
+    "discard": "Descartar",
+    "play": "Reproducir"
   },
   "voice": {
     "sending": "Enviando...",
@@ -1073,9 +1174,11 @@
       "toggle": "Sonidos de presencia"
     },
     "interim": {
-      "meta": "hablando…"
+      "meta": "hablando…",
+      "ellipsis": "…"
     },
-    "mediaSessionTitle": "{{name}} — sesión de voz"
+    "mediaSessionTitle": "{{name}} — sesión de voz",
+    "retry": "Reintentar"
   },
   "windows": {
     "windowMenu": "Menú de la ventana",
@@ -1287,7 +1390,9 @@
     "emptyLead": "Empieza un chat con un agente o abre una ventana desde el launcher.",
     "emptyPane": "Panel vacío",
     "emptyTitle": "¿Qué abrimos?",
-    "openLauncher": "Abrir launcher"
+    "openLauncher": "Abrir launcher",
+    "flowExecution": "Monitor de ejecución",
+    "optionsMenu": "Opciones de la ventana"
   },
   "archivedConversations": {
     "searchPlaceholder": "Buscar en archivadas...",
@@ -1526,7 +1631,11 @@
         "userNotFound": "No se encontró tu cuenta. Puede que ya se haya eliminado.",
         "failed": "No se pudo eliminar tu cuenta. Inténtalo de nuevo."
       }
-    }
+    },
+    "theme": "Tema",
+    "themeSub": "Modo claro u oscuro",
+    "themeLight": "Claro",
+    "themeDark": "Oscuro"
   },
   "agent": {
     "createNewAgent": "Crear nuevo agente",
@@ -2090,7 +2199,46 @@
       "connectProvider": "Conectar cuenta de {{provider}}",
       "configureCredentials": "Configurar credenciales",
       "telegramInstructions": "Esta app se conecta a través del agente. Pídele en el chat que vincule tu cuenta de Telegram: te pedirá tu número de teléfono, enviará un código de verificación a tu Telegram y lo introducirás en el chat (si tienes 2FA activada, también te pedirá la contraseña). También puedes pedirle que compruebe el estado de la conexión o que desconecte la cuenta."
-    }
+    },
+    "idle": "Sin usar",
+    "noAuthRequired": "No necesita autenticación",
+    "connectionError": "Error de conexión",
+    "disconnect": "Desconectar",
+    "connect": "Conectar",
+    "reconnect": "Reconectar",
+    "tabOverview": "Resumen",
+    "tabSettings": "Ajustes",
+    "connectedAs": "como",
+    "refreshStatus": "Actualizar estado",
+    "connection": "Conexión",
+    "permissionsHint": "Por herramienta: Auto se ejecuta sin preguntar · Confirmar te pregunta cada vez · Bloquear lo prohíbe del todo.",
+    "noTools": "Esta app todavía no expone herramientas.",
+    "noAgents": "Aún no hay agentes en este workspace.",
+    "instructions": "Instrucciones",
+    "addInstructions": "Añadir instrucciones",
+    "editInstructions": "Editar",
+    "uninstallDescription": "Elimina la app y todos sus ajustes de este workspace. No se puede deshacer.",
+    "attentionConnect_one": "{{count}} por conectar",
+    "attentionConnect_other": "{{count}} por conectar",
+    "attentionExpired_one": "{{count}} caducada",
+    "attentionExpired_other": "{{count}} caducadas",
+    "attentionError_one": "{{count}} con errores",
+    "attentionError_other": "{{count}} con errores",
+    "attentionAdmin_one": "{{count}} esperando a un admin",
+    "attentionAdmin_other": "{{count}} esperando a un admin",
+    "filterAll": "Todas",
+    "filterReady": "Listas",
+    "filterAttention": "Requieren atención",
+    "filterIdle": "Sin usar",
+    "eyebrow": "Apps",
+    "lead_one": "{{count}} instalada · {{ready}} lista para tus agentes.",
+    "lead_other": "{{count}} instaladas · {{ready}} listas para tus agentes.",
+    "exploreCatalog": "Explorar catálogo",
+    "attentionTitle_one": "{{count}} app necesita tu atención para que tus agentes puedan usarla.",
+    "attentionTitle_other": "{{count}} apps necesitan tu atención para que tus agentes puedan usarlas.",
+    "seeWhich": "Ver cuáles",
+    "noAppsInstalledHint": "Instala apps del catálogo para que tus agentes puedan usarlas.",
+    "sectionInstalled": "Instaladas"
   },
   "skills": {
     "title": "Skills",
@@ -2124,7 +2272,13 @@
     "loadModeAlways": "Siempre cargado",
     "loadModeOnDemand": "Bajo demanda",
     "noSkills": "No hay skills en este workspace",
-    "noSkillsHint": "Crea un skill para añadir instrucciones reutilizables a tus agentes"
+    "noSkillsHint": "Crea un skill para añadir instrucciones reutilizables a tus agentes",
+    "loadModeAlwaysHint": "Se añade a cada turno de los agentes que la tienen.",
+    "loadModeOnDemandHint": "Se carga solo cuando el agente la pide.",
+    "assignHint": "Se asigna en el editor de cada agente.",
+    "headline": "Lo que tus agentes saben hacer.",
+    "headlineAccent": "saben hacer.",
+    "lead": "Instrucciones reutilizables. Escríbelas una vez y asígnalas a los agentes que las necesiten."
   },
   "academy": {
     "title": "Academy",
@@ -2371,7 +2525,8 @@
         "placeholder": "tu-api-key-de-helmcode"
       }
     },
-    "noModelForAdmin": "Este Teros no tiene ningún modelo conectado. Abre Proveedores para conectar uno o para elegir uno como predeterminado; tus agentes responderán en cuanto lo hagas."
+    "noModelForAdmin": "Este Teros no tiene ningún modelo conectado. Abre Proveedores para conectar uno o para elegir uno como predeterminado; tus agentes responderán en cuanto lo hagas.",
+    "stepNote": "Paso {{n}} · {{total}}"
   },
   "catalog": {
     "title": "Catálogo",
@@ -2446,7 +2601,18 @@
     "eventsDescription": "Los eventos permiten que los agentes reaccionen a cosas que ocurren en {{name}}.",
     "dependenciesTitle": "Dependencias no instaladas",
     "dependenciesBody": "{{name}} necesita las siguientes apps instaladas en este workspace para funcionar correctamente:",
-    "installDependency": "Instalar {{name}}"
+    "installDependency": "Instalar {{name}}",
+    "tabOverview": "Resumen",
+    "headline": "Donde tus agentes sacan el trabajo adelante.",
+    "headlineAccent": "sacan el trabajo adelante.",
+    "searchPlaceholder": "Buscar apps…",
+    "statsAll": "{{apps}} Agent Apps · {{cats}} categorías · {{tools}} herramientas",
+    "statsCategory": "{{apps}} Agent Apps · {{tools}} herramientas",
+    "availability": {
+      "system": "Sistema",
+      "multi": "Varias instancias",
+      "admin": "Solo admins"
+    }
   },
   "usage": {
     "loadingData": "Cargando datos de uso...",
@@ -2554,8 +2720,6 @@
       "restart": "Reiniciar",
       "denied": "No tienes acceso a esta sesión",
       "jump": "Ir al final",
-      "readOnly": "{{name}} lleva el volante — solo lectura",
-      "takeWheel": "Tomar el volante",
       "failed": "Esta sesión no ha podido despertar. Vuelve a intentarlo en un momento."
     },
     "notices": {
@@ -2708,7 +2872,9 @@
       "after": "? Esto afectará a todos los usuarios que no tengan un override activo.",
       "cancel": "Cancelar",
       "confirm": "Confirmar"
-    }
+    },
+    "overrideCount_one": "{{count}} override",
+    "overrideCount_other": "{{count}} overrides"
   },
   "feedbackAdmin": {
     "eyebrow": "Triaje",
@@ -2850,7 +3016,9 @@
       "leave": "Salir del workspace",
       "leftTitle": "Has salido del workspace",
       "left": "Ya no eres miembro de {{name}}.",
-      "leaveError": "No se pudo salir del workspace"
+      "leaveError": "No se pudo salir del workspace",
+      "leaveConfirmTitle": "¿Salir de «{{name}}»?",
+      "leaveConfirmBody": "Dejarás de ver sus conversaciones, proyectos y agentes. Para volver necesitarás una nueva invitación."
     },
     "workspaceContext": "Contexto del workspace",
     "workspaceContextDescription": "El contexto se incluye en los prompts de los agentes en este workspace. Úsalo para proporcionar información específica del proyecto, estándares de código o cualquier otra información relevante que los agentes deban conocer.",
@@ -2862,7 +3030,9 @@
     "privateBanner": "Tu espacio privado. No se puede eliminar ni archivar.",
     "youAreHere": "Estás aquí",
     "yourRole": "Tu rol",
-    "invitedBy": "Invitado por {{name}}"
+    "invitedBy": "Invitado por {{name}}",
+    "archiveConfirmTitle": "¿Archivar «{{name}}»?",
+    "archiveConfirmBody": "Dejará de aparecer para todos sus miembros. Podrás restaurarlo desde los workspaces archivados."
   },
   "workspaces": {
     "active": "Activos",
@@ -3010,7 +3180,9 @@
       "calendarColors": "Colores del calendario",
       "moveEvent": "Mover evento",
       "importEvent": "Importar evento",
-      "eventInstances": "Instancias del evento"
+      "eventInstances": "Instancias del evento",
+      "hideJson": "Ocultar JSON",
+      "viewJson": "Ver JSON"
     },
     "terosCore": {
       "providersConfig": "Configuración de proveedores",
@@ -4104,7 +4276,7 @@
       "riskAriaLabel": "Riesgo elevado: esta acción afecta a la seguridad o tiene un alcance amplio"
     },
     "permissionGroup": {
-      "allowAll": "Permitir todas",
+      "allowAll": "Permitir reversibles",
       "denyAll": "Denegar todas",
       "awaiting_one": "{{count}} acción necesita tu aprobación",
       "awaiting_other": "{{count}} acciones necesitan tu aprobación",
@@ -4384,7 +4556,8 @@
       "close": "Cerrar",
       "dismiss": "Entendido",
       "progress": "{{current}} de {{total}}"
-    }
+    },
+    "title": "Novedades"
   },
   "todo": {
     "title": "Tareas",
@@ -5084,7 +5257,14 @@
       "scheduleHint": "Plain language: \"cada lunes a las 9\", \"weekdays a las 8\", \"cada 2 horas\", \"todos los días a las 9:30\".",
       "schedulePlaceholder": "cada lunes a las 9",
       "defaultSchedule": "weekdays a las 9",
-      "state": "Estado"
+      "state": "Estado",
+      "scheduleRequired": "Describe la programación con tus palabras",
+      "scheduleInvalid": "No se ha entendido esa programación",
+      "cronInvalid": "No es un cron válido de 5 campos: minuto · hora · día · mes · día de la semana",
+      "scheduleMismatch": "Los dos campos no coinciden: edita uno y el otro se actualizará",
+      "schedule": "Programación (con tus palabras)",
+      "nextRuns": "Próximas: {{first}} · {{second}}",
+      "noChannels": "Todavía no ves ninguna conversación en este workspace. Las conversaciones son privadas de quien las crea hasta que se comparten: abre una y activa «Compartir», o crea una conversación nueva aquí."
     },
     "webhook": {
       "section": "Webhook",
@@ -5716,7 +5896,14 @@
   },
   "fileBrowser": {
     "errorTitle": "No se pudo leer la carpeta",
-    "summary": "{{folders}} carpetas · {{files}} archivos"
+    "summary": "{{folders}} carpetas · {{files}} archivos",
+    "loading": "Cargando…",
+    "retry": "Reintentar",
+    "empty": "Esta carpeta está vacía.",
+    "colName": "Nombre",
+    "colSize": "Tamaño",
+    "colModified": "Modificado",
+    "truncated": "Mostrando las primeras 1.000 entradas. La carpeta contiene más archivos."
   },
   "launcher": {
     "lead": "Cada ventana se abre en este panel. Arrastra su pestaña al borde para dividir.",
@@ -5726,7 +5913,9 @@
       "account": "Cuenta",
       "start": "Empezar",
       "tools": "Herramientas",
-      "work": "Trabajo"
+      "work": "Trabajo",
+      "apps": "Apps",
+      "admin": "Administración"
     },
     "sub": {
       "new-chat": "Elige un agente y empieza",
@@ -5746,12 +5935,14 @@
       "terminal": "Una shell en el volumen",
       "flowList": "Automatizaciones paso a paso"
     },
-    "title": "¿Qué abrimos?"
+    "title": "¿Qué abrimos?",
+    "eyebrow": "Lanzador"
   },
   "users": {
     "eyebrow": "ADMINISTRACIÓN DE LA PLATAFORMA",
     "kpi": {
-      "activeSub": "de {{total}} con acceso"
+      "activeSub": "de {{total}} con acceso",
+      "filterHint": "pulsa para filtrar"
     }
   },
   "desktops": {
@@ -5799,7 +5990,28 @@
   "monitoring": {
     "eyebrow": "Monitorización",
     "hubLead": "Salud global, gasto y actividad de los agentes en un solo sitio.",
-    "noRecentSessions": "Sin sesiones recientes"
+    "noRecentSessions": "Sin sesiones recientes",
+    "colModel": "Proveedor · Modelo",
+    "colStatus": "Estado",
+    "colTokens": "Tokens",
+    "colDuration": "Duración",
+    "colCost": "Coste",
+    "hubTitle": "Centro de monitorización",
+    "refresh": "Actualizar",
+    "globalHealth": "Salud global",
+    "providersOk": "{{ok}}/{{total}} proveedores OK",
+    "spend": "Gasto",
+    "agentHours": "Horas de agente",
+    "errorRate": "Tasa de error",
+    "inFlight": "En curso",
+    "throughput": "Rendimiento",
+    "agentActivity": "Actividad de agentes",
+    "agentActivityDesc": "Sesiones en vivo, tokens y acceso a las trazas",
+    "modelHealth": "Salud de los modelos",
+    "modelHealthDesc": "Fiabilidad por proveedor × modelo",
+    "requestsByModel": "Peticiones por modelo",
+    "recentTraces": "Trazas recientes",
+    "noRecentSessionsText": "No hay sesiones recientes en este intervalo."
   },
   "flowEditor": {
     "taskTarget": {
@@ -5814,6 +6026,228 @@
       "task_blocked": "Tarea bloqueada",
       "task_state_changed": "Estado de la tarea cambiado",
       "task_assigned": "Tarea asignada"
+    },
+    "status": {
+      "draft": "Borrador",
+      "active": "Activo",
+      "archived": "Archivado"
+    },
+    "save": {
+      "failed": "Error al guardar",
+      "saving": "Guardando…",
+      "saved": "Guardado",
+      "failedHint": "No se pudo guardar — haz clic para cerrar"
+    },
+    "palette": {
+      "title": "Tipos de nodo",
+      "hint": "Arrastra al lienzo o haz clic para añadir"
+    },
+    "drawer": {
+      "properties": "Propiedades"
+    },
+    "alerts": {
+      "executionStartedTitle": "Ejecución iniciada",
+      "executionStartedMessage": "Se ha iniciado la ejecución del flujo.\nID de ejecución: {{id}}",
+      "noProjectsTitle": "Sin proyectos",
+      "noProjectsMessage": "Crea primero un proyecto en el tablero: la ejecución necesita un proyecto de destino.",
+      "saveRequiredTitle": "Guarda primero",
+      "saveRequiredMessage": "Guarda el flujo antes de ejecutarlo.",
+      "activateRequiredTitle": "Activa el flujo",
+      "activateRequiredMessage": "El flujo debe estar activo para poder ejecutarse. ¿Activarlo ahora?",
+      "activateAndExecute": "Activar y ejecutar"
+    },
+    "errors": {
+      "updateArtifact": "No se pudo actualizar el artefacto",
+      "createArtifact": "No se pudo crear el artefacto",
+      "toggleActive": "No se pudo cambiar el estado de activación",
+      "executionFailed": "La ejecución falló"
+    },
+    "node": {
+      "emptyTitle": "Nada seleccionado",
+      "emptyText": "Selecciona un nodo para editar sus propiedades",
+      "properties": "Propiedades de {{label}}",
+      "duplicate": "Duplicar nodo",
+      "delete": "Eliminar nodo",
+      "label": "Etiqueta",
+      "labelPlaceholder": "Etiqueta del nodo",
+      "description": "Descripción",
+      "descriptionPlaceholder": "¿Qué hace este nodo?",
+      "instructions": "Instrucciones",
+      "instructionsPlaceholder": "Instrucciones que se envían al agente. Admite Markdown e interpolación {{token}}.",
+      "projectOverride": "Proyecto (sustituir)",
+      "useFlowDefault": "Usar el del flujo",
+      "projectHelp": "Cambia a qué tablero de proyecto va la tarea de este nodo. Déjalo vacío para usar el del flujo.",
+      "functionCode": "Código de la función",
+      "functionPlaceholder": "// Código de la función JavaScript",
+      "functionHelp": "Los nodos de función ejecutan código automáticamente. En la fase 1, dejan pasar los datos sin cambios.",
+      "integrationMca": "MCA de integración",
+      "integrationPlaceholder": "p. ej. mca.teros.gmail",
+      "integrationHelp": "El MCA que se ejecuta. En la fase 1, los nodos de integración dejan pasar los datos sin cambios.",
+      "inputGates": "Entradas",
+      "outputGates": "Salidas",
+      "addGate": "Añadir",
+      "noInputGates": "Sin entradas",
+      "noOutputGates": "Sin salidas",
+      "assignee": {
+        "label": "Responsable (quién lo ejecuta)",
+        "placeholder": "— Elige responsable —",
+        "agents": "Agentes",
+        "humans": "Personas",
+        "typeAgent": "agente",
+        "typeHuman": "persona",
+        "notFound": "No se encuentra al responsable \"{{id}}\" en el espacio de trabajo; puede que se haya eliminado",
+        "hint": "Elige un agente o una persona para asignarle esta tarea"
+      },
+      "trigger": {
+        "title": "Disparador",
+        "manual": "Manual",
+        "schedule": "Programado",
+        "webhook": "Webhook",
+        "event": "Evento",
+        "manualHelp": "El flujo solo se puede ejecutar a mano con el botón Ejecutar.",
+        "cronExpression": "Expresión cron",
+        "cronHelp": "Formato: min hora día mes día-semana (cron de 5 campos). Guarda y activa para habilitarlo.",
+        "secret": "Secreto (opcional)",
+        "secretPlaceholder": "Secreto de autenticación opcional",
+        "webhookHelp": "Envía peticiones POST a la URL del webhook con un cuerpo JSON. Si hay un secreto, inclúyelo en la cabecera x-webhook-secret. La URL se genera al guardar y activar.",
+        "eventTopic": "Tema del evento",
+        "selectEvent": "Elige un evento…",
+        "eventHelp": "El flujo se ejecutará automáticamente cuando ocurra este evento. Admite comodines: todo.* coincide con todos los eventos de tareas. Guarda y activa para habilitarlo.",
+        "groups": {
+          "scheduler": "Programador",
+          "workflows": "Flujos",
+          "channel": "Canal"
+        },
+        "events": {
+          "emailReceived": "Correo recibido",
+          "reminder": "Recordatorio activado",
+          "recurringTask": "Tarea recurrente",
+          "executionCompleted": "Ejecución completada",
+          "executionFailed": "Ejecución fallida",
+          "turnStart": "Inicio de turno de conversación",
+          "turnEnd": "Fin de turno de conversación"
+        }
+      }
+    },
+    "settings": {
+      "title": "Ajustes del flujo",
+      "name": "Nombre",
+      "namePlaceholder": "Flujo sin título",
+      "description": "Descripción",
+      "descriptionPlaceholder": "Describe qué hace este flujo…",
+      "project": "Proyecto asociado",
+      "noProject": "Sin proyecto (se elige al ejecutar)",
+      "projectHelp": "Las tareas que cree este flujo irán por defecto al tablero de este proyecto.",
+      "status": "Estado",
+      "activate": "Activar",
+      "deactivate": "Desactivar",
+      "execute": "Ejecutar",
+      "activeHelp": "El flujo está activo y se puede ejecutar o disparar.",
+      "inactiveHelp": "Activa el flujo para poder ejecutarlo.",
+      "statusDesc": {
+        "draft": "En preparación; no se puede ejecutar",
+        "active": "Activo y listo para ejecutarse",
+        "archived": "Guardado pero inactivo"
+      },
+      "metadata": "Metadatos",
+      "nodeCount_one": "{{count}} nodo",
+      "nodeCount_other": "{{count}} nodos",
+      "edgeCount_one": "{{count}} conexión",
+      "edgeCount_other": "{{count}} conexiones",
+      "created": "Creado el {{date}}",
+      "updated": "Actualizado el {{date}}",
+      "save": "Guardar ajustes",
+      "nameRequired": "El nombre del flujo es obligatorio",
+      "saveFailed": "No se pudieron guardar los ajustes"
+    },
+    "gate": {
+      "input": "Entrada",
+      "output": "Salida",
+      "remove": "Quitar puerta",
+      "label": "Etiqueta",
+      "labelPlaceholder": "Etiqueta de la puerta",
+      "artifact": "Artefacto (esquema)",
+      "clearTitle": "Dejar solo como señal (sin datos)",
+      "editTitle": "Editar el esquema del artefacto",
+      "loadingArtifacts": "Cargando artefactos…",
+      "selectArtifact": "Solo señal; haz clic para elegir un artefacto",
+      "searchPlaceholder": "Buscar artefactos…",
+      "createNew": "Crear artefacto nuevo…",
+      "signalOnly": "Solo señal (sin datos)",
+      "noArtifacts": "No se encontraron artefactos",
+      "loading": "Cargando…",
+      "allowModifying": "Permitir modificar la entrada",
+      "signalOnlyHint": "Puerta de solo señal: transmite el flujo de control, sin datos"
+    },
+    "artifact": {
+      "editTitle": "Editar artefacto",
+      "newTitle": "Nuevo artefacto",
+      "metadata": "Metadatos del artefacto",
+      "name": "Nombre",
+      "namePlaceholder": "p. ej. Lead, Correo, Informe",
+      "title": "Título",
+      "titlePlaceholder": "Título legible",
+      "description": "Descripción",
+      "descriptionPlaceholder": "Qué representa este artefacto",
+      "color": "Color",
+      "icon": "Icono",
+      "schemaProperties": "Propiedades del esquema",
+      "addProperty": "Añadir propiedad",
+      "noProperties": "Aún no hay propiedades. Haz clic en \"Añadir propiedad\" para definir la forma del esquema.",
+      "strict": "Modo estricto (rechaza propiedades que no estén en el esquema)",
+      "update": "Actualizar artefacto",
+      "create": "Crear artefacto",
+      "titleRequired": "El título es obligatorio",
+      "required": "oblig.",
+      "collapse": "Contraer",
+      "expand": "Expandir",
+      "removeProperty": "Quitar propiedad",
+      "label": "Etiqueta",
+      "labelPlaceholder": "Nombre visible",
+      "format": "Formato",
+      "placeholder": "Texto de ejemplo",
+      "placeholderPlaceholder": "Texto de ejemplo del campo",
+      "defaultValue": "Valor por defecto",
+      "defaultValuePlaceholder": "Valor precargado",
+      "hint": "Ayuda",
+      "hintPlaceholder": "Texto de ayuda bajo el campo",
+      "propertyDescriptionPlaceholder": "Descripción interna de esta propiedad",
+      "preview": "Vista previa",
+      "formats": {
+        "none": "— Ninguno —",
+        "text": "Texto",
+        "email": "Correo",
+        "phone": "Teléfono",
+        "date": "Fecha"
+      }
+    },
+    "notInstalled": {
+      "title": "La app de Workflows no está instalada",
+      "text": "Instala mca.teros.workflows desde el catálogo para usar el editor de flujos."
+    },
+    "loading": "Cargando el editor de flujos…",
+    "toolbar": {
+      "togglePalette": "Mostrar u ocultar la paleta de nodos",
+      "namePlaceholder": "Nombre del flujo",
+      "run": "Ejecutar",
+      "settingsHint": "Ajustes del flujo: ejecutar, activar, configurar",
+      "settings": "Ajustes",
+      "toggleProperties": "Mostrar u ocultar las propiedades del nodo"
+    },
+    "dismissError": "Cerrar error",
+    "projectPicker": {
+      "title": "Elige un proyecto",
+      "text": "Elige el proyecto del tablero donde se crearán las tareas del flujo."
+    },
+    "nodeTypeDesc": {
+      "start": "Punto de entrada: recibe los datos del disparador",
+      "action": "Crea una tarea para un agente o una persona",
+      "end": "Nodo final: el flujo termina aquí",
+      "function": "Nodo programático: ejecuta código automáticamente",
+      "pin": "Proxy o desvío: deja pasar los datos sin cambios",
+      "integration": "Ejecuta una integración externa mediante un MCA",
+      "split": "Reparte un array de artefactos en ramas paralelas",
+      "join": "Espera a las ramas paralelas y une sus salidas"
     }
   },
   "tasks": {
@@ -5867,5 +6301,126 @@
       "close": "Cerrar"
     },
     "complete": "Completar {{title}}"
+  },
+  "agentState": {
+    "needsYou": "Te necesita",
+    "working": "Trabajando"
+  },
+  "legal": {
+    "aboutTeros": "Acerca de Teros",
+    "license": "Teros es open source, con licencia GNU Affero General Public License v3 y condiciones adicionales. Lee la <1>licencia</1> y las <2>condiciones adicionales</2>.",
+    "noWarranty": "Este programa se ofrece sin ninguna garantía, en la medida que permite la licencia.",
+    "sourceCode": "Código fuente"
+  },
+  "composer": {
+    "manageApps": "Gestionar",
+    "canUse": "{{name}} puede usar"
+  },
+  "contextEditor": {
+    "unsaved": "Cambios sin guardar",
+    "allSaved": "Todos los cambios guardados"
+  },
+  "mcas": {
+    "eyebrow": "MCAs"
+  },
+  "flowList": {
+    "tabs": {
+      "all": "Todos",
+      "draft": "Borradores",
+      "active": "Activos",
+      "archived": "Archivados"
+    },
+    "meta": {
+      "nodes_one": "{{count}} nodo",
+      "nodes_other": "{{count}} nodos",
+      "edges_one": "{{count}} conexión",
+      "edges_other": "{{count}} conexiones",
+      "triggers_one": "{{count}} disparador",
+      "triggers_other": "{{count}} disparadores"
+    },
+    "linkedProject": "Proyecto",
+    "delete": "Eliminar flujo",
+    "noDescription": "Sin descripción",
+    "notInstalled": {
+      "title": "La app de Workflows no está instalada",
+      "text": "Instala mca.teros.workflows desde el catálogo para usar Flujos"
+    },
+    "eyebrow": "Flujos",
+    "lead_one": "{{count}} flujo en este workspace",
+    "lead_other": "{{count}} flujos en este workspace",
+    "searchPlaceholder": "Buscar flujos…",
+    "create": "Nuevo flujo",
+    "loading": "Cargando flujos…",
+    "empty": {
+      "searchTitle": "Ningún flujo coincide con tu búsqueda",
+      "title": "Aún no hay flujos",
+      "text": "Crea tu primer flujo para orquestar agentes y tareas."
+    },
+    "deleteDialog": {
+      "title": "Eliminar flujo",
+      "body": "¿Seguro que quieres eliminar «{{name}}»? No se puede deshacer: el flujo y todos sus nodos, conexiones y disparadores se borrarán para siempre.",
+      "confirm": "Eliminar",
+      "cancel": "Cancelar"
+    }
+  },
+  "flowExecution": {
+    "selectNode": "Selecciona un nodo para ver sus detalles",
+    "field": {
+      "type": "Tipo",
+      "role": "Rol",
+      "task": "Tarea",
+      "started": "Inicio",
+      "completed": "Fin",
+      "duration": "Duración",
+      "error": "Error",
+      "input": "Datos de entrada",
+      "output": "Datos de salida",
+      "instructions": "Instrucciones"
+    },
+    "role": {
+      "human": "Persona"
+    },
+    "title": "Ejecución",
+    "notInstalled": {
+      "title": "La app de Workflows no está instalada",
+      "text": "Instala mca.teros.workflows desde el catálogo para seguir las ejecuciones"
+    },
+    "loading": "Cargando el monitor de ejecución…",
+    "retry": "Reintentar",
+    "autoRefresh": "Auto",
+    "manualRefresh": "Manual",
+    "refresh": "Actualizar",
+    "noGraph": {
+      "title": "No hay grafo del flujo",
+      "waiting": "Esperando los pasos de la ejecución…",
+      "noFlow": "No se pudieron cargar los datos del flujo. ID de ejecución: {{id}}"
+    },
+    "steps": "Pasos",
+    "status": {
+      "pending": "Pendiente",
+      "running": "En curso",
+      "completed": "Completado",
+      "failed": "Error",
+      "blocked": "Bloqueado",
+      "retry": "Reintentando",
+      "idle": "Sin empezar"
+    },
+    "execStatus": {
+      "running": "En curso",
+      "completed": "Completada",
+      "failed": "Error",
+      "paused": "En pausa",
+      "cancelled": "Cancelada"
+    },
+    "nodeType": {
+      "start": "Inicio",
+      "action": "Acción",
+      "end": "Fin",
+      "function": "Función",
+      "pin": "Pin",
+      "integration": "Integración",
+      "split": "División",
+      "join": "Unión"
+    }
   }
 }

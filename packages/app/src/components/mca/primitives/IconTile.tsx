@@ -1,5 +1,6 @@
 import type React from "react"
 import { Image, XStack } from "tamagui"
+import { Ph } from "../../ui/ds/Icon"
 import { T } from "../../ui/ds/Text"
 import { useColors } from "./useColors"
 
@@ -8,6 +9,8 @@ interface IconTileProps {
   src?: string
   /** Icon React node (fallback si no hay src). */
   icon?: React.ReactNode
+  /** Phosphor icon name, drawn in the tile's accent. Never an emoji in `label`. */
+  ph?: string
   /** Texto corto (ej. inicial o 2 letras) si no hay src ni icon. */
   label?: string
   /** Tamaño en px. Default 32. */
@@ -22,6 +25,7 @@ interface IconTileProps {
 export function IconTile({
   src,
   icon,
+  ph,
   label,
   size = 32,
   accent,
@@ -47,7 +51,7 @@ export function IconTile({
       flexShrink={0}
       overflow="hidden"
     >
-      {icon ?? (
+      {icon ?? (ph ? <Ph name={ph} size={Math.round(size * 0.55)} color={color} /> : null) ?? (
         <T step="code" color={color} style={{ fontSize, lineHeight: fontSize + 2 }}>
           {label?.slice(0, 2) ?? "?"}
         </T>

@@ -88,7 +88,7 @@ export function PermissionIndicator({ collapsed = false }: PermissionIndicatorPr
 
   const sheet = open ? (
     <Modal transparent animationType="fade" visible={open} onRequestClose={() => setOpen(false)}>
-      <Pressable style={styles.scrim} onPress={() => setOpen(false)}>
+      <Pressable style={[styles.scrim, { backgroundColor: c.scrim }]} onPress={() => setOpen(false)}>
         <Pressable
           {...fx("modal")}
           style={[
@@ -277,7 +277,6 @@ const styles = StyleSheet.create({
 
   scrim: {
     flex: 1,
-    backgroundColor: "rgba(32,28,39,0.35)",
     alignItems: "center",
     justifyContent: "center",
     padding: 16,

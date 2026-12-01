@@ -13,6 +13,7 @@ import { transcriptionFailureText } from "../../../hooks/voice/transcriptionFail
 import { useEdition } from "../../../config/edition"
 import { useSetupGuidance } from "../../../store/setupStore"
 import { backendUrl } from "../../../config/runtime"
+import { FONT_SANS, FONT_SERIF_TEXT } from "../../mca/primitives/fonts"
 
 // Format duration as m:ss
 export function formatDuration(seconds: number): string {
@@ -239,7 +240,7 @@ export function VoiceBubble({
                   color={isUser ? fg : c.text}
                   fontSize={isUser ? 16 : 17}
                   lineHeight={isUser ? 23 : 25}
-                  fontFamily={isUser ? ("Saans" as any) : ("Prody" as any)}
+                  fontFamily={isUser ? (FONT_SANS as any) : (FONT_SERIF_TEXT as any)}
                   selectable
                   flex={1}
                 >

@@ -19,6 +19,8 @@ if [ -n "$services" ]; then
   docker rm -f $services >/dev/null
 fi
 
+. ./docker/devmode/compose-env.sh
+devmode_compose_env
 docker compose down
 
 for net in $(docker network ls --format '{{.Name}}' --filter "label=ai.teros.install=$name" || true); do

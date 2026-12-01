@@ -52,6 +52,12 @@ export const MCAAvailabilitySchema = z.object({
   defaultEnabled: z.boolean().default(true),
   /** Minimum role required to use this MCA */
   role: MCARoleSchema,
+  /**
+   * Editions that offer this MCA. Absent = every edition. On any other edition
+   * the sync stores it disabled, so it is neither listed nor installable.
+   * @spec CADM-REQ-1
+   */
+  editions: z.array(z.enum(['self-hosted', 'cloud'])).optional(),
 });
 export type MCAAvailability = z.infer<typeof MCAAvailabilitySchema>;
 
