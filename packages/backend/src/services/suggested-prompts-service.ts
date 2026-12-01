@@ -46,7 +46,7 @@ export class SuggestedPromptsService {
       if (messages.length === 0) return null
 
       const messageContext = messages
-        .filter((m: any) => m.content?.type === "text" && m.content?.text)
+        .filter((m: any) => m.content?.type === "text" && m.content?.text && !m.redacted)
         .map((m: any) => {
           const text = String(m.content.text).slice(0, PER_MESSAGE_CHARS)
           return `${m.role}: ${text}`

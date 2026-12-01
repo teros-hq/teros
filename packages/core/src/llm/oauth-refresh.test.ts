@@ -1,15 +1,15 @@
 /**
  * Core OAuth token refresh — contract-boundary (TER-464).
  *
- * Refresh de los adapters OAuth core: ClaudeOAuth (Anthropic Max) y CodexOAuth
- * (ChatGPT). Cubre: buffer de 5 min (tokensNeedRefresh / codexTokensNeedRefresh),
- * el POST EXACTO del refresh_token grant, y el contrato de fallo "4xx/5xx/
- * excepción → null" (NO throw — el adapter cae al token stale).
+ * Refresh of the core OAuth adapters: ClaudeOAuth (Anthropic Max) and CodexOAuth
+ * (ChatGPT). Covers: the 5 min buffer (tokensNeedRefresh / codexTokensNeedRefresh),
+ * the EXACT POST of the refresh_token grant, and the failure contract "4xx/5xx/
+ * exception → null" (NO throw — the adapter falls back to the stale token).
  *
- * Mock fiel: globalThis.fetch (ambos usan `await fetch` directo) capturando
- * method/url/headers/body. ClaudeOAuth.refreshOAuthTokens persiste con
- * saveOAuthTokens(getTokenPath()) → SECRETS_PATH apuntado a un tmpdir para no
- * tocar credenciales reales.
+ * Faithful mock: globalThis.fetch (both use `await fetch` directly) capturing
+ * method/url/headers/body. ClaudeOAuth.refreshOAuthTokens persists with
+ * saveOAuthTokens(getTokenPath()) → SECRETS_PATH pointed at a tmpdir so as not to
+ * touch real credentials.
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test';
@@ -140,7 +140,7 @@ describe('refreshOAuthTokens (Claude)', () => {
     mockFetch({ json: { access_token: 'new_at', expires_in: 3600 } });
     const tokens = await refreshOAuthTokens('old_rt');
     expect(tokens!.refreshToken).toBe('old_rt');
-    expect(tokens!.tokenType).toBe('Bearer'); // default cuando upstream no manda token_type
+    expect(tokens!.tokenType).toBe('Bearer'); // default when upstream sends no token_type
   });
 
   it('4xx → null (no throw)', async () => {

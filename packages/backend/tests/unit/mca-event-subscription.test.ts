@@ -1,11 +1,11 @@
 /**
- * MCAEventSubscriptionService — matching y dispatch (TER-456).
+ * MCAEventSubscriptionService — matching and dispatch (TER-456).
  *
- * Red de: topicMatches (wildcards), rulesMatch (OR entre objetos, AND
- * dentro, igualdad estricta), dispatch a channel subscriptions (collapse
- * wake>notify por canal, Capa 4 ownership de TER-358, turn_end+lastText,
- * sliding TTL) y agent subscriptions (correlación nueva/reusada).
- * 0 tests previos.
+ * Net over: topicMatches (wildcards), rulesMatch (OR across objects, AND
+ * within, strict equality), dispatch to channel subscriptions (collapse
+ * wake>notify per channel, Layer 4 ownership from TER-358, turn_end+lastText,
+ * sliding TTL) and agent subscriptions (new/reused correlation).
+ * 0 previous tests.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -13,7 +13,7 @@ import { topicMatches } from '../../src/models/mca-event-subscriptions';
 import { MCAEventSubscriptionService } from '../../src/services/mca-event-subscription-service';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// topicMatches — función pura
+// topicMatches — pure function
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('topicMatches', () => {
@@ -35,7 +35,7 @@ describe('topicMatches', () => {
   });
 
   it('wildcard only applies with the ":*" suffix form', () => {
-    // Un '*' en medio o sin ':' previo NO es wildcard.
+    // A '*' in the middle or with no previous ':' is NOT a wildcard.
     expect(topicMatches('gmail.*', 'gmail.email')).toBe(false);
     expect(topicMatches('*:end', 'turn:end')).toBe(false);
   });
@@ -188,7 +188,7 @@ describe('dispatch — channel subscriptions', () => {
       ],
     });
 
-    // Ningún rule object matchea completo
+    // No rule object matches completely
     await service.dispatch({
       topic: 'gmail.email.received',
       payload: { from: 'alice@x.com', starred: false },
@@ -202,7 +202,7 @@ describe('dispatch — channel subscriptions', () => {
     });
     expect(injected.length).toBe(1);
 
-    // Igualdad ESTRICTA: '1' !== 1
+    // STRICT equality: '1' !== 1
     await service.dispatch({
       topic: 'gmail.email.received',
       payload: { priority: 1 as any },
@@ -279,7 +279,7 @@ describe('dispatch — Capa 4 ownership', () => {
       payload: { userId: 'user_alice', message: 'ping' },
     });
 
-    // Solo el canal cuyo owner coincide recibe la inyección.
+    // Only the channel whose owner matches receives the injection.
     expect(injected.length).toBe(1);
     expect(injected[0].channelId).toBe('ch_de_alice');
     expect(injected[0].eventType).toBe('reminder');
@@ -317,7 +317,7 @@ describe('dispatch — Capa 4 ownership', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// dispatch — agent subscriptions (correlación)
+// dispatch — agent subscriptions (correlation)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const agentSub = (over: Partial<any> = {}) => ({
@@ -412,7 +412,7 @@ describe('dispatch — agent subscriptions', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// terminal_output — bypass de la DB
+// terminal_output — DB bypass
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('dispatch — terminal_output special case', () => {
@@ -478,7 +478,7 @@ describe('dispatch — agent subscription with missing correlationKey', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// buildEventMessage / mapTopicToEventType (vía el ScheduledEvent capturado)
+// buildEventMessage / mapTopicToEventType (via the captured ScheduledEvent)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('event message and type mapping', () => {

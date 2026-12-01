@@ -13,4 +13,6 @@ cd "$(dirname "$0")/.."
 if [ $# -eq 0 ]; then
   set -- backend container-agent frontend
 fi
+. ./docker/devmode/compose-env.sh
+devmode_compose_env
 exec docker compose logs -f --tail=200 "$@"

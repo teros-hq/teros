@@ -441,7 +441,7 @@ export class OpenAILLMAdapter implements ILLMClient {
           const extracted = await this.documentExtractor.extractDocuments(documentParts)
           extractedDocumentText = formatDocumentsAsText(extracted)
           const flat = collectEmbeddedImages(extracted)
-          if (flat.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+          if (flat.length > 0 && this.imagePipeline.supportsVision('openai', this.defaultModel)) {
             for (const img of flat) {
               const processed = await this.imagePipeline.processBuffer(
                 img.buffer,
@@ -451,7 +451,7 @@ export class OpenAILLMAdapter implements ILLMClient {
               if (processed) documentEmbeddedImages.push(processed)
             }
           } else if (flat.length > 0) {
-            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images')
+            this.imagePipeline.reportDroppedImages('openai', this.defaultModel, flat.length, 'embedded document images')
           }
         } catch (error: any) {
           log.error("OpenAILLM", "Failed to extract documents for message", undefined, {
@@ -715,7 +715,7 @@ export class OpenAILLMAdapter implements ILLMClient {
         streaming: true,
         tools: true,
         thinking: false, // OpenAI o-series has reasoning but different from Claude's extended thinking
-        vision: this.imagePipeline.supportsVision(this.defaultModel),
+        vision: this.imagePipeline.supportsVision('openai', this.defaultModel),
       },
     }
   }

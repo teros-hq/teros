@@ -3,10 +3,10 @@
  * a lifted Card with the brand Tile, the app name, a secondary line (account /
  * category / error) and a status Badge at the right.
  *
- *   Lista · green dot      ready
- *   Sin conectar · amber   needs_user_auth
- *   Requiere configuración needs_system_setup
- *   Sesión caducada        expired
+ *   List · green dot      ready
+ *   Not connected · amber   needs_user_auth
+ *   Requires configuration needs_system_setup
+ *   Session expired        expired
  *   Error · red            error (+ the message in the sub line)
  *   category (muted)       not_required / unknown
  *

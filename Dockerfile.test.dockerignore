@@ -4,7 +4,6 @@
 # Standard exclusions (same as .dockerignore)
 node_modules/
 .npm/
-.yarn/
 .pnp.*
 build/
 .expo/
@@ -15,8 +14,6 @@ build/
 logs/
 *.log
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
 pnpm-debug.log*
 .DS_Store
 Thumbs.db

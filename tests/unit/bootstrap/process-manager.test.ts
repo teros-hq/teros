@@ -1,12 +1,12 @@
 /**
- * Tests de la señal de readiness a PM2 (TER-418, bootstrap/process-manager.ts).
+ * Tests for the PM2 readiness signal (TER-418, bootstrap/process-manager.ts).
  *
- * El bug que arregla: `ecosystem.prod.config.cjs` pide `wait_ready: true` pero el
- * backend nunca llamaba `process.send('ready')` → PM2 agotaba `listen_timeout`
- * (10 s) en cada restart. El único branch que de verdad importa es el guard: bajo
- * PM2 hay canal IPC (`send` definido) y debe enviarse `ready`; standalone (`tsx`
- * en local) `send` es undefined y NO debe petar. Se inyecta un `proc` falso para
- * morder ambos lados sin depender del entorno real.
+ * The bug it fixes: `ecosystem.prod.config.cjs` asks for `wait_ready: true` but the
+ * backend never called `process.send('ready')` → PM2 exhausted `listen_timeout`
+ * (10 s) on every restart. The only branch that really matters is the guard: under
+ * PM2 there is an IPC channel (`send` defined) and `ready` must be sent; standalone
+ * (`tsx` locally) `send` is undefined and it must NOT blow up. A fake `proc` is injected to
+ * bite both sides without depending on the real environment.
  */
 import { describe, expect, it } from 'bun:test';
 import { notifyProcessManagerReady } from '../../../packages/backend/src/bootstrap/process-manager';

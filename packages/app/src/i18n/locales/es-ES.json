@@ -1,5 +1,344 @@
 {
   "setup": {
+    "runtimePage": {
+      "back": "Configuración",
+      "title": "Entorno de apps",
+      "lead": "Las apps que usan tus agentes se ejecutan aisladas en este ordenador, para que no puedan tocar nada más.",
+      "open": "Abrir",
+      "brokenTitle": "Las apps no pueden arrancar ahora",
+      "fine": "Funciona solo. No tienes que hacer nada.",
+      "todo": "Qué hacer",
+      "unknown": "Teros no ha podido leer su estado. Vuelve atrás y prueba de nuevo."
+    },
+    "iria": {
+      "ask": "Pregúntale a {{name}}",
+      "kind": {
+        "explain": "{{name}} te lo explica y te recomienda",
+        "act": "{{name}} lo hace y te pide permiso antes de cambiar nada",
+        "guide": "{{name}} lo hace contigo, paso a paso"
+      },
+      "from": "Configuración",
+      "origin": "Conversación nueva · desde {{where}}",
+      "back": "Volver a Configuración",
+      "topic": {
+        "memory": "Memoria",
+        "voice": "Notas de voz",
+        "mail": "Correo",
+        "privacy": "Privacidad"
+      },
+      "noAgent": "No encuentro a Iria en este Teros.",
+      "openFailed": "No se pudo abrir la conversación. Inténtalo de nuevo.",
+      "state": {
+        "working": "Funcionando",
+        "active": "Activo",
+        "off": "Sin activar",
+        "broken": "No funciona"
+      },
+      "plan": {
+        "eyebrow": "{{name}} quiere hacer esto",
+        "yes": "Sí, hazlo",
+        "no": "No",
+        "memory": {
+          "titleLocal": "Activar la memoria en este ordenador",
+          "titleOnline": "Activar la memoria online",
+          "download": "Descargar el modelo {{model}} en Ollama",
+          "test": "Hacer una prueba rápida",
+          "activate": "Activar la memoria para todos los agentes"
+        },
+        "voice": {
+          "title": "Instalar Whisper en este ordenador",
+          "download": "Descargar Whisper {{variant}}",
+          "downloadSize": "Descargar Whisper {{variant}} ({{size}})",
+          "test": "Dejarlo funcionando y hacer una prueba",
+          "activate": "Activar las notas de voz para todos"
+        }
+      },
+      "step": {
+        "check": {
+          "running": "Comprobando la configuración",
+          "done": "Configuración revisada"
+        },
+        "plan": {
+          "declined": {
+            "failed": "No he cambiado nada",
+            "done": "No he cambiado nada"
+          },
+          "failed": {
+            "failed": "No se pudo hacer",
+            "done": "No se pudo hacer",
+            "failedArg": "{{detail}}"
+          }
+        },
+        "overview": {
+          "model": {
+            "done": "Modelo de IA"
+          },
+          "memory": {
+            "done": "Memoria"
+          },
+          "voice": {
+            "done": "Notas de voz"
+          },
+          "mail": {
+            "done": "Correo"
+          }
+        },
+        "ollama": {
+          "found": {
+            "done": "Busco Ollama en este ordenador",
+            "doneArg": "encontrado",
+            "failed": "Busco Ollama en este ordenador",
+            "failedArg": "no está instalado"
+          },
+          "reachable": {
+            "done": "Pruebo la conexión desde Teros",
+            "doneArg": "{{detail}} · responde",
+            "failed": "Pruebo la conexión desde Teros",
+            "failedArg": "{{detail}} · sin respuesta"
+          },
+          "model": {
+            "done": "Modelo {{detail}}",
+            "doneArg": "ya descargado",
+            "failed": "Modelo {{detail}}",
+            "failedArg": "sin descargar"
+          }
+        },
+        "memory": {
+          "pull": {
+            "pending": "Descargar el modelo",
+            "running": "Descargando el modelo",
+            "runningArg": "ollama pull {{detail}}",
+            "done": "Modelo descargado",
+            "doneArg": "ollama pull {{detail}}",
+            "failed": "No se pudo descargar el modelo",
+            "failedArg": "{{detail}}"
+          },
+          "test": {
+            "pending": "Prueba rápida",
+            "running": "Haciendo una prueba rápida",
+            "done": "Prueba superada",
+            "failed": "La prueba ha fallado",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "pending": "Activar la memoria",
+            "running": "Activando la memoria",
+            "done": "Memoria activada",
+            "doneArg": "{{detail}}",
+            "failed": "La memoria no se ha activado"
+          }
+        },
+        "voice": {
+          "disk": {
+            "done": "Miro el espacio libre en disco",
+            "doneArg": "suficiente",
+            "failed": "Miro el espacio libre en disco",
+            "failedArg": "no basta"
+          },
+          "memory": {
+            "done": "Miro la memoria disponible",
+            "doneArg": "suficiente",
+            "failed": "Miro la memoria disponible",
+            "failedArg": "no basta"
+          },
+          "local": {
+            "done": "Whisper en este ordenador",
+            "failed": "Whisper en este ordenador",
+            "failedArg": "no disponible aquí"
+          },
+          "download": {
+            "pending": "Descargar Whisper",
+            "running": "Descargando Whisper",
+            "runningArg": "{{detail}}",
+            "done": "Whisper descargado",
+            "doneArg": "{{detail}}",
+            "failed": "No se pudo instalar Whisper",
+            "failedArg": "{{detail}}"
+          },
+          "test": {
+            "pending": "Prueba de transcripción",
+            "running": "Probando la transcripción",
+            "done": "Prueba de transcripción superada",
+            "failed": "La prueba de transcripción ha fallado",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "pending": "Activar las notas de voz",
+            "running": "Activando las notas de voz",
+            "done": "Notas de voz activadas",
+            "failed": "Las notas de voz no se han activado"
+          }
+        },
+        "mail": {
+          "saved": {
+            "done": "Datos guardados en Configuración › Correo",
+            "failed": "Falta la clave de Resend"
+          },
+          "sent": {
+            "running": "Enviando un correo de prueba",
+            "done": "Correo de prueba enviado a tu dirección",
+            "failed": "No se pudo enviar el correo de prueba",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "done": "Correo activado",
+            "failed": "El correo aún no funciona"
+          }
+        }
+      },
+      "overview": {
+        "checked": "He revisado la configuración de Teros",
+        "memory": "Recuerdo lo que hemos hablado en conversaciones anteriores. Ahora cada conversación empieza de cero.",
+        "voice": "Me mandas un audio en vez de escribir y lo convierto en texto.",
+        "mail": "Teros envía las invitaciones por email y cada persona recupera su contraseña sola.",
+        "broken": "Está configurado, pero ahora mismo no funciona.",
+        "configure": "Configurar"
+      }
+    },
+    "memory": {
+      "crumb": "Memoria",
+      "title": "Memoria",
+      "statusInactive": "Sin activar",
+      "statusActive": "Activa",
+      "statusReady": "Lista para activar",
+      "statusOllamaDown": "Ollama no responde",
+      "statusTestFailed": "Falla la prueba",
+      "lead": "Con la memoria activada, tus agentes recuerdan lo que les contaste en conversaciones anteriores. Sin ella, cada conversación empieza de cero.",
+      "leadActive": "Tus agentes recuerdan lo que les contaste en conversaciones anteriores.",
+      "howTitle": "¿Cómo funciona?",
+      "howBody": "Teros guarda lo importante de cada conversación como una «huella» que se puede buscar por significado. Cuando hablas con un agente, busca las huellas parecidas a lo que preguntas y se las recuerda. Para crear esas huellas hace falta un servicio especializado: puede estar en tu ordenador o en internet.",
+      "chooseTitle": "¿Dónde quieres que se procese la memoria de Teros?",
+      "chooseBtn": "Elegir esta opción",
+      "privateTag": "Más privado",
+      "simpleTag": "Más sencillo",
+      "localTitle": "En este ordenador",
+      "localSub": "Con Ollama, un programa gratuito.",
+      "localPro1": "Tus conversaciones no salen de tu máquina.",
+      "localPro2": "Gratis, sin cuentas ni claves.",
+      "localCon1": "Tienes que instalar Ollama y descargar un modelo (te guiamos).",
+      "localCon2": "Usa memoria y procesador de este ordenador.",
+      "onlineTitle": "Con un servicio online",
+      "onlineSub": "OpenAI u otro servicio compatible.",
+      "onlinePro1": "No hay que instalar nada. Listo en un minuto.",
+      "onlinePro2": "Puede usar la cuenta que ya tienes conectada.",
+      "onlineCon1": "El texto de las conversaciones se envía a ese servicio.",
+      "onlineCon2": "Se paga por uso; para un uso normal, el coste suele ser muy bajo.",
+      "helpTitle": "¿No sabes cuál elegir?",
+      "helpPrivacy": "Si la privacidad es lo primero o no quieres pagar nada",
+      "helpPrivacyPick": "En este ordenador",
+      "helpEasy": "Si quieres activarla ya y te da igual que el texto salga de tu máquina",
+      "helpEasyPick": "Con un servicio online",
+      "helpChange": "No te preocupes, puedes cambiarlo en cualquier momento.",
+      "localPage": "Memoria en este ordenador",
+      "localLead": "Tres pasos. Solo tienes que hacerlos una vez.",
+      "switchOnline": "Prefiero un servicio online",
+      "switchLocal": "Prefiero hacerlo en este ordenador",
+      "s1Title": "Instala Ollama",
+      "s1Missing": "No hemos encontrado Ollama en este ordenador.",
+      "s1MissingBody": "Ollama es un programa gratuito que permite usar modelos de IA sin enviar nada a internet. Descárgalo, instálalo como cualquier otra aplicación y ábrelo.",
+      "s1Download": "Descargar Ollama",
+      "s1Recheck": "Ya lo he instalado, comprobar",
+      "s1Found": "Hemos encontrado Ollama funcionando en este ordenador.",
+      "s1Ready": "Ollama está funcionando en este ordenador.",
+      "downTitle": "Ollama no responde",
+      "downBody": "Ollama está instalado, pero Teros no consigue conectar con él. Suele arreglarse con alguna de estas tres cosas.",
+      "downTip1t": "1. Abre la aplicación Ollama",
+      "downTip1b": "Tiene que estar abierta. En Mac verás su icono en la barra de menú, arriba a la derecha.",
+      "downTip2t": "2. Si Teros funciona en Linux o en otra máquina",
+      "downTip2b": "Ollama tiene que aceptar conexiones de fuera. Ciérralo y vuelve a arrancarlo así:",
+      "downCmd": "OLLAMA_HOST=0.0.0.0 ollama serve",
+      "downTip3t": "3. Si hay un cortafuegos",
+      "downTip3b": "Tiene que dejar pasar el puerto 11434.",
+      "downRecheck": "Volver a comprobar",
+      "s2Title": "Descarga el modelo de memoria",
+      "s2Waiting": "Cuando Ollama esté funcionando, te diremos qué hacer.",
+      "s2Body": "Teros puede descargarlo por ti (unos 300 MB, puede tardar unos minutos). Si prefieres hacerlo a mano, abre la aplicación Terminal, pega esta orden y pulsa Intro.",
+      "s2Copy": "Copiar",
+      "s2Pull": "Descargar el modelo",
+      "s2Pulling": "Descargando el modelo",
+      "s2Cancel": "Cancelar",
+      "s2Found": "Modelo encontrado. ¡Bien hecho!",
+      "s2Check": "Ya lo he hecho, comprobar",
+      "s2Failed": "No se pudo descargar el modelo: {{message}}",
+      "s2Ready": "Modelo {{model}} descargado.",
+      "s3Title": "Activa la memoria",
+      "s3Waiting": "Haremos una prueba rápida y, si todo va bien, la dejamos activada.",
+      "s3Body": "Haremos una prueba rápida y, si todo va bien, la dejamos activada. Tus agentes empezarán a recordar desde la próxima conversación.",
+      "s3BodyReady": "Todo está listo. Haremos una prueba rápida y, si va bien, la dejamos activada. Tus agentes empezarán a recordar desde la próxima conversación.",
+      "activate": "Probar y activar",
+      "activating": "Probando…",
+      "activated": "Memoria activada",
+      "activatedBody": "Puedes volver a Configuración.",
+      "advTitle": "Opciones avanzadas",
+      "advLocalLead": "Dirección de Ollama, modelo, tamaño de la huella y base de datos de la memoria. Ya están rellenadas.",
+      "advOnlineLead": "Dirección del servicio, tamaño de la huella (se ajusta solo) y base de datos de la memoria. Ya están rellenadas.",
+      "show": "Mostrar",
+      "hide": "Ocultar",
+      "fOllama": "Dirección de Ollama",
+      "fOllamaHelp": "Dónde está Ollama visto desde Teros. Con Docker en Mac o Windows, déjalo así.",
+      "fModel": "Modelo",
+      "fModelHelp": "Si cambias el modelo, cambia también la orden del paso 2.",
+      "fSize": "Tamaño de la huella",
+      "fSizeAuto": "{{size}} · se ajusta solo según el modelo",
+      "fQdrant": "Base de datos de la memoria (Qdrant)",
+      "fQdrantHelp": "Teros trae la suya. Cámbiala solo si quieres usar un Qdrant propio; en ese caso puede pedir una clave.",
+      "onlinePage": "Memoria con un servicio online",
+      "onlineLead": "Elige qué cuenta usar y listo.",
+      "a1Title": "1 · ¿Qué cuenta quieres usar?",
+      "aOpenai": "OpenAI",
+      "aConnected": "Ya conectada",
+      "aOpenaiBody": "Usaremos la clave que añadiste en Proveedores de IA. No tienes que escribirla otra vez.",
+      "aOther": "Otro servicio compatible con OpenAI",
+      "aOtherBody": "Por ejemplo, un servidor de tu empresa. Te pediremos su dirección y su clave.",
+      "m2Title": "2 · ¿Qué modelo de memoria?",
+      "mStandard": "Estándar",
+      "mRecommended": "Recomendado",
+      "mStandardBody": "Buen resultado y muy económico. Suficiente para casi todo.",
+      "mPrecise": "Más preciso",
+      "mPreciseBody": "Recuerda con más matiz, pero cuesta varias veces más.",
+      "a3Title": "3 · Activa la memoria",
+      "a3Body": "Haremos una prueba rápida con tu cuenta y, si funciona, la dejamos activada.",
+      "noticeTitle": "Ten en cuenta",
+      "noticeBody": "Si más adelante cambias de servicio o de modelo, la memoria guardada habrá que reconstruirla.",
+      "noAccTitle": "No tienes ninguna cuenta compatible conectada",
+      "noAccBody": "Para la memoria online hace falta una cuenta de OpenAI o de otro servicio compatible. Ninguna de las cuentas que tienes conectadas lo ofrece.",
+      "aConnect": "Conectar una cuenta de OpenAI",
+      "aConnectBody": "La añades una vez en Proveedores de IA y la puedes usar aquí y en tus agentes.",
+      "oAddr": "Dirección del servicio",
+      "oAddrHelp": "Te la da quien gestiona el servicio. Suele acabar en /v1.",
+      "oKey": "Clave",
+      "oKeyOpt": "(si el servicio la pide)",
+      "oModel": "Modelo",
+      "oModelHelp": "El tamaño de la huella lo detectamos al probar.",
+      "oModelPh": "nombre-del-modelo",
+      "failTitle": "La prueba no ha funcionado",
+      "failRejected": "El servicio ha rechazado la clave. Puede que la hayan borrado o que la cuenta no tenga saldo.",
+      "failModel": "El servicio no conoce el modelo. Revisa su nombre.",
+      "failQdrant": "No se puede usar la base de datos de la memoria: {{message}}",
+      "failUnreachable": "No se puede conectar con el servicio.",
+      "failGeneric": "{{message}}",
+      "failKeep": "Revisa la configuración y vuelve a probar. Mientras tanto, la memoria sigue sin activar y Teros funciona con normalidad.",
+      "retry": "Probar de nuevo",
+      "openProviders": "Abrir proveedores",
+      "detail": "Ver detalle técnico",
+      "actBanner": "Memoria activada",
+      "actBannerBody": "Empezará a funcionar desde la próxima conversación. Las conversaciones anteriores no se recuerdan.",
+      "actTitle": "Así está configurada",
+      "actWhere": "Dónde se procesa",
+      "actWhereLocal": "En este ordenador, con Ollama",
+      "actWhereOnline": "En un servicio online",
+      "actModel": "Modelo",
+      "actLast": "Última comprobación",
+      "actWorks": "Funciona correctamente",
+      "actChange": "Cambiar dónde se procesa",
+      "actDeactivate": "Desactivar memoria",
+      "actDeactivating": "Desactivando…",
+      "back": "Configuración",
+      "askQ1": "¿Qué me conviene, local u online?",
+      "askQ2": "Hazlo tú: activa la memoria",
+      "askQ3": "¿Puedo cambiar luego?",
+      "askWhyOllama": "Averigua por qué Ollama no responde"
+    },
     "telemetry": {
       "title": "Telemetría",
       "lead": "Este Teros envía a Teros un informe al día: versiones, qué funciones están configuradas y recuentos de uso. No lleva nombre ni cuenta.",
@@ -290,6 +629,536 @@
       "homey": "https://tools.developer.homey.app/api/clients",
       "hubspot": "https://developers.hubspot.com/",
       "intuit": "https://developer.intuit.com/app/developer/dashboard"
+    },
+    "local": {
+      "generic": {
+        "choice": "Ejecutarlo en esta máquina",
+        "otherChoice": "Usar un servicio",
+        "what": "Teros lo descarga y lo ejecuta en esta máquina.",
+        "size": "Tamaño",
+        "variantSub": "{{download}} de descarga · unos {{memory}} de memoria",
+        "recommended": "Recomendado",
+        "processor": "Ocupa {{disk}} de disco en total.",
+        "start": "Descargar e iniciar",
+        "cancel": "Cancelar",
+        "keepsGoing": "Puedes cerrar esta ventana; sigue en marcha.",
+        "retry": "Intentar de nuevo",
+        "remove": "Eliminar",
+        "keep": "Mantenerlo",
+        "removeFrees": "Eliminar (libera {{size}})",
+        "removeConfirm": "¿Pararlo y borrar sus descargas? Libera {{size}}.",
+        "removed": "Eliminado. {{size}} liberados.",
+        "ready": "Se ejecuta en esta máquina. Listo.",
+        "memoryNow": "Usando {{size}} de memoria ahora mismo.",
+        "stopped": "Parado ahora mismo; Teros lo vuelve a iniciar cuando hace falta.",
+        "useIt": "Usarlo",
+        "installedNotUsed": "Instalado en esta máquina, pero sin usar.",
+        "step": {
+          "image": "Obteniendo el entorno",
+          "files": "Obteniendo los archivos",
+          "start": "Iniciándolo",
+          "test": "Probándolo"
+        }
+      },
+      "problem": {
+        "no_disk": "No hay disco suficiente: necesita {{need}} y hay {{free}} libres. Libera espacio en esta máquina e inténtalo de nuevo.",
+        "no_memory": "No hay memoria suficiente: este tamaño necesita unos {{need}} y hay {{free}} libres. Elige un tamaño menor o cierra otros programas.",
+        "network": "La descarga se ha parado: esta máquina no llega a internet. Revisa su conexión e inténtalo de nuevo; seguirá donde se quedó.",
+        "pull_failed": "La descarga se ha rechazado ({{message}}). Inténtalo más tarde o usa un servicio.",
+        "start_failed": "No ha arrancado. Inténtalo de nuevo; si sigue fallando, elimínalo y usa un servicio.",
+        "test_failed": "Arrancó pero no pasó su prueba ({{message}}). Inténtalo de nuevo o elimínalo.",
+        "unsupported_arch": "El procesador de esta máquina ({{arch}}) no está soportado. Usa un servicio.",
+        "cancelled": "Se paró antes de terminar. Inténtalo de nuevo para continuar, o elimínalo para liberar el espacio.",
+        "agent_unreachable": "Teros no llega a su container agent, así que no puede ejecutar nada en esta máquina. Comprueba que teros-container-agent está en marcha (docker compose ps) y actualiza.",
+        "checksum": "Un archivo descargado estaba dañado ({{file}}). Inténtalo de nuevo.",
+        "busy": "Ya se está configurando. Espera a que termine."
+      },
+      "whisper": {
+        "choice": "Ejecutar Whisper en esta máquina",
+        "otherChoice": "Usar un servicio de transcripción",
+        "what": "Teros descarga Whisper y lo ejecuta aquí, en el procesador (no en la tarjeta gráfica). Las grabaciones nunca salen de esta máquina y no hace falta ninguna clave.",
+        "size": "Tamaño del modelo",
+        "variant": {
+          "small": "Pequeño",
+          "medium": "Mediano"
+        },
+        "variantSub": "{{download}} de descarga · unos {{memory}} de memoria al transcribir · unos {{seconds}} s por nota",
+        "processor": "Medido en el procesador de un portátil reciente: una nota de hasta 30 segundos tarda unos {{seconds}} segundos, y la primera nota tras una pausa tarda más mientras se carga el modelo; una máquina más antigua es más lenta. Ocupa {{disk}} de disco en total.",
+        "ready": "Whisper {{variant}} se ejecuta en esta máquina. Listo.",
+        "installedNotUsed": "Whisper {{variant}} está instalado en esta máquina, pero las notas de voz no lo usan.",
+        "removeConfirm": "¿Parar Whisper y borrarlo? Libera {{size}} y las notas de voz vuelven a «Sin configurar».",
+        "removed": "Whisper eliminado. {{size}} liberados. Las notas de voz están sin configurar.",
+        "stopped": "Whisper está parado ahora mismo; Teros lo vuelve a iniciar antes de la siguiente nota de voz.",
+        "step": {
+          "image": "Obteniendo el entorno de Whisper",
+          "files": "Obteniendo el modelo {{variant}}",
+          "start": "Iniciando Whisper",
+          "test": "Probándolo con un clip de prueba"
+        },
+        "problem": {
+          "pull_failed": "No se pudo descargar el entorno de Whisper ({{message}}). Inténtalo más tarde o usa un servicio de transcripción.",
+          "test_failed": "Whisper arrancó pero no transcribió el clip de prueba ({{message}}). Inténtalo de nuevo, o elimínalo y usa un servicio de transcripción.",
+          "start_failed": "Whisper no ha arrancado. Inténtalo de nuevo; si sigue fallando, elimínalo y usa un servicio de transcripción.",
+          "unsupported_arch": "Whisper no puede ejecutarse en el procesador de esta máquina ({{arch}}). Usa un servicio de transcripción."
+        }
+      }
+    },
+    "summary": {
+      "status": {
+        "working": "Funcionando",
+        "active": "Activo",
+        "off": "Sin activar",
+        "broken": "No funciona"
+      },
+      "placeholder": "Esta página todavía se está construyendo.",
+      "hero": {
+        "ready": {
+          "title": "Teros está listo para usarse",
+          "lead": "Lo imprescindible funciona: ya puedes trabajar con tus agentes. Lo demás son mejoras opcionales que puedes activar cuando quieras."
+        },
+        "noModel": {
+          "pill": "Falta lo imprescindible",
+          "title": "Teros todavía no puede responder",
+          "lead": "Falta conectar un modelo de IA. Sin él, tus agentes no pueden entender lo que les pides ni responder. Es lo único imprescindible: conéctalo en Proveedores."
+        },
+        "appsBroken": {
+          "pill": "Algo no funciona",
+          "title": "Tus agentes responden, pero sus apps no arrancan",
+          "lead": "El entorno de apps no funciona, así que tus agentes no pueden usar sus herramientas. En Estado del sistema ves qué pasa y cómo arreglarlo."
+        }
+      },
+      "counters": {
+        "required": "Imprescindible",
+        "recommended": "Mejoras recomendadas",
+        "team": "Trabajo en equipo",
+        "none": "nada por activar",
+        "offOne": "falta por activar",
+        "offOther": "faltan por activar",
+        "brokenOne": "no funciona",
+        "brokenOther": "no funcionan",
+        "allReady": "Todo listo",
+        "lineOff": "{{name}} sin activar",
+        "lineBroken": "{{name}} no funciona"
+      },
+      "iria": {
+        "title": "¿Te resulta complicada esta configuración?",
+        "lead": "Deja que Iria te ayude: te explica cada paso y lo configura contigo.",
+        "action": "Iria, ayúdame a configurar Teros",
+        "question": "Ayúdame a configurar Teros: ¿qué me falta y por dónde empiezo?"
+      },
+      "sections": {
+        "required": {
+          "title": "Imprescindible",
+          "lead": "Sin esto, tus agentes no pueden responder."
+        },
+        "recommended": {
+          "title": "Mejoras recomendadas",
+          "lead": "Teros funciona sin ellas, pero la experiencia es bastante mejor si las activas."
+        },
+        "team": {
+          "title": "Para trabajar en equipo",
+          "lead": "Útil si varias personas usan este Teros."
+        },
+        "privacy": {
+          "title": "Privacidad"
+        },
+        "system": {
+          "title": "Estado del sistema",
+          "lead": "Funciona solo. Solo te avisaremos si algo falla.",
+          "leadBroken": "Algo ha dejado de funcionar y hay que arreglarlo en el servidor."
+        }
+      },
+      "rows": {
+        "model": {
+          "title": "Modelo de IA",
+          "description": "Es el «cerebro» que usan tus agentes para entender lo que les pides y responder.",
+          "nowModel": "Usando {{model}} de {{provider}}",
+          "nowProvider": "Usando {{provider}}",
+          "nowOff": "Ahora mismo tus agentes no pueden responder."
+        },
+        "memory": {
+          "title": "Memoria",
+          "description": "Tus agentes recuerdan lo que habéis hablado en conversaciones anteriores.",
+          "nowOn": "Usando {{detail}}",
+          "nowOff": "Ahora mismo cada conversación empieza de cero."
+        },
+        "voice": {
+          "title": "Notas de voz",
+          "description": "Graba un audio en vez de escribir y Teros lo convierte en texto.",
+          "nowOn": "Usando {{detail}}",
+          "nowOff": "Ahora mismo solo se puede escribir."
+        },
+        "mail": {
+          "title": "Correo",
+          "description": "Para enviar invitaciones por email y que cada persona pueda recuperar su contraseña sola.",
+          "nowOn": "Enviando con {{detail}}",
+          "nowOff": "Mientras tanto, creas tú las cuentas desde Usuarios."
+        },
+        "privacy": {
+          "title": "Informe de uso anónimo",
+          "description": "Una vez al día, Teros envía datos de uso sin nombres para ayudar a mejorar el producto. Nunca incluye tus mensajes ni tus claves.",
+          "nowOn": "Puedes desactivarlo cuando quieras.",
+          "nowOff": "Desactivado: no se envía nada.",
+          "nowUnknown": "No se ha podido leer su estado."
+        },
+        "runtime": {
+          "title": "Entorno de apps",
+          "description": "Las apps que usan tus agentes se ejecutan aisladas en este ordenador, para que no puedan tocar nada más. No tienes que hacer nada."
+        },
+        "signin": {
+          "description": "Opcional: un botón más en la pantalla de acceso."
+        }
+      },
+      "actions": {
+        "activate": "Activar",
+        "configure": "Configurar",
+        "review": "Revisar",
+        "details": "Ver detalles",
+        "openProviders": "Abrir proveedores",
+        "connectModel": "Conectar un modelo",
+        "close": "Cerrar"
+      }
+    },
+    "mail": {
+      "back": "Configuración",
+      "title": "Correo",
+      "lead": "Teros necesita un servicio de correo para enviar emails en tu nombre. Si solo lo usas tú, puedes saltarte este paso.",
+      "state": {
+        "active": "Activo",
+        "off": "Sin activar",
+        "broken": "No funciona"
+      },
+      "brokenReason": "Hay una clave guardada pero falta la dirección del remitente, así que Teros aún no puede enviar correo. Añade el remitente en el paso 4 y envía una prueba.",
+      "without": {
+        "title": "Sin correo",
+        "a": "Tú creas las cuentas a mano desde Usuarios.",
+        "b": "Quien olvide su contraseña tendrá que pedírtela.",
+        "c": "Las invitaciones solo se ven al entrar en Teros."
+      },
+      "with": {
+        "title": "Con correo",
+        "a": "Invitas a alguien con su email y se registra solo.",
+        "b": "Cada persona recupera su contraseña sin ayuda.",
+        "c": "Se envían códigos para confirmar el registro."
+      },
+      "resend": "Teros envía el correo con Resend. Resend es un servicio que envía emails desde aplicaciones como Teros. Necesitas una cuenta allí; te guiamos paso a paso y solo hay que hacerlo una vez.",
+      "s1": {
+        "title": "Crea una cuenta en Resend",
+        "lead": "Regístrate en resend.com con tu email. Volverás aquí con lo que te dé.",
+        "open": "Abrir Resend"
+      },
+      "s2": {
+        "title": "¿Desde qué dirección se enviarán los correos?"
+      },
+      "mode": {
+        "recommended": "Recomendado",
+        "domain": {
+          "title": "Desde mi dominio",
+          "desc": "Los correos salen de una dirección tuya, por ejemplo teros@tuempresa.com. Necesitas tener un dominio propio y verificarlo en Resend."
+        },
+        "test": {
+          "title": "Sin dominio, solo para probar",
+          "desc": "Usa la dirección de pruebas de Resend. Sirve para ver que todo funciona, pero no para un equipo."
+        }
+      },
+      "domainSteps": "En Resend: 1. Entra en Domains y añade tu dominio (por ejemplo, tuempresa.com). 2. Resend te mostrará unos registros DNS. Cópialos en el panel de tu proveedor de dominio, o pásaselos a quien lo gestione. 3. Espera a que el dominio aparezca como Verified. Puede tardar desde unos minutos hasta unas horas.",
+      "testOnly": "Solo para probar. Con esta dirección los correos solo llegan a la cuenta con la que te registraste en Resend. No sirve para invitar a otras personas ni para que recuperen su contraseña.",
+      "s3": {
+        "title": "Crea una clave de API",
+        "lead": "En Resend, entra en API Keys, crea una clave con permiso para enviar y cópiala. Es como una contraseña: no la compartas."
+      },
+      "s4": {
+        "title": "Pega los datos aquí"
+      },
+      "field": {
+        "key": "Clave de API de Resend",
+        "keyHint": "Empieza por re_.",
+        "from": "Dirección del remitente",
+        "fromHint": "Tiene que ser de tu dominio verificado en Resend.",
+        "fromHintTest": "La dirección de pruebas de Resend. Ya está puesta.",
+        "name": "Nombre del remitente",
+        "optional": "(opcional)",
+        "nameHint": "Es el nombre que verán las personas al recibir el correo."
+      },
+      "s5": {
+        "title": "Prueba y activa",
+        "lead": "Enviaremos un correo de prueba a tu propia dirección. Si llega, el correo queda activado al momento, sin reiniciar Teros."
+      },
+      "send": "Enviar prueba y activar",
+      "sendActive": "Enviar prueba y guardar cambios",
+      "deactivate": "Desactivar el correo",
+      "need": {
+        "key": "Pega la clave de API de Resend en el paso 4 para enviar la prueba.",
+        "from": "Rellena la dirección del remitente en el paso 4 para enviar la prueba."
+      },
+      "sent": "Correo activado. Revisa tu bandeja de entrada: hemos enviado un mensaje de prueba a {{to}}.",
+      "failed": {
+        "badKey": "Resend no ha aceptado la clave. Comprueba que la has copiado entera y que tiene permiso para enviar. No se ha guardado nada. ({{message}})",
+        "domain": "Resend no ha aceptado este remitente. Comprueba que el dominio aparece como Verified en Resend. No se ha guardado nada. ({{message}})",
+        "other": "El correo de prueba no se ha enviado, así que no se ha guardado nada. ({{message}})"
+      },
+      "ask": {
+        "explain": "¿Para qué sirve el correo en mi Teros?",
+        "guide": "Ayúdame a configurar Resend paso a paso",
+        "act": "Guarda mis datos de Resend y envía una prueba"
+      }
+    },
+    "privacy": {
+      "back": "Configuración",
+      "title": "Informe de uso anónimo",
+      "lead": "Una vez al día, este Teros envía al equipo de Teros un pequeño informe sin datos personales. Nos ayuda a saber qué funciones se usan y a encontrar errores. Puedes desactivarlo cuando quieras.",
+      "state": {
+        "working": "Funcionando",
+        "off": "Sin activar",
+        "broken": "No funciona"
+      },
+      "switch": "Enviar informe de uso",
+      "on": "Activado. Gracias por ayudar a mejorar Teros.",
+      "off": "Desactivado. No se envía nada.",
+      "sent": {
+        "title": "Qué se envía",
+        "a": "La versión de Teros que tienes.",
+        "b": "Qué servicios están activados (por ejemplo, Memoria sí o no).",
+        "c": "Cuántas veces se usan las funciones, solo como números.",
+        "d": "Un identificador de la instalación, no de personas."
+      },
+      "never": {
+        "title": "Qué nunca se envía",
+        "a": "El texto de tus mensajes, prompts o tareas.",
+        "b": "Los nombres que has puesto a agentes o proyectos.",
+        "c": "Direcciones de correo, nombres de personas o claves."
+      },
+      "ip": "Como cualquier envío por internet, nuestro servidor ve la dirección IP desde la que llega el informe.",
+      "last": {
+        "title": "Último informe enviado",
+        "never": "Todavía no se ha enviado ninguno. El primero sale entre 15 y 30 minutos después de arrancar Teros.",
+        "accepted": "{{when}}",
+        "refused": "{{when}} (no se entregó; no se reintenta)",
+        "show": "Ver el informe",
+        "hide": "Ocultar",
+        "exact": "Es exactamente lo que recibimos, sin resumir, para que puedas comprobarlo."
+      },
+      "lockedOn": "Activado por la variable {{variable}} del servidor. Cámbiala allí para usar este interruptor.",
+      "lockedOff": "Desactivado por la variable {{variable}} del servidor. Cámbiala allí para usar este interruptor.",
+      "loadFailed": "No se pudo leer el estado del informe.",
+      "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+      "ask": {
+        "explain": "¿Qué envía exactamente este informe?",
+        "act": "Desactiva el informe de uso"
+      }
+    },
+    "voice": {
+      "title": "Notas de voz",
+      "titleLocal": "Notas de voz en este ordenador",
+      "titleOnline": "Notas de voz con un servicio online",
+      "lead": "Graba un audio en lugar de escribir: Teros lo convierte en texto y se lo pasa a tu agente. Muy útil desde el móvil o cuando tienes las manos ocupadas.",
+      "activeLead": "Graba un audio en lugar de escribir y Teros lo convierte en texto.",
+      "back": "Configuración",
+      "adminOnly": "Solo quien administra esta instalación puede cambiar las notas de voz.",
+      "fileWins": "Esto se configura en un archivo del servidor; edita ese archivo para cambiarlo.",
+      "status": {
+        "off": "Sin activar",
+        "installing": "Instalando",
+        "active": "Activas",
+        "failed": "Falla la prueba"
+      },
+      "choose": {
+        "howTitle": "¿Cómo funciona?",
+        "howBody": "Cuando grabas un audio, un programa de transcripción lo convierte en texto. Ese programa puede funcionar en este ordenador o en un servicio de internet.",
+        "where": "¿Dónde quieres que se transcriba?",
+        "pick": "Elegir esta opción",
+        "local": {
+          "badge": "Más privado",
+          "title": "En este ordenador",
+          "desc": "Con Whisper, un programa gratuito que instala Teros.",
+          "private": "Tus audios no salen de tu máquina.",
+          "free": "Gratis, sin cuentas ni claves.",
+          "disk": "Ocupa {{size}} de disco y algo de memoria mientras funciona.",
+          "slow": "En ordenadores modestos, transcribir puede tardar un poco más."
+        },
+        "online": {
+          "badge": "No ocupa espacio",
+          "title": "Con un servicio online",
+          "desc": "OpenAI, Groq, ElevenLabs o tu propio servidor.",
+          "noInstall": "No instala nada en este ordenador.",
+          "yours": "Puedes elegir el servicio que ya uses.",
+          "sent": "Los audios se envían a ese servicio.",
+          "paid": "Se paga por uso, según el servicio."
+        }
+      },
+      "help": {
+        "title": "¿No sabes cuál elegir?",
+        "local": "Si este ordenador tiene espacio de sobra y quieres que los audios se queden en casa",
+        "online": "Si prefieres no instalar nada",
+        "later": "Podrás cambiarlo más adelante."
+      },
+      "local": {
+        "lead": "Un solo paso: instalar Whisper. Teros lo descarga y lo deja funcionando.",
+        "unavailable": "Teros no puede instalar programas en este equipo ahora mismo: falta su agente de contenedores. Usa un servicio online o revisa la instalación.",
+        "installTitle": "Instala Whisper",
+        "installBody": "Whisper es el programa que convierte tu voz en texto. Funciona dentro de este ordenador, así que tus audios no salen de él.",
+        "disk": "Espacio en disco",
+        "memory": "Memoria mientras funciona",
+        "about": "unos {{size}}",
+        "model": "Modelo",
+        "modelName": "Whisper Small",
+        "install": "Instalar Whisper",
+        "preferOnline": "Prefiero un servicio online",
+        "installing": "Instalando Whisper",
+        "step": {
+          "image": "Descargando el programa",
+          "files": "Descargando el modelo",
+          "start": "Arrancándolo",
+          "test": "Probándolo con un audio"
+        },
+        "amount": "{{done}} de {{total}}",
+        "wait": "Puede tardar unos minutos, según tu conexión. Puedes salir de esta pantalla: sigue en segundo plano.",
+        "cancel": "Cancelar",
+        "retry": "Probar de nuevo"
+      },
+      "online": {
+        "lead": "Elige el servicio, pega la clave y listo.",
+        "step1": "1 · ¿Qué servicio quieres usar?",
+        "step2": "2 · Pega tu clave",
+        "step3": "3 · Prueba y activa",
+        "keyOf": "Clave de {{service}}",
+        "address": "Dirección del servidor",
+        "addressShort": "Dirección",
+        "addressHelp": "Te la da quien gestiona el servidor. Suele acabar en /v1.",
+        "model": "Modelo",
+        "advanced": "Opciones avanzadas",
+        "advancedBody": "Ya están rellenadas para {{service}}.",
+        "show": "Mostrar",
+        "hide": "Ocultar",
+        "testBody": "Enviaremos un audio corto de prueba al servicio. Si lo transcribe bien, las notas de voz quedan activadas.",
+        "testAndActivate": "Probar y activar",
+        "preferLocal": "Prefiero hacerlo en este ordenador",
+        "needKey": "Pega la clave de {{service}} para poder probar.",
+        "needAddress": "Escribe la dirección del servidor para poder probar."
+      },
+      "service": {
+        "openai": {
+          "title": "OpenAI",
+          "desc": "Si ya tienes cuenta en OpenAI. Muy fiable.",
+          "keyHint": "La encuentras en platform.openai.com, en API keys."
+        },
+        "groq": {
+          "title": "Groq",
+          "desc": "Muy rápido y económico.",
+          "keyHint": "La encuentras en console.groq.com, en API Keys."
+        },
+        "eleven": {
+          "title": "ElevenLabs Scribe",
+          "desc": "Especializado en voz. Solo necesita la clave.",
+          "keyHint": "La encuentras en elevenlabs.io, en tu perfil, apartado API Keys."
+        },
+        "server": {
+          "title": "Mi propio servidor Whisper",
+          "desc": "Para quien ya tiene uno funcionando. Te pediremos su dirección.",
+          "keyHint": "Solo si tu servidor la pide."
+        }
+      },
+      "error": {
+        "unreachableServer": {
+          "title": "No hemos podido conectar con tu servidor",
+          "body": "Nadie responde en esa dirección. Puede que el servidor esté apagado, que la dirección tenga un error o que Teros no tenga acceso a esa red."
+        },
+        "unreachable": {
+          "title": "No hemos podido conectar con {{service}}",
+          "body": "Teros no ha podido llegar al servicio. Comprueba la conexión a internet de este ordenador."
+        },
+        "timeout": {
+          "title": "{{service}} tarda demasiado en responder",
+          "body": "No ha contestado a tiempo. Vuelve a probar en un momento."
+        },
+        "refused": {
+          "title": "{{service}} no ha aceptado la clave",
+          "body": "Comprueba que la has copiado entera y que sigue activa en tu cuenta."
+        },
+        "address": {
+          "title": "La dirección no es correcta",
+          "body": "El servidor responde, pero no encuentra el servicio de transcripción en esa dirección. Suele acabar en /v1."
+        },
+        "model": {
+          "title": "{{service}} no conoce ese modelo",
+          "body": "Revisa el nombre del modelo en las opciones avanzadas."
+        },
+        "quota": {
+          "title": "{{service}} no puede transcribir ahora",
+          "body": "Has llegado al límite de tu cuenta o hay demasiadas peticiones. Revisa tu plan o espera un poco."
+        },
+        "empty": {
+          "title": "{{service}} no ha devuelto texto",
+          "body": "Respondió, pero sin transcribir el audio de prueba. Revisa que el modelo sea de transcripción."
+        },
+        "other": {
+          "title": "La prueba no ha funcionado",
+          "body": "El servicio ha respondido con un error. El detalle técnico dice cuál."
+        },
+        "stillOff": "Revisa los datos y vuelve a probar. Mientras tanto, las notas de voz siguen sin activar.",
+        "retry": "Probar de nuevo",
+        "showDetail": "Ver detalle técnico",
+        "hideDetail": "Ocultar detalle técnico"
+      },
+      "active": {
+        "localOk": "Whisper funciona en este ordenador",
+        "onlineOk": "Notas de voz activadas",
+        "ready": "Ya puedes usar el micrófono en cualquier conversación.",
+        "configured": "Así están configuradas",
+        "where": "Dónde se transcribe",
+        "whereLocal": "En este ordenador, con Whisper {{variant}}",
+        "memory": "Memoria en uso ahora",
+        "idle": "En reposo: arranca al usarlo",
+        "disk": "Espacio en disco",
+        "model": "Modelo",
+        "key": "Clave",
+        "saved": "Guardada",
+        "lastCheck": "Última comprobación",
+        "checking": "Comprobando…",
+        "checkOk": "Funciona correctamente",
+        "checkFailed": "No funciona",
+        "toOnline": "Cambiar a un servicio online",
+        "removeWhisper": "Quitar Whisper",
+        "removeInfo": "Quitar Whisper libera {{size}}. Las notas de voz dejarán de funcionar hasta que elijas otra opción.",
+        "removeConfirm": "¿Quitar Whisper y borrar sus descargas? Libera {{size}}.",
+        "removeYes": "Sí, quitar",
+        "keep": "Mantener",
+        "changeKey": "Cambiar la clave",
+        "changeService": "Cambiar de servicio",
+        "removeKey": "Quitar la clave guardada",
+        "removeKeyConfirm": "¿Quitar la clave guardada? Las notas de voz dejarán de funcionar hasta que elijas otra opción."
+      },
+      "ask": {
+        "canMachine": "¿Este ordenador puede con Whisper?",
+        "installLocal": "Instala Whisper en este ordenador",
+        "chooseOnline": "Ayúdame a elegir y configurar un servicio online",
+        "removeLocal": "Quita Whisper y libera el espacio",
+        "whichOnline": "¿Qué servicio online me conviene?",
+        "getKey": "Ayúdame a conseguir la clave"
+      }
+    },
+    "notice": {
+      "zdr": "El proveedor del modelo no retiene tus prompts ni los usa para entrenar (Zero Data Retention).",
+      "local": "El modelo se ejecuta en tu equipo. Tus datos nunca salen de tu máquina.",
+      "api30d": "No entrena con tus datos, pero los retiene hasta 30 días para prevención de abuso. La retención cero (ZDR) solo está disponible con un acuerdo enterprise.",
+      "groq": "No entrena con tus datos, pero retiene logs para prevención de abuso hasta 30 días. Activa Zero Data Retention en los Data Controls de tu cuenta de Groq para evitarlo.",
+      "openrouter": "OpenRouter reenvía tu petición a otro proveedor, así que la retención depende del proveedor final. No guarda tus prompts salvo que lo actives, y puedes filtrar solo proveedores con Zero Data Retention en su configuración.",
+      "together": "Together AI retiene tus datos por defecto. Activa Zero Data Retention en tu cuenta de Together para evitarlo.",
+      "zhipu": "Z.ai (Singapur) declara no almacenar el contenido de la API ni entrenar con él, pero opera fuera de la UE. No recomendado para datos personales sin garantías contractuales.",
+      "zhipuChina": "Configurado contra el endpoint de China (open.bigmodel.cn): tus datos se almacenan en China bajo ley china y se usan para entrenar modelos. No recomendado para datos sensibles.",
+      "google": "El plan de pago de Gemini no usa tus datos. Pero el gratuito (Google AI Studio) sí los usa para mejorar el producto, con posible revisión humana. Asocia facturación a tu proyecto para la protección de datos.",
+      "anthropicConsumer": "Claude Pro/Max entrena con tus conversaciones por defecto y las retiene hasta 5 años. Desactiva «Help improve Claude» en los ajustes de privacidad de tu cuenta para evitarlo.",
+      "openaiConsumer": "ChatGPT Plus/Pro entrena con tus conversaciones por defecto. Desactiva «Improve the model for everyone» en Data Controls de tu cuenta para evitarlo.",
+      "minimax": "La política de datos de MiniMax es opaca: no especifica si entrena con tus datos ni dónde los almacena, y su matriz está en China. No recomendado para datos sensibles.",
+      "unknown": "No hemos clasificado la política de datos de este proveedor. Trátalo como si retuviera tus datos.",
+      "helmcode": "Helmcode ejecuta la inferencia en infraestructura de la UE con Zero Data Retention por defecto. Tus prompts no se almacenan ni se usan para entrenar.",
+      "nanBuilders": "NaN Builders ejecuta la inferencia en infraestructura de la UE (España) sin logs de inferencia según su política: tus prompts y respuestas no se almacenan y tu código no entrena modelos."
+    },
+    "modal": {
+      "title": "Atención a tus datos",
+      "confirm": "Usar de todas formas",
+      "cancel": "Elegir otro",
+      "verifiedAt": "Política verificada el {{date}}"
     }
   },
   "dataRetention": {
@@ -321,7 +1190,8 @@
       "openaiConsumer": "ChatGPT Plus/Pro entrena con tus conversaciones por defecto. Desactiva «Improve the model for everyone» en Data Controls de tu cuenta para evitarlo.",
       "minimax": "La política de datos de MiniMax es opaca: no especifica si entrena con tus datos ni dónde los almacena, y su matriz está en China. No recomendado para datos sensibles.",
       "unknown": "No hemos clasificado la política de datos de este proveedor. Trátalo como si retuviera tus datos.",
-      "helmcode": "Helmcode ejecuta la inferencia en infraestructura de la UE con Zero Data Retention por defecto. Tus prompts no se almacenan ni se usan para entrenar."
+      "helmcode": "Helmcode ejecuta la inferencia en infraestructura de la UE con Zero Data Retention por defecto. Tus prompts no se almacenan ni se usan para entrenar.",
+      "nanBuilders": "NaN Builders ejecuta la inferencia en infraestructura de la UE (España) sin logs de inferencia según su política: tus prompts y respuestas no se almacenan y tu código no entrena modelos."
     },
     "modal": {
       "title": "Atención a tus datos",
@@ -361,7 +1231,8 @@
       "moreSuffix": "…y {{count}} más",
       "ariaLabel": "Cola de mensajes pendientes"
     },
-    "agentFallback": "Agente"
+    "agentFallback": "Agente",
+    "jumpToLatest": "Ir a lo último"
   },
   "chat": {
     "queued": "En cola",
@@ -388,7 +1259,9 @@
       "invalidJson": "JSON inválido — mostrando texto plano",
       "download": "Descargar",
       "open": "Abrir"
-    }
+    },
+    "sendFailed": "No enviado",
+    "retry": "Reintentar"
   },
   "common": {
     "cancel": "Cancelar",
@@ -418,7 +1291,9 @@
     "new": "Nuevo",
     "nameRequired": "El nombre es obligatorio",
     "descriptionOptional": "Descripción (opcional)",
-    "soonInline": "pronto"
+    "soonInline": "pronto",
+    "more": "Más",
+    "clear": "Limpiar"
   },
   "auth": {
     "continueWithGoogle": "Continuar con Google",
@@ -495,7 +1370,7 @@
     "selfHosted": "Self-hosted",
     "selfHostedLead": "Este Teros funciona en tu propia infraestructura",
     "selfHostedNotice1": "Tus datos se guardan en esta máquina o servidor; lo que envías a un modelo va al proveedor que conectes",
-    "selfHostedNotice2": "Fair source bajo FSL-1.1: cada versión pasa a Apache 2.0 a los dos años",
+    "selfHostedNotice2": "Open source bajo la licencia GNU AGPL v3",
     "selfHostedNotice3": "Alpha temprana: las funciones cambian y habrá cosas por pulir",
     "selfHostedNotice4": "Haz copia de la carpeta data y de los volúmenes de Docker antes de actualizar",
     "termsCheckboxSelfHosted": "Entiendo que Teros está en alpha temprana y acepto la <1>licencia</1>",
@@ -514,7 +1389,14 @@
     "codeVerifiedFor": "Código verificado para {{email}}",
     "ruleMinLength": "Al menos 8 caracteres",
     "ruleMatch": "Las dos contraseñas coinciden",
-    "resetSignsOut": "Iniciarás sesión y se cerrará en tus otros dispositivos."
+    "resetSignsOut": "Iniciarás sesión y se cerrará en tus otros dispositivos.",
+    "footerAbout": "Acerca de",
+    "orWithEmail": "o con tu email",
+    "footerNote": "Teros · alpha privada · Tu sesión dura 30 días en este navegador",
+    "helpLine": "¿No puedes entrar? Escribe a ",
+    "helpLineTail": " y el equipo de soporte restaurará tu acceso.",
+    "hidePassword": "Ocultar contraseña",
+    "showPassword": "Mostrar contraseña"
   },
   "nav": {
     "agents": "Agentes",
@@ -542,6 +1424,7 @@
     "newConversation": "Nueva conversación",
     "manageWorkspaces": "Gestionar workspaces",
     "noProjects": "No hay proyectos",
+    "noConversations": "No hay conversaciones",
     "newProject": "Nuevo proyecto",
     "nameLabel": "NOMBRE",
     "descriptionLabel": "DESCRIPCIÓN",
@@ -612,7 +1495,12 @@
     "noAgents": "Aún no hay agentes",
     "archivedProjects": "Archivados",
     "createAgent": "Crear agente",
-    "menu": "Menú"
+    "menu": "Menú",
+    "attention": {
+      "setup_one": "Configuración: {{count}} cosa necesita tu acción.",
+      "setup_other": "Configuración: {{count}} cosas necesitan tu acción.",
+      "label": "{{count}} avisos en este menú."
+    }
   },
   "accessGate": {
     "talkToSales": "Hablar con ventas",
@@ -819,6 +1707,7 @@
   },
   "conversation": {
     "typeMessage": "Escribe un mensaje...",
+    "typeMessageTo": "Escribe a {{name}}…",
     "dropFilesHere": "Suelta los archivos aquí",
     "addNote": "Añadir una nota...",
     "newChat": "Nuevo chat",
@@ -932,7 +1821,16 @@
     "share": "Compartir",
     "refresh": "Refrescar",
     "pickAgentTitle": "¿Con quién hablamos?",
-    "searchAgentPlaceholder": "Buscar agente…"
+    "searchAgentPlaceholder": "Buscar agente…",
+    "attachFile": "Adjuntar archivos",
+    "recordVoice": "Grabar una nota de voz (Alt+X)",
+    "awaitingForm": "Te espera — formulario",
+    "awaitingPermission": "Te espera — aprobación",
+    "awaitingAuth": "Te espera — conexión",
+    "formResponseDismissed": "Formulario descartado",
+    "formResponseTitle": "Respuesta al formulario",
+    "formResponseNotes": "Notas",
+    "respondsToForm": "respondió al formulario"
   },
   "permission": {
     "required": "Permiso requerido",
@@ -973,7 +1871,12 @@
     "failed": "No se pudo iniciar la grabación. Por favor, inténtalo de nuevo.",
     "sendFailed": "No se pudo enviar la grabación. Tu audio ha sido guardado.",
     "transcribeFailed": "La transcripción falló. Tu audio sigue disponible.",
-    "leaveConfirm": "Estás grabando un audio — ¿salir y descartarlo?"
+    "leaveConfirm": "Estás grabando un audio — ¿salir y descartarlo?",
+    "for": "Para",
+    "pause": "Pausar",
+    "transcribe": "Transcribir a texto",
+    "discard": "Descartar",
+    "play": "Reproducir"
   },
   "voice": {
     "sending": "Enviando...",
@@ -1073,9 +1976,11 @@
       "toggle": "Sonidos de presencia"
     },
     "interim": {
-      "meta": "hablando…"
+      "meta": "hablando…",
+      "ellipsis": "…"
     },
-    "mediaSessionTitle": "{{name}} — sesión de voz"
+    "mediaSessionTitle": "{{name}} — sesión de voz",
+    "retry": "Reintentar"
   },
   "windows": {
     "windowMenu": "Menú de la ventana",
@@ -1287,7 +2192,9 @@
     "emptyLead": "Empieza un chat con un agente o abre una ventana desde el launcher.",
     "emptyPane": "Panel vacío",
     "emptyTitle": "¿Qué abrimos?",
-    "openLauncher": "Abrir launcher"
+    "openLauncher": "Abrir launcher",
+    "flowExecution": "Monitor de ejecución",
+    "optionsMenu": "Opciones de la ventana"
   },
   "archivedConversations": {
     "searchPlaceholder": "Buscar en archivadas...",
@@ -1526,7 +2433,11 @@
         "userNotFound": "No se encontró tu cuenta. Puede que ya se haya eliminado.",
         "failed": "No se pudo eliminar tu cuenta. Inténtalo de nuevo."
       }
-    }
+    },
+    "theme": "Tema",
+    "themeSub": "Modo claro u oscuro",
+    "themeLight": "Claro",
+    "themeDark": "Oscuro"
   },
   "agent": {
     "createNewAgent": "Crear nuevo agente",
@@ -2090,7 +3001,46 @@
       "connectProvider": "Conectar cuenta de {{provider}}",
       "configureCredentials": "Configurar credenciales",
       "telegramInstructions": "Esta app se conecta a través del agente. Pídele en el chat que vincule tu cuenta de Telegram: te pedirá tu número de teléfono, enviará un código de verificación a tu Telegram y lo introducirás en el chat (si tienes 2FA activada, también te pedirá la contraseña). También puedes pedirle que compruebe el estado de la conexión o que desconecte la cuenta."
-    }
+    },
+    "idle": "Sin usar",
+    "noAuthRequired": "No necesita autenticación",
+    "connectionError": "Error de conexión",
+    "disconnect": "Desconectar",
+    "connect": "Conectar",
+    "reconnect": "Reconectar",
+    "tabOverview": "Resumen",
+    "tabSettings": "Ajustes",
+    "connectedAs": "como",
+    "refreshStatus": "Actualizar estado",
+    "connection": "Conexión",
+    "permissionsHint": "Por herramienta: Auto se ejecuta sin preguntar · Confirmar te pregunta cada vez · Bloquear lo prohíbe del todo.",
+    "noTools": "Esta app todavía no expone herramientas.",
+    "noAgents": "Aún no hay agentes en este workspace.",
+    "instructions": "Instrucciones",
+    "addInstructions": "Añadir instrucciones",
+    "editInstructions": "Editar",
+    "uninstallDescription": "Elimina la app y todos sus ajustes de este workspace. No se puede deshacer.",
+    "attentionConnect_one": "{{count}} por conectar",
+    "attentionConnect_other": "{{count}} por conectar",
+    "attentionExpired_one": "{{count}} caducada",
+    "attentionExpired_other": "{{count}} caducadas",
+    "attentionError_one": "{{count}} con errores",
+    "attentionError_other": "{{count}} con errores",
+    "attentionAdmin_one": "{{count}} esperando a un admin",
+    "attentionAdmin_other": "{{count}} esperando a un admin",
+    "filterAll": "Todas",
+    "filterReady": "Listas",
+    "filterAttention": "Requieren atención",
+    "filterIdle": "Sin usar",
+    "eyebrow": "Apps",
+    "lead_one": "{{count}} instalada · {{ready}} lista para tus agentes.",
+    "lead_other": "{{count}} instaladas · {{ready}} listas para tus agentes.",
+    "exploreCatalog": "Explorar catálogo",
+    "attentionTitle_one": "{{count}} app necesita tu atención para que tus agentes puedan usarla.",
+    "attentionTitle_other": "{{count}} apps necesitan tu atención para que tus agentes puedan usarlas.",
+    "seeWhich": "Ver cuáles",
+    "noAppsInstalledHint": "Instala apps del catálogo para que tus agentes puedan usarlas.",
+    "sectionInstalled": "Instaladas"
   },
   "skills": {
     "title": "Skills",
@@ -2124,7 +3074,13 @@
     "loadModeAlways": "Siempre cargado",
     "loadModeOnDemand": "Bajo demanda",
     "noSkills": "No hay skills en este workspace",
-    "noSkillsHint": "Crea un skill para añadir instrucciones reutilizables a tus agentes"
+    "noSkillsHint": "Crea un skill para añadir instrucciones reutilizables a tus agentes",
+    "loadModeAlwaysHint": "Se añade a cada turno de los agentes que la tienen.",
+    "loadModeOnDemandHint": "Se carga solo cuando el agente la pide.",
+    "assignHint": "Se asigna en el editor de cada agente.",
+    "headline": "Lo que tus agentes saben hacer.",
+    "headlineAccent": "saben hacer.",
+    "lead": "Instrucciones reutilizables. Escríbelas una vez y asígnalas a los agentes que las necesiten."
   },
   "academy": {
     "title": "Academy",
@@ -2362,16 +3318,26 @@
       "noAnswer": "El modelo no ha respondido. Revisa la clave e inténtalo de nuevo.",
       "readyNoReply": "Ya estoy conectada y lista.",
       "connectedVia": "{{agentName}} · vía {{provider}}",
-      "continueHint": "Continuar se activa cuando un modelo responda. ¿No tienes API key? Apúntame a un Ollama local."
+      "continueHint": "Continuar se activa cuando un modelo responda. ¿No tienes API key? Apúntame a un Ollama local.",
+      "change": "Usar otro proveedor",
+      "remove": "Quitar"
     },
     "providerTypes": {
       "helmcode": {
         "description": "Inferencia privada en la UE — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4",
         "cloudDescription": "Inferencia privada en la UE — GLM 5.3, DeepSeek V4 Flash, Qwen3.6, Gemma 4 (BYOK)",
         "placeholder": "tu-api-key-de-helmcode"
+      },
+      "nan-builders": {
+        "description": "Inferencia compatible con OpenAI — Qwen3.6 y más (tu propia API key)",
+        "cloudDescription": "Inferencia compatible con OpenAI — Qwen3.6 y más (BYOK)",
+        "placeholder": "tu-api-key-de-nan-builders"
       }
     },
-    "noModelForAdmin": "Este Teros no tiene ningún modelo conectado. Abre Proveedores para conectar uno o para elegir uno como predeterminado; tus agentes responderán en cuanto lo hagas."
+    "noModelForAdmin": "Este Teros no tiene ningún modelo conectado. Abre Proveedores para conectar uno o para elegir uno como predeterminado; tus agentes responderán en cuanto lo hagas.",
+    "stepNote": "Paso {{n}} · {{total}}",
+    "acceptToContinue": "Marca la casilla para aceptar la licencia y continuar.",
+    "stepTerms": "Condiciones"
   },
   "catalog": {
     "title": "Catálogo",
@@ -2446,7 +3412,18 @@
     "eventsDescription": "Los eventos permiten que los agentes reaccionen a cosas que ocurren en {{name}}.",
     "dependenciesTitle": "Dependencias no instaladas",
     "dependenciesBody": "{{name}} necesita las siguientes apps instaladas en este workspace para funcionar correctamente:",
-    "installDependency": "Instalar {{name}}"
+    "installDependency": "Instalar {{name}}",
+    "tabOverview": "Resumen",
+    "headline": "Donde tus agentes sacan el trabajo adelante.",
+    "headlineAccent": "sacan el trabajo adelante.",
+    "searchPlaceholder": "Buscar apps…",
+    "statsAll": "{{apps}} Agent Apps · {{cats}} categorías · {{tools}} herramientas",
+    "statsCategory": "{{apps}} Agent Apps · {{tools}} herramientas",
+    "availability": {
+      "system": "Sistema",
+      "multi": "Varias instancias",
+      "admin": "Solo admins"
+    }
   },
   "usage": {
     "loadingData": "Cargando datos de uso...",
@@ -2554,8 +3531,6 @@
       "restart": "Reiniciar",
       "denied": "No tienes acceso a esta sesión",
       "jump": "Ir al final",
-      "readOnly": "{{name}} lleva el volante — solo lectura",
-      "takeWheel": "Tomar el volante",
       "failed": "Esta sesión no ha podido despertar. Vuelve a intentarlo en un momento."
     },
     "notices": {
@@ -2708,7 +3683,9 @@
       "after": "? Esto afectará a todos los usuarios que no tengan un override activo.",
       "cancel": "Cancelar",
       "confirm": "Confirmar"
-    }
+    },
+    "overrideCount_one": "{{count}} override",
+    "overrideCount_other": "{{count}} overrides"
   },
   "feedbackAdmin": {
     "eyebrow": "Triaje",
@@ -2850,7 +3827,9 @@
       "leave": "Salir del workspace",
       "leftTitle": "Has salido del workspace",
       "left": "Ya no eres miembro de {{name}}.",
-      "leaveError": "No se pudo salir del workspace"
+      "leaveError": "No se pudo salir del workspace",
+      "leaveConfirmTitle": "¿Salir de «{{name}}»?",
+      "leaveConfirmBody": "Dejarás de ver sus conversaciones, proyectos y agentes. Para volver necesitarás una nueva invitación."
     },
     "workspaceContext": "Contexto del workspace",
     "workspaceContextDescription": "El contexto se incluye en los prompts de los agentes en este workspace. Úsalo para proporcionar información específica del proyecto, estándares de código o cualquier otra información relevante que los agentes deban conocer.",
@@ -2862,7 +3841,9 @@
     "privateBanner": "Tu espacio privado. No se puede eliminar ni archivar.",
     "youAreHere": "Estás aquí",
     "yourRole": "Tu rol",
-    "invitedBy": "Invitado por {{name}}"
+    "invitedBy": "Invitado por {{name}}",
+    "archiveConfirmTitle": "¿Archivar «{{name}}»?",
+    "archiveConfirmBody": "Dejará de aparecer para todos sus miembros. Podrás restaurarlo desde los workspaces archivados."
   },
   "workspaces": {
     "active": "Activos",
@@ -3010,7 +3991,9 @@
       "calendarColors": "Colores del calendario",
       "moveEvent": "Mover evento",
       "importEvent": "Importar evento",
-      "eventInstances": "Instancias del evento"
+      "eventInstances": "Instancias del evento",
+      "hideJson": "Ocultar JSON",
+      "viewJson": "Ver JSON"
     },
     "terosCore": {
       "providersConfig": "Configuración de proveedores",
@@ -4104,7 +5087,7 @@
       "riskAriaLabel": "Riesgo elevado: esta acción afecta a la seguridad o tiene un alcance amplio"
     },
     "permissionGroup": {
-      "allowAll": "Permitir todas",
+      "allowAll": "Permitir reversibles",
       "denyAll": "Denegar todas",
       "awaiting_one": "{{count}} acción necesita tu aprobación",
       "awaiting_other": "{{count}} acciones necesitan tu aprobación",
@@ -4384,7 +5367,8 @@
       "close": "Cerrar",
       "dismiss": "Entendido",
       "progress": "{{current}} de {{total}}"
-    }
+    },
+    "title": "Novedades"
   },
   "todo": {
     "title": "Tareas",
@@ -5084,7 +6068,14 @@
       "scheduleHint": "Plain language: \"cada lunes a las 9\", \"weekdays a las 8\", \"cada 2 horas\", \"todos los días a las 9:30\".",
       "schedulePlaceholder": "cada lunes a las 9",
       "defaultSchedule": "weekdays a las 9",
-      "state": "Estado"
+      "state": "Estado",
+      "scheduleRequired": "Describe la programación con tus palabras",
+      "scheduleInvalid": "No se ha entendido esa programación",
+      "cronInvalid": "No es un cron válido de 5 campos: minuto · hora · día · mes · día de la semana",
+      "scheduleMismatch": "Los dos campos no coinciden: edita uno y el otro se actualizará",
+      "schedule": "Programación (con tus palabras)",
+      "nextRuns": "Próximas: {{first}} · {{second}}",
+      "noChannels": "Todavía no ves ninguna conversación en este workspace. Las conversaciones son privadas de quien las crea hasta que se comparten: abre una y activa «Compartir», o crea una conversación nueva aquí."
     },
     "webhook": {
       "section": "Webhook",
@@ -5716,7 +6707,14 @@
   },
   "fileBrowser": {
     "errorTitle": "No se pudo leer la carpeta",
-    "summary": "{{folders}} carpetas · {{files}} archivos"
+    "summary": "{{folders}} carpetas · {{files}} archivos",
+    "loading": "Cargando…",
+    "retry": "Reintentar",
+    "empty": "Esta carpeta está vacía.",
+    "colName": "Nombre",
+    "colSize": "Tamaño",
+    "colModified": "Modificado",
+    "truncated": "Mostrando las primeras 1.000 entradas. La carpeta contiene más archivos."
   },
   "launcher": {
     "lead": "Cada ventana se abre en este panel. Arrastra su pestaña al borde para dividir.",
@@ -5726,7 +6724,9 @@
       "account": "Cuenta",
       "start": "Empezar",
       "tools": "Herramientas",
-      "work": "Trabajo"
+      "work": "Trabajo",
+      "apps": "Apps",
+      "admin": "Administración"
     },
     "sub": {
       "new-chat": "Elige un agente y empieza",
@@ -5746,12 +6746,14 @@
       "terminal": "Una shell en el volumen",
       "flowList": "Automatizaciones paso a paso"
     },
-    "title": "¿Qué abrimos?"
+    "title": "¿Qué abrimos?",
+    "eyebrow": "Lanzador"
   },
   "users": {
     "eyebrow": "ADMINISTRACIÓN DE LA PLATAFORMA",
     "kpi": {
-      "activeSub": "de {{total}} con acceso"
+      "activeSub": "de {{total}} con acceso",
+      "filterHint": "pulsa para filtrar"
     }
   },
   "desktops": {
@@ -5799,7 +6801,28 @@
   "monitoring": {
     "eyebrow": "Monitorización",
     "hubLead": "Salud global, gasto y actividad de los agentes en un solo sitio.",
-    "noRecentSessions": "Sin sesiones recientes"
+    "noRecentSessions": "Sin sesiones recientes",
+    "colModel": "Proveedor · Modelo",
+    "colStatus": "Estado",
+    "colTokens": "Tokens",
+    "colDuration": "Duración",
+    "colCost": "Coste",
+    "hubTitle": "Centro de monitorización",
+    "refresh": "Actualizar",
+    "globalHealth": "Salud global",
+    "providersOk": "{{ok}}/{{total}} proveedores OK",
+    "spend": "Gasto",
+    "agentHours": "Horas de agente",
+    "errorRate": "Tasa de error",
+    "inFlight": "En curso",
+    "throughput": "Rendimiento",
+    "agentActivity": "Actividad de agentes",
+    "agentActivityDesc": "Sesiones en vivo, tokens y acceso a las trazas",
+    "modelHealth": "Salud de los modelos",
+    "modelHealthDesc": "Fiabilidad por proveedor × modelo",
+    "requestsByModel": "Peticiones por modelo",
+    "recentTraces": "Trazas recientes",
+    "noRecentSessionsText": "No hay sesiones recientes en este intervalo."
   },
   "flowEditor": {
     "taskTarget": {
@@ -5814,6 +6837,228 @@
       "task_blocked": "Tarea bloqueada",
       "task_state_changed": "Estado de la tarea cambiado",
       "task_assigned": "Tarea asignada"
+    },
+    "status": {
+      "draft": "Borrador",
+      "active": "Activo",
+      "archived": "Archivado"
+    },
+    "save": {
+      "failed": "Error al guardar",
+      "saving": "Guardando…",
+      "saved": "Guardado",
+      "failedHint": "No se pudo guardar — haz clic para cerrar"
+    },
+    "palette": {
+      "title": "Tipos de nodo",
+      "hint": "Arrastra al lienzo o haz clic para añadir"
+    },
+    "drawer": {
+      "properties": "Propiedades"
+    },
+    "alerts": {
+      "executionStartedTitle": "Ejecución iniciada",
+      "executionStartedMessage": "Se ha iniciado la ejecución del flujo.\nID de ejecución: {{id}}",
+      "noProjectsTitle": "Sin proyectos",
+      "noProjectsMessage": "Crea primero un proyecto en el tablero: la ejecución necesita un proyecto de destino.",
+      "saveRequiredTitle": "Guarda primero",
+      "saveRequiredMessage": "Guarda el flujo antes de ejecutarlo.",
+      "activateRequiredTitle": "Activa el flujo",
+      "activateRequiredMessage": "El flujo debe estar activo para poder ejecutarse. ¿Activarlo ahora?",
+      "activateAndExecute": "Activar y ejecutar"
+    },
+    "errors": {
+      "updateArtifact": "No se pudo actualizar el artefacto",
+      "createArtifact": "No se pudo crear el artefacto",
+      "toggleActive": "No se pudo cambiar el estado de activación",
+      "executionFailed": "La ejecución falló"
+    },
+    "node": {
+      "emptyTitle": "Nada seleccionado",
+      "emptyText": "Selecciona un nodo para editar sus propiedades",
+      "properties": "Propiedades de {{label}}",
+      "duplicate": "Duplicar nodo",
+      "delete": "Eliminar nodo",
+      "label": "Etiqueta",
+      "labelPlaceholder": "Etiqueta del nodo",
+      "description": "Descripción",
+      "descriptionPlaceholder": "¿Qué hace este nodo?",
+      "instructions": "Instrucciones",
+      "instructionsPlaceholder": "Instrucciones que se envían al agente. Admite Markdown e interpolación {{token}}.",
+      "projectOverride": "Proyecto (sustituir)",
+      "useFlowDefault": "Usar el del flujo",
+      "projectHelp": "Cambia a qué tablero de proyecto va la tarea de este nodo. Déjalo vacío para usar el del flujo.",
+      "functionCode": "Código de la función",
+      "functionPlaceholder": "// Código de la función JavaScript",
+      "functionHelp": "Los nodos de función ejecutan código automáticamente. En la fase 1, dejan pasar los datos sin cambios.",
+      "integrationMca": "MCA de integración",
+      "integrationPlaceholder": "p. ej. mca.teros.gmail",
+      "integrationHelp": "El MCA que se ejecuta. En la fase 1, los nodos de integración dejan pasar los datos sin cambios.",
+      "inputGates": "Entradas",
+      "outputGates": "Salidas",
+      "addGate": "Añadir",
+      "noInputGates": "Sin entradas",
+      "noOutputGates": "Sin salidas",
+      "assignee": {
+        "label": "Responsable (quién lo ejecuta)",
+        "placeholder": "— Elige responsable —",
+        "agents": "Agentes",
+        "humans": "Personas",
+        "typeAgent": "agente",
+        "typeHuman": "persona",
+        "notFound": "No se encuentra al responsable \"{{id}}\" en el espacio de trabajo; puede que se haya eliminado",
+        "hint": "Elige un agente o una persona para asignarle esta tarea"
+      },
+      "trigger": {
+        "title": "Disparador",
+        "manual": "Manual",
+        "schedule": "Programado",
+        "webhook": "Webhook",
+        "event": "Evento",
+        "manualHelp": "El flujo solo se puede ejecutar a mano con el botón Ejecutar.",
+        "cronExpression": "Expresión cron",
+        "cronHelp": "Formato: min hora día mes día-semana (cron de 5 campos). Guarda y activa para habilitarlo.",
+        "secret": "Secreto (opcional)",
+        "secretPlaceholder": "Secreto de autenticación opcional",
+        "webhookHelp": "Envía peticiones POST a la URL del webhook con un cuerpo JSON. Si hay un secreto, inclúyelo en la cabecera x-webhook-secret. La URL se genera al guardar y activar.",
+        "eventTopic": "Tema del evento",
+        "selectEvent": "Elige un evento…",
+        "eventHelp": "El flujo se ejecutará automáticamente cuando ocurra este evento. Admite comodines: todo.* coincide con todos los eventos de tareas. Guarda y activa para habilitarlo.",
+        "groups": {
+          "scheduler": "Programador",
+          "workflows": "Flujos",
+          "channel": "Canal"
+        },
+        "events": {
+          "emailReceived": "Correo recibido",
+          "reminder": "Recordatorio activado",
+          "recurringTask": "Tarea recurrente",
+          "executionCompleted": "Ejecución completada",
+          "executionFailed": "Ejecución fallida",
+          "turnStart": "Inicio de turno de conversación",
+          "turnEnd": "Fin de turno de conversación"
+        }
+      }
+    },
+    "settings": {
+      "title": "Ajustes del flujo",
+      "name": "Nombre",
+      "namePlaceholder": "Flujo sin título",
+      "description": "Descripción",
+      "descriptionPlaceholder": "Describe qué hace este flujo…",
+      "project": "Proyecto asociado",
+      "noProject": "Sin proyecto (se elige al ejecutar)",
+      "projectHelp": "Las tareas que cree este flujo irán por defecto al tablero de este proyecto.",
+      "status": "Estado",
+      "activate": "Activar",
+      "deactivate": "Desactivar",
+      "execute": "Ejecutar",
+      "activeHelp": "El flujo está activo y se puede ejecutar o disparar.",
+      "inactiveHelp": "Activa el flujo para poder ejecutarlo.",
+      "statusDesc": {
+        "draft": "En preparación; no se puede ejecutar",
+        "active": "Activo y listo para ejecutarse",
+        "archived": "Guardado pero inactivo"
+      },
+      "metadata": "Metadatos",
+      "nodeCount_one": "{{count}} nodo",
+      "nodeCount_other": "{{count}} nodos",
+      "edgeCount_one": "{{count}} conexión",
+      "edgeCount_other": "{{count}} conexiones",
+      "created": "Creado el {{date}}",
+      "updated": "Actualizado el {{date}}",
+      "save": "Guardar ajustes",
+      "nameRequired": "El nombre del flujo es obligatorio",
+      "saveFailed": "No se pudieron guardar los ajustes"
+    },
+    "gate": {
+      "input": "Entrada",
+      "output": "Salida",
+      "remove": "Quitar puerta",
+      "label": "Etiqueta",
+      "labelPlaceholder": "Etiqueta de la puerta",
+      "artifact": "Artefacto (esquema)",
+      "clearTitle": "Dejar solo como señal (sin datos)",
+      "editTitle": "Editar el esquema del artefacto",
+      "loadingArtifacts": "Cargando artefactos…",
+      "selectArtifact": "Solo señal; haz clic para elegir un artefacto",
+      "searchPlaceholder": "Buscar artefactos…",
+      "createNew": "Crear artefacto nuevo…",
+      "signalOnly": "Solo señal (sin datos)",
+      "noArtifacts": "No se encontraron artefactos",
+      "loading": "Cargando…",
+      "allowModifying": "Permitir modificar la entrada",
+      "signalOnlyHint": "Puerta de solo señal: transmite el flujo de control, sin datos"
+    },
+    "artifact": {
+      "editTitle": "Editar artefacto",
+      "newTitle": "Nuevo artefacto",
+      "metadata": "Metadatos del artefacto",
+      "name": "Nombre",
+      "namePlaceholder": "p. ej. Lead, Correo, Informe",
+      "title": "Título",
+      "titlePlaceholder": "Título legible",
+      "description": "Descripción",
+      "descriptionPlaceholder": "Qué representa este artefacto",
+      "color": "Color",
+      "icon": "Icono",
+      "schemaProperties": "Propiedades del esquema",
+      "addProperty": "Añadir propiedad",
+      "noProperties": "Aún no hay propiedades. Haz clic en \"Añadir propiedad\" para definir la forma del esquema.",
+      "strict": "Modo estricto (rechaza propiedades que no estén en el esquema)",
+      "update": "Actualizar artefacto",
+      "create": "Crear artefacto",
+      "titleRequired": "El título es obligatorio",
+      "required": "oblig.",
+      "collapse": "Contraer",
+      "expand": "Expandir",
+      "removeProperty": "Quitar propiedad",
+      "label": "Etiqueta",
+      "labelPlaceholder": "Nombre visible",
+      "format": "Formato",
+      "placeholder": "Texto de ejemplo",
+      "placeholderPlaceholder": "Texto de ejemplo del campo",
+      "defaultValue": "Valor por defecto",
+      "defaultValuePlaceholder": "Valor precargado",
+      "hint": "Ayuda",
+      "hintPlaceholder": "Texto de ayuda bajo el campo",
+      "propertyDescriptionPlaceholder": "Descripción interna de esta propiedad",
+      "preview": "Vista previa",
+      "formats": {
+        "none": "— Ninguno —",
+        "text": "Texto",
+        "email": "Correo",
+        "phone": "Teléfono",
+        "date": "Fecha"
+      }
+    },
+    "notInstalled": {
+      "title": "La app de Workflows no está instalada",
+      "text": "Instala mca.teros.workflows desde el catálogo para usar el editor de flujos."
+    },
+    "loading": "Cargando el editor de flujos…",
+    "toolbar": {
+      "togglePalette": "Mostrar u ocultar la paleta de nodos",
+      "namePlaceholder": "Nombre del flujo",
+      "run": "Ejecutar",
+      "settingsHint": "Ajustes del flujo: ejecutar, activar, configurar",
+      "settings": "Ajustes",
+      "toggleProperties": "Mostrar u ocultar las propiedades del nodo"
+    },
+    "dismissError": "Cerrar error",
+    "projectPicker": {
+      "title": "Elige un proyecto",
+      "text": "Elige el proyecto del tablero donde se crearán las tareas del flujo."
+    },
+    "nodeTypeDesc": {
+      "start": "Punto de entrada: recibe los datos del disparador",
+      "action": "Crea una tarea para un agente o una persona",
+      "end": "Nodo final: el flujo termina aquí",
+      "function": "Nodo programático: ejecuta código automáticamente",
+      "pin": "Proxy o desvío: deja pasar los datos sin cambios",
+      "integration": "Ejecuta una integración externa mediante un MCA",
+      "split": "Reparte un array de artefactos en ramas paralelas",
+      "join": "Espera a las ramas paralelas y une sus salidas"
     }
   },
   "tasks": {
@@ -5867,5 +7112,130 @@
       "close": "Cerrar"
     },
     "complete": "Completar {{title}}"
+  },
+  "agentState": {
+    "needsYou": "Te necesita",
+    "working": "Trabajando"
+  },
+  "attention": {
+    "review": "Revisar",
+    "documentTitle": "Te necesitan · Teros"
+  },
+  "legal": {
+    "aboutTeros": "Acerca de Teros",
+    "license": "Teros es open source, con licencia GNU Affero General Public License v3 y condiciones adicionales. Lee la <1>licencia</1> y las <2>condiciones adicionales</2>.",
+    "noWarranty": "Este programa se ofrece sin ninguna garantía, en la medida que permite la licencia.",
+    "sourceCode": "Código fuente"
+  },
+  "composer": {
+    "manageApps": "Gestionar",
+    "canUse": "{{name}} puede usar"
+  },
+  "contextEditor": {
+    "unsaved": "Cambios sin guardar",
+    "allSaved": "Todos los cambios guardados"
+  },
+  "mcas": {
+    "eyebrow": "MCAs"
+  },
+  "flowList": {
+    "tabs": {
+      "all": "Todos",
+      "draft": "Borradores",
+      "active": "Activos",
+      "archived": "Archivados"
+    },
+    "meta": {
+      "nodes_one": "{{count}} nodo",
+      "nodes_other": "{{count}} nodos",
+      "edges_one": "{{count}} conexión",
+      "edges_other": "{{count}} conexiones",
+      "triggers_one": "{{count}} disparador",
+      "triggers_other": "{{count}} disparadores"
+    },
+    "linkedProject": "Proyecto",
+    "delete": "Eliminar flujo",
+    "noDescription": "Sin descripción",
+    "notInstalled": {
+      "title": "La app de Workflows no está instalada",
+      "text": "Instala mca.teros.workflows desde el catálogo para usar Flujos"
+    },
+    "eyebrow": "Flujos",
+    "lead_one": "{{count}} flujo en este workspace",
+    "lead_other": "{{count}} flujos en este workspace",
+    "searchPlaceholder": "Buscar flujos…",
+    "create": "Nuevo flujo",
+    "loading": "Cargando flujos…",
+    "empty": {
+      "searchTitle": "Ningún flujo coincide con tu búsqueda",
+      "title": "Aún no hay flujos",
+      "text": "Crea tu primer flujo para orquestar agentes y tareas."
+    },
+    "deleteDialog": {
+      "title": "Eliminar flujo",
+      "body": "¿Seguro que quieres eliminar «{{name}}»? No se puede deshacer: el flujo y todos sus nodos, conexiones y disparadores se borrarán para siempre.",
+      "confirm": "Eliminar",
+      "cancel": "Cancelar"
+    }
+  },
+  "flowExecution": {
+    "selectNode": "Selecciona un nodo para ver sus detalles",
+    "field": {
+      "type": "Tipo",
+      "role": "Rol",
+      "task": "Tarea",
+      "started": "Inicio",
+      "completed": "Fin",
+      "duration": "Duración",
+      "error": "Error",
+      "input": "Datos de entrada",
+      "output": "Datos de salida",
+      "instructions": "Instrucciones"
+    },
+    "role": {
+      "human": "Persona"
+    },
+    "title": "Ejecución",
+    "notInstalled": {
+      "title": "La app de Workflows no está instalada",
+      "text": "Instala mca.teros.workflows desde el catálogo para seguir las ejecuciones"
+    },
+    "loading": "Cargando el monitor de ejecución…",
+    "retry": "Reintentar",
+    "autoRefresh": "Auto",
+    "manualRefresh": "Manual",
+    "refresh": "Actualizar",
+    "noGraph": {
+      "title": "No hay grafo del flujo",
+      "waiting": "Esperando los pasos de la ejecución…",
+      "noFlow": "No se pudieron cargar los datos del flujo. ID de ejecución: {{id}}"
+    },
+    "steps": "Pasos",
+    "status": {
+      "pending": "Pendiente",
+      "running": "En curso",
+      "completed": "Completado",
+      "failed": "Error",
+      "blocked": "Bloqueado",
+      "retry": "Reintentando",
+      "idle": "Sin empezar"
+    },
+    "execStatus": {
+      "running": "En curso",
+      "completed": "Completada",
+      "failed": "Error",
+      "paused": "En pausa",
+      "cancelled": "Cancelada"
+    },
+    "nodeType": {
+      "start": "Inicio",
+      "action": "Acción",
+      "end": "Fin",
+      "function": "Función",
+      "pin": "Pin",
+      "integration": "Integración",
+      "split": "División",
+      "join": "Unión"
+    }
   }
 }

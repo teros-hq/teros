@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import { ISSUE_COMPACT_FIELDS, PROJECT_COMPACT_FIELDS } from '../../src/tools/_fields';
-import { extractIssueShape, extractProjectShape, slimTeam, slimUser } from '../../src/tools/_linear-helpers';
+import { buildIssueListShape, extractProjectShape } from '../../src/tools/_linear-helpers';
 import { pickFieldsList } from '../../src/tools/utils';
 
 function makeIssueRaw(i: number) {
@@ -100,17 +100,9 @@ function makeIssueRaw(i: number) {
 }
 
 describe('context-size regression — list-issues', () => {
-  it('curated default is ≥ 60 % smaller than raw', () => {
+  it('curated default is ≥ 60 % smaller than raw', async () => {
     const rawIssues = Array.from({ length: 50 }, (_, i) => makeIssueRaw(i));
-    // Mirror what `buildIssueListShape` does at runtime: slim user + team
-    // relations to the minimum fields a list row needs.
-    const shaped = rawIssues.map((raw) =>
-      extractIssueShape(raw, {
-        state: raw.state,
-        assignee: slimUser(raw.assignee),
-        team: slimTeam(raw.team),
-      }),
-    );
+    const shaped = await Promise.all(rawIssues.map(buildIssueListShape));
     const curated = pickFieldsList(shaped as any, [...ISSUE_COMPACT_FIELDS]);
 
     const rawSize = JSON.stringify(rawIssues).length;
@@ -127,15 +119,9 @@ describe('context-size regression — list-issues', () => {
     expect(ratio).toBeLessThanOrEqual(0.4);
   });
 
-  it('curated with fields=["identifier","title","status"] is even smaller', () => {
+  it('curated with fields=["identifier","title","status"] is even smaller', async () => {
     const rawIssues = Array.from({ length: 50 }, (_, i) => makeIssueRaw(i));
-    const shaped = rawIssues.map((raw) =>
-      extractIssueShape(raw, {
-        state: raw.state,
-        assignee: slimUser(raw.assignee),
-        team: slimTeam(raw.team),
-      }),
-    );
+    const shaped = await Promise.all(rawIssues.map(buildIssueListShape));
     const curated = pickFieldsList(shaped as any, ['identifier', 'title', 'status']);
 
     const rawSize = JSON.stringify(rawIssues).length;

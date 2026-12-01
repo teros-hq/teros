@@ -4,23 +4,23 @@ import { T } from "../../ui/ds/Text"
 import { useColors } from "./useColors"
 
 interface EntityCardHeaderProps {
-  /** Slot izquierdo (Avatar, IconTile). */
+  /** Left slot (Avatar, IconTile). */
   leading?: React.ReactNode
-  /** Título del card. String → estilo default (sans 13). ReactNode → control total. */
+  /** Card title. String → default style (sans 13). ReactNode → full control. */
   title: string | React.ReactNode
-  /** Subtítulo. String → mono 11 text3 single-line. ReactNode → control total. */
+  /** Subtitle. String → mono 11 text3 single-line. ReactNode → full control. */
   subtitle?: string | React.ReactNode
-  /** Chips/badges alineados a la derecha del header. */
+  /** Chips/badges aligned to the right of the header. */
   meta?: React.ReactNode
 }
 
 /**
- * Header visual rico para un card de entidad. Reutilizado por EntityCard y
- * por wrappers que quieran solo la pieza del header sin el body.
+ * Rich visual header for an entity card. Reused by EntityCard and
+ * by wrappers that want only the header piece without the body.
  *
- * `title` y `subtitle` aceptan string (estilo default) o ReactNode (cuando
- * el caller necesita decoraciones específicas — strikethrough, highlight,
- * inline tags). Compatible hacia atrás: pasar string sigue funcionando.
+ * `title` and `subtitle` accept a string (default style) or ReactNode (when
+ * the caller needs specific decorations — strikethrough, highlight,
+ * inline tags). Backwards compatible: passing a string still works.
  */
 export function EntityCardHeader({
   leading,
@@ -66,15 +66,15 @@ export function EntityCardHeader({
 }
 
 interface EntityCardProps extends EntityCardHeaderProps {
-  /** Contenido del card (KeyValueGrid, lista de secciones, etc.). */
+  /** Card content (KeyValueGrid, section list, etc.). */
   children?: React.ReactNode
 }
 
 /**
- * Card contenedor con header rico (leading slot + title + subtitle + meta) y
- * body opcional. Alternativa a ToolCallCard cuando se quiere un layout más
- * denso sin el estado expand/collapse. Pintado como step card (radius 10,
- * hairline) dentro del cuerpo de la tool card.
+ * Container card with a rich header (leading slot + title + subtitle + meta) and
+ * an optional body. Alternative to ToolCallCard when a denser layout is wanted
+ * without the expand/collapse state. Painted as a step card (radius 10,
+ * hairline) inside the tool card body.
  */
 export function EntityCard({
   leading,

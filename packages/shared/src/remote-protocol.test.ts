@@ -120,6 +120,11 @@ describe('remote-protocol payloads', () => {
         'CANCELLED',
         'BUSY',
         'INTERNAL_ERROR',
+        'NOT_FOUND',
+        'QUOTA_EXCEEDED',
+        'CONFLICT',
+        'HASH_MISMATCH',
+        'IO_ERROR',
       ].sort(),
     );
     expect(isRetryableRemoteError('MACHINE_UNREACHABLE')).toBe(true);

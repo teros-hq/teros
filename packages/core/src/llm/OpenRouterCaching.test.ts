@@ -1,11 +1,11 @@
 /**
  * OpenRouterLLMAdapter — cache breakpoint detection (TER-458).
  *
- * Cubre la lógica que decide CUÁNDO y DÓNDE colocar `cache_control`. Un fallo
- * aquí = coste silencioso: o se pierde el cache (paga full input cada turno)
- * o se aplica a un modelo que no lo soporta (error de la API). Métodos puros
- * privados accedidos vía `as any`. El constructor instancia el SDK de forma
- * lazy (sin red), por lo que es seguro en unit.
+ * Covers the logic that decides WHEN and WHERE to place `cache_control`. A bug
+ * here = silent cost: either the cache is lost (full input paid every turn)
+ * or it is applied to a model that does not support it (API error). Pure
+ * private methods reached via `as any`. The constructor instantiates the SDK
+ * lazily (no network), so it is safe in unit.
  */
 
 import { describe, expect, it } from 'bun:test';

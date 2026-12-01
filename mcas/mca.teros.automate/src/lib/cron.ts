@@ -3,12 +3,12 @@ import { AutomateError } from './errors';
 import { assertValidTimezone } from './timezone';
 
 export function isValidCronExpression(expression: string): boolean {
-  // El scheduler tickea cada 30s y el contrato del producto es cron de 5
-  // campos (minuto hora día mes díaSemana). croner ADEMÁS acepta la forma de
-  // 6 campos con SEGUNDOS (p.ej. "*/30 * * * * *" → cada 30s) y nicknames
-  // (@daily…); ambos sub-minuto/no-canónicos hacen que el tick dispare la
-  // tarea en CADA tick (~30s) con horas irregulares. Rechazamos != 5 campos
-  // para acotar el intervalo mínimo a 1 minuto.
+  // The scheduler ticks every 30s and the product contract is a 5-field
+  // cron (minute hour day month weekday). croner ADDITIONALLY accepts the
+  // 6-field form with SECONDS (e.g. "*/30 * * * * *" → every 30s) and nicknames
+  // (@daily…); both the sub-minute and the non-canonical ones make the tick fire the
+  // task on EVERY tick (~30s) at irregular times. We reject anything != 5 fields
+  // to bound the minimum interval to 1 minute.
   const fields = expression.trim().split(/\s+/);
   if (fields.length !== 5) return false;
   try {

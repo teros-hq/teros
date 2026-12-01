@@ -26,8 +26,8 @@
  *
  *   2b. MIC-CONTROL PROBE (F5i-c, live evidence 19:15): with getUserMedia
  *      live, iOS classifies the session as CALL-LIKE and routes the stem
- *      press to mic-control — the Dynamic Island then shows "No se puede
- *      controlar el micrófono con los AirPods 4 (ANC)" (an iOS toast, not a
+ *      press to mic-control — the Dynamic Island then shows "Can't control the
+ *      microphone with AirPods 4 (ANC)" (an iOS toast, not a
  *      web one — a web page cannot accept call-routing commands). IF Safari
  *      exposes the `togglemicrophone` media-session action, registering it
  *      captures that intent AT the page: the press arrives as our
@@ -189,8 +189,8 @@ export function useMediaSession({ active, agentName, onToggleMute }: UseMediaSes
 
     // ── 2b. MIC-CONTROL PROBE (F5i-c, live evidence 19:15) ──────────────────
     // With getUserMedia live iOS classifies the session as CALL-LIKE and
-    // routes the stem press to mic-control (the Dynamic Island toast "No se
-    // puede controlar el micrófono con los AirPods 4 (ANC)" is iOS, not web).
+    // routes the stem press to mic-control (the Dynamic Island toast "Can't
+    // control the microphone with AirPods 4 (ANC)" is iOS, not web).
     // IF Safari exposes the `togglemicrophone` media-session action, this
     // captures the intent AT the page: the press arrives as our toggleMute —
     // the cleanest door. Feature-detected: an implementation without the

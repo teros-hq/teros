@@ -367,7 +367,7 @@ mcas/mca.homey/
 ### Making Changes
 
 1. Add a file in `src/tools/` to add or modify tools
-2. Run `yarn sync` from the monorepo root to regenerate `tools.json` from the source
+2. Run `pnpm sync` from the monorepo root to regenerate `tools.json` from the source
 3. Restart the MCA process for changes to take effect
 
 ### Testing
@@ -394,4 +394,4 @@ Use the `-health-check` tool to verify:
 
 ## License
 
-See the repository LICENSE.md.
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE) in this directory.

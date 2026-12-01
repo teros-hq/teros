@@ -1,5 +1,5 @@
 /**
- * Por día: day navigation, state summary, "From earlier days" (overdue, with
+ * Per day: day navigation, state summary, "From earlier days" (overdue, with
  * a one-tap "Today" and "Move all to today"), the ordered plan (drag the
  * handle to reorder, × takes a task off the day), and the collapsed Unplanned
  * tray (drag into the plan, or tap Today/Here). Planning goes through

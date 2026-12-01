@@ -1,16 +1,15 @@
 /**
  * Unit — channel mutation authz (TER-457)
  *
- * `channel.reopen` and `channel.set-private` both gate on the same two checks:
- * the channel must exist (CHANNEL_NOT_FOUND) and the caller must be able to
- * access it (UNAUTHORIZED). A regression letting an outsider reopen or privatise
- * someone else's channel would leak/alter conversations. This asserts both gates
- * for both handlers, plus that the mutation runs once access is granted.
+ * `channel.reopen` gates on two checks: the channel must exist
+ * (CHANNEL_NOT_FOUND) and the caller must be able to access it (UNAUTHORIZED).
+ * A regression letting an outsider reopen someone else's channel would alter
+ * conversations. This asserts both gates, plus that the mutation runs once
+ * access is granted.
  */
 
 import { describe, expect, it, mock } from 'bun:test';
 import { createReopenChannelHandler } from '../../../packages/backend/src/handlers/domains/channel/reopen';
-import { createSetPrivateHandler } from '../../../packages/backend/src/handlers/domains/channel/set-private';
 
 const CH = 'ch_1';
 
@@ -19,13 +18,11 @@ function chMgr(over: Record<string, unknown> = {}) {
     getChannel: async () => ({ channelId: CH, agentId: 'agent_1', status: 'closed', metadata: {}, createdAt: 1, updatedAt: 1, workspaceId: 'work_1' }),
     canAccessChannel: async () => true,
     reopenChannel: mock(async () => undefined),
-    setChannelPrivate: mock(async () => undefined),
     enrichChannel: async (c: any) => c,
     ...over,
   } as any;
 }
 const sessions = { getUserSessions: () => [] } as any;
-const pubsub = { broadcastToTopic: mock(() => undefined) } as any;
 
 async function codeOf(run: () => Promise<unknown>): Promise<string> {
   try {
@@ -38,7 +35,6 @@ async function codeOf(run: () => Promise<unknown>): Promise<string> {
 
 const HANDLERS: Array<[string, (cm: any) => (ctx: any, data: any) => Promise<unknown>]> = [
   ['channel.reopen', (cm) => createReopenChannelHandler(cm, sessions)],
-  ['channel.set-private', (cm) => createSetPrivateHandler(cm, sessions, pubsub)],
 ];
 
 describe('channel mutation authz', () => {
@@ -55,14 +51,6 @@ describe('channel mutation authz', () => {
       expect(code).toBe('UNAUTHORIZED');
     });
   }
-
-  it('set-private: runs the mutation once access is granted', async () => {
-    const cm = chMgr();
-    const handler = createSetPrivateHandler(cm, sessions, pubsub);
-    await handler({ userId: 'u1' }, { channelId: CH, isPrivate: true });
-    expect(cm.setChannelPrivate).toHaveBeenCalledWith(CH, true);
-    expect(pubsub.broadcastToTopic).toHaveBeenCalled();
-  });
 
   it('reopen: reopens the channel once access is granted', async () => {
     const cm = chMgr();

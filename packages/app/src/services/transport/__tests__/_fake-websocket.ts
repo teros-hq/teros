@@ -2,8 +2,8 @@
  * FakeWebSocket — boundary-faithful stand-in for the global WebSocket, used to
  * test WsTransport without a real connection.
  *
- * Fidelity rules (lección TER-369: un mock no puede ser más permisivo que el
- * boundary real, o esconde bugs):
+ * Fidelity rules (TER-369 lesson: a mock cannot be more permissive than the real
+ * boundary, or it hides bugs):
  * - A fresh socket starts in CONNECTING; it does NOT open synchronously.
  * - send() only works when OPEN; calling it in any other state throws, exactly
  *   like the browser (InvalidStateError). This catches a transport that sends

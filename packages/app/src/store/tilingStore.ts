@@ -2288,7 +2288,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
 
     if (!sourceContainer || !targetContainer) return
 
-    // Intercambiar los windowIds
+    // Swap the windowIds
     const sourceWindowIds = [...sourceContainer.windowIds]
     const targetWindowIds = [...targetContainer.windowIds]
 
@@ -2472,7 +2472,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
       second: position === "before" ? targetContainer : newContainer,
     }
 
-    // Update layout: reemplazar target container con el split
+    // Update layout: replace the target container with the split
     let newLayout: LayoutNode | null = replaceNode(desktop.layout, targetContainerId, split)
 
     // Update source container if different del target

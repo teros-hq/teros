@@ -36,7 +36,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { XStack, YStack } from "tamagui"
 import { T } from "../../ui/ds/Text"
-import { captureMessage } from "../../../lib/sentry"
+import { reportMessage } from "../../../lib/observability"
 import { usePermissionCallbacks } from "../types"
 import { ConfirmDialog } from "./ConfirmDialog"
 import { PillBtn } from "./Pill"
@@ -46,10 +46,11 @@ export interface ControlsBarProps {
   permissionRequestId: string
   appId?: string
   toolName: string
+  confirm?: { allow: string; deny: string }
 }
 
 /** @spec PERMW-REQ-1 */
-export function ControlsBar({ permissionRequestId, appId, toolName }: ControlsBarProps) {
+export function ControlsBar({ permissionRequestId, appId, toolName, confirm }: ControlsBarProps) {
   const c = useColors()
   const { t } = useTranslation()
   const callbacks = usePermissionCallbacks()
@@ -65,11 +66,9 @@ export function ControlsBar({ permissionRequestId, appId, toolName }: ControlsBa
     if (typeof __DEV__ !== "undefined" && __DEV__) {
       throw new Error(message)
     }
-    captureMessage(message, "error", {
-      source: "ControlsBar",
-      toolName,
-      permissionRequestId,
-      appId,
+    reportMessage(message, "error", {
+      area: "ControlsBar",
+      extra: { toolName, permissionRequestId, appId },
     })
     return null
   }
@@ -83,6 +82,15 @@ export function ControlsBar({ permissionRequestId, appId, toolName }: ControlsBa
   const handleAllowAlways = () => {
     if (appId) callbacks.onGrantAlways(permissionRequestId, appId, toolName)
     else callbacks.onGrant(permissionRequestId)
+  }
+
+  if (confirm) {
+    return (
+      <XStack paddingTop={8} paddingHorizontal={4} alignItems="center" gap={6} flexWrap="wrap" testID="controls-confirm">
+        <PillBtn variant="primary" icon={Check} label={confirm.allow} onPress={handleAllow} />
+        <PillBtn variant="sec" icon={X} label={confirm.deny} onPress={handleDeny} />
+      </XStack>
+    )
   }
 
   return (

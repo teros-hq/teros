@@ -20,7 +20,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 import { COLLECTIONS, ensureIndexesFor } from '../db';
 import type { Db, Filter } from 'mongodb';
 import type { ActionBridgeManager } from './workflow-action-bridge';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 
 /** Length of the random token in bytes (32 bytes = 64 hex chars). */
 const TOKEN_BYTES = 32;
@@ -266,11 +266,7 @@ export class FlowWebhookService {
       const errorMsg = err instanceof Error ? err.message : String(err);
       console.error(`[FlowWebhookService] Failed to execute flow ${flowId}:`, errorMsg);
       await this.logInvocation(flowId, token, 'error', errorMsg);
-      captureException(err, {
-        context: 'flow-webhook-execution',
-        flowId,
-        projectId,
-      });
+      reportError(err, { area: 'flow-webhook-execution', extra: { flowId, projectId } });
       return { success: false, statusCode: 500, error: errorMsg };
     }
   }

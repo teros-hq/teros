@@ -89,9 +89,7 @@ export class WhisperTranscriptionProvider implements ITranscriptionProvider {
     // Call OpenAI Whisper API
     const response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-      },
+      headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {},
       body: formData,
     });
 

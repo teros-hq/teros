@@ -266,6 +266,9 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { messageId: 1 }, name: 'messageId_unique', unique: true }, // 20261017_002
     { key: { channelId: 1, timestamp: -1, messageId: -1 }, name: 'channelId_timestamp_messageId' }, // 20261017_002
   ],
+  [COLLECTIONS.channelReads]: [
+    { key: { workspaceId: 1, channelId: 1, userId: 1 }, name: 'workspaceId_channelId_userId_unique', unique: true }, // ChannelManager (CHAN-REQ-5)
+  ],
   [COLLECTIONS.channelSubscriptions]: [
     { key: { subscriberChannelId: 1, observedChannelId: 1 }, name: 'unique_subscription', unique: true }, // PubSubService.init
     { key: { observedChannelId: 1 }, name: 'observed_channel_lookup' }, // PubSubService.init
@@ -463,6 +466,7 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { workspaceId: 1, 'assignee.kind': 1, 'assignee.id': 1, state: 1 }, name: 'workspaceId_1_assignee_1_state_1' }, // TodoAutoplayService queue (TODOAP)
     { key: { workspaceId: 1, 'reviewer.kind': 1, 'reviewer.id': 1, state: 1 }, name: 'workspaceId_1_reviewer_1_state_1' }, // todo get-tree reviewer filter (TODORV)
     { key: { workspaceId: 1, channelId: 1 }, name: 'workspaceId_1_channelId_1' }, // todo running hook (TODOAP)
+    { key: { workspaceId: 1, reviewChannelId: 1 }, name: 'workspaceId_1_reviewChannelId_1' }, // task-conversation lookup (TODOAP-REQ-19), review running hook (TODOAP-REQ-39)
   ],
   [COLLECTIONS.todoAutoplayRunners]: [
     { key: { workspaceId: 1, agentId: 1 }, name: 'workspaceId_1_agentId_1', unique: true }, // TodoAutoplayService (TODOAP)

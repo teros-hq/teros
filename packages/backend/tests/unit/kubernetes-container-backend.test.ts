@@ -15,8 +15,8 @@ const coreApi = {
   })),
 }
 
-// No mock of src/lib/sentry: bun mock.module is process-wide and would replace the
-// real wrapper for sentry.test.ts too. Uninitialised, the real captureException only logs.
+// No mock of src/lib/observability: bun mock.module is process-wide and would replace the
+// real module for observability.test.ts too. With no adapter, the real reportError only logs.
 mock.module("@kubernetes/client-node", () => ({
   CoreV1Api: class {},
   KubeConfig: class {

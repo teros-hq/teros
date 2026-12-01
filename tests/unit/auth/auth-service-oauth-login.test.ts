@@ -1,154 +1,152 @@
-/**
- * Unit — OAuth login routing & account-linking boundary (TER-450)
- *
- * `AuthService.loginWithOAuth` is a 3-way router that decides, from a
- * provider-verified email, whether to (1) log into an existing OAuth identity,
- * (2) auto-link the OAuth identity to a pre-existing user with the same email,
- * or (3) create a brand-new user. The security-critical invariants:
- *   - auto-link attaches to the EXISTING userId (no duplicate account),
- *   - a `suspended` user can never log in via OAuth (anti account-takeover),
- *   - a new email creates exactly one user + identity.
- *
- * Services are constructed internally from `db`, so we build with a stub db and
- * overwrite the service fields with mocks to exercise the router in isolation.
- */
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { AuthService, type OAuthLoginParams } from '../../../packages/backend/src/auth/auth-service';
+import { InMemoryDb } from '../../../packages/backend/tests/unit/_in-memory-db';
 
-import { beforeEach, describe, expect, it, mock } from 'bun:test';
-import { ObjectId } from 'mongodb';
-import { AuthService } from '../../../packages/backend/src/auth/auth-service';
-
-const PARAMS = {
-  provider: 'google' as const,
+const PARAMS: OAuthLoginParams = {
+  provider: 'google',
   providerUserId: 'g-123',
   email: 'User@Test.Local',
+  emailVerified: true,
   displayName: 'Test User',
 };
 
-function makeUser(over: Record<string, unknown> = {}) {
-  return {
-    userId: 'user_existing',
-    status: 'active',
-    profile: { email: 'user@test.local', displayName: 'Test User', avatarUrl: undefined },
-    ...over,
-  };
+let db: InMemoryDb;
+let auth: AuthService;
+
+const users = () => db.collection('users').docs;
+const identities = () => db.collection('user_identities').docs;
+const sessions = () => db.collection('user_sessions').docs;
+
+function seedUser(over: Record<string, unknown> = {}) {
+  db.seed('users', [
+    {
+      userId: 'user_existing',
+      status: 'active',
+      emailVerified: true,
+      profile: { email: 'user@test.local', displayName: 'Test User' },
+      ...over,
+    },
+  ]);
 }
 
-function buildService() {
-  const dbStub = { collection: () => ({ createIndex: async () => undefined }) } as any;
-  const svc = new AuthService(dbStub);
-
-  const identityService = {
-    getByProvider: mock(async () => null as any),
-    getAnyByEmail: mock(async () => null as any),
-    upsertOAuthIdentity: mock(async () => ({ _id: new ObjectId() })),
-  };
-  const userService = {
-    getByUserId: mock(async () => makeUser()),
-    createUser: mock(async () => makeUser({ userId: 'user_new' })),
-    updateLastLogin: mock(async () => undefined),
-    updateProfile: mock(async () => undefined),
-  };
-  const sessionService = { createSession: mock(async () => ({ token: 'sess_1' })) };
-  const defaultAgentService = { createDefaultAgentIfNeeded: mock(async () => undefined) };
-
-  (svc as any).identityService = identityService;
-  (svc as any).userService = userService;
-  (svc as any).sessionService = sessionService;
-  (svc as any).defaultAgentService = defaultAgentService;
-
-  return { svc, identityService, userService, sessionService, defaultAgentService };
+function seedIdentity(over: Record<string, unknown> = {}) {
+  db.seed('user_identities', [
+    {
+      _id: 'idn_existing',
+      userId: 'user_existing',
+      type: 'google',
+      providerUserId: 'g-123',
+      email: 'user@test.local',
+      status: 'active',
+      data: {},
+      ...over,
+    },
+  ]);
 }
+
+beforeEach(() => {
+  db = new InMemoryDb();
+  auth = new AuthService(db as never);
+});
 
 describe('loginWithOAuth — routing & linking', () => {
-  let h: ReturnType<typeof buildService>;
-  beforeEach(() => {
-    h = buildService();
-  });
+  it('logs into an existing OAuth identity without creating a user', async () => {
+    seedUser();
+    seedIdentity();
 
-  it('logs into an existing OAuth identity (no new user created)', async () => {
-    h.identityService.getByProvider = mock(async () => ({ _id: new ObjectId(), userId: 'user_existing' }) as any);
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
+    const res = await auth.loginWithOAuth(PARAMS);
+
     expect(res.success).toBe(true);
-    expect(res.session).toBeDefined();
-    expect(h.userService.createUser).not.toHaveBeenCalled();
-    expect(h.identityService.getAnyByEmail).not.toHaveBeenCalled();
+    expect(res.user?.userId).toBe('user_existing');
+    expect(users()).toHaveLength(1);
+    expect(sessions().map((s) => s.userId)).toEqual(['user_existing']);
   });
 
   it('blocks an existing-identity login when the user is suspended', async () => {
-    h.identityService.getByProvider = mock(async () => ({ _id: new ObjectId(), userId: 'user_existing' }) as any);
-    h.userService.getByUserId = mock(async () => makeUser({ status: 'suspended' }));
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
+    seedUser({ status: 'suspended' });
+    seedIdentity();
+
+    const res = await auth.loginWithOAuth(PARAMS);
+
     expect(res.success).toBe(false);
     expect(res.errorCode).toBe('account_suspended');
-    expect(h.sessionService.createSession).not.toHaveBeenCalled();
+    expect(sessions()).toHaveLength(0);
   });
 
   it('returns identity_not_found when the linked user is missing', async () => {
-    h.identityService.getByProvider = mock(async () => ({ _id: new ObjectId(), userId: 'user_ghost' }) as any);
-    h.userService.getByUserId = mock(async () => null as any);
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
+    seedIdentity({ userId: 'user_ghost' });
+
+    const res = await auth.loginWithOAuth(PARAMS);
+
     expect(res.success).toBe(false);
     expect(res.errorCode).toBe('identity_not_found');
+    expect(sessions()).toHaveLength(0);
   });
 
   it('auto-links to the EXISTING user when the email already has an identity (no duplicate user)', async () => {
-    h.identityService.getByProvider = mock(async () => null as any);
-    h.identityService.getAnyByEmail = mock(async () => ({ userId: 'user_existing' }) as any);
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
+    seedUser({ profile: { email: 'other@test.local', displayName: 'Test User' } });
+    seedIdentity({ type: 'password', providerUserId: 'user@test.local' });
+
+    const res = await auth.loginWithOAuth(PARAMS);
+
     expect(res.success).toBe(true);
     expect(res.user?.userId).toBe('user_existing');
-    expect(h.userService.createUser).not.toHaveBeenCalled();
-    // The new identity is attached to the existing user id.
-    const call = h.identityService.upsertOAuthIdentity.mock.calls[0]?.[0] as any;
-    expect(call.userId).toBe('user_existing');
+    expect(users()).toHaveLength(1);
+    const google = identities().find((i) => i.type === 'google');
+    expect(google?.userId).toBe('user_existing');
+    expect(sessions().map((s) => s.userId)).toEqual(['user_existing']);
   });
 
   it('blocks auto-link when the matched user is suspended (anti account-takeover)', async () => {
-    h.identityService.getByProvider = mock(async () => null as any);
-    h.identityService.getAnyByEmail = mock(async () => ({ userId: 'user_existing' }) as any);
-    h.userService.getByUserId = mock(async () => makeUser({ status: 'suspended' }));
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
+    seedUser({ status: 'suspended' });
+
+    const res = await auth.loginWithOAuth(PARAMS);
+
     expect(res.success).toBe(false);
     expect(res.errorCode).toBe('account_suspended');
-    expect(h.sessionService.createSession).not.toHaveBeenCalled();
+    expect(sessions()).toHaveLength(0);
   });
 
-  it('creates a new user + identity + default agent for an unseen email', async () => {
-    h.identityService.getByProvider = mock(async () => null as any);
-    h.identityService.getAnyByEmail = mock(async () => null as any);
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
-    expect(res.success).toBe(true);
-    expect(h.userService.createUser).toHaveBeenCalledTimes(1);
-    expect(h.defaultAgentService.createDefaultAgentIfNeeded).toHaveBeenCalledTimes(1);
-    // createUser receives the provider-verified email flag.
-    const call = h.userService.createUser.mock.calls[0]?.[0] as any;
-    expect(call.emailVerified).toBe(true);
-  });
+  it('refuses a revoked OAuth identity without a session', async () => {
+    seedUser();
+    seedIdentity({ status: 'revoked' });
 
-  // --- branches found as surviving mutants in the gap audit ---
+    const res = await auth.loginWithOAuth(PARAMS);
 
-  it('returns identity_not_found when the auto-link user disappears mid-flow', async () => {
-    // getAnyByEmail matches a userId, but getByUserId then returns null (race/cleanup).
-    h.identityService.getByProvider = mock(async () => null as any);
-    h.identityService.getAnyByEmail = mock(async () => ({ userId: 'user_existing' }) as any);
-    h.userService.getByUserId = mock(async () => null as any);
-    const res = await h.svc.loginWithOAuth({ ...PARAMS });
     expect(res.success).toBe(false);
-    expect(res.errorCode).toBe('identity_not_found');
-    expect(h.sessionService.createSession).not.toHaveBeenCalled();
+    expect(res.errorCode).toBe('identity_revoked');
+    expect(sessions()).toHaveLength(0);
+  });
+
+  it('creates one verified user + identity + session for an unseen email', async () => {
+    const res = await auth.loginWithOAuth(PARAMS);
+
+    expect(res.success).toBe(true);
+    expect(users()).toHaveLength(1);
+    const [user] = users();
+    expect(user.emailVerified).toBe(true);
+    expect(user.profile.email).toBe('user@test.local');
+    expect(identities().map((i) => [i.type, i.providerUserId, i.userId])).toEqual([
+      ['google', 'g-123', user.userId],
+    ]);
+    expect(sessions().map((s) => s.userId)).toEqual([user.userId]);
   });
 
   it('backfills the avatar on existing login when the user has none and the provider sends one', async () => {
-    h.identityService.getByProvider = mock(async () => ({ _id: new ObjectId(), userId: 'user_existing' }) as any);
-    h.userService.getByUserId = mock(async () => makeUser({ profile: { email: 'user@test.local', displayName: 'Test User', avatarUrl: undefined } }));
-    await h.svc.loginWithOAuth({ ...PARAMS, avatarUrl: 'https://provider/pic.png' });
-    expect(h.userService.updateProfile).toHaveBeenCalledWith('user_existing', { avatarUrl: 'https://provider/pic.png' });
+    seedUser();
+    seedIdentity();
+
+    await auth.loginWithOAuth({ ...PARAMS, avatarUrl: 'https://provider/pic.png' });
+
+    expect(users()[0].profile.avatarUrl).toBe('https://provider/pic.png');
   });
 
   it('does NOT overwrite an existing avatar', async () => {
-    h.identityService.getByProvider = mock(async () => ({ _id: new ObjectId(), userId: 'user_existing' }) as any);
-    h.userService.getByUserId = mock(async () => makeUser({ profile: { email: 'user@test.local', displayName: 'Test User', avatarUrl: 'https://existing/pic.png' } }));
-    await h.svc.loginWithOAuth({ ...PARAMS, avatarUrl: 'https://provider/pic.png' });
-    expect(h.userService.updateProfile).not.toHaveBeenCalled();
+    seedUser({ profile: { email: 'user@test.local', displayName: 'Test User', avatarUrl: 'https://existing/pic.png' } });
+    seedIdentity();
+
+    await auth.loginWithOAuth({ ...PARAMS, avatarUrl: 'https://provider/pic.png' });
+
+    expect(users()[0].profile.avatarUrl).toBe('https://existing/pic.png');
   });
 });

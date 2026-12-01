@@ -13,6 +13,8 @@
  */
 
 import { useState, useEffect, useCallback } from "react"
+import { useTranslation } from "react-i18next"
+import i18n from "../../i18n"
 import { Btn, IconBtn, Ph, T, Tile } from "../../components/ui/ds"
 import type { Artifact, ArtifactProperty, ArtifactSchema } from "@teros/workflows"
 import { useFlowEditorTheme, useFlowEditorStyles } from "./useFlowEditorTheme"
@@ -53,13 +55,14 @@ export interface ArtifactEditorSaveData {
 
 const PROPERTY_TYPES = ["string", "number", "integer", "boolean", "object", "array", "null"]
 
-const FORMAT_OPTIONS = [
-  { value: "", label: "— None —" },
-  { value: "text", label: "Text" },
-  { value: "email", label: "Email" },
+/** Built at render time so the labels follow the current language. */
+const formatOptions = () => [
+  { value: "", label: i18n.t("flowEditor.artifact.formats.none") },
+  { value: "text", label: i18n.t("flowEditor.artifact.formats.text") },
+  { value: "email", label: i18n.t("flowEditor.artifact.formats.email") },
   { value: "url", label: "URL" },
-  { value: "phone", label: "Phone" },
-  { value: "date", label: "Date" },
+  { value: "phone", label: i18n.t("flowEditor.artifact.formats.phone") },
+  { value: "date", label: i18n.t("flowEditor.artifact.formats.date") },
   { value: "markdown", label: "Markdown" },
 ]
 
@@ -90,6 +93,7 @@ export function ArtifactEditor({
   saving = false,
 }: ArtifactEditorProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const s = useArtifactEditorStyles()
   const [name, setName] = useState("")
   const [title, setTitle] = useState("")
@@ -182,11 +186,11 @@ export function ArtifactEditor({
 
     // Validate
     if (!name.trim()) {
-      setError("Name is required")
+      setError(tr("common.nameRequired"))
       return
     }
     if (!title.trim()) {
-      setError("Title is required")
+      setError(tr("flowEditor.artifact.titleRequired"))
       return
     }
 
@@ -248,7 +252,7 @@ export function ArtifactEditor({
     try {
       await onSave(saveData)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed")
+      setError(err instanceof Error ? err.message : tr("flowEditor.save.failed"))
     }
   }, [
     name,
@@ -262,6 +266,7 @@ export function ArtifactEditor({
     strict,
     artifact,
     onSave,
+    tr,
   ])
 
   if (!visible) return null
@@ -297,54 +302,54 @@ export function ArtifactEditor({
         <div style={s.modalHeader}>
           <Tile xs icon="package" />
           <T step="xl" ellipsis style={{ flex: 1 }}>
-            {artifact ? "Edit artifact" : "New artifact"}
+            {artifact ? tr("flowEditor.artifact.editTitle") : tr("flowEditor.artifact.newTitle")}
           </T>
-          <IconBtn icon="x" plain onPress={onClose} title="Close" />
+          <IconBtn icon="x" plain onPress={onClose} title={tr("common.close")} />
         </div>
 
         {/* ── Body (scrollable) ───────────────────────────────── */}
         <div style={{ flex: 1, overflowY: "auto", padding: "20px" }}>
           {/* Artifact metadata */}
-          <div style={s.sectionLabel}>Artifact metadata</div>
+          <div style={s.sectionLabel}>{tr("flowEditor.artifact.metadata")}</div>
 
           <div style={s.fieldRow}>
             <div style={{ flex: 1 }}>
-              <label style={s.fieldLabel}>Name</label>
+              <label style={s.fieldLabel}>{tr("flowEditor.artifact.name")}</label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 style={s.fieldInput}
-                placeholder="e.g. Lead, Email, Report"
+                placeholder={tr("flowEditor.artifact.namePlaceholder")}
               />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={s.fieldLabel}>Title</label>
+              <label style={s.fieldLabel}>{tr("flowEditor.artifact.title")}</label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 style={s.fieldInput}
-                placeholder="Human-readable title"
+                placeholder={tr("flowEditor.artifact.titlePlaceholder")}
               />
             </div>
           </div>
 
           <div>
-            <label style={s.fieldLabel}>Description</label>
+            <label style={s.fieldLabel}>{tr("flowEditor.artifact.description")}</label>
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               style={s.fieldInput}
-              placeholder="What this artifact represents"
+              placeholder={tr("flowEditor.artifact.descriptionPlaceholder")}
             />
           </div>
 
           {/* Color + Icon row */}
           <div style={{ display: "flex", gap: 20, marginTop: 14 }}>
             <div>
-              <label style={s.fieldLabel}>Color</label>
+              <label style={s.fieldLabel}>{tr("flowEditor.artifact.color")}</label>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", maxWidth: 200 }}>
                 {DEFAULT_COLORS.map((c) => (
                   <button
@@ -366,7 +371,7 @@ export function ArtifactEditor({
               </div>
             </div>
             <div>
-              <label style={s.fieldLabel}>Icon</label>
+              <label style={s.fieldLabel}>{tr("flowEditor.artifact.icon")}</label>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", maxWidth: 200 }}>
                 {DEFAULT_ICONS.map((ic) => (
                   <button
@@ -405,16 +410,14 @@ export function ArtifactEditor({
               justifyContent: "space-between",
             }}
           >
-            <span>Schema properties</span>
+            <span>{tr("flowEditor.artifact.schemaProperties")}</span>
             <button onClick={addProperty} style={s.addPropBtn}>
-              <Ph name="plus" size={11} color={t.text2} /> Add property
+              <Ph name="plus" size={11} color={t.text2} /> {tr("flowEditor.artifact.addProperty")}
             </button>
           </div>
 
           {properties.length === 0 && (
-            <div style={s.emptyProps}>
-              No properties yet. Click "Add Property" to define the schema shape.
-            </div>
+            <div style={s.emptyProps}>{tr("flowEditor.artifact.noProperties")}</div>
           )}
 
           {properties.map((prop, index) => (
@@ -446,7 +449,7 @@ export function ArtifactEditor({
               onChange={(e) => setStrict(e.target.checked)}
               style={{ cursor: "pointer" }}
             />
-            Strict mode (reject extra properties not in schema)
+            {tr("flowEditor.artifact.strict")}
           </label>
         </div>
 
@@ -469,7 +472,7 @@ export function ArtifactEditor({
           )}
           <div style={{ flex: 1 }} />
           <Btn variant="ghost" onPress={onClose} disabled={saving}>
-            Cancel
+            {tr("common.cancel")}
           </Btn>
           <Btn
             variant="primary"
@@ -477,7 +480,7 @@ export function ArtifactEditor({
             onPress={handleSave}
             testID="artifact-editor-save"
           >
-            {artifact ? "Update artifact" : "Create artifact"}
+            {artifact ? tr("flowEditor.artifact.update") : tr("flowEditor.artifact.create")}
           </Btn>
         </div>
       </div>
@@ -529,6 +532,7 @@ interface PropertyRowProps {
 
 function PropertyRow({ property, index, canRemove, onUpdate, onRemove }: PropertyRowProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const s = useArtifactEditorStyles()
   const [expanded, setExpanded] = useState(true)
 
@@ -584,17 +588,24 @@ function PropertyRow({ property, index, canRemove, onUpdate, onRemove }: Propert
             onChange={(e) => onUpdate({ required: e.target.checked })}
             style={{ cursor: "pointer" }}
           />
-          req
+          {tr("flowEditor.artifact.required")}
         </label>
         <IconBtn
           icon={expanded ? "caret-down" : "caret-right"}
           plain
           sm
           onPress={() => setExpanded((v) => !v)}
-          title={expanded ? "Collapse" : "Expand"}
+          title={expanded ? tr("flowEditor.artifact.collapse") : tr("flowEditor.artifact.expand")}
         />
         {canRemove && (
-          <IconBtn icon="trash" plain sm danger onPress={onRemove} title="Remove property" />
+          <IconBtn
+            icon="trash"
+            plain
+            sm
+            danger
+            onPress={onRemove}
+            title={tr("flowEditor.artifact.removeProperty")}
+          />
         )}
       </div>
 
@@ -604,23 +615,23 @@ function PropertyRow({ property, index, canRemove, onUpdate, onRemove }: Propert
           {/* Metadata fields grid */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div>
-              <label style={s.metaLabel}>Label</label>
+              <label style={s.metaLabel}>{tr("flowEditor.artifact.label")}</label>
               <input
                 type="text"
                 value={property.label}
                 onChange={(e) => onUpdate({ label: e.target.value })}
                 style={s.fieldInput}
-                placeholder="Display name"
+                placeholder={tr("flowEditor.artifact.labelPlaceholder")}
               />
             </div>
             <div>
-              <label style={s.metaLabel}>Format</label>
+              <label style={s.metaLabel}>{tr("flowEditor.artifact.format")}</label>
               <select
                 value={property.format}
                 onChange={(e) => onUpdate({ format: e.target.value })}
                 style={s.fieldInput}
               >
-                {FORMAT_OPTIONS.map((opt) => (
+                {formatOptions().map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -628,43 +639,43 @@ function PropertyRow({ property, index, canRemove, onUpdate, onRemove }: Propert
               </select>
             </div>
             <div>
-              <label style={s.metaLabel}>Placeholder</label>
+              <label style={s.metaLabel}>{tr("flowEditor.artifact.placeholder")}</label>
               <input
                 type="text"
                 value={property.placeholder}
                 onChange={(e) => onUpdate({ placeholder: e.target.value })}
                 style={s.fieldInput}
-                placeholder="Input placeholder text"
+                placeholder={tr("flowEditor.artifact.placeholderPlaceholder")}
               />
             </div>
             <div>
-              <label style={s.metaLabel}>Default value</label>
+              <label style={s.metaLabel}>{tr("flowEditor.artifact.defaultValue")}</label>
               <input
                 type="text"
                 value={property.defaultValue}
                 onChange={(e) => onUpdate({ defaultValue: e.target.value })}
                 style={s.fieldInput}
-                placeholder="Pre-loaded value"
+                placeholder={tr("flowEditor.artifact.defaultValuePlaceholder")}
               />
             </div>
             <div style={{ gridColumn: "1 / -1" }}>
-              <label style={s.metaLabel}>Hint</label>
+              <label style={s.metaLabel}>{tr("flowEditor.artifact.hint")}</label>
               <input
                 type="text"
                 value={property.hint}
                 onChange={(e) => onUpdate({ hint: e.target.value })}
                 style={s.fieldInput}
-                placeholder="Help text shown below the field"
+                placeholder={tr("flowEditor.artifact.hintPlaceholder")}
               />
             </div>
             <div style={{ gridColumn: "1 / -1" }}>
-              <label style={s.metaLabel}>Description</label>
+              <label style={s.metaLabel}>{tr("flowEditor.artifact.description")}</label>
               <input
                 type="text"
                 value={property.description}
                 onChange={(e) => onUpdate({ description: e.target.value })}
                 style={s.fieldInput}
-                placeholder="Internal description of this property"
+                placeholder={tr("flowEditor.artifact.propertyDescriptionPlaceholder")}
               />
             </div>
           </div>
@@ -682,7 +693,7 @@ function PropertyRow({ property, index, canRemove, onUpdate, onRemove }: Propert
                   letterSpacing: 0.5,
                 }}
               >
-                Preview
+                {tr("flowEditor.artifact.preview")}
               </span>
             </div>
             <FieldPreview property={property} />

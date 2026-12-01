@@ -131,7 +131,7 @@ export function HtmlBubble({
       padding: 0;
     }
     html, body {
-      font-family: 'Saans', system-ui, -apple-system, sans-serif;
+      font-family: 'Geist', system-ui, -apple-system, sans-serif;
       font-size: 14px;
       line-height: 1.5;
       color: ${isDark ? "#e0e0e0" : "#1A1A1F"};
@@ -514,7 +514,7 @@ export function HtmlFileBubble({
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      font-family: 'Saans', system-ui, -apple-system, sans-serif;
+      font-family: 'Geist', system-ui, -apple-system, sans-serif;
       font-size: 14px; line-height: 1.5; color: ${isDark ? "#e0e0e0" : "#1A1A1F"};
       background: ${c.bgStep}; overflow: auto; min-height: 100%;
     }
@@ -624,7 +624,7 @@ ${htmlContent}
           {fetchError ? (
             <XStack padding="$3" alignItems="center" gap="$2">
               <Text color="rgba(239,68,68,0.8)" fontSize="$2">
-                ⚠ {t("conversation.couldNotLoadFile", { error: fetchError })}
+                {t("conversation.couldNotLoadFile", { error: fetchError })}
               </Text>
             </XStack>
           ) : !htmlContent ? (
@@ -722,7 +722,7 @@ ${htmlContent}
               gap="$2"
             >
               <Text color="rgba(239,68,68,0.8)" fontSize="$2">
-                ⚠ {t("conversation.couldNotLoadFile", { error: fetchError })}
+                {t("conversation.couldNotLoadFile", { error: fetchError })}
               </Text>
             </XStack>
           ) : !htmlContent ? (

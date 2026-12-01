@@ -1,8 +1,8 @@
 /**
- * Invariantes del contenido de la guía. MUERDEN: vaciar un body, duplicar un
- * id, dejar un `related` colgando, o que el enum de `get-guide-section` no
- * cubra un topic → rojo. El enum desincronizado es el bug de cobertura clásico
- * (el agente no podría pedir esa sección).
+ * Invariants of the guide content. They BITE: emptying a body, duplicating an
+ * id, leaving a dangling `related`, or the `get-guide-section` enum not
+ * covering a topic → red. The desynced enum is the classic coverage bug
+ * (the agent could not ask for that section).
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -30,7 +30,7 @@ describe('content — topics invariants', () => {
       expect(topic.title.trim().length).toBeGreaterThan(0);
       expect(topic.summary.trim().length).toBeGreaterThan(0);
       expect(topic.summary.length).toBeLessThanOrEqual(SUMMARY_MAX);
-      // body sustancial: el agente instruye a partir de él
+      // substantial body: the agent gives instructions based on it
       expect(topic.body.trim().length).toBeGreaterThan(100);
       expect(topic.keywords.length).toBeGreaterThan(0);
       for (const k of topic.keywords) expect(k.trim().length).toBeGreaterThan(0);

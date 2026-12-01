@@ -1,15 +1,15 @@
 import { storeRegistry } from './StoreRegistry'
 
 /**
- * SessionManager — punto único de control para el ciclo de vida de sesión.
+ * SessionManager — single control point for the session lifecycle.
  *
- * Responsabilidades:
- * 1. Resetear TODOS los stores registrados
- * 2. Limpiar TODO el storage (incluyendo keys fuera del registry)
- * 3. Desconectar el transporte WebSocket
- * 4. Limpiar Sentry user context
+ * Responsibilities:
+ * 1. Reset ALL registered stores
+ * 2. Clear ALL storage (including keys outside the registry)
+ * 3. Disconnect the WebSocket transport
+ * 4. Clear the user of the error reports
  *
- * All platform-specific imports (storage, terosClient, sentry) are lazy so
+ * All platform-specific imports (storage, terosClient, observability) are lazy so
  * that this module can be imported in Bun tests without React Native.
  */
 export async function destroySession(): Promise<void> {
@@ -24,7 +24,7 @@ export async function destroySession(): Promise<void> {
   // request) before it has been sent.
   const cookieCleared = clearSessionCookieBounded()
 
-  // 1. Reset all registered stores (incluye limpieza de storage por store)
+  // 1. Reset all registered stores (includes per-store storage cleanup)
   await storeRegistry.resetAll()
 
   // 2-5: Platform-specific teardown — lazy imports to avoid React Native in tests
@@ -35,7 +35,7 @@ export async function destroySession(): Promise<void> {
     /* test environment — no storage available */
   }
 
-  // 3. Limpiar keys de Zustand persist que están fuera del StorageRegistry
+  // 3. Clear Zustand persist keys that are outside the StorageRegistry
   clearOrphanedPersistedKeys()
 
   // 4. Transport teardown
@@ -66,10 +66,10 @@ export async function destroySession(): Promise<void> {
 
   // 5. Observability cleanup
   try {
-    const { setUser: setSentryUser } = require('../../lib/sentry')
-    setSentryUser(null)
+    const { setUser: setReportUser } = require('../../lib/observability')
+    setReportUser(null)
   } catch {
-    /* test environment — no Sentry available */
+    /* test environment — no reporting available */
   }
 
   await cookieCleared
@@ -98,8 +98,8 @@ function clearSessionCookieBounded(): Promise<void> {
 }
 
 /**
- * Limpia keys de Zustand persist middleware que están fuera del StorageRegistry.
- * Parche temporal hasta que todos los stores usen el registry de keys.
+ * Clears Zustand persist middleware keys that are outside the StorageRegistry.
+ * Temporary patch until every store uses the key registry.
  */
 function clearOrphanedPersistedKeys(): void {
   const ORPHANED_KEYS = ['teros-ui-theme']

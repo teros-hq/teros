@@ -1,29 +1,29 @@
 #!/usr/bin/env node
-// Health-polling para el deploy (TER-519).
+// Health polling for the deploy (TER-519).
 //
-// Sustituye el `sleep 15` + single-curl frágil de deploy-server.sh por un sondeo
-// real contra el /health profundo (TER-418): el deploy solo continúa cuando el
-// backend responde 200 + {status:'ok'}; si no levanta dentro del presupuesto de
-// tiempo, este proceso sale != 0 y deploy-server.sh dispara el rollback.
+// Replaces the fragile `sleep 15` + single-curl in deploy-server.sh with a real
+// poll against the deep /health (TER-418): the deploy only continues when the
+// backend answers 200 + {status:'ok'}; if it does not come up within the time
+// budget, this process exits != 0 and deploy-server.sh triggers the rollback.
 //
-// El falso negativo recurrente (incidente 2026-05-28, PR #122) venía de que el
-// backend en fork-mode tarda unos segundos extra en cargar todas las MCAs/
-// conexiones tras el restart; el `sleep 15` fijo lo medía demasiado pronto. Un
-// loop con reintentos lo elimina sin enmascarar un deploy realmente roto: si el
-// /health profundo devuelve 503 (Mongo caída) reintenta hasta el timeout y aborta.
+// The recurring false negative (incident 2026-05-28, PR #122) came from the
+// backend in fork-mode taking a few extra seconds to load all the MCAs/
+// connections after the restart; the fixed `sleep 15` measured it too early. A
+// loop with retries removes it without masking a genuinely broken deploy: if the
+// deep /health returns 503 (Mongo down) it retries until the timeout and aborts.
 //
-// Sin dependencias (fetch global de Node 20+). La lógica pura está extraída para
-// poder MORDERLA con bun:test (tests/unit/scripts/wait-for-health.test.ts).
+// No dependencies (Node 20+ global fetch). The pure logic is extracted so it can
+// be BITTEN with bun:test (tests/unit/scripts/wait-for-health.test.ts).
 
 import { fileURLToPath } from 'node:url'
 
 /**
- * Decide si una respuesta de /health significa "backend listo".
+ * Decides whether a /health response means "backend ready".
  *
- * El /health profundo (TER-418) responde 200 + {status:'ok'} SOLO cuando Mongo
- * está viva, y 503 + {status:'degraded'} si una dep crítica cae. "Listo" exige
- * AMBOS: el código 200 Y status === 'ok'. Un 200 con un body inesperado (proxy
- * intermedio, página de error que devuelve 200, etc.) NO cuenta como listo.
+ * The deep /health (TER-418) answers 200 + {status:'ok'} ONLY when Mongo
+ * is alive, and 503 + {status:'degraded'} if a critical dep is down. "Ready" requires
+ * BOTH: the 200 code AND status === 'ok'. A 200 with an unexpected body (an
+ * intermediate proxy, an error page that returns 200, etc.) does NOT count as ready.
  */
 export function isHealthy(statusCode, body) {
   return statusCode === 200 && !!body && body.status === 'ok'
@@ -32,11 +32,11 @@ export function isHealthy(statusCode, body) {
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
- * Sondea `url` hasta que isHealthy() o se agoten los intentos.
+ * Polls `url` until isHealthy() or the attempts run out.
  *
- * Devuelve { ok, attempts, lastError }: ok=true en cuanto está listo (corta el
- * loop), attempts = nº de intentos consumidos. fetchImpl/sleepImpl/logImpl se
- * inyectan para testear sin red ni esperas reales.
+ * Returns { ok, attempts, lastError }: ok=true as soon as it is ready (cuts the
+ * loop short), attempts = number of attempts consumed. fetchImpl/sleepImpl/logImpl are
+ * injected to test without network or real waits.
  */
 export async function pollHealth({
   url,
@@ -66,20 +66,20 @@ export async function pollHealth({
       lastError = err && err.message ? err.message : String(err)
       logImpl(`[health] attempt ${attempt}/${attempts}: unreachable — ${lastError}`)
     }
-    // No dormir tras el último intento: el presupuesto ya se agotó.
+    // Do not sleep after the last attempt: the budget is already spent.
     if (attempt < attempts) await sleepImpl(intervalMs)
   }
   return { ok: false, attempts, lastError }
 }
 
 // --- CLI ---
-// Solo corre cuando se invoca directo (node scripts/wait-for-health.mjs <url> …),
-// nunca cuando el test lo importa.
+// Only runs when invoked directly (node scripts/wait-for-health.mjs <url> …),
+// never when the test imports it.
 /**
- * Parsea argv. El intervalo se expresa en SEGUNDOS (lo natural para un operador
- * leyendo deploy-server.sh), convertido a ms internamente. Antes el arg era ms y
- * deploy-server.sh pasaba `2` queriendo decir 2s → polling de ~60ms y rollback
- * falso en cada deploy (TER-519). Extraído de main() para poder MORDERLO con test.
+ * Parses argv. The interval is expressed in SECONDS (the natural unit for an operator
+ * reading deploy-server.sh), converted to ms internally. The arg used to be ms and
+ * deploy-server.sh passed `2` meaning 2s → ~60ms polling and a false
+ * rollback on every deploy (TER-519). Extracted from main() so it can be BITTEN with a test.
  */
 export function parseCliArgs(argv) {
   const url = argv[2] ?? null

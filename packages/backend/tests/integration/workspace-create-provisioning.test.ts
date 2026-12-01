@@ -19,6 +19,7 @@ import { VolumeService } from '../../src/services/volume-service';
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27019';
 const DB_NAME = `teros_test_ws_provision_${Date.now()}`;
+const WORKSPACE_MCA_IDS = ['mca.teros.guide', 'mca.teros.memory', 'mca.teros.todo-list'];
 
 let client: MongoClient;
 let db: Db;
@@ -33,6 +34,7 @@ beforeAll(async () => {
     available = true;
   } catch {
     console.warn('[ws-provision test] Mongo unreachable — skipping');
+    if (process.env.CI) throw new Error('MongoDB is unreachable: in CI this suite must run, not skip');
     return;
   }
 
@@ -116,34 +118,30 @@ describe('workspace creation → system app provisioning', () => {
       name: 'Test Workspace',
     });
 
-    // Apps should exist in the new workspace
     const apps = await db
       .collection('apps')
       .find({ ownerId: workspace.workspaceId, ownerType: 'workspace' })
       .toArray();
-    expect(apps.length).toBe(2); // memory + guide
+    expect(apps.map((a) => a.mcaId).sort()).toEqual(WORKSPACE_MCA_IDS);
 
     // Superagent should have grants to those apps
     const grants = await db
       .collection('agent_app_access')
       .find({ agentId: 'sa1' })
       .toArray();
-    const grantedAppIds = grants.map((g) => g.appId);
-    for (const app of apps) {
-      expect(grantedAppIds).toContain(app.appId);
-    }
+    const grantedAppIds = new Set(grants.map((g) => g.appId));
+    expect(apps.filter((a) => grantedAppIds.has(a.appId)).map((a) => a.mcaId).sort()).toEqual([
+      'mca.teros.guide',
+      'mca.teros.memory',
+    ]);
   });
 
   it('superagent gets tools in the new workspace without creating an agent', async () => {
     if (!available) return;
 
-    // The workspace from the previous test should already have apps.
-    // getAgentApps should resolve them for the superagent in that workspace.
-    const workspaces = await db.collection('workspaces').find({ ownerId: 'u1' }).toArray();
-    const ws = workspaces.find((w) => w.name === 'Test Workspace');
-    expect(ws).toBeDefined();
+    const ws = await workspaceService.createWorkspace('u1', { name: 'Tools Workspace' });
 
-    const agentApps = await mcaService.getAgentApps('sa1', ws!.workspaceId);
+    const agentApps = await mcaService.getAgentApps('sa1', ws.workspaceId);
     expect(agentApps.apps.length).toBe(2);
   });
 });
@@ -172,7 +170,7 @@ describe('getAgentApps cache — multi-workspace', () => {
       .collection('apps')
       .find({ ownerId: wsB.workspaceId, ownerType: 'workspace' })
       .toArray();
-    expect(appsInB.length).toBe(2);
+    expect(appsInB.map((a) => a.mcaId).sort()).toEqual(WORKSPACE_MCA_IDS);
     for (const app of appsInB) {
       expect(app.ownerId).toBe(wsB.workspaceId);
     }

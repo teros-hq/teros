@@ -68,9 +68,15 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.ref.outputs.tag }}
+
+      # The commit the image is built from, baked into the backend so the
+      # community admin app can say which commit is served (CADM-REQ-4).
+      - name: Resolve the commit
+        id: rev
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # The backend image is ~4 GB plus a builder stage of similar size; the
       # hosted runner starts with ~14 GB free. Same recipe as ci.yml.
@@ -98,7 +104,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=Teros ${{ matrix.image }}
             org.opencontainers.image.vendor=Teros
-            org.opencontainers.image.licenses=FSL-1.1-Apache-2.0
+            org.opencontainers.image.licenses=AGPL-3.0-only
 
       - name: Pick the Dockerfile
         id: df
@@ -126,6 +132,7 @@ jobs:
           file: ${{ steps.df.outputs.file }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: TEROS_REVISION=${{ steps.rev.outputs.sha }}
           outputs: type=image,name=${{ env.IMAGE_PREFIX }}-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=registry,ref=${{ env.IMAGE_PREFIX }}/release-cache:${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=registry,ref=${{ env.IMAGE_PREFIX }}/release-cache:${{ matrix.image }}-${{ matrix.arch }},mode=max

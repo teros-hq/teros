@@ -1,7 +1,7 @@
 /**
- * Snapshot y element helpers de mca.teros.browser — extraídos move 1:1
- * del index.ts (TER-506; importar index.ts ejecuta server.start()).
- * Funciones SIN estado module-level: reciben la Page como argumento.
+ * Snapshot and element helpers of mca.teros.browser — extracted move 1:1
+ * from index.ts (TER-506; importing index.ts runs server.start()).
+ * Functions WITHOUT module-level state: they take the Page as an argument.
  */
 
 import type { ElementHandle, Page } from 'playwright';
@@ -143,9 +143,9 @@ export async function findElementByRef(p: Page, ref: string, retries = 2): Promi
     } catch {}
 
     // Try as text content
-    // timeout explícito: elementHandle() sin timeout espera 30s con texto
-    // inexistente → la estrategia role+name era inalcanzable y un ref malo
-    // tardaba ~90s (3 intentos × 30s) en devolver null (TER-506).
+    // explicit timeout: elementHandle() without a timeout waits 30s on text
+    // that does not exist → the role+name strategy was unreachable and a bad ref
+    // took ~90s (3 attempts × 30s) to return null (TER-506).
     try {
       const element = await p
         .getByText(ref, { exact: false })

@@ -140,49 +140,37 @@ describe('withRetry', () => {
     expect(caught).toBe(customError);
   });
 
-  it('exponential backoff doubles delays (smoke test)', async () => {
-    const timestamps: number[] = [];
+  async function scheduledDelays(opts: Parameters<typeof withRetry>[1]) {
+    const realSetTimeout = globalThis.setTimeout;
+    const delays: number[] = [];
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      delays.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as typeof setTimeout;
     let calls = 0;
     try {
-      await withRetry(
-        async () => {
-          timestamps.push(Date.now());
-          calls++;
-          const err = Object.assign(new Error('5xx'), { status: 503 });
-          throw err;
-        },
-        { retries: 2, initialDelayMs: 20, backoff: 'exponential' },
-      );
-    } catch {
-      // expected
+      await withRetry(async () => {
+        calls++;
+        throw Object.assign(new Error('5xx'), { status: 503 });
+      }, opts).catch(() => undefined);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
     }
-    expect(calls).toBe(3);
-    // Deltas: approx 20, 40 (exponential). Allow ±15 ms noise for scheduler jitter.
-    const delta1 = timestamps[1]! - timestamps[0]!;
-    const delta2 = timestamps[2]! - timestamps[1]!;
-    expect(delta1).toBeGreaterThanOrEqual(10);
-    expect(delta2).toBeGreaterThanOrEqual(delta1);
+    return { calls, delays };
+  }
+
+  it.each([
+    ['exponential', [20, 40, 80]],
+    ['linear', [20, 40, 60]],
+  ] as const)('%s backoff waits %p between attempts', async (backoff, expected) => {
+    const { calls, delays } = await scheduledDelays({ retries: 3, initialDelayMs: 20, backoff });
+    expect(calls).toBe(4);
+    expect(delays).toEqual([...expected]);
   });
 
-  it('caps delay at maxDelayMs', async () => {
-    const timestamps: number[] = [];
-    let calls = 0;
-    try {
-      await withRetry(
-        async () => {
-          timestamps.push(Date.now());
-          calls++;
-          const err = Object.assign(new Error('5xx'), { status: 500 });
-          throw err;
-        },
-        { retries: 2, initialDelayMs: 1000, maxDelayMs: 50 },
-      );
-    } catch {
-      // expected
-    }
+  it('caps every delay at maxDelayMs', async () => {
+    const { calls, delays } = await scheduledDelays({ retries: 2, initialDelayMs: 1000, maxDelayMs: 50 });
     expect(calls).toBe(3);
-    // Delta should be clamped near maxDelayMs, not 1000ms
-    const delta = timestamps[1]! - timestamps[0]!;
-    expect(delta).toBeLessThan(200);
+    expect(delays).toEqual([50, 50]);
   });
 });

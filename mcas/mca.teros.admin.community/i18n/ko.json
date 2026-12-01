@@ -1,0 +1,121 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "내부 상태 점검. Teros 백엔드와의 연결을 확인합니다."
+    },
+    "status": {
+      "name": "status",
+      "description": "설치 상태를 알려 줍니다: Teros 버전, 백엔드가 제공하는 커밋, 에디션, 백엔드가 시작된 뒤 지난 시간, 개발자 모드(켜짐 여부, 마지막으로 시작된 버전, 마지막 되돌리기)."
+    },
+    "reload": {
+      "name": "reload",
+      "description": "설정된 코드로 Teros 백엔드를 다시 시작합니다(개발자 모드에서는 소스 사본). 바로 응답하고, 약 10초 뒤 백엔드가 멈추며, 돌아오면 이 대화가 저절로 이어집니다. 이어진 뒤 첫 작업: status를 호출해 제공 중인 커밋을 확인하세요."
+    },
+    "sync-catalog": {
+      "name": "sync-catalog",
+      "description": "백엔드가 시작할 때처럼 디스크의 앱을 카탈로그로 읽습니다. 추가·변경·제거된 앱과 거부된 폴더 및 그 이유를 알려 줍니다. 거부된 폴더는 건너뛰고 현재 카탈로그 항목을 유지합니다."
+    },
+    "list-setup-rows": {
+      "name": "list-setup-rows",
+      "description": "관리자가 보는 모든 Setup 행(Setup 창과 Agent Apps 로그인 탭의 로그인 행, 모델 공급자는 제외)을 각 행의 상태, 필드, 텔레메트리 스위치와 함께 나열합니다. 비밀 필드는 설정 여부만 알려 주고 값은 절대 보여 주지 않습니다."
+    },
+    "read-setup-row": {
+      "name": "read-setup-row",
+      "description": "Setup 행 하나를 읽습니다: 상태, 이유, 필드(비밀 필드는 설정 여부만), 로컬 서비스.",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\")."
+      }
+    },
+    "save-setup-row": {
+      "name": "save-setup-row",
+      "description": "Setup 행의 비밀이 아닌 필드를 Setup에서 저장할 때와 같은 검사와 효과로 저장합니다. 비밀 필드는 거부됩니다: 비밀 값을 넣으려면 show-setup-row-form을 호출해 사람이 채팅에 입력하게 하세요.",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\").",
+        "values": "행의 비밀이 아닌 필드 키와 새 값(텍스트)."
+      }
+    },
+    "test-setup-row": {
+      "name": "test-setup-row",
+      "description": "Setup의 테스트 버튼처럼 저장된 값으로 Setup 행의 테스트를 실행합니다(이메일은 당신에게 실제 메시지를 보냅니다).",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\")."
+      }
+    },
+    "clear-setup-row": {
+      "name": "clear-setup-row",
+      "description": "Setup의 제거처럼 Setup 행에 저장된 내용을 지웁니다.",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\")."
+      }
+    },
+    "local-service-status": {
+      "name": "local-service-status",
+      "description": "Setup 행의 로컬 서비스 상태를 읽습니다(예: 이 컴퓨터에 설치된 음성 메모 모델).",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\")."
+      }
+    },
+    "local-service": {
+      "name": "local-service",
+      "description": "Setup의 버튼처럼 Setup 행의 로컬 서비스를 설치, 취소 또는 제거합니다.",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\").",
+        "op": "할 일.",
+        "variant": "설치할 때: 행에 나열된 설치할 변형."
+      }
+    },
+    "set-telemetry": {
+      "name": "set-telemetry",
+      "description": "Setup의 텔레메트리 행처럼 설치의 Teros 사용 보고를 켜거나 끕니다.",
+      "params": {
+        "enabled": "매일 보고를 보내려면 true, 멈추려면 false."
+      }
+    },
+    "show-setup-row-form": {
+      "name": "show-setup-row-form",
+      "description": "Setup 행을 채팅에 양식으로 보여 사람이 비밀 값을 직접 입력하게 합니다. 당신은 그 값을 보지 못합니다. 행에 비밀 값(API 키, 클라이언트 비밀)이 필요할 때마다 사용하세요. 그다음 read-setup-row를 호출하면 비밀 값이 설정되었는지와 행의 상태를 알 수 있습니다.",
+      "params": {
+        "id": "list-setup-rows가 주는 Setup 행 id(예: \"email\")."
+      }
+    },
+    "check-setup": {
+      "name": "check-setup",
+      "description": "설정 상태(전체, 메모리, 음성 메모, 이메일)를 읽기 전용으로 확인합니다.",
+      "params": {
+        "area": "확인할 항목: overview, memory, voice, mail."
+      }
+    },
+    "enable-memory": {
+      "name": "enable-memory",
+      "description": "사용자가 채팅에서 계획을 승인하면 메모리를 켭니다(이 컴퓨터의 Ollama 또는 온라인).",
+      "params": {
+        "where": "local(이 컴퓨터의 Ollama) 또는 online(OpenAI 계정).",
+        "download": "local 전용: 먼저 Ollama에 모델을 내려받습니다.",
+        "model": "local 전용: Ollama 임베딩 모델.",
+        "accountId": "online 전용: 사용할 연결된 OpenAI 계정."
+      }
+    },
+    "enable-voice": {
+      "name": "enable-voice",
+      "description": "사용자가 채팅에서 계획을 승인하면 이 컴퓨터에 Whisper를 설치하고 음성 메모를 켭니다.",
+      "params": {
+        "variant": "Whisper 크기(small)."
+      }
+    },
+    "setup-progress": {
+      "name": "setup-progress",
+      "description": "enable-memory 또는 enable-voice로 시작한 설정 작업을 따라갑니다.",
+      "params": {
+        "jobId": "따라갈 작업."
+      }
+    }
+  },
+  "name": "Teros Admin",
+  "description": "대화에서 이 Teros 설치를 관리합니다: 백엔드를 다시 시작하고, 디스크의 앱을 카탈로그로 읽고, 설치 상태를 확인하고, Setup이 제공하는 모든 설정을 읽고 바꿉니다. 비밀 값은 에이전트를 거치지 않습니다: 사람이 채팅에 표시된 양식에 직접 입력합니다.",
+  "changelog": [
+    {
+      "notes": "백엔드 다시 시작, 카탈로그 동기화, 설치 상태 확인, Setup의 모든 설정 읽기와 변경. 비밀 값은 사람이 채팅의 양식에 입력"
+    }
+  ]
+}

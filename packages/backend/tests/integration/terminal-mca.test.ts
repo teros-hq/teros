@@ -1,36 +1,36 @@
 /**
- * Integration test — mca.teros.terminal E2E + convivencia con la terminal window
+ * Integration test — mca.teros.terminal E2E + coexistence with the terminal window
  *
- * Ejercita el cableado COMPLETO con un proceso MCA real (no mocks del MCA):
+ * Exercises the COMPLETE wiring with a real MCA process (no MCA mocks):
  *
  *   MCA process (bun, HTTP transport)
- *     ├─ WS /mca?appId&token → McaConnectionManager (bridge del TestServer)
+ *     ├─ WS /mca?appId&token → McaConnectionManager (TestServer bridge)
  *     │    └─ admin_request terminal.* → WsRouter → terminal domain → PtyManager
- *     └─ HTTP /tools/call ← McaHttpClient (este test, como hace el backend)
+ *     └─ HTTP /tools/call ← McaHttpClient (this test, as the backend does)
  *
- * Cobertura:
- *   1. Smoke de las 7 tools: create → write/read → wait-for (REPL python3) →
- *      send-key (ctrl-d) → destroy, con list verificando el ciclo de vida.
- *   2. Convivencia: un cliente "UI" (WebSocket /ws autenticado) se suscribe al
- *      MISMO terminalId creado por el MCA y recibe terminal_output en vivo,
- *      escribe en la sesión (terminal.input) y recibe terminal_exit al destroy.
- *   3. Ninguna sesión muere sola: el sweep de ciclo de vida no destruye una
- *      sesión inactiva (duerme; ver tests/unit/terminal-sleep.test.ts).
- *   4. Authz: sesiones de otros workspaces son invisibles/intocables vía tools.
+ * Coverage:
+ *   1. Smoke of the 7 tools: create → write/read → wait-for (python3 REPL) →
+ *      send-key (ctrl-d) → destroy, with list verifying the lifecycle.
+ *   2. Coexistence: a "UI" client (authenticated /ws WebSocket) subscribes to the
+ *      SAME terminalId created by the MCA and receives terminal_output live,
+ *      writes to the session (terminal.input) and receives terminal_exit on destroy.
+ *   3. No session dies on its own: the lifecycle sweep does not destroy an
+ *      inactive session (it sleeps; see tests/unit/terminal-sleep.test.ts).
+ *   4. Authz: sessions from other workspaces are invisible/untouchable via tools.
  *
- * PTYs: FALSOS scripted inyectados en el PtyManager REAL (vía el mismo seam
- * _setupAndStore que usan los unit tests). Razón: bajo bun, node-pty muere a
- * los ~15ms de forma intermitente (fd lifecycle de bun con node-pty — bajo
- * node funciona). El PTY es la única pieza fake: todo lo demás (proceso MCA,
- * bridge WS, handlers, manager, pubsub, cliente UI) es código real. El camino
- * con PTYs reales (host + docker) se valida en scripts/smoke-terminal-mca.ts,
- * que corre con node/tsx (ver cabecera de ese script).
+ * PTYs: scripted FAKES injected into the REAL PtyManager (via the same seam
+ * _setupAndStore the unit tests use). Reason: under bun, node-pty dies at
+ * ~15ms intermittently (bun fd lifecycle with node-pty — under
+ * node it works). The PTY is the only fake piece: everything else (MCA process,
+ * WS bridge, handlers, manager, pubsub, UI client) is real code. The path
+ * with real PTYs (host + docker) is validated in scripts/smoke-terminal-mca.ts,
+ * which runs with node/tsx (see that script's header).
  *
- * La firma HMAC de /tools/call se desactiva en el proceso MCA
- * (MCA_REQUIRE_SIGNATURE=false): es auth de transporte backend→MCA, y la
- * autorización real (workspace-sovereign) se ejercita por el bridge WS.
+ * The HMAC signature of /tools/call is disabled in the MCA process
+ * (MCA_REQUIRE_SIGNATURE=false): it is transport auth backend→MCA, and the
+ * real authorization (workspace-sovereign) is exercised through the WS bridge.
  *
- * SKIP en CI: spawn de proceso MCA + Docker (mismo criterio que mca-large-input).
+ * SKIP in CI: MCA process spawn + Docker (same criteria as mca-large-input).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
@@ -48,8 +48,8 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-// Puerto aleatorio por ejecución — un MCA de un run previo (o su TIME_WAIT)
-// no debe impedir arrancar este (EADDRINUSE mataría el proceso MCA en silencio).
+// Random port per run — an MCA from a previous run (or its TIME_WAIT)
+// must not prevent this one from starting (EADDRINUSE would silently kill the MCA process).
 const MCA_PORT = 13_000 + Math.floor(Math.random() * 900);
 const MCA_URL = `http://127.0.0.1:${MCA_PORT}`;
 const MCA_ENTRY = new URL('../../../../mcas/mca.teros.terminal/src/index.ts', import.meta.url).pathname;
@@ -59,8 +59,8 @@ const OWNER_EMAIL = 'owner@terminal.test';
 const OWNER_ID = 'user:test_owner';
 const WORKSPACE_ID = 'work_terminal_test';
 
-// Suffix del appId = últimas 8 chars tras 'app_' — determina el nombre del
-// contenedor Docker que ensureContainerRunning busca (mca-teros-bash-<suffix>).
+// appId suffix = last 8 chars after 'app_' — determines the name of the
+// Docker container that ensureContainerRunning looks for (mca-teros-bash-<suffix>).
 const TERMINAL_APP_ID = 'app_termmca00000001';
 const CONTAINER_NAME = `mca-teros-bash-${TERMINAL_APP_ID.replace('app_', '').slice(-8)}`;
 
@@ -84,9 +84,9 @@ const DOCKER_AVAILABLE = (() => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------
-// Fake PTY scripted — reproduce el contrato node-pty que PtyManager usa
-// (onData/onExit/write/resize/kill/pid) con un mini-shell con estado:
-// echo → output; python3 → REPL con prompt '>>>'; ctrl-d → vuelve a bash.
+// Scripted fake PTY — reproduces the node-pty contract PtyManager uses
+// (onData/onExit/write/resize/kill/pid) with a small stateful shell:
+// echo → output; python3 → REPL with '>>>' prompt; ctrl-d → back to bash.
 // ---------------------------------------------------------------------------
 
 interface FakePty {
@@ -101,10 +101,10 @@ function makeScriptedPty(): FakePty {
   const dataListeners: Array<(d: string) => void> = [];
   const exitListeners: Array<(e: { exitCode: number }) => void> = [];
   const state = { mode: 'bash' as 'bash' | 'python', writes: [] as string[], killed: false };
-  // Prompts como LÍNEAS COMPLETAS (\r\n final): el buffer del PtyManager es
-  // line-buffered y waitFor/read solo ven líneas completas. (python real deja
-  // '>>> ' pendiente sin newline — el match llegaría con el siguiente output;
-  // el fake lo simplifica para que el flujo del smoke sea determinista.)
+  // Prompts as COMPLETE LINES (trailing \r\n): the PtyManager buffer is
+  // line-buffered and waitFor/read only see complete lines. (real python leaves
+  // '>>> ' pending without a newline — the match would arrive with the next output;
+  // the fake simplifies it so the smoke flow is deterministic.)
   const BASH_PROMPT = 'agent@teros:~$';
 
   const pty: FakePty = {
@@ -127,7 +127,7 @@ function makeScriptedPty(): FakePty {
   ;(pty as any).resize = () => {};
   ;(pty as any).kill = () => {
     state.killed = true;
-    // node-pty emite exit de forma asíncrona
+    // node-pty emits exit asynchronously
     setTimeout(() => pty.emitExit(0), 0);
   };
   ;(pty as any).write = (data: string) => {
@@ -136,7 +136,7 @@ function makeScriptedPty(): FakePty {
       const line = chunk.replace(/\n/g, '');
       if (state.mode === 'python') {
         if (line === '\x04') {
-          // EOF del REPL: python termina (exit), vuelve el prompt de bash
+          // REPL EOF: python ends (exit), the bash prompt comes back
           state.mode = 'bash';
           pty.emitData('\r\nexit\r\n' + BASH_PROMPT + '\r\n');
         } else if (line.length > 0) {
@@ -157,9 +157,9 @@ function makeScriptedPty(): FakePty {
 }
 
 /**
- * Sustituye create/createHost del manager por una versión que inyecta PTYs
- * scripted (mismo seam _setupAndStore que los unit tests). Devuelve un registro
- * terminalId → fake para aserciones y empuje manual de output.
+ * Replaces the manager's create/createHost with a version that injects scripted
+ * PTYs (same _setupAndStore seam as the unit tests). Returns a
+ * terminalId → fake registry for assertions and manual output push.
  */
 function installFakePtyFactory(manager: PtyManager) {
   const fakes = new Map<string, FakePty>();
@@ -168,8 +168,8 @@ function installFakePtyFactory(manager: PtyManager) {
     const fake = makeScriptedPty();
     fakes.set(terminalId, fake);
     (manager as any)._setupAndStore(terminalId, fake, containerId, ownerWorkspaceId);
-    // bash imprime su prompt al arrancar — el fake también (ejercita el
-    // buffering de output desde el primer momento)
+    // bash prints its prompt on startup — the fake does too (exercises the
+    // output buffering from the very start)
     fake.emitData('agent@teros:~$\r\n');
   };
   (manager as any).create = (terminalId: string, containerId: string, _cols: number, _rows: number, owner?: string) =>
@@ -180,7 +180,7 @@ function installFakePtyFactory(manager: PtyManager) {
 }
 
 // ---------------------------------------------------------------------------
-// WS helpers (mismo patrón que feedback-handlers.test.ts)
+// WS helpers (same pattern as feedback-handlers.test.ts)
 // ---------------------------------------------------------------------------
 
 async function wsAction(client: TestWebSocketClient, action: string, data: Record<string, unknown>): Promise<any> {
@@ -222,8 +222,8 @@ async function callTool(tool: string, args: Record<string, unknown> = {}): Promi
 }
 
 /**
- * Poll terminal-read hasta que el buffer contenga `pattern` (la salida del PTY
- * es asíncrona; un read único puede llegar antes del echo del comando).
+ * Polls terminal-read until the buffer contains `pattern` (the PTY output
+ * is async; a single read may land before the command echo).
  */
 async function readUntil(terminalId: string, pattern: string | RegExp, timeoutMs = 15_000): Promise<string> {
   const re = pattern instanceof RegExp ? pattern : new RegExp(pattern);
@@ -255,20 +255,20 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       return;
     }
 
-    // ── Docker: ensureContainerRunning (warmup + docker ps por suffix del appId)
-    // busca un contenedor con este nombre aunque el PTY sea scripted — lo
-    // levantamos para que terminal.create complete su flujo real.
+    // ── Docker: ensureContainerRunning (warmup + docker ps by appId suffix)
+    // looks for a container with this name even though the PTY is scripted — we
+    // bring it up so terminal.create completes its real flow.
     execSync(`docker rm -f ${CONTAINER_NAME} 2>/dev/null || true`, { stdio: 'ignore' });
-    // --entrypoint sleep: la imagen exige /app/mca montado en su entrypoint
-    // y saldría al instante (docker ps solo lista contenedores RUNNING).
+    // --entrypoint sleep: the image requires /app/mca mounted in its entrypoint
+    // and would exit instantly (docker ps only lists RUNNING containers).
     execSync(
       `docker run -d --name ${CONTAINER_NAME} --entrypoint sleep ${process.env.TERMINAL_TEST_IMAGE ?? 'teros/mca-runtime-bash:latest'} infinity`,
       { stdio: 'ignore', timeout: 60_000 },
     );
 
-    // ── PtyManager REAL con PTYs scripted (ver cabecera: bun+node-pty es flaky)
-    // El proxy pasa TODOS los broadcasts al pubsub real del TestServer — el
-    // streaming terminal_output/terminal_exit hacia la UI es código real.
+    // ── REAL PtyManager with scripted PTYs (see header: bun+node-pty is flaky)
+    // The proxy forwards ALL broadcasts to the TestServer's real pubsub — the
+    // terminal_output/terminal_exit streaming to the UI is real code.
     const pubsubProxy = {
       broadcasts: [] as Array<{ topic: string; event: Record<string, unknown> }>,
       broadcastToTopic(topic: string, event: Record<string, unknown>) {
@@ -279,9 +279,9 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     ptyManager = new PtyManager(pubsubProxy as any);
     fakes = installFakePtyFactory(ptyManager);
 
-    // ── Mock de McaManager SOLO para el warmup de terminal.create
-    // (bash_bash → el dominio espera { output, isError }; el contenedor real
-    // no se levanta aquí porque los PTYs son scripted).
+    // ── McaManager mock ONLY for the terminal.create warmup
+    // (bash_bash → the domain expects { output, isError }; the real container
+    // is not brought up here because the PTYs are scripted).
     const mcaManager = {
       executeTool: async (toolName: string) => {
         if (toolName === 'bash_bash') return { output: 'warmup-ok', isError: false };
@@ -297,7 +297,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       mockResponses: [{ text: 'mock' }],
     });
 
-    // ── Seed: workspace activo + owner + app del MCA terminal (forma de createWorkspaceApp)
+    // ── Seed: active workspace + owner + terminal MCA app (shape of createWorkspaceApp)
     const { db } = server;
     await db.collection('workspaces').insertOne({
       workspaceId: WORKSPACE_ID,
@@ -314,11 +314,11 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       role: 'admin',
       status: 'active',
     });
-    // El gate userService.hasAccess() (accessGranted) aplica a TODA request WS
-    // de clientes UI — sin este doc, el handler responde ACCESS_DENIED sin
-    // requestId y el cliente se queda esperando la respuesta hasta el timeout.
-    // El path MCA (admin_request) no pasa por este gate, por eso solo fallaba
-    // la parte de convivencia con la UI.
+    // The userService.hasAccess() gate (accessGranted) applies to EVERY WS request
+    // from UI clients — without this doc, the handler answers ACCESS_DENIED without
+    // a requestId and the client waits for the response until the timeout.
+    // The MCA path (admin_request) does not go through this gate, which is why only
+    // the coexistence-with-UI part failed.
     await db.collection('users').insertOne({
       userId: OWNER_ID,
       email: OWNER_EMAIL,
@@ -337,11 +337,11 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    // admin_request solo deja pasar las actions del manifest (backend.actions,
-    // sincronizado a mca_catalog por sync-mcas) — el TestServer no sincroniza.
+    // admin_request only lets through the manifest actions (backend.actions,
+    // synced to mca_catalog by sync-mcas) — the TestServer does not sync.
     await db.collection('mca_catalog').insertOne({ mcaId: 'mca.teros.terminal', backendActions: ['terminal.*'] });
 
-    // ── Spawn del proceso MCA real (HTTP transport + WS bridge al TestServer)
+    // ── Spawn of the real MCA process (HTTP transport + WS bridge to the TestServer)
     const token = server.mcaConnectionManager!.registerPendingConnection(
       TERMINAL_APP_ID,
       'mca.teros.terminal',
@@ -359,7 +359,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       stdout: 'pipe',
       stderr: 'pipe',
     });
-    // Drain pipes (sin esto, un pipe lleno bloquea el proceso MCA)
+    // Drain pipes (without this, a full pipe blocks the MCA process)
     const drain = async (stream: ReadableStream<Uint8Array> | undefined) => {
       if (!stream) return;
       const reader = stream.getReader();
@@ -368,7 +368,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     void drain(mcaProcess.stdout);
     void drain(mcaProcess.stderr);
 
-    // Esperar /health del MCA
+    // Wait for the MCA /health
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       try {
@@ -380,7 +380,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
 
     mcaHttp = new McaHttpClient({ baseUrl: MCA_URL });
 
-    // ── Cliente "UI" autenticado (la ventana de terminal del usuario)
+    // ── Authenticated "UI" client (the user's terminal window)
     uiClient = await server.createClient();
     await uiClient.authenticate(OWNER_EMAIL);
   }, 60_000);
@@ -397,15 +397,15 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   });
 
   // =========================================================================
-  // 1. Smoke E2E de las 7 tools (el flujo del agente)
+  // 1. E2E smoke of the 7 tools (the agent flow)
   // =========================================================================
 
   it('-health-check: MCA conectado al bridge WS y terminal.list operativo', async () => {
     if (SKIP_IN_CI) return;
-    // El WS del MCA conecta lazy en el PRIMER backendAction — y el
-    // health-check hace early-return 'degraded' sin conectar cuando
-    // isWsConnected() es false. Forzamos la conexión con terminal-list
-    // (inofensivo: lista sesiones) y luego el health-check ya ve el WS vivo.
+    // The MCA WS connects lazily on the FIRST backendAction — and the
+    // health-check early-returns 'degraded' without connecting when
+    // isWsConnected() is false. We force the connection with terminal-list
+    // (harmless: it lists sessions) and then the health-check sees the live WS.
     const deadline = Date.now() + 15_000;
     let connected = false;
     while (Date.now() < deadline) {
@@ -425,10 +425,10 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   it('terminal-create sin app bash (descubrimiento activo) → error claro y accionable (T-001)', async () => {
     if (SKIP_IN_CI) return;
 
-    // Monta un callback HTTP mínimo que emula /mca/callback/:appId/resources/workspaces/:id/apps
-    // respondiendo SIN app mca.teros.bash. Con callbackUrl presente, el MCA
-    // ejecuta el descubrimiento de verdad y debe fallar ANTES de terminal.create
-    // con un mensaje accionable (no el INTERNAL_ERROR genérico de T-001).
+    // Mounts a minimal HTTP callback emulating /mca/callback/:appId/resources/workspaces/:id/apps
+    // responding WITHOUT the mca.teros.bash app. With callbackUrl present, the MCA
+    // runs discovery for real and must fail BEFORE terminal.create
+    // with an actionable message (not the generic INTERNAL_ERROR of T-001).
     const { createServer } = await import('node:http');
     const fakeCallback = createServer((req, res) => {
       if (req.url?.includes('/resources/workspaces/')) {
@@ -454,7 +454,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       const message = String(result.error?.message ?? '');
       expect(message).toContain('mca.teros.bash');
       expect(message).toMatch(/requires the Bash app/i);
-      // Y NO el error genérico que el catálogo traducía a 'Ocurrió un error inesperado'
+      // And NOT the generic error the catalog translated to 'Ocurrió un error inesperado'
       expect(message).not.toMatch(/Container .* not found after warmup/);
     } finally {
       await new Promise((resolve) => fakeCallback.close(resolve));
@@ -464,9 +464,9 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   it('terminal-create con app bash en estado no-active → mensaje de estado, no "instala Bash" (T-003)', async () => {
     if (SKIP_IN_CI) return;
 
-    // Igual que el test de T-001 pero el callback devuelve una app bash en
-    // estado 'error' — el mensaje debe nombrar el estado actual y NO pedir
-    // instalar la app (que ya está instalada).
+    // Same as the T-001 test but the callback returns a bash app in
+    // 'error' status — the message must name the current status and NOT ask
+    // to install the app (which is already installed).
     const { createServer } = await import('node:http');
     const fakeCallback = createServer((req, res) => {
       if (req.url?.includes('/resources/workspaces/')) {
@@ -500,15 +500,15 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
 
       expect(result.success).toBe(false);
       const message = String(result.error?.message ?? '');
-      // Mensaje específico de estado: menciona la app, el estado y pide reintentar
+      // Status-specific message: it names the app, the status and asks to try again
       expect(message).toContain('mca.teros.bash');
       expect(message).toContain('"error"');
       expect(message).toMatch(/installed in this workspace/i);
       expect(message).toMatch(/try again/i);
-      // Y NO el mensaje de "instala Bash" (esa app ya está instalada)
+      // And NOT the "instala Bash" message (that app is already installed)
       expect(message).not.toMatch(/requires the Bash app .* to be installed/i);
       expect(message).not.toMatch(/Install the Bash app/i);
-      // Y NO el INTERNAL_ERROR crudo del backend
+      // And NOT the backend's raw INTERNAL_ERROR
       expect(message).not.toMatch(/Container .* not found after warmup/);
     } finally {
       await new Promise((resolve) => fakeCallback.close(resolve));
@@ -518,9 +518,9 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   it('terminal-create con app bash en standby → pasa el appId para que el backend haga warmup (T-003)', async () => {
     if (SKIP_IN_CI) return;
 
-    // standby es recuperable: el backend fuerza spawn con bash_bash en
-    // ensureContainerRunning. El MCA debe pasar el appId de la app bash en
-    // standby (no lanzar error ni caer al fallback) para que el warmup ocurra.
+    // standby is recoverable: the backend forces a spawn with bash_bash in
+    // ensureContainerRunning. The MCA must pass the appId of the bash app in
+    // standby (not raise an error nor fall back) so the warmup happens.
     const { createServer } = await import('node:http');
     const standbyAppId = 'app_bash_standby';
     const fakeCallback = createServer((req, res) => {
@@ -546,11 +546,11 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     const callbackPort = (fakeCallback.address() as { port: number }).port;
 
     try {
-      // El dominio buscará el contenedor mca-teros-bash-<suffix de app_bash_standby>
-      // tras el warmup — como no existe en el entorno de test, terminal.create
-      // fallará con el error del backend, NO con un mensaje del MCA. Lo que
-      // validamos aquí es que el MCA NO lanza su propio error (ni "instala
-      // Bash" ni "estado standby") — deja pasar la llamada al backend.
+      // The domain will look for the mca-teros-bash-<suffix of app_bash_standby> container
+      // after the warmup — since it does not exist in the test environment, terminal.create
+      // will fail with the backend error, NOT with an MCA message. What
+      // we validate here is that the MCA does NOT raise its own error (neither "instala
+      // Bash" nor "estado standby") — it lets the call through to the backend.
       const result = await mcaHttp.callTool(
         'terminal-create',
         {},
@@ -558,17 +558,17 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
         { timeout: 15_000 },
       );
 
-      // Si el MCA hubiera lanzado su propio error, success=false con un mensaje
-      // del tipo "requires the Bash app" o "current status is". El error que
-      // esperamos aquí es el del backend (container lookup), que prueba que el
-      // appId de la app standby llegó hasta terminal.create.
+      // Had the MCA raised its own error, success=false with a message
+      // like "requires the Bash app" or "current status is". The error we
+      // expect here is the backend one (container lookup), which proves the
+      // standby app's appId reached terminal.create.
       if (!result.success) {
         const message = String(result.error?.message ?? '');
         expect(message).not.toMatch(/requires the Bash app/i);
         expect(message).not.toMatch(/current status is/i);
       }
-      // Si success=true (entornos donde el warmup resuelve un contenedor real),
-      // también vale: el punto es que el MCA no bloqueó la llamada.
+      // If success=true (environments where the warmup resolves a real container),
+      // that is fine too: the point is that the MCA did not block the call.
     } finally {
       await new Promise((resolve) => fakeCallback.close(resolve));
     }
@@ -577,16 +577,16 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   it('smoke: create → list → write/read → wait-for(REPL) → send-key(ctrl-d) → destroy', async () => {
     if (SKIP_IN_CI) return;
 
-    // ── terminal-create: devuelve terminalId y la sesión aparece en terminal-list
+    // ── terminal-create: returns a terminalId and the session shows up in terminal-list
     const created = await callTool('terminal-create', { cols: 100, rows: 30 });
     expect(created.terminalId).toMatch(/^term_/);
     expect(created.status).toBe('ready');
-    // Sin callbackUrl HTTP (el test no monta el callback del backend) el MCA no
-    // puede descubrir la app mca.teros.bash del workspace → cae al fallback
-    // best-effort (su propio appId) y el dominio busca el contenedor por ese
-    // sufijo. bashAppResolved=false aquí NO es el camino degenerado de T-001:
-    // con descubrimiento disponible y sin bash, terminal-create lanza error
-    // claro (ver el test 'sin app bash → error descriptivo' más abajo).
+    // Without an HTTP callbackUrl (the test does not mount the backend callback) the MCA cannot
+    // discover the workspace's mca.teros.bash app → it falls back
+    // best-effort (its own appId) and the domain looks for the container by that
+    // suffix. bashAppResolved=false here is NOT the degenerate path of T-001:
+    // with discovery available and no bash, terminal-create raises a
+    // clear error (see the 'sin app bash → error descriptivo' test below).
     expect(created.bashAppResolved).toBe(false);
     const terminalId = created.terminalId as string;
 
@@ -597,7 +597,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     expect(session.ownerWorkspaceId).toBe(WORKSPACE_ID);
     expect(session.lifecycle).toBe('awake');
 
-    // ── terminal-write + terminal-read: echo hello → "hello" en el buffer
+    // ── terminal-write + terminal-read: echo hello → "hello" in the buffer
     await callTool('terminal-write', { terminalId, text: 'echo hello' });
     const readAfterEcho = await readUntil(terminalId, /^hello$/m);
     expect(readAfterEcho).toContain('hello');
@@ -613,11 +613,11 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     expect(wait.output).toContain('>>>'); // la tool expone el texto como 'output'
     expect(wait.cursor).toBeGreaterThan(0);
 
-    // ── terminal-send-key: ctrl-d sale del REPL (EOF) → vuelve el prompt bash
+    // ── terminal-send-key: ctrl-d leaves the REPL (EOF) → the bash prompt returns
     const key = await callTool('terminal-send-key', { terminalId, key: 'ctrl-d' });
     expect(key.sent).toBe(true);
     expect(key.sequence).toBe('\\x04');
-    // El prompt de bash reaparece DESPUÉS del cursor del '>>>'
+    // The bash prompt reappears AFTER the '>>>' cursor
     const backToBash = await callTool('terminal-wait-for', {
       terminalId,
       pattern: '\\$\\s*$',
@@ -626,7 +626,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     });
     expect(backToBash.matched).toBe(true);
 
-    // ── terminal-destroy: la sesión desaparece de terminal-list
+    // ── terminal-destroy: the session disappears from terminal-list
     const destroyed = await callTool('terminal-destroy', { terminalId });
     expect(destroyed.destroyed).toBe(true);
     await sleep(200);
@@ -635,17 +635,17 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
 
     // Idempotente: destruir dos veces → alreadyGone (TERMINAL_NOT_FOUND mapeado)
     const again = await callTool('terminal-destroy', { terminalId });
-    // Destroy es idempotente: PtyManager.destroy es no-op silencioso para
-    // sesiones inexistentes (decisión de diseño del dominio para la UX
-    // interactiva), así que el backend responde ok:true y la tool devuelve
-    // destroyed:true SIN alreadyGone (esa rama requiere un error del backend
-    // que hoy no se emite).
+    // Destroy is idempotent: PtyManager.destroy is a silent no-op for
+    // nonexistent sessions (a domain design decision for the interactive
+    // UX), so the backend answers ok:true and the tool returns
+    // destroyed:true WITHOUT alreadyGone (that branch requires a backend error
+    // that is not emitted today).
     expect(again.destroyed).toBe(true);
     expect(again.alreadyGone).toBeUndefined();
   }, 45_000);
 
   // =========================================================================
-  // 1b. T-004: wait-for no matchea el eco del propio comando ni líneas viejas
+  // 1b. T-004: wait-for does not match the command's own echo nor old lines
   // =========================================================================
 
   it('T-004: write+wait-for inmediato espera al output REAL, no al eco del comando', async () => {
@@ -654,12 +654,12 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     const created = await callTool('terminal-create');
     const terminalId = created.terminalId as string;
 
-    // Reproducción del audit: el patrón aparece literalmente en la línea de
-    // comando → el fake PTY la re-echa (como un TTY real). Antes del fix el
-    // wait-for resolvía al instante contra el eco; ahora debe ignorarlo y
-    // matchear solo el output posterior.
+    // Audit reproduction: the pattern appears literally in the command
+    // line → the fake PTY echoes it (like a real TTY). Before the fix the
+    // wait-for resolved instantly against the echo; now it must ignore it and
+    // match only the later output.
     const writeRes = await callTool('terminal-write', { terminalId, text: 'echo AUDIT-WAITFOR-OK' });
-    // terminal-write ahora expone el cursor post-write (encadenable con since=)
+    // terminal-write now exposes the post-write cursor (chainable with since=)
     expect(typeof writeRes.cursor).toBe('number');
 
     const wait = await callTool('terminal-wait-for', {
@@ -668,8 +668,8 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       timeoutMs: 10_000,
     });
     expect(wait.matched).toBe(true);
-    // El match es la línea de OUTPUT ('AUDIT-WAITFOR-OK' a secas), no la línea
-    // de eco ('echo AUDIT-WAITFOR-OK') ni el prompt con el comando.
+    // The match is the OUTPUT line ('AUDIT-WAITFOR-OK' alone), not the echo
+    // line ('echo AUDIT-WAITFOR-OK') nor the prompt with the command.
     expect(wait.output).toBe('AUDIT-WAITFOR-OK');
     expect(wait.output).not.toContain('echo');
 
@@ -682,13 +682,13 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     const created = await callTool('terminal-create');
     const terminalId = created.terminalId as string;
 
-    // Primera ocurrencia del patrón (comando + output ya en el buffer):
+    // First occurrence of the pattern (command + output already in the buffer):
     await callTool('terminal-write', { terminalId, text: 'echo MARKER' });
     await readUntil(terminalId, /^MARKER$/m);
 
-    // Segundo comando cuyo output NO contiene el patrón: el wait-for que sigue
-    // no debe rescatar el 'MARKER' viejo (ni el eco de 'echo MARKER') —
-    // espera una ocurrencia NUEVA.
+    // Second command whose output does NOT contain the pattern: the wait-for that follows
+    // must not rescue the old 'MARKER' (nor the echo of 'echo MARKER') —
+    // it waits for a NEW occurrence.
     await callTool('terminal-write', { terminalId, text: 'echo OTHER' });
     const waitPromise = callTool('terminal-wait-for', {
       terminalId,
@@ -696,22 +696,22 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       timeoutMs: 8_000,
     });
 
-    // Deja que el wait-for se registre y el output de 'echo OTHER' llegue;
-    // si el bug existiera, ya habría resuelto contra el buffer viejo.
+    // Let the wait-for register and the output of 'echo OTHER' arrive;
+    // if the bug existed, it would have already resolved against the old buffer.
     await sleep(500);
     await callTool('terminal-write', { terminalId, text: 'echo MARKER' });
 
     const wait = await waitPromise;
     expect(wait.matched).toBe(true);
     expect(wait.output).toBe('MARKER');
-    // El match es POSTERIOR al segundo write (índice de línea nuevo, no el viejo)
+    // The match is AFTER the second write (a new line index, not the old one)
     expect(wait.lineIndex).toBeGreaterThan(0);
 
     await callTool('terminal-destroy', { terminalId });
   }, 30_000);
 
   // =========================================================================
-  // 2. Convivencia: la ventana de terminal de la UI ve la sesión del MCA
+  // 2. Coexistence: the UI terminal window sees the MCA session
   // =========================================================================
 
   it('convivencia: la UI se suscribe al terminalId del MCA, ve output en vivo, escribe y recibe terminal_exit', async () => {
@@ -720,13 +720,13 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     const created = await callTool('terminal-create');
     const terminalId = created.terminalId as string;
 
-    // La UI se suscribe a la MISMA sesión (mismo terminalId — así abre la
-    // ventana TerminalWindow el frontend).
+    // The UI subscribes to the SAME session (same terminalId — that is how the
+    // frontend opens the TerminalWindow).
     const sub = await wsAction(uiClient, 'terminal.subscribe', { terminalId });
     expect(sub.terminalId).toBe(terminalId);
     expect(sub.topic).toBe(`terminal:${terminalId}`);
 
-    // El MCA escribe → la UI recibe el output EN VIVO (streaming, sin read)
+    // The MCA writes → the UI receives the output LIVE (streaming, no read)
     const outputPromise = uiClient.waitFor(
       (msg: any) => msg.type === 'terminal_output' && msg.terminalId === terminalId && String(msg.data ?? '').includes('UI_SEES_THIS'),
       10_000,
@@ -736,13 +736,13 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     expect(output.terminalId).toBe(terminalId);
     expect(output.data).toContain('UI_SEES_THIS');
 
-    // La UI escribe (terminal.input = keystrokes del usuario) → el buffer del
-    // MCA refleja el efecto del comando tecleado por la UI.
+    // The UI writes (terminal.input = the user's keystrokes) → the MCA
+    // buffer reflects the effect of the command typed by the UI.
     await wsAction(uiClient, 'terminal.input', { terminalId, data: 'echo FROM_UI\r' });
     const mcaView = await readUntil(terminalId, /FROM_UI/);
     expect(mcaView).toContain('FROM_UI');
 
-    // El MCA destruye → la UI recibe terminal_exit
+    // The MCA destroys → the UI receives terminal_exit
     const exitPromise = uiClient.waitFor(
       (msg: any) => msg.type === 'terminal_exit' && msg.terminalId === terminalId,
       10_000,
@@ -761,19 +761,19 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     await callTool('terminal-write', { terminalId, text: 'echo SHARED_BUFFER' });
     await readUntil(terminalId, /SHARED_BUFFER/);
 
-    // La UI lee el MISMO buffer vía WS (terminal.read) — mismo terminalId.
+    // The UI reads the SAME buffer via WS (terminal.read) — same terminalId.
     const uiRead = await wsAction(uiClient, 'terminal.read', { terminalId });
     expect(uiRead.output).toContain('SHARED_BUFFER');
     expect(uiRead.cursor).toBeGreaterThan(0);
 
-    // terminal.status (introspección que la UI puede usar al reconectar)
+    // terminal.status (introspection the UI can use when reconnecting)
     const status = await wsAction(uiClient, 'terminal.status', { terminalId });
     expect(status.status.terminalId).toBe(terminalId);
     expect(status.status.alive).toBe(true);
     expect(status.status.ownerWorkspaceId).toBe(WORKSPACE_ID);
     expect(status.status.lifecycle).toBe('awake');
 
-    // Read incremental con cursor: solo output nuevo
+    // Incremental read with cursor: only new output
     await callTool('terminal-write', { terminalId, text: 'echo SECOND_LINE' });
     await readUntil(terminalId, /SECOND_LINE/);
     const incremental = await wsAction(uiClient, 'terminal.read', {
@@ -787,7 +787,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   }, 30_000);
 
   // =========================================================================
-  // 3. Ninguna sesión muere sola (duermen; el detalle en terminal-sleep.test.ts)
+  // 3. No session dies on its own (they sleep; details in terminal-sleep.test.ts)
   // =========================================================================
 
   it('lifecycle: el sweep nunca destruye una sesión inactiva (sin terminal_exit)', async () => {
@@ -810,7 +810,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
   }, 15_000);
 
   // =========================================================================
-  // 4. Authz del bridge: el workspace manda (el MCA no puede tocar sesiones ajenas)
+  // 4. Bridge authz: the workspace rules (the MCA cannot touch sessions of others)
   // =========================================================================
 
   it('authz: una sesión de OTRO workspace es invisible e intocable vía las tools del MCA', async () => {
@@ -828,7 +828,7 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
     } catch (e) {
       err = e;
     }
-    // El bridge propaga el userMessage del WsRouter; el código viaja en .code
+    // The bridge propagates the WsRouter userMessage; the code travels in .code
     expect(String(err?.message ?? err)).toMatch(/FORBIDDEN_TERMINAL|No access to terminal/i);
 
     ptyManager.destroy(foreignId);

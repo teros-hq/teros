@@ -1,5 +1,5 @@
 /**
- * i18n of the "My Providers" window (#239, rama fix/i18n-en-ventana-de-proveedores).
+ * i18n of the "My Providers" window (#239, branch fix/i18n-en-ventana-de-proveedores).
  *
  * Bug: ~15 hardcoded English strings (status badges, the DEFAULT badge, the
  * 'N model(s)' counter, 'Last tested:', 'Set as Default', 'Test'/'Testing') shown

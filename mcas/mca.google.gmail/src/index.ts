@@ -79,12 +79,12 @@ async function createGmailClient(secrets: GmailSecrets) {
 
   const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
 
-  // El backend es el único dueño del refresh_token y sirve siempre un
-  // access_token fresco (refresh lazy en /secrets/user, rotation-safe — TER-388).
-  // El contenedor NO refresca por su cuenta: pasamos solo el access_token para
-  // que googleapis no auto-refresque y reintroduzca el antipatrón de doble dueño
-  // (que invalidaba el refresh_token de Google al rotar). Si el token está
-  // vencido, la API devuelve 401 y el siguiente getSecrets traerá uno fresco.
+  // The backend is the only owner of the refresh_token and always serves a
+  // fresh access_token (lazy refresh in /secrets/user, rotation-safe — TER-388).
+  // The container does NOT refresh on its own: we pass only the access_token so
+  // that googleapis does not auto-refresh and reintroduce the double-owner antipattern
+  // (which invalidated Google's refresh_token on rotation). If the token is
+  // expired, the API returns 401 and the next getSecrets will bring a fresh one.
   const accessToken = secrets.ACCESS_TOKEN;
   if (!accessToken) {
     throw new Error('Gmail account not connected. Please connect your Google account.');

@@ -1,0 +1,16 @@
+{
+  "name": "mca.holded",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "1.4.2"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@teros/mca-sdk": "0.1.0"
+  }
+}

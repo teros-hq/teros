@@ -54,9 +54,9 @@ export const exportDesign: ToolConfig = {
     if (transparentBackground && format !== 'png') {
       throw new Error('transparentBackground is only supported when format is "png".');
     }
-    // Canva exige quality (1-100) para video formats; sin él el endpoint
-    // responde con un mensaje genérico "'quality' must not be null".
-    // Validamos al boundary para que el LLM vea el requisito explícito.
+    // Canva requires quality (1-100) for video formats; without it the endpoint
+    // answers with a generic message "'quality' must not be null".
+    // We validate at the boundary so the LLM sees the requirement explicitly.
     if ((format === 'mp4' || format === 'gif') && (quality == null || quality < 1 || quality > 100)) {
       throw new Error(
         `quality is required for format "${format}" and must be an integer in [1, 100] (received: ${quality}).`,

@@ -201,6 +201,7 @@ export function SelectField({
   right,
   style,
   disabled,
+  testID,
 }: {
   icon?: string | React.ReactNode
   label: string
@@ -210,11 +211,13 @@ export function SelectField({
   right?: React.ReactNode
   style?: ViewStyle
   disabled?: boolean
+  testID?: string
 }) {
   const c = useColors()
   const [hover, setHover] = React.useState(false)
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled}

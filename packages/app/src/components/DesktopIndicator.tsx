@@ -3,6 +3,7 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native
 import { useTilingStore, MAX_DESKTOPS } from "../store/tilingStore"
 import { useColors } from "./mca/primitives/useColors"
 import { colors as semanticColors } from "./mca/primitives/colors"
+import { Ph } from "./ui/ds/Icon"
 import i18n from "i18next"
 
 interface DesktopIndicatorProps {
@@ -217,7 +218,7 @@ export function DesktopIndicator({ collapsed = false }: DesktopIndicatorProps) {
           onPress={() => setEditMode(false)}
           activeOpacity={0.7}
         >
-          <Text style={styles.editExitText}>✓</Text>
+          <Ph name="check" size={12} color={c.accent} style={{ height: TILE_HEIGHT }} />
         </TouchableOpacity>
       )}
     </View>
@@ -373,11 +374,5 @@ const buildStyles = (c: ReturnType<typeof useColors>) =>
       backgroundColor: c.navActive,
       borderWidth: 1,
       borderColor: c.borderAccent,
-    },
-    editExitText: {
-      fontSize: 11,
-      lineHeight: TILE_HEIGHT,
-      color: c.accent,
-      fontWeight: "700",
     },
   })

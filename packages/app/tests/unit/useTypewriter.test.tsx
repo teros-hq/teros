@@ -14,7 +14,7 @@
  *   4. `everActive` keeps draining after `active` flips false mid-stream.
  *   5. Backend rewrote/truncated text (shorter targetText → snap).
  */
-import { describe, expect, it, beforeEach } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'vitest';
 import * as React from 'react';
 
 // ── rAF + matchMedia polyfill ───────────────────────────────────────────────

@@ -12,8 +12,8 @@ interface Drivers {
 /**
  * StorageRegistry
  *
- * Fachada única para toda la app. Enruta cada clave al driver correcto
- * según su dominio semántico. Los consumers no saben qué driver se usa.
+ * Single facade for the whole app. It routes each key to the right driver
+ * according to its semantic domain. Consumers do not know which driver is used.
  */
 export class StorageRegistry {
   constructor(private drivers: Drivers) {}
@@ -42,8 +42,8 @@ export class StorageRegistry {
     return this.driverFor(key).remove(key)
   }
 
-  // Acceso al driver subyacente para operaciones específicas del driver
-  // (ej. PersistedDriver.load al cambiar de workspace)
+  // Access to the underlying driver for driver-specific operations
+  // (e.g. PersistedDriver.load when switching workspace)
   getDriver(domain: keyof Drivers): TypedStorage {
     return this.drivers[domain]
   }

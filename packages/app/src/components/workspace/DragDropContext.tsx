@@ -21,22 +21,22 @@ import { beginResizeDrag, endResizeDrag } from '../../lib/resizeGuard';
 export type DropZone = 'left' | 'right' | 'bottom' | 'tabs' | 'center' | 'float';
 
 export interface DragState {
-  /** ID de la ventana siendo arrastrada (o null si es grupo) */
+  /** ID of the window being dragged (or null if it is a group) */
   windowId: string | null;
-  /** IDs de todas las ventanas siendo arrastradas (para grupo) */
+  /** IDs of all the windows being dragged (for the group) */
   windowIds: string[];
-  /** ID del container origen */
+  /** ID of the source container */
   sourceContainerId: string;
   /** Window title (for preview) */
   title: string;
-  /** Si es un drag de grupo (todas las tabs del container) */
+  /** Whether it is a group drag (all the container's tabs) */
   isGroup: boolean;
 }
 
 export interface DropTarget {
-  /** ID del container destino */
+  /** ID of the target container */
   containerId: string;
-  /** Zona de drop */
+  /** Drop zone */
   zone: DropZone;
   /** Insertion index for tabs (only when zone === 'tabs') */
   tabIndex?: number;
@@ -44,19 +44,19 @@ export interface DropTarget {
 }
 
 interface DragDropContextValue {
-  /** Estado actual del drag */
+  /** Current drag state */
   dragState: DragState | null;
 
-  /** Target de drop actual (hover) */
+  /** Current drop target (hover) */
   dropTarget: DropTarget | null;
 
-  /** Iniciar drag de una ventana */
+  /** Start dragging a window */
   startDrag: (windowId: string, sourceContainerId: string, title: string) => void;
 
-  /** Iniciar drag de un grupo de ventanas (todas las tabs de un container) */
+  /** Start dragging a group of windows (all the tabs of a container) */
   startGroupDrag: (windowIds: string[], sourceContainerId: string, title: string) => void;
 
-  /** Actualizar drop target (cuando el mouse entra en una zona) */
+  /** Update the drop target (when the mouse enters a zone) */
   setDropTarget: (target: DropTarget | null) => void;
 
   /** Finalizar drag (drop o cancel) */
@@ -86,7 +86,7 @@ export function useDragDrop() {
 
 interface Props {
   children: React.ReactNode;
-  /** Callback cuando se completa un drop */
+  /** Callback when a drop completes */
   onDrop?: (
     windowId: string | null,
     windowIds: string[],

@@ -1,8 +1,8 @@
 /**
- * Cliente HTTP de la API de Trello — extraído move 1:1 del index.ts
- * fosilizado durante el port al SDK real (TER-507).
+ * Trello API HTTP client — extracted move 1:1 from the fossilised index.ts
+ * during the port to the real SDK (TER-507).
  *
- * Auth: key + token como query params (modelo de Trello).
+ * Auth: key + token as query params (the Trello model).
  */
 
 export interface TrelloSecrets {
@@ -35,9 +35,9 @@ export async function trelloRequest(
   client: ReturnType<typeof createTrelloClient>,
   endpoint: string,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
-  // biome-ignore lint/suspicious/noExplicitAny: passthrough del body al wire
+  // biome-ignore lint/suspicious/noExplicitAny: body passthrough to the wire
   body?: any,
-  // biome-ignore lint/suspicious/noExplicitAny: shape del upstream
+  // biome-ignore lint/suspicious/noExplicitAny: shape of the upstream
 ): Promise<any> {
   const url = new URL(`${client.baseUrl}${endpoint}`);
   url.searchParams.append('key', client.apiKey);

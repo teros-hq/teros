@@ -1,15 +1,15 @@
 /**
- * Self-wake guard — un agente NO debe ser despertado por un evento que el mismo
- * causo (decision Pablo 2026-09-24).
+ * Self-wake guard — an agent must NOT be woken by an event that it
+ * itself caused (decision Pablo 2026-09-24).
  *
- * Escenario real que mata: un runner hace `move-my-task` → board.task_moved →
- * el runner suscrito a su propio board se despierta a si mismo → reacciona →
- * mueve algo → evento → … loop de self-feedback.
+ * Real scenario that kills: a runner does `move-my-task` → board.task_moved →
+ * the runner subscribed to its own board wakes itself up → reacts →
+ * moves something → event → … self-feedback loop.
  *
- * Contrato verificado aqui: cuando `metadata.actorAgentId === channel.agentId`
- * SOLO se suprime el wake. El evento se inyecta y persiste SIEMPRE (insert en
- * channel_messages + broadcast al canal) — el canal ve el evento, el agente no
- * se auto-despierta. Con actor distinto o sin actor, el wake ocurre normal.
+ * Contract verified here: when `metadata.actorAgentId === channel.agentId`
+ * ONLY the wake is suppressed. The event is always injected and persisted (insert into
+ * channel_messages + broadcast to the channel) — the channel sees the event, the agent does not
+ * wake itself. With a different actor or no actor, the wake happens normally.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -67,7 +67,7 @@ const boardEvent = (over: Record<string, unknown> = {}) => ({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Guard activo: actor === agente del canal
+// Guard active: actor === channel agent
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('self-wake guard', () => {
@@ -83,7 +83,7 @@ describe('self-wake guard', () => {
     expect(inserted).toHaveLength(1); // …pero persistido
     expect(inserted[0].channelId).toBe('ch_sub');
     expect(inserted[0].content.eventData.actorAgentId).toBe('agent_runner');
-    // El canal ve el evento por las dos vias (message + legacy event)
+    // The channel sees the event both ways (message + legacy event)
     expect(broadcasts.map((b) => b.type)).toEqual(['message', 'event']);
   });
 

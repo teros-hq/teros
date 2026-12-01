@@ -34,6 +34,5 @@ export interface AppAuthCommandsDeps extends CommandDeps {
  * Dependencies for permission commands
  */
 export interface PermissionCommandsDeps extends CommandDeps {
-  handlePermissionResponse: (requestId: string, granted: boolean) => Promise<void>;
   workspaceService?: import('../../services/workspace-service').WorkspaceService;
 }

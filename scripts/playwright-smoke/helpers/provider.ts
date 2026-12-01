@@ -20,7 +20,7 @@
  * record, and agent.setModel validates the pin against that list
  * (MODEL_NOT_SERVED otherwise — that was CI run 40383055553). Must match
  * the modelId the seed pins on the test core (core:pw-test). The replay
- * hash (LLMRecorder.hashInput) covers messages+tool names only, so the
+ * key (LLMRecorder.replayKey) covers the conversation only, so the
  * modelId swap does not invalidate the recorded cassettes.
  */
 import type { Page } from "@playwright/test"

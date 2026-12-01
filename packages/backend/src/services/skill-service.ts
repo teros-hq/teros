@@ -30,10 +30,10 @@ export function isValidLoadMode(value: unknown): value is SkillLoadMode {
 }
 
 /**
- * Write-time guard (TER-379 / SEC-002/013): rechaza Unicode invisible/bidi y
- * contenido excesivamente largo en los campos de una skill ANTES de guardarla,
- * para que la carga nunca llegue al contexto del LLM. Fail-loud (lanza), nunca
- * recorta en silencio. Campos opcionales: solo valida los presentes.
+ * Write-time guard (TER-379 / SEC-002/013): rejects invisible/bidi Unicode and
+ * excessively long content in a skill's fields BEFORE saving it,
+ * so the payload never reaches the LLM context. Fail-loud (throws), never
+ * silently truncates. Optional fields: only validates the ones present.
  */
 export function assertSkillFieldsSafe(fields: {
   name?: string;

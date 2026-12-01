@@ -33,7 +33,7 @@ const TELEGRAM_ICON = `${backendUrl()}/static/mcas/mca.telegram/icon.svg`;
 // ============================================================================
 // Hook for the Telegram palette. Brand blue (#229ED9) stays as a literal
 // — it's the official vendor identity color (regla
-// `feedback_mca_brand_identity_three_mechanisms.md`).
+// — it's the official vendor identity color (rule
 
 function useTelegramColors() {
   const c = useColors();

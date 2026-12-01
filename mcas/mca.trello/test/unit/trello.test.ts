@@ -1,13 +1,13 @@
 /**
- * Contract de mca.trello tras el port al SDK real (TER-507, batch C 1/N).
+ * Contract of mca.trello after the port to the real SDK (TER-507, batch C 1/N).
  *
- * REGRESSION del port: el MCA importaba '../mca-sdk-dist/index.js' (un dist
- * fosilizado que NO existe en el repo) → Cannot find module al arrancar, con
- * enabled: true en el manifest. Estos son los primeros tests que EJECUTAN
- * los handlers de trello (el fix de TER-474 solo arregló los datos).
+ * REGRESSION from the port: the MCA imported '../mca-sdk-dist/index.js' (a fossilised
+ * dist that does NOT exist in the repo) → Cannot find module on startup, with
+ * enabled: true in the manifest. These are the first tests that RUN
+ * the trello handlers (the TER-474 fix only fixed the data).
  *
- * Boundary: fetch a api.trello.com con key/token como QUERY PARAMS (modelo
- * de auth de Trello) — mockeado con Response nativa.
+ * Boundary: fetch to api.trello.com with key/token as QUERY PARAMS (the Trello
+ * auth model) — mocked with the native Response.
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
@@ -20,7 +20,7 @@ let requests: Array<{ url: string; init: RequestInit }> = []
 let nextResponse: () => Response = () => new Response(JSON.stringify({ ok: true }), { status: 200 })
 
 beforeAll(() => {
-  // biome-ignore lint/suspicious/noExplicitAny: firma compatible con fetch global
+  // biome-ignore lint/suspicious/noExplicitAny: signature compatible with global fetch
   globalThis.fetch = (async (url: any, init: any) => {
     requests.push({ url: String(url), init })
     return nextResponse()
@@ -37,7 +37,7 @@ afterAll(() => {
 })
 
 const SECRETS = { TRELLO_API_KEY: "k_test", TRELLO_TOKEN: "t_test" }
-// biome-ignore lint/suspicious/noExplicitAny: context fake con la superficie usada
+// biome-ignore lint/suspicious/noExplicitAny: fake context with the surface that is used
 const ctx: any = { execution: {}, getUserSecrets: async () => SECRETS }
 
 describe("createTrelloClient", () => {
@@ -133,8 +133,8 @@ describe("handlers portados — payload exacto al wire", () => {
 
   it("search: query con encodeURIComponent + modelTypes/partial defaults", async () => {
     await tools.search.handler({ query: "tarea año/2" }, ctx)
-    // el constructor URL re-serializa %20 como + (equivalente en query) —
-    // pin por VALOR decodificado, no por encoding literal
+    // the URL constructor re-serialises %20 as + (equivalent in a query) —
+    // pin by DECODED value, not by literal encoding
     const url = new URL(requests[0].url)
     expect(url.pathname).toBe("/1/search")
     expect(url.searchParams.get("query")).toBe("tarea año/2")

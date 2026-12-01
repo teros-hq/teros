@@ -14,6 +14,8 @@
  */
 
 import { useState, useEffect, useCallback } from "react"
+import { useTranslation } from "react-i18next"
+import i18n from "../../i18n"
 import { Btn, IconBtn, Ph, T, Tile } from "../../components/ui/ds"
 import type { ProjectSummary } from "../TodoWindow/data/todoStore"
 import { useFlowEditorTheme, useFlowEditorStyles } from "./useFlowEditorTheme"
@@ -66,21 +68,25 @@ export interface FlowSettingsPanelProps {
 // STATUS OPTIONS
 // ============================================================================
 
-const STATUS_OPTIONS: {
+/** Built at render time so the labels follow the current language. */
+const statusOptions = (): {
   value: string
   label: string
   tone: "g" | "a" | "muted"
   description: string
-}[] = [
-  {
-    value: "draft",
-    label: "Draft",
-    tone: "muted",
-    description: "Work in progress — not executable",
-  },
-  { value: "active", label: "Active", tone: "g", description: "Live and ready to execute" },
-  { value: "archived", label: "Archived", tone: "a", description: "Stored but inactive" },
-]
+}[] =>
+  (
+    [
+      ["draft", "muted"],
+      ["active", "g"],
+      ["archived", "muted"],
+    ] as const
+  ).map(([value, tone]) => ({
+    value,
+    tone,
+    label: i18n.t(`flowEditor.status.${value}`),
+    description: i18n.t(`flowEditor.settings.statusDesc.${value}`),
+  }))
 
 // ============================================================================
 // MAIN COMPONENT
@@ -107,6 +113,7 @@ export function FlowSettingsPanel({
   isTogglingActive = false,
 }: FlowSettingsPanelProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const s = useSettingsStyles()
   const [name, setName] = useState(initialName)
   const [description, setDescription] = useState(initialDescription)
@@ -129,16 +136,16 @@ export function FlowSettingsPanel({
 
   const handleSave = useCallback(async () => {
     if (!name.trim()) {
-      setError("Flow name is required")
+      setError(tr("flowEditor.settings.nameRequired"))
       return
     }
     setError("")
     try {
       await onSave({ name: name.trim(), description, projectId, status })
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save settings")
+      setError(err instanceof Error ? err.message : tr("flowEditor.settings.saveFailed"))
     }
-  }, [name, description, projectId, status, onSave])
+  }, [name, description, projectId, status, onSave, tr])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -208,9 +215,15 @@ export function FlowSettingsPanel({
         >
           <Tile xs icon="gear-six" />
           <T step="xl" ellipsis style={{ flex: 1 }}>
-            Flow settings
+            {tr("flowEditor.settings.title")}
           </T>
-          <IconBtn icon="x" plain onPress={onClose} disabled={saving} title="Close" />
+          <IconBtn
+            icon="x"
+            plain
+            onPress={onClose}
+            disabled={saving}
+            title={tr("common.close")}
+          />
         </div>
 
         {/* ── Body (scrollable) ───────────────────────────────────── */}
@@ -228,13 +241,13 @@ export function FlowSettingsPanel({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label style={s.label}>
               <Ph name="hash" size={12} color={t.text3} />
-              Name
+              {tr("flowEditor.settings.name")}
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Untitled Flow"
+              placeholder={tr("flowEditor.settings.namePlaceholder")}
               style={s.input}
               autoFocus
             />
@@ -244,12 +257,12 @@ export function FlowSettingsPanel({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label style={s.label}>
               <Ph name="file-text" size={12} color={t.text3} />
-              Description
+              {tr("flowEditor.settings.description")}
             </label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe what this flow does…"
+              placeholder={tr("flowEditor.settings.descriptionPlaceholder")}
               rows={3}
               style={s.textarea}
             />
@@ -259,30 +272,28 @@ export function FlowSettingsPanel({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label style={s.label}>
               <Ph name="flow-arrow" size={12} color={t.text3} />
-              Associated Project
+              {tr("flowEditor.settings.project")}
             </label>
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               style={s.input}
             >
-              <option value="">No project (select at execution time)</option>
+              <option value="">{tr("flowEditor.settings.noProject")}</option>
               {projects.map((p) => (
                 <option key={p.nodeId} value={p.nodeId}>
                   {p.name}
                 </option>
               ))}
             </select>
-            <span style={s.help}>
-              Tasks created by this flow will be placed on this project's board by default.
-            </span>
+            <span style={s.help}>{tr("flowEditor.settings.projectHelp")}</span>
           </div>
 
           {/* ── Status (Activate / Deactivate) ─────────────────── */}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <label style={s.label}>
               <Ph name="clock" size={12} color={t.text3} />
-              Status
+              {tr("flowEditor.settings.status")}
             </label>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               {onToggleActive ? (
@@ -293,11 +304,13 @@ export function FlowSettingsPanel({
                   onPress={onToggleActive}
                   testID="flow-settings-toggle-active"
                 >
-                  {status === "active" ? "Deactivate" : "Activate"}
+                  {status === "active"
+                    ? tr("flowEditor.settings.deactivate")
+                    : tr("flowEditor.settings.activate")}
                 </Btn>
               ) : (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: 1 }}>
-                  {STATUS_OPTIONS.map((opt) => {
+                  {statusOptions().map((opt) => {
                     const isSelected = status === opt.value
                     return (
                       <button
@@ -339,14 +352,14 @@ export function FlowSettingsPanel({
                   onPress={onExecute}
                   testID="flow-settings-execute"
                 >
-                  Execute
+                  {tr("flowEditor.settings.execute")}
                 </Btn>
               )}
             </div>
             <span style={s.help}>
               {status === "active"
-                ? "Flow is live and can be executed or triggered."
-                : "Activate the flow to make it executable."}
+                ? tr("flowEditor.settings.activeHelp")
+                : tr("flowEditor.settings.inactiveHelp")}
             </span>
           </div>
 
@@ -362,25 +375,31 @@ export function FlowSettingsPanel({
                 gap: 8,
               }}
             >
-              <span style={{ ...s.label, marginBottom: 0 }}>Metadata</span>
+              <span style={{ ...s.label, marginBottom: 0 }}>
+                {tr("flowEditor.settings.metadata")}
+              </span>
 
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                 {/* Node count */}
                 <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                   <Ph name="flow-arrow" size={12} color={t.text3} />
-                  <span style={{ fontSize: 12, color: t.text3 }}>{nodeCount} nodes</span>
+                  <span style={{ fontSize: 12, color: t.text3 }}>
+                    {tr("flowEditor.settings.nodeCount", { count: nodeCount })}
+                  </span>
                 </div>
                 {/* Edge count */}
                 <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                   <Ph name="lightning" size={12} color={t.text3} />
-                  <span style={{ fontSize: 12, color: t.text3 }}>{edgeCount} edges</span>
+                  <span style={{ fontSize: 12, color: t.text3 }}>
+                    {tr("flowEditor.settings.edgeCount", { count: edgeCount })}
+                  </span>
                 </div>
                 {/* Created */}
                 {createdAt && (
                   <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                     <Ph name="clock" size={12} color={t.text3} />
                     <span style={{ fontSize: 12, color: t.text3 }}>
-                      Created {formatDate(createdAt)}
+                      {tr("flowEditor.settings.created", { date: formatDate(createdAt) })}
                     </span>
                   </div>
                 )}
@@ -389,7 +408,7 @@ export function FlowSettingsPanel({
                   <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                     <Ph name="clock" size={12} color={t.text3} />
                     <span style={{ fontSize: 12, color: t.text3 }}>
-                      Updated {formatDate(updatedAt)}
+                      {tr("flowEditor.settings.updated", { date: formatDate(updatedAt) })}
                     </span>
                   </div>
                 )}
@@ -454,7 +473,7 @@ export function FlowSettingsPanel({
           }}
         >
           <Btn variant="ghost" onPress={onClose} disabled={saving}>
-            Cancel
+            {tr("common.cancel")}
           </Btn>
           <Btn
             variant="primary"
@@ -464,7 +483,7 @@ export function FlowSettingsPanel({
             onPress={handleSave}
             testID="flow-settings-save"
           >
-            Save settings
+            {tr("flowEditor.settings.save")}
           </Btn>
         </div>
       </div>

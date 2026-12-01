@@ -1,14 +1,14 @@
 /**
- * Regresión fb_caf71ae2958c312a + fb_308df10c8279a762 (2026-10-31):
- * screenshots/videos deben aterrizar en /workspace ADEMÁS del object store,
- * y stop-recording debe leer el buffer ANTES de borrar el temp (write-then-
- * delete) — el 29MB de review-session-01 se dio por destruido porque el
- * código WS1c solo escribía al object store y el temp se unlinkeaba igual.
+ * Regression fb_caf71ae2958c312a + fb_308df10c8279a762 (2026-10-31):
+ * screenshots/videos must land in /workspace ON TOP OF the object store,
+ * and stop-recording must read the buffer BEFORE deleting the temp (write-then-
+ * delete) — the 29MB of review-session-01 was written off as destroyed because the
+ * WS1c code only wrote to the object store and the temp was unlinked anyway.
  *
- * Parte unitaria: resolveWorkspacePath/writeToWorkspace con MCA_WORKSPACE_PATH
- * apuntando a un tmpdir (workspaceRoot() lee el env por llamada).
- * Parte real: chromium graba en tmpdir → close → video.path() existe →
- * writeToWorkspace lo aterriz — la secuencia exacta del handler.
+ * Unit part: resolveWorkspacePath/writeToWorkspace with MCA_WORKSPACE_PATH
+ * pointing at a tmpdir (workspaceRoot() reads the env on every call).
+ * Real part: chromium records into a tmpdir → close → video.path() exists →
+ * writeToWorkspace lands it — the exact sequence of the handler.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
@@ -72,7 +72,7 @@ describe("writeToWorkspace — best-effort con error visible (no-empty-catch)", 
   })
 
   it("fallo → ok:false + error en el resultado (nunca throw, nunca silencio)", async () => {
-    // /dev/null/x es ENOENT garantizado dentro del catch
+    // /dev/null/x is a guaranteed ENOENT inside the catch
     const r = await writeToWorkspace(Buffer.from("x"), "/dev/null/x/y.png")
     expect(r.ok).toBe(false)
     expect(r.error).toBeTruthy()
@@ -103,16 +103,16 @@ describe("flujo real record→stop con chromium (secuencia del handler)", () => 
     const tempPath = await video!.path()
     await context.close()
 
-    // 1. el temp existe (como el webm que crecía en /workspace/videos)
+    // 1. the temp exists (like the webm that kept growing in /workspace/videos)
     const tempBuf = readFileSync(tempPath)
     expect(tempBuf.length).toBeGreaterThan(0)
 
-    // 2. write-then-delete: primero la copia durable, después el unlink
+    // 2. write-then-delete: the durable copy first, the unlink afterwards
     const r = await writeToWorkspace(tempBuf, join(VIDEOS, "regression-check.webm"))
     expect(r.ok).toBe(true)
     expect(statSync(join(VIDEOS, "regression-check.webm")).size).toBe(tempBuf.length)
 
-    // 3. solo ahora se borra el temp (el bug de 2026-10-31 lo borraba igual con la copia rota)
+    // 3. only now is the temp deleted (the 2026-10-31 bug deleted it even with a broken copy)
     expect(statSync(tempPath).size).toBe(tempBuf.length)
   })
 })

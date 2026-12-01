@@ -1,10 +1,10 @@
 /**
- * Regression de comportamiento (TER-607): los handlers admin-api.agents-list y
- * agents-get devuelven avatarUrl RESUELTO (URL pública), no el filename crudo.
+ * Behavioural regression (TER-607): the admin-api.agents-list and
+ * agents-get handlers return avatarUrl RESOLVED (public URL), not the raw filename.
  *
- * Complementa el lint-as-test (source-grep) verificando el runtime real: si la
- * resolución se revierte, el handler devolvería `iria-avatar.jpg` en vez de
- * `<base>/iria-avatar.jpg` y estos toBe caen.
+ * It complements the lint-as-test (source-grep) by verifying the real runtime: if the
+ * resolution is reverted, the handler would return `iria-avatar.jpg` instead of
+ * `<base>/iria-avatar.jpg` and these toBe assertions fail.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -52,8 +52,8 @@ describe('admin-api.agents-list · resuelve avatarUrl', () => {
     const res: any = await createAgentsListHandler(db)(ctx('admin1'), {})
     expect(res.agents[0].avatarUrl).toBe(expectedUrl('iria-avatar.jpg'))
     expect(res.agents[0].avatarUrl).not.toBe('iria-avatar.jpg')
-    // Forma observable independiente de config (caza separador doble / clave errónea
-    // que un esperado recomputado vía config no distinguiría).
+    // Config-independent observable shape (catches a double separator / wrong key
+    // that an expected value recomputed via config would not distinguish).
     expect(res.agents[0].avatarUrl).toMatch(/^https?:\/\/[^?]+\/iria-avatar\.jpg$/)
   })
 

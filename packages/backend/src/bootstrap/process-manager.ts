@@ -1,22 +1,22 @@
 /**
  * Process-manager readiness signal (TER-418).
  *
- * `ecosystem.prod.config.cjs` declara `wait_ready: true` + `listen_timeout: 10000`:
- * PM2 espera una señal `ready` por el canal IPC antes de dar el proceso por
- * arrancado. Hasta ahora esa señal NUNCA se enviaba (0 llamadas a `process.send`
- * en el backend), así que PM2 agotaba el `listen_timeout` completo (10 s) en CADA
- * restart antes de marcar el proceso online — 10 s de "readiness" fantasma en
- * cada deploy, y un readiness que no refleja el estado real del server.
+ * `ecosystem.prod.config.cjs` declares `wait_ready: true` + `listen_timeout: 10000`:
+ * PM2 waits for a `ready` signal over the IPC channel before considering the process
+ * started. Until now that signal was NEVER sent (0 calls to `process.send`
+ * in the backend), so PM2 burned the whole `listen_timeout` (10 s) on EVERY
+ * restart before marking the process online — 10 s of phantom "readiness" in
+ * every deploy, and a readiness that does not reflect the real state of the server.
  *
- * `process.send` solo existe cuando el proceso se forkeó con un canal IPC (PM2,
- * cluster mode). En standalone (`tsx src/index.ts` en local/test) es undefined,
- * así que el optional-chaining evita un crash al arrancar fuera de PM2.
+ * `process.send` only exists when the process was forked with an IPC channel (PM2,
+ * cluster mode). Standalone (`tsx src/index.ts` in local/test) it is undefined,
+ * so the optional chaining avoids a crash when starting outside PM2.
  */
 
 /**
- * Señala al process manager (PM2) que el backend está listo para recibir
- * tráfico. Llamar UNA vez, desde el callback de `httpServer.listen()` — cuando el
- * server ya acepta conexiones. No-op si no hay canal IPC.
+ * Signals the process manager (PM2) that the backend is ready to receive
+ * traffic. Call it ONCE, from the `httpServer.listen()` callback — when the
+ * server already accepts connections. No-op when there is no IPC channel.
  */
 export function notifyProcessManagerReady(proc: Pick<NodeJS.Process, 'send'> = process): void {
   proc.send?.('ready')

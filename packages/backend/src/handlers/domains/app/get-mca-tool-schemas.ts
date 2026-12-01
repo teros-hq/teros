@@ -18,7 +18,7 @@ import { requireSystemAdmin } from "../../../auth/auth-helpers"
 import { HandlerError } from "../../../ws-framework/WsRouter"
 import type { McaManager } from "../../../services/mca-manager"
 import type { StaticToolDefinition } from "../../../services/mca-manager.types"
-import { captureException } from "../../../lib/sentry"
+import { reportError } from "../../../lib/observability"
 import { createLogger } from "../../../lib/logger"
 
 const log = createLogger("GetMcaToolSchemas")
@@ -66,11 +66,9 @@ export function createGetMcaToolSchemasHandler(mcaManager: McaManager | null, db
           `[GetMcaToolSchemas] Broken tools.json: tool "${t.name}" in mca "${mcaId}" is missing inputSchema.properties`,
         )
         log.error({ err, mcaId, toolName: t.name, inputSchema: t.inputSchema }, err.message)
-        captureException(err, {
-          context: "getMcaToolSchemas",
-          mcaId,
-          toolName: t.name,
-          inputSchema: t.inputSchema,
+        reportError(err, {
+          area: "getMcaToolSchemas",
+          extra: { mcaId, toolName: t.name, inputSchema: t.inputSchema },
         })
         continue
       }

@@ -1,8 +1,5 @@
-import { isEmailAddress, type SetupField, type SetupFieldOption, type SetupFieldShowWhen } from '@teros/shared';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { isEmailAddress, type SetupField, type SetupTestCode, type SetupFieldOption, type SetupFieldShowWhen } from '@teros/shared';
 import type { Db } from 'mongodb';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import {
   applySocialSignIn,
   SOCIAL_SIGN_IN_PROVIDERS,
@@ -13,9 +10,8 @@ import { config } from '../../config';
 import type { SettingKind } from '../../secrets/install-settings';
 import type { SecretsManager } from '../../secrets/secrets-manager';
 import type { McpCatalogEntry } from '../../types/database';
-import { ElevenLabsTranscriptionProvider } from '../transcription/ElevenLabsTranscriptionProvider';
-import { WhisperTranscriptionProvider } from '../transcription/WhisperTranscriptionProvider';
 import { memoryForm } from './memory-form';
+import { runVoiceTest } from './voice-test';
 
 export interface FieldDef {
   key: string;
@@ -38,6 +34,8 @@ export interface TestOutcome {
   message: string;
   ms?: number;
   warning?: TestWarning;
+  code?: SetupTestCode;
+  detail?: string;
 }
 
 export interface TestContext {
@@ -60,31 +58,13 @@ export interface SetupForm {
   testable: boolean;
   toStored(values: Record<string, string>): Record<string, any>;
   fromStored(stored: Record<string, any> | undefined): Record<string, string>;
+  keepsSecrets?(typed: Record<string, string>, previous: Record<string, string>): boolean;
   test?(values: Record<string, string>, fetchImpl: Fetch, context?: TestContext): Promise<TestOutcome>;
   apply?(context: ApplyContext): void;
 }
 
 function trimmed(values: Record<string, string>, key: string): string {
   return (values[key] ?? '').trim();
-}
-
-function silentWav(seconds = 1, rate = 16000): Buffer {
-  const samples = seconds * rate;
-  const buf = Buffer.alloc(44 + samples * 2);
-  buf.write('RIFF', 0);
-  buf.writeUInt32LE(36 + samples * 2, 4);
-  buf.write('WAVE', 8);
-  buf.write('fmt ', 12);
-  buf.writeUInt32LE(16, 16);
-  buf.writeUInt16LE(1, 20);
-  buf.writeUInt16LE(1, 22);
-  buf.writeUInt32LE(rate, 24);
-  buf.writeUInt32LE(rate * 2, 28);
-  buf.writeUInt16LE(2, 32);
-  buf.writeUInt16LE(16, 34);
-  buf.write('data', 36);
-  buf.writeUInt32LE(samples * 2, 40);
-  return buf;
 }
 
 async function timed(run: () => Promise<string | void>): Promise<TestOutcome> {
@@ -138,7 +118,7 @@ export const VOICE_NOTES_FORM: SetupForm = {
       defaultValue: 'whisper-1',
       showWhen: { key: 'provider', values: ['whisper'] },
     },
-    { key: 'apiKey', label: 'Key', secret: true, required: true },
+    { key: 'apiKey', label: 'Key', secret: true, required: false },
   ],
   toStored(values) {
     const provider = trimmed(values, 'provider') === 'elevenlabs' ? 'elevenlabs' : 'whisper';
@@ -162,26 +142,20 @@ export const VOICE_NOTES_FORM: SetupForm = {
       apiKey: stored.whisper?.apiKey ?? '',
     };
   },
+  keepsSecrets(typed, previous) {
+    const provider = (typed.provider ?? '').trim() || 'whisper';
+    if (provider !== (previous.provider || 'whisper')) return false;
+    if (provider === 'elevenlabs') return true;
+    const norm = (url?: string) => (url ?? '').trim().replace(/\/+$/, '');
+    return !typed.baseUrl || norm(typed.baseUrl) === norm(previous.baseUrl);
+  },
   async test(values) {
     const stored = this.toStored(values);
-    return timed(async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'teros-voice-test-'));
-      const file = join(dir, 'silence.wav');
-      try {
-        writeFileSync(file, silentWav());
-        const provider =
-          stored.provider === 'elevenlabs'
-            ? new ElevenLabsTranscriptionProvider({ apiKey: stored.elevenlabs.apiKey })
-            : new WhisperTranscriptionProvider({
-                apiKey: stored.whisper.apiKey,
-                model: stored.whisper.model,
-                baseUrl: stored.whisper.baseUrl,
-              });
-        await provider.transcribe(file);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    });
+    return runVoiceTest(
+      stored.provider === 'elevenlabs'
+        ? { provider: 'elevenlabs', apiKey: stored.elevenlabs.apiKey }
+        : { provider: 'whisper', ...stored.whisper },
+    );
   },
 };
 
@@ -347,10 +321,11 @@ export function mergeSecrets(
   stored: Record<string, any> | undefined,
 ): Record<string, string> {
   const previous = form.fromStored(stored);
+  const keep = !form.keepsSecrets || form.keepsSecrets(values, previous);
   const merged: Record<string, string> = {};
   for (const f of form.fields) {
     const typed = (values[f.key] ?? '').trim();
-    merged[f.key] = f.secret && typed === '' ? (previous[f.key] ?? '') : typed;
+    merged[f.key] = f.secret && typed === '' && keep ? (previous[f.key] ?? '') : typed;
   }
   return merged;
 }

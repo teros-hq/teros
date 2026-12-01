@@ -1,11 +1,11 @@
 /**
- * TER-608 — defensa del static serve + migración de avatarUrl.
+ * TER-608 — static serve defense + avatarUrl migration.
  *
- * - resolveStaticFilePath: decodifica percent-encoding (':' histórico), bloquea
- *   path traversal (incl. mcaId '..' que re-anclaría la raíz — review TER-608) y
- *   exige el prefijo /static/.
- * - toBareAvatarFilename + migration.up: normaliza SOLO URLs que apuntan a nuestra
- *   base (self-ref/double-wrap), sin tocar bare/externas/con ':'. Idempotente.
+ * - resolveStaticFilePath: decodes percent-encoding (historic ':'), blocks
+ *   path traversal (incl. mcaId '..' that would re-anchor the root — TER-608 review) and
+ *   requires the /static/ prefix.
+ * - toBareAvatarFilename + migration.up: normalizes ONLY URLs pointing to our
+ *   base (self-ref/double-wrap), without touching bare/external/with ':'. Idempotent.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -55,8 +55,8 @@ describe('resolveStaticFilePath · decode + anti-traversal', () => {
 })
 
 describe('toBareAvatarFilename', () => {
-  // Bases FIJAS y variadas (NO config.static.baseUrl): el bug de CI fue depender
-  // del formato del entorno. La función debe reducir igual con cualquier shape.
+  // FIXED and varied bases (NOT config.static.baseUrl): the CI bug was depending
+  // on the environment format. The function must reduce the same with any shape.
   const BASES = [
     'http://localhost:3000/static', // con segmento /static
     'http://localhost:3000/static/', // con trailing slash
@@ -88,8 +88,8 @@ describe('toBareAvatarFilename', () => {
   }
 })
 
-// Mock mínimo de Mongo: find({avatarUrl:{$type:'string'}}) como async-iterable
-// + updateOne que aplica $set al doc en memoria.
+// Minimal Mongo mock: find({avatarUrl:{$type:'string'}}) as an async-iterable
+// + updateOne applying $set to the in-memory doc.
 function mockMigrationDb(docsByColl: Record<string, any[]>) {
   const updates: Array<{ coll: string; id: any; set: any }> = []
   const db = {
@@ -97,7 +97,7 @@ function mockMigrationDb(docsByColl: Record<string, any[]>) {
       return {
         find: (query: any) => ({
           async *[Symbol.asyncIterator]() {
-            // Reproduce { avatarUrl: { $type: 'string' } }: yield los doc con avatarUrl string.
+            // Reproduces { avatarUrl: { $type: 'string' } }: yields the docs with an avatarUrl string.
             const wantsString = query?.avatarUrl?.$type === 'string'
             for (const d of docsByColl[name] ?? []) {
               if (wantsString && typeof d.avatarUrl === 'string') {

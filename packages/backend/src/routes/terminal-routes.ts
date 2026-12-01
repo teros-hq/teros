@@ -46,7 +46,7 @@ export interface TerminalRoutesConfig {
    * Passed through to the terminal provider so respondPermission()
    * can unblock the agent loop when the G2 user taps Allow/Deny.
    */
-  resolvePermission?: (requestId: string, granted: boolean) => Promise<void>;
+  resolvePermission?: (requestId: string, granted: boolean, userId: string) => Promise<void>;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

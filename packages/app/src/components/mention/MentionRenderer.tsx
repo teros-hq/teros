@@ -51,15 +51,6 @@ const TYPE_ICON: Record<string, string> = {
 
 const FALLBACK_ICON = TYPE_ICON["agent"]
 
-// Keep a simple emoji fallback for the native renderer
-const TYPE_ICON_NATIVE: Record<string, string> = {
-  agent: "👤",
-  project: "📋",
-  app: "📦",
-  skill: "📖",
-  conversation: "💬",
-  workspace: "🏠",
-}
 
 // ── Teros URL parser ──────────────────────────────────────────────────────────
 
@@ -261,7 +252,6 @@ export function buildMentionAnchorRenderer(
     }
 
     // On native: render as styled text (chips are harder inline on native)
-    const nativeIcon = TYPE_ICON_NATIVE[parsed.type] ?? "📌"
     return (
       <TDefaultRenderer
         tnode={tnode}
@@ -274,7 +264,7 @@ export function buildMentionAnchorRenderer(
           overflow: "hidden",
         }}
       >
-        {nativeIcon} {name}
+        {name}
       </TDefaultRenderer>
     )
   }

@@ -1,8 +1,8 @@
 /**
  * TilingLayout - Renders the tiling layout tree
  *
- * Renderiza recursivamente splits y containers.
- * En mobile, usa MobileTilingLayout que consolida todas las tabs.
+ * Recursively renders splits and containers.
+ * On mobile, it uses MobileTilingLayout which consolidates all the tabs.
  */
 
 import React, { useCallback, useState } from "react"
@@ -24,14 +24,14 @@ import { useColors } from "../mca/primitives/useColors"
 const MOBILE_BREAKPOINT = 768
 
 /**
- * TilingLayout - Wrapper que decide entre mobile y desktop
+ * TilingLayout - Wrapper that decides between mobile and desktop
  */
 export function TilingLayout() {
   const { width } = useWindowDimensions()
   const isMobile = width < MOBILE_BREAKPOINT
 
   // Render the appropriate component based on size
-  // Cada uno tiene sus propios hooks internos
+  // Each one has its own internal hooks
   if (isMobile) {
     return <MobileTilingLayout />
   }
@@ -40,7 +40,7 @@ export function TilingLayout() {
 }
 
 /**
- * DesktopTilingLayout - Layout de escritorio con splits
+ * DesktopTilingLayout - Desktop layout with splits
  */
 function DesktopTilingLayout() {
   const c = useColors()
@@ -64,7 +64,7 @@ function DesktopTilingLayout() {
       isGroup: boolean,
     ) => {
       if (isGroup) {
-        // Drag de grupo (todas las tabs)
+        // Group drag (all the tabs)
         if (target.zone === "tabs") {
           moveWindowsToContainer(windowIds, target.containerId)
         } else if (target.zone === "center") {
@@ -77,7 +77,7 @@ function DesktopTilingLayout() {
           moveWindowsToNewSplit(windowIds, target.containerId, "vertical", "after")
         }
       } else if (windowId) {
-        // Drag de una sola tab
+        // Drag of a single tab
         if (target.zone === "float") {
           floatWindow(windowId, { at: target.point })
         } else if (target.zone === "tabs") {
@@ -139,7 +139,7 @@ function DesktopTilingLayout() {
 }
 
 /**
- * Renderiza un nodo del layout recursivamente
+ * Renders a layout node recursively
  */
 function LayoutNodeRenderer({ node }: { node: LayoutNode }) {
   if (node.type === "container") {
@@ -154,13 +154,13 @@ function LayoutNodeRenderer({ node }: { node: LayoutNode }) {
 const HANDLE_SIZE = 8
 
 /**
- * Renderiza un split con sus dos hijos y el handle
+ * Renders a split with its two children and the handle
  */
 function SplitRenderer({ split }: { split: SplitNode }) {
   const setRatio = useTilingStore((state) => state.setRatio)
   const isHorizontal = split.direction === "horizontal"
 
-  // Usar ref para tener siempre el ratio actual
+  // Use a ref to always have the current ratio
   const ratioRef = React.useRef(split.ratio)
   ratioRef.current = split.ratio
 
@@ -177,9 +177,9 @@ function SplitRenderer({ split }: { split: SplitNode }) {
 
   const Container = isHorizontal ? XStack : YStack
 
-  // Usar calc() para que los paneles ocupen exactamente el espacio disponible
+  // Use calc() so the panels take exactly the available space
   // minus the 12px handle, distributed according to the ratio
-  // Ejemplo con ratio 0.5: primer panel = calc(50% - 6px), segundo = calc(50% - 6px)
+  // Example with ratio 0.5: first panel = calc(50% - 6px), second = calc(50% - 6px)
   const firstSize = `calc(${split.ratio * 100}% - ${HANDLE_SIZE * split.ratio}px)`
   const secondSize = `calc(${(1 - split.ratio) * 100}% - ${HANDLE_SIZE * (1 - split.ratio)}px)`
 

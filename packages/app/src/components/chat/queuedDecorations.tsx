@@ -9,19 +9,19 @@ import { installShimmerKeyframes } from "./shimmerKeyframes"
 installShimmerKeyframes()
 
 /**
- * Overlay con linear-gradient + translateX que crea el shimmer skeleton.
- * Pensado para ir como primer hijo de un contenedor con `position: relative`
- * y `overflow: hidden`. Sólo web; nativo cae a un overlay estático tenue
- * (el color de la onda al 15% de alpha).
+ * Overlay with linear-gradient + translateX that creates the shimmer skeleton.
+ * Meant to go as the first child of a container with `position: relative`
+ * and `overflow: hidden`. Web only; native falls back to a faint static overlay
+ * (the wave color at 15% alpha).
  *
- * Los colores del gradiente y del fallback nativo se adaptan al tema activo
- * usando `useColors()` y los ramps del DS (v0.2.6) — sin hex inventados.
- * Bug 2026-10-05: en light la onda accent usaba Purple/100, prácticamente
- * el mismo color que el tinte de la burbuja (≈1:1) — animaba pero era
- * invisible. Purple/200 lo arregló pero Pablo la encontró demasiado
- * agresiva (2026-10-06) — la onda accent es ahora un sheen BLANCO
- * translúcido (45% alpha) en AMBOS temas: visible pero suave, y el
- * blanco nunca pelea con la legibilidad del texto bajo la banda.
+ * The gradient and native fallback colors adapt to the active theme
+ * using `useColors()` and the DS ramps (v0.2.6) — no invented hex values.
+ * Bug 2026-10-05: in light the accent wave used Purple/100, practically
+ * the same color as the bubble tint (≈1:1) — it animated but was
+ * invisible. Purple/200 fixed it but Pablo found it too
+ * aggressive (2026-10-06) — the accent wave is now a WHITE translucent
+ * sheen (45% alpha) in BOTH themes: visible but soft, and the
+ * white never fights the legibility of the text under the band.
  */
 export function QueuedShimmer({
   tone = "neutral",
@@ -83,9 +83,9 @@ export function QueuedShimmer({
 
   return (
     <View
-      pointerEvents="none"
       testID="queued-shimmer"
       style={{
+        pointerEvents: "none",
         position: "absolute",
         top: 0,
         left: 0,

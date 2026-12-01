@@ -1,8 +1,8 @@
 /**
  * Unit — Clock (TER-563).
  *
- * `FixedClock` es lo que estabiliza el timestamp del `[Current Context]` en
- * replay/record para que el hash del input del LLM coincida entre ejecuciones.
+ * `FixedClock` is what stabilizes the `[Current Context]` timestamp in
+ * replay/record so that the LLM input hash matches across runs.
  */
 
 import { describe, expect, it } from "bun:test"

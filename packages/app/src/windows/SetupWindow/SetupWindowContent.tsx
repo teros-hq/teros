@@ -1,26 +1,60 @@
-import type { Requirement } from "@teros/shared"
-import { useEffect, useMemo, useState } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
-import { RequirementList } from "../../components/setup/RequirementList"
-import { isSignInRequirement } from "../../components/setup/appRequirements"
 import { FullscreenLoader } from "../../components/ui"
-import { Badge, Btn, Note, Page, PageHead, SectionLabel } from "../../components/ui/ds"
+import { Note, Page, PageHead } from "../../components/ui/ds"
+import { lazyWithRetry } from "../../lib/lazyWithRetry"
 import { useSetupStore } from "../../store/setupStore"
-import { useTilingStore } from "../../store/tilingStore"
+import { type LayoutNode, useTilingStore } from "../../store/tilingStore"
 import type { SetupWindowProps } from "./definition"
-import { SetupRowBody } from "./SetupRowBody"
-import { TelemetryPanel } from "./TelemetryPanel"
+import SummaryPage from "./pages/SummaryPage"
+import type { SetupPageId, SetupPageProps } from "./pages/types"
 
 type Props = SetupWindowProps & { windowId: string }
 
-export function SetupWindowContent({ focus }: Props) {
+type DetailPageId = Exclude<SetupPageId, "summary">
+
+const PAGES: Record<DetailPageId, React.ComponentType<SetupPageProps>> = {
+  memory: lazyWithRetry(() => import("./pages/MemoryPage")),
+  voice: lazyWithRetry(() => import("./pages/VoicePage")),
+  mail: lazyWithRetry(() => import("./pages/MailPage")),
+  privacy: lazyWithRetry(() => import("./pages/PrivacyPage")),
+  runtime: lazyWithRetry(() => import("./pages/RuntimePage")),
+}
+
+const FOCUS_PAGE: Record<string, DetailPageId> = {
+  memory: "memory",
+  "voice.notes": "voice",
+  voice: "voice",
+  email: "mail",
+  mail: "mail",
+  privacy: "privacy",
+  telemetry: "privacy",
+}
+
+function shownIn(node: LayoutNode | null, windowId: string): boolean {
+  if (!node) return false
+  if (node.type === "container") return node.activeWindowId === windowId
+  return shownIn(node.first, windowId) || shownIn(node.second, windowId)
+}
+
+type Route = { page: SetupPageId; params?: Record<string, string> }
+
+function routeOf(page: string | undefined, focus: string | undefined, params: Record<string, string> | undefined): Route {
+  const target = page && page !== "summary" && page in PAGES ? (page as DetailPageId) : !page && focus ? FOCUS_PAGE[focus] : undefined
+  return target ? { page: target, ...(params ? { params } : {}) } : { page: "summary" }
+}
+
+function isSummaryEntry(entry: { type: string; props: Record<string, any> } | undefined): boolean {
+  return !!entry && entry.type === "setup" && routeOf(entry.props.page, entry.props.focus, undefined).page === "summary"
+}
+
+export function SetupWindowContent({ focus, page, windowId, ...rest }: Props) {
   const { t } = useTranslation()
   const status = useSetupStore((s) => s.status)
-  const loading = useSetupStore((s) => s.loading)
   const refresh = useSetupStore((s) => s.refresh)
-  const openWindow = useTilingStore((s) => s.openWindow)
-  const [expanded, setExpanded] = useState<string | null>(focus ?? null)
+  const params = (rest as { params?: Record<string, string> }).params
+  const route = routeOf(page, focus, params)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -29,37 +63,49 @@ export function SetupWindowContent({ focus }: Props) {
     })
   }, [refresh])
 
-  const groups = useMemo(() => {
-    const reqs = status?.requirements ?? []
-    const features = reqs.filter((r) => r.kind === "feature")
-    return {
-      required: features.filter((r) => r.level === "required"),
-      recommended: features.filter((r) => r.level === "recommended"),
-      optional: features.filter((r) => r.level === "optional" && !isSignInRequirement(r)),
-    }
-  }, [status])
+  const onSummary = route.page === "summary"
+  const wasSummary = useRef(onSummary)
+  useEffect(() => {
+    if (onSummary && !wasSummary.current) void refresh()
+    wasSummary.current = onSummary
+  }, [onSummary, refresh])
 
-  const toggle = (id: string) => setExpanded((cur) => (cur === id ? null : id))
+  const shown = useTilingStore((s) => shownIn(s.layout, windowId))
+  const wasShown = useRef(shown)
+  useEffect(() => {
+    if (shown && !wasShown.current) void refresh()
+    wasShown.current = shown
+  }, [shown, refresh])
 
-  const renderAction = (r: Requirement) => {
-    if (r.fix?.kind === "open" && r.fix.where === "providers" && (r.state !== "ready" || r.level === "required")) {
-      return (
-        <Btn size="sm" variant="sec" onPress={() => openWindow("providers", {}, false)}>
-          {t("setup.actions.openProviders")}
-        </Btn>
-      )
-    }
-    return null
+  const navigate = (next: SetupPageId, nextParams?: Record<string, string>) =>
+    useTilingStore
+      .getState()
+      .replaceWindow(windowId, "setup", next === "summary" ? {} : { page: next, ...(nextParams ? { params: nextParams } : {}) })
+  const back = () => {
+    const store = useTilingStore.getState()
+    const w = store.windows[windowId]
+    const index = w?.historyIndex ?? 0
+    if (w && index > 0 && isSummaryEntry(w.history?.[index - 1])) store.navigateBack(windowId)
+    else store.replaceWindow(windowId, "setup", {})
   }
 
-  const renderBody = (r: Requirement) => <SetupRowBody item={r} onSaved={() => void refresh()} />
+  if (route.page !== "summary") {
+    const Detail = PAGES[route.page]
+    return (
+      <View style={{ flex: 1 }} testID={`setup-page-${route.page}`}>
+        <Suspense fallback={<FullscreenLoader />}>
+          <Detail onBack={back} onNavigate={navigate} params={route.params} />
+        </Suspense>
+      </View>
+    )
+  }
 
   if (!status && !error) return <FullscreenLoader />
 
   if (!status) {
     return (
       <Page narrow>
-        <PageHead eyebrow={t("setup.subtitle")} title={t("setup.title")} />
+        <PageHead title={t("setup.title")} />
         <Note tone="red" icon="warning-circle">
           {t("setup.loadFailed", { message: error })}
         </Note>
@@ -67,58 +113,5 @@ export function SetupWindowContent({ focus }: Props) {
     )
   }
 
-  const cloud = status.edition === "cloud"
-
-  return (
-    <Page narrow>
-      <PageHead
-        eyebrow={t("setup.subtitle")}
-        title={t("setup.title")}
-        lead={cloud ? t("setup.leadCloud") : t("setup.lead")}
-        eyebrowRight={
-          <Badge tone={status.summary.ready === status.summary.total ? "g" : "a"} sm>
-            {t("setup.readyCount", { ready: status.summary.ready, total: status.summary.total })}
-          </Badge>
-        }
-        actions={
-          <Btn size="sm" variant="ghost" icon="arrow-clockwise" loading={loading} onPress={() => void refresh()}>
-            {t("setup.refresh")}
-          </Btn>
-        }
-      />
-
-      <View style={{ gap: 28 }}>
-        {groups.required.length > 0 ? (
-          <View testID="setup-section-required">
-            <SectionLabel label={t("setup.sections.required")} />
-            <RequirementList
-              items={groups.required}
-              expandedId={expanded}
-              onToggle={toggle}
-              renderAction={renderAction}
-              renderBody={renderBody}
-            />
-          </View>
-        ) : null}
-
-        <View testID="setup-section-recommended">
-          <SectionLabel label={t("setup.sections.recommended")} />
-          <RequirementList
-            items={groups.recommended}
-            expandedId={expanded}
-            onToggle={toggle}
-            renderAction={renderAction}
-            renderBody={renderBody}
-          />
-        </View>
-
-        <View testID="setup-section-optional">
-          <SectionLabel label={t("setup.sections.optional")} />
-          <RequirementList items={groups.optional} expandedId={expanded} onToggle={toggle} renderBody={renderBody} />
-        </View>
-
-        {!cloud && status.isAdmin ? <TelemetryPanel /> : null}
-      </View>
-    </Page>
-  )
+  return <SummaryPage status={status} focus={focus} onNavigate={navigate} onRefresh={() => void refresh()} />
 }

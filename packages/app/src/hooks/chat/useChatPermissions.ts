@@ -26,8 +26,8 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
   const { playPermissionSound } = usePermissionSound()
 
   // Track pending permission requests: requestId -> {messageId, toolCallId, appId, toolName, noteId?}
-  // GAP-H: noteId enlaza el system message (obs-perm-*) creado para observer events,
-  // así onGrant/onDeny pueden limpiarlo del chat al resolver.
+  // GAP-H: noteId links the system message (obs-perm-*) created for observer events,
+  // so onGrant/onDeny can clean it from the chat on resolution.
   const pendingPermissions = useRef<
     Map<
       string,
@@ -38,19 +38,19 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
   // ----------------------------------------
   // EFFECT: DB rehydration on mount (TER-340)
   // ----------------------------------------
-  // Cuando una tab se abre fresca via "Go to approve" (o reload), los mensajes del canal
-  // llegan vía getChannelMessages → chatStore.channelMessages[channelId]. Si alguno tiene
-  // `content.status === 'pending_permission'` + `permissionRequestId` + `appId` (persistidos
-  // por streaming-state.updateToolStatus), reconstruimos `pendingPermissions.current`
-  // desde el state DB sin depender del live broadcast del backend.
+  // When a tab is opened fresh via "Go to approve" (or reload), the channel messages
+  // arrive via getChannelMessages → chatStore.channelMessages[channelId]. If any has
+  // `content.status === 'pending_permission'` + `permissionRequestId` + `appId` (persisted
+  // by streaming-state.updateToolStatus), we rebuild `pendingPermissions.current`
+  // from the DB state without depending on the backend's live broadcast.
   //
-  // Sin esto, el flujo dependía del re-broadcast WS (`restorePendingApprovals`) que llega
-  // ANTES de que `getChannelMessages` populate el store, dejando el fallback lookup vacío
-  // y descartando todos los pending excepto el primero (timing-dependiente).
+  // Without this, the flow depended on the WS re-broadcast (`restorePendingApprovals`) arriving
+  // BEFORE `getChannelMessages` populates the store, leaving the fallback lookup empty
+  // and discarding every pending except the first one (timing-dependent).
   //
-  // El hook funciona como consumidor del state DB para correctness; el WS broadcast queda
-  // como delta live (correcto en flow normal, redundante aquí — la idempotency check
-  // abajo evita doble-registro).
+  // The hook works as a consumer of the DB state for correctness; the WS broadcast stays
+  // as a live delta (correct in the normal flow, redundant here — the idempotency check
+  // below prevents double registration).
   const channelMessageIds = useChatStore((state) =>
     channelId ? state.channelMessages[channelId] : undefined,
   )
@@ -69,16 +69,16 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
   }, [channelId, channelMessageIds])
 
   // ----------------------------------------
-  // Resolución local del state del hook
+  // Local resolution of the hook's state
   // ----------------------------------------
   /**
-   * Helper compartido por los callbacks de resolución (grant/deny).
+   * Helper shared by the resolution callbacks (grant/deny).
    *
-   * - Si el `messageId` del pending es sintético (`observed:<channel>:<toolCallId>`),
-   *   no llamamos a `upsertToolMessage` — el message no existe en el store local
-   *   (la card vive en otro canal) y la llamada sería un no-op silencioso.
-   * - Si el pending tiene `noteId`, eliminar el system message del store al resolver
-   *   (sin esto se acumulan indefinidamente).
+   * - If the pending's `messageId` is synthetic (`observed:<channel>:<toolCallId>`),
+   *   we do not call `upsertToolMessage` — the message does not exist in the local store
+   *   (the card lives in another channel) and the call would be a silent no-op.
+   * - If the pending has a `noteId`, remove the system message from the store on resolution
+   *   (without this they pile up indefinitely).
    */
   const resolvePendingLocally = useCallback(
     (
@@ -97,8 +97,8 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
           permissionRequestId: undefined,
         })
       } else {
-        // La card real vive en otro canal — la actualización visual la hará
-        // ese canal cuando reciba tool_status_update por su propia subscripción.
+        // The real card lives in another channel — the visual update will be done by
+        // that channel when it receives tool_status_update through its own subscription.
         console.log(
           `🔐 Skipping local upsertToolMessage for synthetic messageId (observer event): ${pending.messageId}`,
         )
@@ -120,30 +120,30 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
       const { requestId, toolName, appId, messageId, toolCallId, restored, observedChannelId } = data
       const eventChannelId: string | undefined = data.channelId
 
-      // GAP-C: el cliente WS es singleton — si el user tiene N tabs abiertas, N hooks
-      // reciben este mismo evento. Filtra: solo el hook cuyo `channelId` coincide con
-      // el destino del evento (o NO está en ningún chat — entonces el hook con channelId
-      // undefined no procesa nada) debe ejecutar el handler. Sin este filtro se crean N
-      // system messages "El sub-agente necesita aprobación" duplicados.
+      // GAP-C: the WS client is a singleton — if the user has N tabs open, N hooks
+      // receive this same event. Filter: only the hook whose `channelId` matches
+      // the event's target (or that is NOT in any chat — then the hook with channelId
+      // undefined processes nothing) should run the handler. Without this filter, N
+      // duplicate "El sub-agente necesita aprobación" system messages are created.
       //
-      // Casos válidos para procesar:
-      //   - eventChannelId === channelId (evento del chat actual del hook)
-      //   - observedChannelId === channelId (somos el observer; el sub-canal nos avisó)
-      // Cualquier otro caso → ignorar (event va a otra tab).
+      // Valid cases to process:
+      //   - eventChannelId === channelId (event from the hook's current chat)
+      //   - observedChannelId === channelId (we are the observer; the sub-channel told us)
+      // Any other case → ignore (the event is going to another tab).
       if (eventChannelId && channelId && eventChannelId !== channelId && observedChannelId !== channelId) {
         return
       }
 
-      // TER-340: idempotency check — la rehidratación desde DB ya pudo haber registrado
-      // este requestId. Si ya está en el ref, el live broadcast es redundante (mismo state).
-      // Excepto si es `restored: true` con datos potencialmente actualizados, en cuyo caso
-      // hacemos refresh del entry pero NO duplicamos sound ni system message.
+      // TER-340: idempotency check — rehydration from the DB may already have registered
+      // this requestId. If it is already in the ref, the live broadcast is redundant (same state).
+      // Except when it is `restored: true` with potentially updated data, in which case
+      // we refresh the entry but do NOT duplicate the sound or the system message.
       if (pendingPermissions.current.has(requestId)) {
         if (!restored) {
-          // Live broadcast tras rehidratación — noop silencioso.
+          // Live broadcast after rehydration — silent noop.
           return
         }
-        // Restored broadcast tras rehidratación — refrescamos campos pero sin re-emitir UX.
+        // Restored broadcast after rehydration — we refresh fields but without re-emitting UX.
         const existing = pendingPermissions.current.get(requestId)!
         pendingPermissions.current.set(requestId, {
           ...existing,
@@ -175,7 +175,7 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
         toolCallId && (restored || isObserverEvent || !messageId || !useChatStore.getState().messages[messageId])
       if (needsFallback) {
         const state = useChatStore.getState()
-        // Cuando es observer event, la card vive en el sub-canal — busca ahí.
+        // When it is an observer event, the card lives in the sub-channel — look there.
         const sourceChannelId = observedChannelId ?? eventChannelId
         const channelMessageIds = (sourceChannelId && state.channelMessages[sourceChannelId]) || []
         for (const candidateId of channelMessageIds) {
@@ -200,10 +200,10 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
         // TER-338: card lives in a sub-channel we haven't opened. Register the request
         // anyway so the centralized PendingApprovalsWindow can show it, and emit a
         // system message to the parent so the user knows there's an action waiting.
-        // GAP-D: el messageId sintético `observed:...` provoca no-op silencioso en
-        //        useChatStore.updateToolCall — los callbacks lo detectan y lo skippean.
-        // GAP-H: trackeamos noteId para cleanup en onGrant/onDeny.
-        // GAP-I: type 'system_notice' (informativo, no error) en lugar de 'error'.
+        // GAP-D: the synthetic messageId `observed:...` causes a silent no-op in
+        //        useChatStore.updateToolCall — the callbacks detect it and skip it.
+        // GAP-H: we track noteId for cleanup in onGrant/onDeny.
+        // GAP-I: type 'system_notice' (informative, not an error) instead of 'error'.
         const syntheticMessageId = messageId ?? `observed:${observedChannelId}:${toolCallId}`
         let noteId: string | undefined
         if (channelId) {
@@ -212,9 +212,9 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
             id: noteId,
             channelId,
             content: {
-              // Si el renderer no conoce 'system_notice' degrada a system sender → texto neutro,
-              // mejor que 'error' que se pinta en rojo (semánticamente incorrecto para una
-              // acción pendiente que NO es un fallo).
+              // If the renderer does not know 'system_notice' it degrades to system sender → neutral text,
+              // better than 'error' which paints red (semantically wrong for a pending
+              // action that is NOT a failure).
               type: "system_notice" as any,
               userMessage: i18n.t("permission.subAgentNeedsApproval", { tool: toolName }),
               technicalMessage: `Observed permission request from channel ${observedChannelId} — toolCallId ${toolCallId}`,

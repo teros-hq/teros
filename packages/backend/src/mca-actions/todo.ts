@@ -2286,15 +2286,18 @@ async function closeRunnerSessions(db: Db, wsId: string, node: TodoNode): Promis
 
 /**
  * The reviewer of a task entering `review` (TODORV — docs/specs/todo/reviewer.md,
- * APO-REQ-6). An agent reviewer gets a review round in its autoplay queue:
- * the task is marked `reviewPending` and the reviewer's scheduling cycle runs,
- * which starts the task's review conversation (or wakes it on a later round)
- * at a free slot — nothing is written into the reviewer's latest
- * conversation. A Claude Code reviewer keeps its own review session
- * (CCR-REQ-7, `startReview`). Human reviewers see the task in their pending
- * view (the UI's "mine" filter includes review tasks they review).
- * Fire-and-forget, never throws.
+ * APO-REQ-6) — and, since Pablo, 1-dic-2026, of a task ALREADY in `review`
+ * whose reviewer is (re-)assigned by `set-reviewer`: the round belongs to
+ * "task in review + current reviewer", not to the moment of entry. An agent
+ * reviewer gets a review round in its autoplay queue: the task is marked
+ * `reviewPending` and the reviewer's scheduling cycle runs, which starts the
+ * task's review conversation (or wakes it on a later round) at a free slot —
+ * nothing is written into the reviewer's latest conversation. A Claude Code
+ * reviewer keeps its own review session (CCR-REQ-7, `startReview`). Human
+ * reviewers see the task in their pending view (the UI's "mine" filter
+ * includes review tasks they review). Fire-and-forget, never throws.
  * @spec APO-REQ-6
+ * @spec TODORV-REQ-3
  */
 async function notifyReviewer(db: Db, wsId: string, node: TodoNode): Promise<void> {
   const reviewer = reviewerOf(node);
@@ -4720,6 +4723,10 @@ export const todoCapability: McaActionCapability = {
      * default: a task without a reviewer behaves exactly as before. No
      * autoplay trigger — reviewing is not execution; the reviewer is notified
      * when the task enters `review` (see set-state), not on assignment.
+     * TODORV-REQ-3 (Pablo, 1-dic-2026): a task ALREADY in `review` is the
+     * exception — assigning (or changing) its reviewer starts the new
+     * reviewer's round (notifyReviewer), exactly as if it had entered review
+     * with them already set; clearing it just ends the round (no orphan).
      * Re-setting the same reviewer is a no-op. Groups: NOT_A_TASK.
      * Scope: findOne / findOneAndUpdate({ workspaceId, nodeId }); the reviewer
      * is checked against this workspace (resolveAssignee).
@@ -4741,6 +4748,18 @@ export const todoCapability: McaActionCapability = {
           log: { text: 'Reviewer removed', actor: clearActor },
         });
         if (!updated) return nodeNotFound(input.nodeId);
+        // TODORV-REQ-3: the round belonged to the removed reviewer (a task in
+        // review with reviewPending waits for THEM). Clearing the reviewer
+        // while it is in review must leave no round waiting for nobody: the
+        // next entry (or assignment) starts a fresh one. Guarded: a task that
+        // left review (or delivered the round) under us needs no withdrawal.
+        if (stateOf(updated) === 'review' && updated.reviewPending === true) {
+          await writeNode(db, wsId, input.nodeId, {
+            $set: { reviewPending: false },
+            guard: { state: 'review', reviewPending: true },
+            log: { text: 'Auto: review round withdrawn with the reviewer', actor: SYSTEM_ACTOR },
+          });
+        }
         return { node: nodeSummary(updated) };
       }
       if (current && current.kind === next.kind && current.id === next.id) return { node: nodeSummary(node) };
@@ -4751,6 +4770,11 @@ export const todoCapability: McaActionCapability = {
         log: { text: `Reviewer set to ${name}`, actor: setActor },
       });
       if (!updated) return nodeNotFound(input.nodeId);
+      // TODORV-REQ-3: a task already in review gets its round for the NEW
+      // reviewer, exactly as if it had entered review with them set
+      // (notifyReviewer is a no-op for a human reviewer). A task not in
+      // review keeps the old behaviour: the round comes when it enters.
+      if (stateOf(updated) === 'review') void notifyReviewer(db, wsId, updated);
       return { node: nodeSummary(updated) };
     },
 

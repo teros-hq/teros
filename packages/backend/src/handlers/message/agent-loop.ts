@@ -21,7 +21,14 @@ import type { McaToolExecutor } from "../../services/mca-tool-executor"
 import type { UsageService } from "../../services/usage-service"
 import type { UsageTrackingService } from "../../services/usage-tracking-service"
 import type { SessionTokenBreakdown } from "../../types/database"
-import { isPermissionRequestedMarker, type StreamingHelpers, type StreamingState } from "./streaming-state"
+import {
+  type BroadcastToChannel,
+  broadcastAboutMessage,
+  isPermissionRequestedMarker,
+  type StreamingHelpers,
+  type StreamingState,
+  withoutToolResult,
+} from "./streaming-state"
 import type { TypingManager } from "./typing-manager"
 
 const log = createLogger("AgentLoop")
@@ -86,7 +93,7 @@ export interface AgentLoopContext {
    * llm_usage. If null, the legacy behaviour applies (no session-level event).
    */
   agentUsageSessionService: AgentUsageSessionService | null
-  broadcastToChannel: (channelId: string, message: any) => void
+  broadcastToChannel: BroadcastToChannel
   broadcastChannelListStatus: (
     channelId: string,
     action: "created" | "deleted" | "updated",
@@ -104,6 +111,8 @@ export interface AgentLoopContext {
     channelId: string,
     status: { title?: string; hasUnread?: boolean; externalActionRequested?: boolean },
   ) => void
+  /** Send the owner's exact unread count to the owner's sessions (CHAN-REQ-5). */
+  announceUnread: (channelId: string) => Promise<void>
   maybeAutonameChannel: (channelId: string) => Promise<void>
   /**
    * Fire-and-forget contextual prompt suggestions: regenerate the composer's
@@ -196,19 +205,22 @@ export async function handleStreamEvent(
     // pending_permission (completeToolMessage leaves the record alone); the
     // grant/deny settles it later through its own chunks.
     const awaitingPermission = isPermissionRequestedMarker(msg.output)
-    if (!awaitingPermission) ctx.broadcastToChannel(channelId, {
-      type: "message_chunk",
-      channelId,
-      messageId,
-      chunkType: "tool_call_complete",
-      toolCallId: msg.toolId,
-      toolStatus: msg.status,
-      toolOutput: msg.output,
-      toolError: msg.error,
-      toolDuration: msg.duration,
-      ...(msg.attachments ? { attachments: msg.attachments } : {}),
-      timestamp: Date.now(),
-    })
+    if (!awaitingPermission) {
+      const chunk = {
+        type: "message_chunk",
+        channelId,
+        messageId,
+        chunkType: "tool_call_complete",
+        toolCallId: msg.toolId,
+        toolStatus: msg.status,
+        toolOutput: msg.output,
+        toolError: msg.error,
+        toolDuration: msg.duration,
+        ...(msg.attachments ? { attachments: msg.attachments } : {}),
+        timestamp: Date.now(),
+      }
+      await broadcastAboutMessage(ctx, channelId, messageId, chunk, () => withoutToolResult(chunk))
+    }
 
     // Broadcast todo_node_changed when an agent calls a todo-list tool via LLM,
     // so the TodoWindow refreshes in real-time (mirrors the execute-tool.ts path).
@@ -437,9 +449,9 @@ export async function handleMessageComplete(
           const actualModel =
             (responseMetadata.model as string | undefined) ||
             (responseMetadata.actualModel as string | undefined)
-          // Cost estimado con ai-tokenizer pricing tables. `null` si no hay
-          // match en el registry — devolvemos 0 para no romper el schema
-          // existente, y la UI distingue tokens > 0 con cost == 0 como
+          // Estimated cost from the ai-tokenizer pricing tables. `null` if there is no
+          // match in the registry — we return 0 to avoid breaking the existing
+          // schema, and the UI reads tokens > 0 with cost == 0 as
           // "pricing not available" (vs displaying $0 misleading).
           const cost = estimateCostUsd({
             provider: agentConfig.llm.provider,
@@ -458,9 +470,9 @@ export async function handleMessageComplete(
             // (Together); 0 on Fireworks, which emits reasoning as text and never
             // counts it (TER-615). Was hardcoded 0.
             reasoningTokens: usage.reasoningTokens || 0,
-            // null → 0 en el wire (schema is non-nullable). La UI usa el campo
-            // `pricing_unavailable` derivado (tokens>0 && cost==0) para
-            // distinguir "no había pricing" de "no había uso".
+            // null → 0 on the wire (schema is non-nullable). The UI uses the derived
+            // `pricing_unavailable` field (tokens>0 && cost==0) to
+            // distinguish "there was no pricing" from "there was no usage".
             costUsd: cost ?? 0,
             llmCallCount: 1,
             toolCallCount,
@@ -513,7 +525,10 @@ export async function handleMessageComplete(
   ctx.broadcastChannelListStatus(channelId, "updated", {
     lastMessageAt: new Date().toISOString(),
     lastMessageContent,
-    hasUnread: true,
+  })
+  // The exact count, text replies only: a turn of only tool calls announces 0 (CHAN-REQ-5).
+  ctx.announceUnread(channelId).catch((err) => {
+    log.error({ err }, "Error announcing the unread count")
   })
 
   // Broadcast to channel subscribers (for tabs)

@@ -2,7 +2,6 @@
  * Permission Commands Handler
  *
  * Handles WebSocket commands for tool permissions:
- * - tool_permission_response: User response to permission request (runtime)
  * - get_app_tools: Get tools list with permissions
  * - update_tool_permission: Update a single tool's permission
  * - set_all_tool_permissions: Set all tools to same permission
@@ -22,7 +21,7 @@ import {
 import type { PermissionCommandsDeps } from './types';
 
 export function createPermissionCommands(deps: PermissionCommandsDeps) {
-  const { mcaService, handlePermissionResponse, sendMessage, sendError, workspaceService } = deps;
+  const { mcaService, sendMessage, sendError, workspaceService } = deps;
 
   /**
    * Check if user can manage an app's permissions
@@ -56,27 +55,6 @@ export function createPermissionCommands(deps: PermissionCommandsDeps) {
   }
 
   return {
-    /**
-     * Handle tool_permission_response - user response to permission request
-     * This is for runtime permission requests, not configuration
-     */
-    async handleToolPermissionResponse(message: {
-      requestId: string;
-      granted: boolean;
-    }): Promise<void> {
-      const { requestId, granted } = message;
-
-      if (!requestId) {
-        console.warn('[PermissionCommands] tool_permission_response missing requestId');
-        return;
-      }
-
-      console.log(
-        `[PermissionCommands] Tool permission response: ${requestId} = ${granted ? 'granted' : 'denied'}`,
-      );
-      await handlePermissionResponse(requestId, granted);
-    },
-
     /**
      * Handle get_app_tools - get tools list with permissions
      * Permissions come from App.permissions

@@ -1,20 +1,20 @@
 /**
- * TaskStatusBadge — badge coloreado para el estado de una tarea del Kanban.
+ * TaskStatusBadge — colored badge for a Kanban task's status.
  *
- * El estado real de una task se deriva del slug de su columna en Teros (no
- * hay campo `status` explícito). Los handlers backend inyectan `columnSlug`
- * en el shape (ver `packages/backend/src/handlers/domains/board/_helpers.ts`)
- * para que el renderer del MCA de Board no tenga que cross-referencear.
+ * A task's real status is derived from the slug of its column in Teros (there
+ * is no explicit `status` field). The backend handlers inject `columnSlug`
+ * into the shape (see `packages/backend/src/handlers/domains/board/_helpers.ts`)
+ * so the Board MCA renderer does not have to cross-reference.
  *
- * Mapping canónico de slugs → variant:
+ * Canonical mapping of slugs → variant:
  *   backlog     → gray
  *   todo        → info
- *   in_progress → info (+ indicador `•` si running=true)
+ *   in_progress → info (+ `•` indicator if running=true)
  *   blocked     → error
  *   review      → warning
  *   done        → success
  *
- * Otros slugs desconocidos se muestran con variant=gray y el slug como label.
+ * Other unknown slugs are shown with variant=gray and the slug as label.
  */
 
 import { Badge, type BadgeVariant } from './Badge';
@@ -34,13 +34,13 @@ const SLUG_MAP: Record<string, SlugConfig> = {
 };
 
 interface TaskStatusBadgeProps {
-  /** columnSlug del handler backend (backlog|todo|in_progress|blocked|review|done|...) */
+  /** columnSlug from the backend handler (backlog|todo|in_progress|blocked|review|done|...) */
   slug?: string;
-  /** columnName como fallback si el slug es desconocido. */
+  /** columnName as fallback if the slug is unknown. */
   fallbackLabel?: string;
-  /** true = añade un "•" al label para indicar running (pulse visual). */
+  /** true = adds a "•" to the label to indicate running (visual pulse). */
   running?: boolean;
-  /** true = tarea archivada (override a gray con label "archived"). */
+  /** true = archived task (overrides to gray with label "archived"). */
   archived?: boolean;
 }
 

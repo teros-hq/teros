@@ -38,7 +38,7 @@ export function HardCancelModal({
         <Dialog.Overlay
           key="overlay"
           animation="card"
-          backgroundColor="rgba(32,28,39,0.45)"
+          backgroundColor={c.scrim}
           enterStyle={{ opacity: 0 }}
           exitStyle={{ opacity: 0 }}
         />

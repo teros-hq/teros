@@ -1036,7 +1036,7 @@ export class WorkspaceService {
   }
 
   /**
-   * List the pending invitations addressed to an email (unified flow, Fase 2).
+   * List the pending invitations addressed to an email (unified flow, Phase 2).
    *
    * Used by `workspace.list_invitations` so the frontend can surface the
    * "You've been invited to X" banner for authenticated users whose email
@@ -1104,7 +1104,7 @@ export class WorkspaceService {
 
   /**
    * Accept a pending invitation — validates the token and the invitee's
-   * identity, then activates the membership (unified flow, Fase 2).
+   * identity, then activates the membership (unified flow, Phase 2).
    *
    * The token identifies the invitation (globally unique opaque random); the
    * authenticated session identifies the person. The accepting account's
@@ -1228,7 +1228,7 @@ export class WorkspaceService {
 
   /**
    * Decline a pending invitation — removes the pending entry entirely
-   * (unified flow, Fase 2). Same end-state as a revoke, but performed by the
+   * (unified flow, Phase 2). Same end-state as a revoke, but performed by the
    * invitee. The workspace will never appear for this email unless someone
    * invites them again.
    *

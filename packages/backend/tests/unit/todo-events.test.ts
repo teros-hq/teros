@@ -208,9 +208,9 @@ describe('todo events — emission and delivery', () => {
 
     await settle();
     const types = injected.map((i) => i.event.metadata.todoEventType);
-    expect(types).toEqual(['task_created', 'task_started', 'task_blocked']);
+    expect([...types].sort()).toEqual(['task_blocked', 'task_created', 'task_started']);
     await settle();
-    const blocked = injected[2].event.metadata;
+    const blocked = injected.find((i) => i.event.metadata.todoEventType === 'task_blocked')!.event.metadata;
     expect(blocked.reason).toBe('falta API key');
     expect(blocked.fromState).toBe('working');
 

@@ -1,11 +1,11 @@
 /**
- * E2E de ingesta HTTP — POST /api/v1/webhooks/:token.
+ * HTTP ingestion E2E — POST /api/v1/webhooks/:token.
  *
- * Levanta un servidor HTTP REAL con `createAutomateRoutes` (el mismo wiring
- * que http-server.ts) contra MongoDB real y ejecuta el flujo completo que
- * describe el runbook: curl → 202 → tarea creada → llamada registrada →
- * stats actualizadas. Cubre además los códigos de error (404/409/400) y el
- * upsert por discriminator.
+ * Spins up a REAL HTTP server with `createAutomateRoutes` (the same wiring
+ * as http-server.ts) against a real MongoDB and runs the complete flow that
+ * the runbook describes: curl → 202 → task created → call recorded →
+ * stats updated. It also covers the error codes (404/409/400) and the
+ * upsert by discriminator.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
@@ -80,8 +80,8 @@ beforeAll(async () => {
 
   server = http.createServer((req, res) => {
     void handleRoutes(req, res, req.url ?? '/').then((handled) => {
-      // En producción http-server.ts seguiría con el resto de handlers; aquí
-      // un no-manejado simplemente responde 404 vacío.
+      // In production http-server.ts would continue with the rest of the handlers; here
+      // an unhandled one simply answers with an empty 404.
       if (!handled && !res.writableEnded) {
         res.writeHead(404)
         res.end()
@@ -137,7 +137,7 @@ describe('POST /api/v1/webhooks/:token (E2E ingesta)', () => {
     expect(json.createdTask).toBe(true)
     expect(json.taskId).toBeDefined()
 
-    // La tarea es un nodo del árbol, bajo el proyecto, en el estado de la columna, con instructions
+    // The task is a tree node, under the project, in the column state, with instructions
     const task = await db.collection('todo_nodes').findOne({ workspaceId: WORKSPACE_A, nodeId: json.taskId })
     expect(task).not.toBeNull()
     expect(task!.text).toBe('Incidencia desde GitHub')
@@ -148,7 +148,7 @@ describe('POST /api/v1/webhooks/:token (E2E ingesta)', () => {
     expect(task!.instructions).toContain('gh-123')
     expect(task!.tags).toContain('automate:webhook')
 
-    // La llamada queda registrada (modal de llamadas) y stats actualizadas
+    // The call is recorded (calls modal) and stats are updated
     const call = await db.collection('automate_webhook_calls').findOne({ starterId: starter.starterId })
     expect(call).not.toBeNull()
     expect(call!.taskId).toBe(json.taskId)

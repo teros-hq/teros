@@ -1,5 +1,5 @@
 /**
- * Console Capture - Captura logs de console para mostrar en UI
+ * Console Capture - Captures console logs to show them in the UI
  */
 
 type LogLevel = 'log' | 'info' | 'warn' | 'error' | 'debug';
@@ -31,7 +31,7 @@ class ConsoleCapture {
       this.originals[level] = console[level].bind(console);
 
       console[level] = (...args: any[]) => {
-        // Llamar al original
+        // Call the original
         this.originals[level](...args);
 
         // Capturar
@@ -64,7 +64,7 @@ class ConsoleCapture {
       this.logs = this.logs.slice(-this.maxLogs);
     }
 
-    // Notificar listeners fuera del ciclo de render actual para evitar
+    // Notify listeners outside the current render cycle to avoid
     // "Cannot update a component while rendering a different component"
     setTimeout(() => {
       this.listeners.forEach((fn) => fn(entry));

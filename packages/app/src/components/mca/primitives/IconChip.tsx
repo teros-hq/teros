@@ -4,13 +4,13 @@ import { T } from "../../ui/ds/Text"
 import { useColors } from "./useColors"
 
 interface IconChipProps {
-  /** Icon React node (p.ej. <User size={10} color={...} />). Opcional. */
+  /** Icon React node (e.g. <User size={10} color={...} />). Optional. */
   icon?: React.ReactNode
-  /** Texto corto del chip. */
+  /** Short chip text. */
   text: string
-  /** Color de acento — afecta texto, borde y fondo semi-translúcido. */
+  /** Accent color — affects text, border and semi-translucent background. */
   accent?: string
-  /** Si true, pinta solo el borde y el texto (sin fondo). Default false. */
+  /** If true, paints only the border and the text (no background). Default false. */
   outline?: boolean
 }
 

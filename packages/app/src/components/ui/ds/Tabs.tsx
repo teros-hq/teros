@@ -262,11 +262,11 @@ export function PTabs<K extends string = string>({
       {rubber ? (
         <View
           ref={thumbRef}
-          pointerEvents="none"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[
             {
+              pointerEvents: "none",
               position: "absolute",
               top: 0,
               left: 0,
@@ -301,7 +301,7 @@ export function PTabs<K extends string = string>({
   )
 }
 
-/** `.layout-seg` — the two-way segmented control (Ventanas | Focus). */
+/** `.layout-seg` — the two-way segmented control ("Ventanas" | Focus). */
 export function Segmented<K extends string = string>({
   items,
   value,

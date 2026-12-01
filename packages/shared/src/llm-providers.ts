@@ -67,6 +67,10 @@ export const PROVIDERS = {
   // Helmcode — flat-rate subscription per API key (not per-token). Runs via
   // OpenAICompatibleLLMAdapter so cacheSupport 'auto' like fireworks/together/cloudflare.
   helmcode: { id: 'helmcode', label: 'Helmcode', color: '#4934E1', cacheSupport: 'auto', billing: 'subscription' },
+  // NaN Builders — OpenAI-compatible BYOK endpoint. Runs via OpenAICompatibleLLMAdapter
+  // so cacheSupport 'auto' like fireworks/together/cloudflare (the adapter reads
+  // prompt_tokens_details.cached_tokens for every upstream).
+  'nan-builders': { id: 'nan-builders', label: 'NaN Builders', color: '#8B5CF6', cacheSupport: 'auto' },
   zhipu: { id: 'zhipu', label: 'Zhipu', color: '#7A54A6', cacheSupport: 'off' },
   'zhipu-coding': { id: 'zhipu-coding', label: 'Zhipu Coding', color: '#7A54A6', cacheSupport: 'off', billing: 'subscription' },
   minimax: { id: 'minimax', label: 'MiniMax', color: '#C4546A', cacheSupport: 'off' },

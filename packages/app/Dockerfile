@@ -1,10 +1,9 @@
 # Multi-stage build for Teros Frontend
-# Stage 1: Build the app with Node/Yarn
+# Stage 1: Build the app with Node/pnpm
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 
-# The official Node image no longer ships yarn (gone in node:26); the version is the
-# root package.json's packageManager.
-RUN npm install -g yarn@1.22.22
+# pnpm at the version of the root package.json's packageManager (node:26 has no corepack).
+RUN npm install -g pnpm@12.23.0
 
 WORKDIR /app
 
@@ -20,7 +19,7 @@ ENV EXPO_PUBLIC_WS_URL=$EXPO_PUBLIC_WS_URL
 ENV EXPO_PUBLIC_BACKEND_URL=$EXPO_PUBLIC_BACKEND_URL
 
 # Copy package files first (for better caching)
-COPY package.json yarn.lock ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/app/package.json ./packages/app/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/workflows/package.json ./packages/workflows/
@@ -31,8 +30,12 @@ COPY mcas/mca.teros.filesystem/package.json ./mcas/mca.teros.filesystem/
 COPY mcas/mca.teros.workflows/package.json ./mcas/mca.teros.workflows/
 COPY mcas/mca.teros.bash/package.json ./mcas/mca.teros.bash/
 
-# Install dependencies
-RUN yarn install --no-frozen-lockfile --ignore-engines
+# Only the workspaces the app is built from are here: pnpm prunes the lockfile entries
+# of the others (keeping every locked version). The root devDependencies serve the
+# root-level tests and scripts, which this image does not run, and name workspaces
+# that are not copied, so they are dropped first. CI=true: no TTY prompts.
+ENV CI=true
+RUN npm pkg delete devDependencies && pnpm install --no-frozen-lockfile --prefer-offline
 
 # Copy source code
 COPY packages/shared ./packages/shared
@@ -52,7 +55,7 @@ RUN npx tsc --build
 # Build the web app
 WORKDIR /app/packages/app
 ENV NODE_OPTIONS="--max-old-space-size=8192"
-RUN yarn build
+RUN pnpm build
 
 # Stage 2: Serve with nginx
 FROM nginx:alpine@sha256:72ba65eb42c10344912a84ff42408db7d34f2feb642204570ab8fc5ffd29f1d3

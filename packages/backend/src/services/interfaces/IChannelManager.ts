@@ -62,7 +62,7 @@ export interface IChannelManager {
   listUserChannels(
     userId: UserId,
     status?: 'active' | 'closed',
-    options?: { workspaceId?: string | null; limit?: number; cursor?: string },
+    options?: { workspaceId?: string | null; limit?: number; cursor?: string; viewerKind?: 'human' | 'agent' },
   ): Promise<ListChannelsResult>;
 
   /**

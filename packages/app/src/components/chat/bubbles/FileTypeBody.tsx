@@ -193,8 +193,8 @@ function JsonBody({
   testID?: string
 }) {
   const c = useColors()
-  // v1.3.4: theme-aware highlight (Pablo: JSON debe copiar el estilo del TXT
-  // y solo diferenciarse por el highlight — oneDark en dark, oneLight en light).
+  // v1.3.4: theme-aware highlight (Pablo: JSON must copy the TXT style
+  // and only differ by the highlight — oneDark in dark, oneLight in light).
   const syntaxTheme = useSyntaxTheme()
   let pretty = text
   let invalid = false

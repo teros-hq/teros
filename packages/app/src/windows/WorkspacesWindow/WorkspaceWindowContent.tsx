@@ -17,6 +17,7 @@ import {
   type WorkspaceColor,
 } from "@teros/shared"
 import React, { useCallback, useEffect, useState } from "react"
+import { ConfirmDialog } from "../UsersWindow/detail/ConfirmDialog"
 import { Image, Platform, Pressable, ScrollView, View } from "react-native"
 import { useTranslation } from "react-i18next"
 import { getTerosClient } from "../../services/terosClientSingleton"
@@ -452,6 +453,10 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
       windowId,
     )
   }
+
+  // Leaving cannot be undone without a new invitation; archiving can be restored.
+  // Both ask first (DS: a consequential action is confirmed, never one tap).
+  const [confirmAction, setConfirmAction] = useState<"leave" | "archive" | null>(null)
 
   const handleArchiveWorkspace = async () => {
     if (!workspace) return
@@ -1018,9 +1023,9 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
             )}
             {workspace.role === "owner" && workspace.type !== "private" && (
               <Btn
-                variant="dangerSoft"
+                variant="sec"
                 icon="archive"
-                onPress={handleArchiveWorkspace}
+                onPress={() => setConfirmAction("archive")}
                 testID="workspace-archive"
               >
                 {t("workspaceDetail.archive", { defaultValue: "Archivar" })}
@@ -1030,7 +1035,7 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
               <Btn
                 variant="dangerSoft"
                 icon="sign-out"
-                onPress={handleLeaveWorkspace}
+                onPress={() => setConfirmAction("leave")}
                 testID="workspace-leave"
               >
                 {t("workspaceDetail.members.leave")}
@@ -1751,6 +1756,31 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
           520,
           workspace.name,
         )}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction === "leave"
+            ? t("workspaceDetail.members.leaveConfirmTitle", { name: workspace.name })
+            : t("workspaceDetail.archiveConfirmTitle", { name: workspace.name })
+        }
+        body={
+          confirmAction === "leave"
+            ? t("workspaceDetail.members.leaveConfirmBody")
+            : t("workspaceDetail.archiveConfirmBody")
+        }
+        confirmLabel={
+          confirmAction === "leave" ? t("workspaceDetail.members.leave") : t("workspaceDetail.archive")
+        }
+        cancelLabel={t("common.cancel")}
+        tone={confirmAction === "leave" ? "danger" : "default"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction
+          setConfirmAction(null)
+          if (action === "leave") void handleLeaveWorkspace()
+          else if (action === "archive") void handleArchiveWorkspace()
+        }}
+      />
     </View>
   )
 }

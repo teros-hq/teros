@@ -614,8 +614,7 @@ export function BrowserWindowContent({ windowId, url: urlProp }: Props) {
         {/* The frame box must exist for the first size report; it is invisible here. */}
         <View
           ref={frameBoxRef}
-          style={{ position: "absolute", left: 0, right: 0, top: 44, bottom: 0, opacity: 0 }}
-          pointerEvents="none"
+          style={{ position: "absolute", left: 0, right: 0, top: 44, bottom: 0, opacity: 0, pointerEvents: "none" }}
         />
       </View>
     )

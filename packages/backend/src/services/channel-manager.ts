@@ -13,6 +13,7 @@ import type {
   Message,
   UserId,
 } from '@teros/shared';
+import { obfuscateText } from '@teros/shared';
 import type { Collection, Db } from 'mongodb';
 import { buildAvatarUrl } from '../lib/avatar-url';
 import { isOwnSyntheticTestChannel } from '../lib/mca-test-context';
@@ -45,6 +46,17 @@ import type { ListChannelsResult } from './interfaces/IChannelManager';
 
 import { createLogger } from '../lib/logger';
 
+/**
+ * When one person last read one conversation (collection channel_reads).
+ * @spec CHAN-REQ-5
+ */
+export interface ChannelRead {
+  workspaceId: string;
+  channelId: string;
+  userId: string;
+  lastReadAt: string;
+}
+
 const log = createLogger('ChannelManager');
 
 // ─── Pagination helpers ───────────────────────────────────────────────────────
@@ -71,12 +83,13 @@ function decodeCursor(cursor: string): ChannelCursor | null {
 export class ChannelManager {
   private channels: Collection<Channel>;
   private messages: Collection<Message>;
+  private reads: Collection<ChannelRead>;
   private agents: Collection<Agent>;
   private models: Collection<any>;
   private workspaces: Collection<Workspace>;
   private users: Collection<any>;
   private internalLLM: InternalLLMService;
-  /** Generadores de IDs forkeados por dominio — deterministas en modo test (TER-563). */
+  /** Per-domain forked ID generators — deterministic in test mode (TER-563). */
   private readonly channelIds: IdGenerator;
   private readonly messageIds: IdGenerator;
 
@@ -89,6 +102,7 @@ export class ChannelManager {
     this.messageIds = idGenerator.fork('msg');
     this.channels = db.collection<Channel>('channels');
     this.messages = db.collection<Message>('channel_messages');
+    this.reads = db.collection<ChannelRead>(COLLECTIONS.channelReads);
     this.agents = db.collection<Agent>('agents');
     this.models = db.collection('models');
     this.workspaces = db.collection<Workspace>('workspaces');
@@ -105,6 +119,7 @@ export class ChannelManager {
     // That includes the sort-first `workspaceId_1_lastMessageAt_-1_channelId_1`
     // (NFR-1) behind listUserChannels; message indexes come from migration 20261017_002.
     await ensureCollectionIndexes(this.channels, COLLECTIONS.channels);
+    await ensureCollectionIndexes(this.reads, COLLECTIONS.channelReads);
   }
 
   /**
@@ -247,7 +262,7 @@ export class ChannelManager {
   async listUserChannels(
     userId: UserId,
     status?: 'active' | 'closed',
-    options?: { workspaceId?: string | null; limit?: number; cursor?: string },
+    options?: { workspaceId?: string | null; limit?: number; cursor?: string; viewerKind?: 'human' | 'agent' },
   ): Promise<ListChannelsResult> {
     const limit = Math.min(options?.limit ?? DEFAULT_PAGE_SIZE, 100);
 
@@ -370,7 +385,7 @@ export class ChannelManager {
     // Unread counts and last-message previews for the whole page in batched
     // aggregations (2-3 queries per page instead of 3 per channel — MOD-9 N+1).
     const [unreadCounts, lastMessages] = await Promise.all([
-      this.getUnreadCounts(pageChannels),
+      this.getUnreadCounts(pageChannels, userId),
       this.getLastMessages(pageChannels.map((c) => c.channelId)),
     ]);
 
@@ -378,7 +393,13 @@ export class ChannelManager {
     const enrichedChannels = await Promise.all(
       pageChannels.map(async (channel) => {
         const unreadCount = unreadCounts.get(channel.channelId) ?? 0;
-        const lastMessage = lastMessages.get(channel.channelId);
+        const preview = lastMessages.get(channel.channelId);
+        const hidden = preview?.redacted && (channel.userId !== userId || options?.viewerKind === 'agent');
+        const lastMessage = preview && {
+          content: !hidden ? preview.content : options?.viewerKind === 'agent' ? '[redacted]' : obfuscateText(preview.content),
+          timestamp: preview.timestamp,
+          role: preview.role,
+        };
         const agentInfo = agentInfos.get(channel.agentId) ?? null;
 
         return {
@@ -404,22 +425,47 @@ export class ChannelManager {
   }
 
   /**
-   * Count unread messages (assistant messages after the channel's lastReadAt,
-   * or all of them when it was never read) for a page of channels in one
+   * This person's unread count of one conversation (CHAN-REQ-5).
+   * @spec CHAN-REQ-5
+   */
+  async getUnreadCount(channelId: ChannelId, userId: UserId): Promise<number> {
+    const channel = await this.channels.findOne({ channelId }, { projection: { channelId: 1, workspaceId: 1 } });
+    if (!channel?.workspaceId) throw new Error(`Channel ${channelId} has no workspace`);
+    const counts = await this.getUnreadCounts([{ channelId, workspaceId: channel.workspaceId }], userId);
+    return counts.get(channelId) ?? 0;
+  }
+
+  /**
+   * Count unread messages (assistant text replies after this person's last read,
+   * or all of them when they never read it) for a page of channels in one
    * aggregation. Each $or branch is an IXSCAN on {channelId, timestamp}, the
    * same plan the old per-channel countDocuments used. Channels without
    * unread messages are absent from the map (count 0).
+   * @spec CHAN-REQ-5
    */
   private async getUnreadCounts(
-    channels: Array<{ channelId: ChannelId; lastReadAt?: string }>,
+    pageChannels: Array<{ channelId: ChannelId; workspaceId: string }>,
+    userId: UserId,
   ): Promise<Map<string, number>> {
-    if (channels.length === 0) return new Map();
+    if (pageChannels.length === 0) return new Map();
+
+    const readRows = await this.reads
+      .find({
+        workspaceId: { $in: [...new Set(pageChannels.map((c) => c.workspaceId))] },
+        channelId: { $in: pageChannels.map((c) => c.channelId) },
+        userId,
+      })
+      .toArray();
+    const readAt = new Map(readRows.map((row) => [row.channelId, row.lastReadAt]));
+    const channels = pageChannels.map((c) => ({ channelId: c.channelId, lastReadAt: readAt.get(c.channelId) }));
 
     const rows = await this.messages
       .aggregate<{ _id: string; count: number }>([
         {
           $match: {
             role: 'assistant',
+            // Only text replies count: tool executions are not something to read (CHAN-REQ-5).
+            'content.type': 'text',
             $or: channels.map((channel) =>
               channel.lastReadAt
                 ? { channelId: channel.channelId, timestamp: { $gt: channel.lastReadAt } }
@@ -446,10 +492,10 @@ export class ChannelManager {
    */
   private async getLastMessages(
     channelIds: ChannelId[],
-  ): Promise<Map<string, { content: string; timestamp: string; role?: 'user' | 'assistant' }>> {
+  ): Promise<Map<string, { content: string; timestamp: string; role?: 'user' | 'assistant'; redacted?: boolean }>> {
     const previews = new Map<
       string,
-      { content: string; timestamp: string; role?: 'user' | 'assistant' }
+      { content: string; timestamp: string; role?: 'user' | 'assistant'; redacted?: boolean }
     >();
     if (channelIds.length === 0) return previews;
 
@@ -470,6 +516,7 @@ export class ChannelManager {
         content: truncated,
         timestamp: textMessage.timestamp,
         role: textMessage.role as 'user' | 'assistant',
+        redacted: textMessage.redacted,
       });
     }
 
@@ -633,7 +680,9 @@ export class ChannelManager {
   }
 
   /**
-   * Mark channel as read (update lastReadAt)
+   * Mark the channel as read for this person only: their own row in
+   * channel_reads, so another member's unread count does not change.
+   * @spec CHAN-REQ-5
    */
   async markChannelAsRead(channelId: ChannelId, userId: UserId): Promise<void> {
     const now = new Date().toISOString();
@@ -644,7 +693,15 @@ export class ChannelManager {
       throw new Error('Channel not found or access denied');
     }
 
-    await this.channels.updateOne({ channelId } as any, { $set: { lastReadAt: now } });
+    const channel = await this.channels.findOne({ channelId }, { projection: { workspaceId: 1 } });
+    if (!channel?.workspaceId) {
+      throw new Error(`Channel ${channelId} has no workspace`);
+    }
+    await this.reads.updateOne(
+      { workspaceId: channel.workspaceId, channelId, userId },
+      { $set: { lastReadAt: now } },
+      { upsert: true },
+    );
 
     log.debug({ channelId }, 'Channel marked as read');
   }
@@ -872,11 +929,12 @@ export class ChannelManager {
 
     // Build context from messages
     const messageContext = messages
-      .filter((m) => m.content.type === 'text')
+      .filter((m) => m.content.type === 'text' && !m.redacted)
       .map((m) => ({
         role: m.role,
         text: (m.content as { text: string }).text,
       }));
+    if (messageContext.length === 0) return null;
 
     try {
       // Use InternalLLMService (configurable model)

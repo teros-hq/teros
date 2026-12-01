@@ -23,7 +23,7 @@
  * bridge-specific paths are unit-tested in ui-handlers.test.ts).
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import {
   createTestServer,
   type TestServerInstance,
@@ -152,11 +152,23 @@ beforeAll(async () => {
     name: 'Alice',
     createdAt: new Date(),
   })
-  await server.db.collection('projects').insertOne({
-    projectId: 'proj_it_1',
+  await server.db.collection('todo_nodes').insertOne({
+    nodeId: 'proj_it_1',
+    parentId: null,
     workspaceId: WORKSPACE_ID,
-    name: 'Platform Development',
-    createdAt: new Date(),
+    text: 'Platform Development',
+    description: '',
+    instructions: '',
+    completed: false,
+    collapsed: false,
+    position: 0,
+    log: [],
+    createdAt: 1,
+    updatedAt: 1,
+    kind: 'project',
+    context: '',
+    input: null,
+    unarchivedAt: null,
   })
 
   ownerA = await server.createClient()
@@ -173,6 +185,11 @@ afterAll(async () => {
 })
 
 describe('ui.* domain — integration', () => {
+  beforeEach(async () => {
+    await request(ownerA, 'ui.report', uiReport('dev_web', 'Web · Chrome', 'w_chat'))
+    await request(ownerB, 'ui.report', uiReport('dev_iphone', 'iPhone', 'w_board'))
+  })
+
   it('report → get-state round trip with enrichment (AC-1)', async () => {
     await request(ownerA, 'ui.report', uiReport('dev_web', 'Web · Chrome', 'w_chat'))
     await request(ownerB, 'ui.report', uiReport('dev_iphone', 'iPhone', 'w_board'))

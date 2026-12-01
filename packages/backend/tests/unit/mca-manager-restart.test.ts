@@ -1,11 +1,11 @@
 /**
  * Unit — computeNextRestartCount (TER-559).
  *
- * El bug: para MCAs en contenedor, restartCount nunca subía (no hay watchdog que
- * lo incremente, a diferencia de stdio) → el guard `restartCount >= maxRestarts`
- * de getOrSpawn nunca saltaba → un MCA roto se re-spawneaba en cada turno (bucle
- * infinito; lo disparaba el memory hook). Este helper hace que un reintento de un
- * MCA en 'error' cuente como restart (+1), de modo que el guard converge.
+ * The bug: for container MCAs, restartCount never went up (there is no watchdog to
+ * increment it, unlike stdio) → the `restartCount >= maxRestarts` guard
+ * in getOrSpawn never tripped → a broken MCA was re-spawned on every turn (infinite
+ * loop; the memory hook triggered it). This helper makes a retry of an
+ * MCA in 'error' count as a restart (+1), so the guard converges.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -29,16 +29,16 @@ describe('computeNextRestartCount (TER-559)', () => {
   })
 
   it('restartCount ausente → tratado como 0', () => {
-    // biome-ignore lint/suspicious/noExplicitAny: restartCount opcional en el edge
+    // biome-ignore lint/suspicious/noExplicitAny: optional restartCount at the edge
     expect(computeNextRestartCount({ status: 'error' } as any)).toBe(1)
-    // biome-ignore lint/suspicious/noExplicitAny: idem
+    // biome-ignore lint/suspicious/noExplicitAny: same
     expect(computeNextRestartCount({ status: 'standby' } as any)).toBe(0)
   })
 
   it('CONVERGENCIA: error→error→… alcanza maxRestarts en exactamente maxRestarts pasos (no bucle)', () => {
-    // Simula el ciclo de getOrSpawn: cada fallo deja el MCA en 'error' con el
-    // nuevo count. Mientras count < maxRestarts el guard NO salta y getOrSpawn
-    // reintentaría. Sin el +1 (el bug), count se quedaría en 0 → bucle infinito.
+    // Simulates the getOrSpawn cycle: each failure leaves the MCA in 'error' with the
+    // new count. While count < maxRestarts the guard does NOT trip and getOrSpawn
+    // would retry. Without the +1 (the bug), count would stay at 0 → infinite loop.
     const maxRestarts = 3
     let count = 0
     let steps = 0

@@ -54,6 +54,7 @@ function makeManager() {
   const contentWrites: Array<{ messageId: string; fields: Record<string, unknown> }> = []
   const manager = createFormManager({
     broadcastToChannel: (_channelId, message) => broadcasts.push(message),
+    channelManager: { getMessage: async () => null, getChannel: async () => null },
     updateMessageContentFields: async (messageId, fields) => {
       contentWrites.push({ messageId, fields })
     },
@@ -92,6 +93,7 @@ describe("FormManager — non-blocking (v2)", () => {
     const resolved: any[] = []
     const managerWithHook = createFormManager({
       broadcastToChannel: (_c, message) => broadcasts.push(message),
+      channelManager: { getMessage: async () => null, getChannel: async () => null },
       updateMessageContentFields: async (messageId, fields) => {
         contentWrites.push({ messageId, fields })
       },
@@ -322,7 +324,7 @@ describe("PermissionManager — v4 permission cut (2026-10-27)", () => {
     expect(wakes).toHaveLength(1)
     expect(wakes[0].outcomes).toEqual([{ toolName: "x_do-thing", outcome: "denied" }])
 
-    // CERO mensajes en nombre del usuario — no synthetic user-role message is
+    // ZERO messages on the user's behalf — no synthetic user-role message is
     // ever persisted or broadcast (the 2026-10-25 revert lesson: user-role
     // 'event' messages rendered as "Unsupported message type event").
     const synthetic = broadcasts.find(

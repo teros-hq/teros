@@ -1,8 +1,8 @@
 /**
  * Calendar Renderer — Settings + Colors (Sprint 4)
  *
- * Tools de configuración del user (read-only). Composición pura sobre
- * primitivos globales.
+ * User configuration tools (read-only). Pure composition over
+ * global primitives.
  */
 
 import { Palette, Settings } from '../../primitives'

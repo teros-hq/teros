@@ -1,15 +1,15 @@
 /**
  * Voice Invocation Gate — 2-layer addressee detection (Voice Mode v2, F2a)
  *
- * Spec v1.1.0 REQ-7 (§diagrama del gate): decide whether an utterance is
+ * Spec v1.1.0 REQ-7 (§gate diagram): decide whether an utterance is
  * addressed to the agent BEFORE spending the conversation LLM —
  *
  *   Layer 1 — Vocative        "Alice, …" — ALL modes, regex/patterns, $0.
- *                              The guaranteed emergency ladder (máxima
- *                              fiabilidad, coste mínimo).
+ *                              The guaranteed emergency ladder (maximum
+ *                              reliability, minimum cost).
  *   Layer 3 — Dialogue context  `conversation`: everything is a turn; the
  *                              LLM itself decides response-worthiness through
- *                              the conversation context (coste cero). The
+ *                              the conversation context (zero cost). The
  *                              system-prompt mechanism is the voice-turn
  *                              context note (buildVoiceTurnContext) that
  *                              rides the first turn after connect/mode change.
@@ -47,8 +47,8 @@ export type GateLayer = 'vocative' | 'target' | 'context';
 
 /**
  * Dialogue state for the layer-2 classifier (research §3.3 signal 3:
- * "¿Alice acaba de hablar? → más probable que la respuesta siguiente vaya a
- * ella"). Owned by the voice loop connection.
+ * "did Alice just speak? → the next response is more likely to go
+ * to her"). Owned by the voice loop connection.
  */
 export interface GateDialogueState {
   /**
@@ -292,7 +292,7 @@ export function buildVoiceTurnContext(mode: VoiceMode): string {
 /**
  * Evaluate the 3-layer invocation gate for one utterance.
  *
- * Order (spec §diagrama del gate):
+ * Order (spec §gate diagram):
  *  1. Layer 1 vocative — ALL modes (cheapest, most reliable; the ladder).
  *  2. Third-person mention of the agent → NEVER activates, any mode
  *     (REQ-7 MUST NOT — checked before the conversation layer opens).

@@ -51,6 +51,7 @@ const SUPPORTED_PROVIDERS = [
   'fireworks',
   'together',
   'helmcode',
+  'nan-builders',
 ] as const;
 type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
 
@@ -294,6 +295,14 @@ export function createLLMClientManager(options: LLMClientManagerOptions = {}) {
           })(),
           helmcode: (() => {
             if (provider !== 'helmcode') return undefined;
+            return {
+              apiKey: apiKey ?? '',
+              model: config.modelString,
+              maxTokens: config.maxTokens,
+            };
+          })(),
+          'nan-builders': (() => {
+            if (provider !== 'nan-builders') return undefined;
             return {
               apiKey: apiKey ?? '',
               model: config.modelString,

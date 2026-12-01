@@ -13,6 +13,7 @@
  * 400 weight, Saans / Reddit Mono, Phosphor glyphs.
  */
 
+import i18n from "../../i18n"
 import { memo } from "react"
 import { Handle, Position, type NodeProps } from "@xyflow/react"
 import { useColors } from "../../components/mca/primitives/useColors"
@@ -100,7 +101,7 @@ function ExecutionNodeComponentInner({ data, selected }: NodeProps) {
             flex: 1,
           }}
         >
-          {nodeData.label || typeMeta.label}
+          {nodeData.label || i18n.t(`flowExecution.nodeType.${nodeData.nodeType}`, { defaultValue: typeMeta.label })}
         </span>
       </div>
 
@@ -123,7 +124,7 @@ function ExecutionNodeComponentInner({ data, selected }: NodeProps) {
           }}
         >
           <Ph name={statusGlyph} size={11} color={statusFg} />
-          <span>{statusMeta.label}</span>
+          <span>{i18n.t(`flowExecution.status.${nodeData.stepStatus ?? "idle"}`, { defaultValue: statusMeta.label })}</span>
         </span>
       </div>
 

@@ -399,7 +399,7 @@ export function AppPermissions({
             borderTopColor={c.border}
           >
             <Text fontSize={11} color={c.text3} fontFamily="$body">
-              💡 <Text color={c.text2} fontFamily="$body">{i18n.t("apps.perm.allow")}</Text> {i18n.t("apps.perm.legendAllow")} ·
+              <Text color={c.text2} fontFamily="$body">{i18n.t("apps.perm.allow")}</Text> {i18n.t("apps.perm.legendAllow")} ·
               <Text color={c.text2} fontFamily="$body"> Ask</Text> = request confirmation ·
               <Text color={c.text2} fontFamily="$body"> {i18n.t("apps.perm.forbid")}</Text> {i18n.t("apps.perm.legendForbid")}
             </Text>

@@ -17,7 +17,7 @@ import { addDays, relativeDay, todayIso, weekdayLong } from "../model/days"
 import { allowedTransitionsOf } from "../model/states"
 import type { NodeDetail, NodeState } from "../model/types"
 import { Btn, Dot, Field, MenuBox, MenuHead, MenuItem, MenuSep, Tx, useDismiss } from "../ui/kit"
-import { tdx, web } from "../ui/todoFx"
+import { boxNone, tdx, web } from "../ui/todoFx"
 import { F, useTd } from "../ui/tokens"
 
 type Menu = "state" | "block" | "progress" | "day" | null
@@ -113,7 +113,7 @@ export function ChipStrip({ children, label }: { children: React.ReactNode; labe
       >
         {row}
       </View>
-      <View ref={hostRef} pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }} />
+      <View ref={hostRef} style={[{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }, boxNone]} />
     </View>
   )
 }
@@ -146,7 +146,7 @@ export function StripMenu({
   const room = Math.max(0, layer.host.clientWidth - MENU_W)
   const x = Math.max(0, Math.min((a?.offsetLeft ?? 0) - (layer.scroller?.scrollLeft ?? 0), room))
   return createPortal(
-    <View ref={setRef} pointerEvents="box-none" style={{ position: "absolute", left: x, top: 0, height: "100%", zIndex: 50 }}>
+    <View ref={setRef} style={[{ position: "absolute", left: x, top: 0, height: "100%", zIndex: 50 }, boxNone]}>
       {children}
     </View>,
     layer.host,

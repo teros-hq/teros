@@ -82,20 +82,12 @@ function formatValue(value: unknown, type: string): string {
   return String(value)
 }
 
-/** Badge tone per flag type — boolean green, number violet, string mint, list amber. */
-function getTypeTone(type: string): BadgeTone {
-  switch (type) {
-    case "boolean":
-      return "g"
-    case "number":
-      return "i"
-    case "string":
-      return "m"
-    case "string[]":
-      return "a"
-    default:
-      return "neutral"
-  }
+/**
+ * Badge tone per flag type. A type is a technical label, not a status: it is
+ * neutral and mono (the call sites pass `mono`), never a status colour.
+ */
+function getTypeTone(_type: string): BadgeTone {
+  return "neutral"
 }
 
 function getDefaultForType(type: string): unknown {

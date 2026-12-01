@@ -1,0 +1,151 @@
+{
+  "tools": {
+    "-health-check": {
+      "name": "-health-check",
+      "description": "내부 상태 확인. Postiz API 키 존재 여부와 연결 상태를 검증합니다."
+    },
+    "list-channels": {
+      "name": "list-channels",
+      "description": "Postiz 조직에 연결된 소셜 채널(통합) 목록을 고객 그룹 필터와 함께 조회합니다. 반환: { total, channels: [{ id, name, identifier, picture, disabled, profile, group }] }. 게시할 채널 id를 파악하려면 먼저 이 도구를 호출하세요.",
+      "params": {
+        "group": "필터링할 고객 그룹 id (선택, list-groups에서)."
+      }
+    },
+    "list-groups": {
+      "name": "list-groups",
+      "description": "Postiz 조직의 고객 그룹 목록(채널 정리용)을 조회합니다. 반환: { total, groups: [{ id, name }] }."
+    },
+    "list-media": {
+      "name": "list-media",
+      "description": "Postiz 조직의 미디어 라이브러리(업로드된 이미지/동영상)를 페이지 단위로 조회합니다. 반환: { pages, total, media: [{ id, name, originalName, path, createdAt }] }.",
+      "params": {
+        "page": "페이지 번호, 0부터 (기본 0).",
+        "search": "이름 검색 (선택)."
+      }
+    },
+    "upload-media": {
+      "name": "upload-media",
+      "description": "워크스페이스 볼륨의 파일을 Postiz 미디어 라이브러리에 업로드합니다 (multipart POST /public/v1/upload). 생성된 미디어 항목({ id, name, path, ... })을 반환 — id+path를 create-post의 media로 전달하세요. 게시하기 전에 media-status로 준비될 때까지 확인하세요.",
+      "params": {
+        "path": "워크스페이스 볼륨의 파일 경로 (예: \"/workspace/banner.png\" 또는 /workspace 기준 상대 경로).",
+        "adjust": "Postiz가 미디어를 조정/정규화하도록 함 (기본 false)."
+      }
+    },
+    "upload-media-from-url": {
+      "name": "upload-media-from-url",
+      "description": "공개 URL에서 Postiz 라이브러리로 미디어를 업로드합니다 — Postiz가 서버 측에서 파일을 가져옵니다 (로컬 다운로드 불필요). 생성된 미디어 항목({ id, name, path, ... })을 반환. 게시하기 전에 media-status로 준비될 때까지 확인하세요.",
+      "params": {
+        "url": "업로드할 이미지/동영상의 공개 URL (https, 공개 — Postiz가 가져옴).",
+        "adjust": "Postiz가 미디어를 조정/정규화하도록 함 (기본 false)."
+      }
+    },
+    "media-status": {
+      "name": "media-status",
+      "description": "업로드된 미디어의 처리 상태 (\"uploaded\" → \"processing\" → \"ready\"/\"error\")를 조회합니다. 원시 상태 객체를 반환.",
+      "params": {
+        "id": "미디어 id (upload-media / upload-media-from-url / list-media에서)."
+      }
+    },
+    "create-post": {
+      "name": "create-post",
+      "description": "연결된 하나 이상의 채널에 Postiz 게시물을 만듭니다: 초안으로 저장하거나, 날짜에 예약하거나, 즉시 게시합니다. 동일한 내용(및 선택적 미디어)이 모든 채널에 전달됩니다. 반환: { created, post } (게시물 id 포함). 미디어는 먼저 업로드(upload-media 또는 upload-media-from-url)하고 id와 path를 모두 넣어 참조해야 합니다.",
+      "params": {
+        "type": "\"draft\"는 날짜 없이 저장; \"schedule\"은 \"date\"에 예약; \"now\"는 즉시 게시 (date = 지금).",
+        "channels": "게시할 채널 id 목록 (list-channels에서), 예: [\"cm8x...\"].",
+        "content": "게시물 텍스트. 미디어가 없으면 필수 (이미지 전용 게시물 허용).",
+        "media": "첨부할 미디어 (선택, 모든 채널에 동일).",
+        "date": "게시 날짜 (ISO 8601). \"schedule\"에는 필수; \"now\"/\"draft\"는 자동 채움.",
+        "shortLink": "콘텐츠의 링크를 짧게 줄임 (기본 false).",
+        "group": "채널별 게시물을 연결할 그룹 id (선택, list-groups에서).",
+        "tags": "대시보드용 태그 (선택)."
+      }
+    },
+    "list-posts": {
+      "name": "list-posts",
+      "description": "두 날짜 사이(포함, 전체 ISO datetime)의 Postiz 조직 게시물을 조회합니다. 반환: { posts: [...] } — 각 게시물에는 id, 내용, 날짜, 상태, 통합 정보가 포함됩니다.",
+      "params": {
+        "startDate": "범위 시작 (ISO 8601, 예: \"2026-12-01T00:00:00.000Z\").",
+        "endDate": "범위 끝 (ISO 8601, 예: \"2026-12-31T23:59:59.999Z\").",
+        "customer": "필터링할 고객 그룹 id (선택, list-groups에서)."
+      }
+    },
+    "get-post": {
+      "name": "get-post",
+      "description": "Postiz 게시물 하나를 전체 체인과 함께 조회합니다 (멀티 채널 게시물의 채널별 사본). 반환: { post } 또는 NOT_FOUND 오류.",
+      "params": {
+        "id": "게시물 id (list-posts 또는 create-post에서)."
+      }
+    },
+    "delete-post": {
+      "name": "delete-post",
+      "description": "Postiz 게시물을 삭제합니다 — id (멀티 채널 게시물의 전체 그룹이 함께 삭제됨) 또는 group (그룹의 모든 게시물 삭제)을 전달하세요. 삭제된 행을 반환.",
+      "params": {
+        "id": "삭제할 게시물 id (전체 그룹이 함께 삭제됨).",
+        "group": "모든 게시물을 삭제할 그룹 id."
+      }
+    },
+    "find-slot": {
+      "name": "find-slot",
+      "description": "Postiz 조직의 다음 빈 게시 슬롯을 조회합니다 (일일 한도와 간격 준수). 반환: { date } — ISO datetime, 대기열이 비어 있으면 null.",
+      "params": {
+        "integrationId": "슬롯을 찾을 채널 id (선택, list-channels에서)."
+      }
+    },
+    "change-post-status": {
+      "name": "change-post-status",
+      "description": "Postiz 게시물을 초안과 예약 사이에서 이동합니다 (\"schedule\"이면 초안이 예정 날짜에 게시됨). 반환: { ok, result }.",
+      "params": {
+        "id": "게시물 id (list-posts에서).",
+        "status": "대상 상태: \"draft\"는 캘린더에서 제외, \"schedule\"은 대기열에 추가."
+      }
+    },
+    "get-notifications": {
+      "name": "get-notifications",
+      "description": "Postiz 조직의 알림(실패한 게시물, 채널 문제 등)을 페이지 단위로 조회합니다. 반환: { notifications: [...] }.",
+      "params": {
+        "page": "페이지 번호, 0부터 (기본 0)."
+      }
+    },
+    "get-analytics": {
+      "name": "get-analytics",
+      "description": "채널(통합) 또는 단일 게시물의 분석 데이터를 조회합니다: 팔로워, 좋아요, 댓글, 클릭… integrationId 또는 postId 중 정확히 하나를 전달하세요. 반환: { analytics }.",
+      "params": {
+        "integrationId": "채널 id (list-channels에서) — 채널 분석.",
+        "postId": "게시물 id (list-posts에서) — 게시물 분석.",
+        "date": "조회할 날짜, YYYYMMDD 형식 (기본: 오늘)."
+      }
+    },
+    "get-integration-settings": {
+      "name": "get-integration-settings",
+      "description": "채널 제공자의 게시 규칙을 조회합니다: 콘텐츠 규칙, 최대 길이, 설정 스키마, 사용 가능한 제공자 도구. create-post 전에 사용하여 플랫폼 제한을 준수하세요.",
+      "params": {
+        "integrationId": "채널 id (list-channels에서)."
+      }
+    },
+    "trigger-integration-tool": {
+      "name": "trigger-integration-tool",
+      "description": "연결된 채널에서 제공자 도구를 호출합니다 (get-integration-settings가 나열하는 도구), 예: Reddit 업보트 또는 YouTube 함수. 반환: { output }.",
+      "params": {
+        "integrationId": "채널 id (list-channels에서).",
+        "methodName": "get-integration-settings가 나열하는 도구의 methodName 그대로.",
+        "data": "도구가 기대하는 인수 (정의 참조)."
+      }
+    }
+  },
+  "name": "Postiz",
+  "description": "Postiz 소셜 미디어 스케줄러 - 미디어를 업로드하고 X, LinkedIn, Instagram, Facebook, TikTok, YouTube 등에 게시물을 작성·예약하며, 채널·미디어·게시물·알림을 확인합니다.",
+  "uiResources": {
+    "post-calendar": {
+      "name": "게시물 캘린더",
+      "description": "예약·게시된 게시물을 날짜별로 그룹화한 캘린더 트리."
+    },
+    "post-detail": {
+      "name": "게시물 상세",
+      "description": "게시물 하나의 전체 상세: 개요, 내용, 채널별 사본."
+    },
+    "media-library": {
+      "name": "미디어 라이브러리",
+      "description": "Postiz 조직의 미디어 라이브러리를 탐색 가능한 트리로."
+    }
+  }
+}

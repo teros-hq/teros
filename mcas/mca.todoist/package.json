@@ -1,12 +1,13 @@
 {
   "name": "mca.todoist",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
     "start": "tsx src/index.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "latest"
+    "@modelcontextprotocol/sdk": "1.32.2"
   }
 }

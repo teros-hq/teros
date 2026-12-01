@@ -18,7 +18,7 @@ export function createCompleteOnboardingHandler(userService: UserService) {
     const updated = await userService.completeOnboarding(ctx.userId)
 
     if (!updated) {
-      throw new HandlerError('USER_NOT_FOUND', 'User not found')
+      throw new HandlerError('USER_NOT_FOUND', 'User not found, or the terms are not accepted yet')
     }
 
     return {

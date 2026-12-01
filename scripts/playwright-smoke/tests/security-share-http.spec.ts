@@ -55,12 +55,12 @@ test.describe("security — share.create (WS) cross-workspace @security", () => 
     expect(channelId, "canal de user1").toMatch(/^ch_[0-9a-f]{16}$/)
     const ownerFile = `/sec-share-${Date.now()}.html`
     try {
-      // Sanity: el dueño SÍ puede publicar en su propio canal — el path funciona y la
-      // denegación de user2 no será un falso "not found".
+      // Sanity: the owner CAN publish in their own channel — the path works and
+      // user2's denial will not be a false "not found".
       const owner = await attemptShare(terosPage, ownerFile, channelId)
       expect(owner.ok, "el owner (user1) SÍ comparte en su propio canal").toBe(true)
 
-      // Mordida: user2 NO es miembro del workspace privado de user1 → denegado.
+      // Bite: user2 is NOT a member of user1's private workspace → denied.
       const stranger = await attemptShare(user2Page, `/intruso-${Date.now()}.html`, channelId)
       expect(
         stranger.ok,

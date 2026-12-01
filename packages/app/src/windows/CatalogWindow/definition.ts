@@ -1,7 +1,7 @@
 /**
  * Catalog Window Type Definition
  *
- * Catalog de aplicaciones disponibles para instalar.
+ * Catalog of applications available to install.
  */
 
 import { Store } from "@tamagui/lucide-icons"

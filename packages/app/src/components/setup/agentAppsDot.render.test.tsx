@@ -32,12 +32,10 @@ import { currentWindowViewer } from "../../hooks/useWindowViewer"
 import { windowRegistry } from "../../services/windowRegistry"
 import { useAgentAppsSeenStore } from "../../store/agentAppsSeenStore"
 import { useAuthStore } from "../../store/authStore"
-import { useNavbarStore } from "../../store/navbarStore"
 import { useSetupStore } from "../../store/setupStore"
 import { pendingAppIds } from "./appRequirements"
 import { registerAllWindowTypes } from "../../windows"
-import { Navbar } from "../Navbar"
-import { UserMenu } from "../navbarV2/UserMenu"
+import { UserMenu } from "../navbar/UserMenu"
 
 registerAllWindowTypes()
 windowRegistry.setViewer(currentWindowViewer)
@@ -81,15 +79,6 @@ afterEach(() => {
   useAgentAppsSeenStore.setState({ seen: [] })
 })
 
-function renderSidebar() {
-  useNavbarStore.setState({ isExpanded: true, isMobileMenuOpen: true, isLoaded: true } as any)
-  return render(
-    <TamaguiProvider config={config} defaultTheme="dark">
-      <Navbar userName="Ada" userRole="admin" />
-    </TamaguiProvider>,
-  )
-}
-
 function renderUserMenu() {
   return render(
     <TamaguiProvider config={config} defaultTheme="dark">
@@ -114,17 +103,7 @@ describe("pendingAppIds", () => {
 })
 
 describe("Agent Apps entry carries an unread dot, never a number", () => {
-  it("sidebar: dot while a pending app is unseen, gone once seen", () => {
-    signIn("self-hosted")
-    useSetupStore.setState({ status: STATUS } as any)
-    renderSidebar()
-    expect(screen.getByTestId("nav-mcas-unseen")).toBeTruthy()
-    expect(textBeside("nav.mcas")).toBe("")
-    act(() => useAgentAppsSeenStore.getState().markSeen(PENDING))
-    expect(screen.queryByTestId("nav-mcas-unseen")).toBeNull()
-  })
-
-  it("user menu: same rule", () => {
+  it("user menu: dot while a pending app is unseen, gone once seen", () => {
     signIn("self-hosted")
     useSetupStore.setState({ status: STATUS } as any)
     renderUserMenu()
@@ -151,8 +130,8 @@ describe("Agent Apps entry carries an unread dot, never a number", () => {
   it("no dot when nothing is pending", () => {
     signIn("self-hosted")
     useSetupStore.setState({ status: { ...STATUS, requirements: [app("app.mca.twilio", "ready")] } } as any)
-    renderSidebar()
-    expect(screen.queryByTestId("nav-mcas-unseen")).toBeNull()
+    renderUserMenu()
+    expect(screen.queryByTestId("user-menu-mcas-unseen")).toBeNull()
   })
 
   it("no dot on the cloud", () => {

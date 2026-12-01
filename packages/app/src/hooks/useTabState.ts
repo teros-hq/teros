@@ -34,8 +34,8 @@ export interface TabState {
   title: string;
   /** Whether to show loading spinner */
   showSpinner: boolean;
-  /** Whether to show red dot (external action required) */
-  showRedDot: boolean;
+  /** Whether to show the amber needs-you dot (external action required) — @spec ATTN-REQ-3 */
+  showNeedsYouDot: boolean;
   showDoneDot: boolean;
   /** Whether to show blue dot (unread notification) */
   showBlueDot: boolean;
@@ -76,13 +76,13 @@ export function useTabState(window: TabWindow, isActive: boolean): TabState {
   const externalActionRequested = channel?.externalActionRequested ?? false;
   const hasUnreadNotification = !isActive && (window.hasNotification ?? false);
 
-  // Determine what to show (priority: spinner > red > blue > icon).
+  // Determine what to show (priority: spinner > needs you > blue > icon).
   const wantsYou = externalActionRequested || status === 'needs-you';
   const showSpinner = status === 'needs-you' ? false : isTyping || status === 'working';
-  const showRedDot = !showSpinner && wantsYou;
-  const showDoneDot = !showSpinner && !showRedDot && status === 'finished';
-  const showBlueDot = !showSpinner && !showRedDot && !showDoneDot && hasUnreadNotification;
-  const showIcon = !showSpinner && !showRedDot && !showDoneDot && !showBlueDot;
+  const showNeedsYouDot = !showSpinner && wantsYou;
+  const showDoneDot = !showSpinner && !showNeedsYouDot && status === 'finished';
+  const showBlueDot = !showSpinner && !showNeedsYouDot && !showDoneDot && hasUnreadNotification;
+  const showIcon = !showSpinner && !showNeedsYouDot && !showDoneDot && !showBlueDot;
 
   return {
     definition,
@@ -90,7 +90,7 @@ export function useTabState(window: TabWindow, isActive: boolean): TabState {
     iconColor,
     title,
     showSpinner,
-    showRedDot,
+    showNeedsYouDot,
     showDoneDot,
     showBlueDot,
     showIcon,

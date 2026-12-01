@@ -1,14 +1,14 @@
 /**
- * CodeSnippetBlock — render de un único snippet de docs Context7.
+ * CodeSnippetBlock — render of a single Context7 docs snippet.
  *
- * Header (title + lang badge + source link + descripción) + cuerpo de código
- * via `<CodeBlock>` global (syntax highlighting vs2015, scroll vertical y
- * horizontal anidados, detección automática de lenguaje cross-platform).
+ * Header (title + lang badge + source link + description) + code body
+ * via the global `<CodeBlock>` (vs2015 syntax highlighting, nested vertical and
+ * horizontal scroll, cross-platform automatic language detection).
  *
- * Vive en `renderers/context7/` (no en `primitives/`) porque hoy solo lo
- * consume `mca.context7`. Se promueve a primitivo global cuando un segundo
- * MCA de docs (Brave Docs, GitHub Docs, etc.) lo necesite con la misma
- * shape `{ title, source, description, code?, language? }`.
+ * It lives in `renderers/context7/` (not in `primitives/`) because today only
+ * `mca.context7` consumes it. It gets promoted to a global primitive when a second
+ * docs MCA (Brave Docs, GitHub Docs, etc.) needs it with the same
+ * `{ title, source, description, code?, language? }` shape.
  */
 
 import { ExternalLink } from '../../primitives';

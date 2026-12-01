@@ -1,7 +1,7 @@
 /**
  * workspace.list_invitations — List pending invitations for the current user
  *
- * MUW-14 Fase 2 (Pablo, 2026-10-27): surfaces the invitations addressed to the
+ * MUW-14 Phase 2 (Pablo, 2026-10-27): surfaces the invitations addressed to the
  * authenticated account's email so the frontend can show the
  * "You've been invited to X" banner. Covers both invitee shapes:
  * invited-before-account (created the account after being invited) and

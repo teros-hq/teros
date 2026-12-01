@@ -35,21 +35,21 @@ function makeManagedRemote(overrides: Partial<ManagedMca> = {}): ManagedMca {
     lastUsed: new Date(0),
     restartCount: 0,
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fixture parcial
+    // biome-ignore lint/suspicious/noExplicitAny: partial fixture
   } as any
 }
 
 function makeCtx(overrides: Partial<ToolsContext> = {}): ToolsContext {
   return {
     mcas: new Map(),
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+    // biome-ignore lint/suspicious/noExplicitAny: minimal fake
     mcaService: { getApp: mock(async () => null) } as any,
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+    // biome-ignore lint/suspicious/noExplicitAny: minimal fake
     containerManager: { touch: mock(() => {}) } as any,
     httpClients: new Map(),
     staticToolsCache: new Map(),
     containerBackendHost: "host.docker.internal",
-    // biome-ignore lint/suspicious/noExplicitAny: config parcial
+    // biome-ignore lint/suspicious/noExplicitAny: partial config
     config: { mcaBasePath: "/tmp", serverPort: 10001 } as any,
     getOrSpawn: mock(async () => makeManagedRemote()),
     registerApp: mock(async () => null),
@@ -234,5 +234,39 @@ describe("executeToolViaRemote — T-REM-7 offline UX", () => {
     await new Promise((r) => setImmediate(r))
     // session_dead is transient — the notifier deliberately skips it.
     expect(sent).toHaveLength(0)
+  })
+})
+
+describe("executeToolViaRemote — bash waits for its own timeout (teros-remote AC-4)", () => {
+  const ok = (): RemoteToolResultPayload => ({
+    success: true,
+    duration: 1,
+    result: { exitCode: 0 },
+  })
+  async function budgetFor(input: Record<string, unknown>, tool = "midgar_bash") {
+    const dispatch = mock(async () => ok())
+    const ctx = makeCtx({ remoteGateway: { dispatch } as unknown as RemoteDeviceGateway })
+    const managed = makeManagedRemote({
+      toolNameMapping: new Map([
+        ["midgar_bash", "bash"],
+        ["midgar_read-file", "read-file"],
+      ]),
+    })
+    await executeToolViaRemote(ctx, managed, tool, input, { appId: "app_remote_1" })
+    // biome-ignore lint/suspicious/noExplicitAny: mock call args
+    return (dispatch.mock.calls[0] as any)[1].timeoutMs
+  }
+
+  it("[DEVM-AC-25] a long command such as a pnpm install is not cut at the default call budget", async () => {
+    expect(await budgetFor({ command: "pnpm add left-pad", timeout: 300_000 })).toBe(315_000)
+  })
+
+  it("uses the tool's default of 120 s, and never more than its 600 s maximum", async () => {
+    expect(await budgetFor({ command: "ls" })).toBe(135_000)
+    expect(await budgetFor({ command: "ls", timeout: 9_999_999 })).toBe(615_000)
+  })
+
+  it("leaves other tools on the gateway's default budget", async () => {
+    expect(await budgetFor({ filePath: "/x" }, "midgar_read-file")).toBeUndefined()
   })
 })

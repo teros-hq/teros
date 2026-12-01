@@ -113,8 +113,8 @@ describe('WsRouter', () => {
       expect(msg.type).toBe('error');
       expect(msg.requestId).toBe('req_4');
       expect(msg.code).toBe('INTERNAL_ERROR');
-      // TER-397: un Error crudo (sin userMessage) se normaliza a un mensaje
-      // user-facing; el técnico ('Something went wrong') se oculta al cliente.
+      // TER-397: a raw Error (no userMessage) is normalized to a
+      // user-facing message; the technical one ('Something went wrong') is hidden from the client.
       expect(msg.message).toBe(
         isCloudEdition() ? 'Ocurrió un error inesperado. Intenta de nuevo.' : "That didn't go through. Give it another go.",
       );

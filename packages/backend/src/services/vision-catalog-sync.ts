@@ -31,10 +31,13 @@ export function getVisionCatalogRefreshFailures(): number {
 export async function loadVisionCatalog(db: Db): Promise<number> {
   const rows = await db
     .collection('models')
-    .find({}, { projection: { modelId: 1, modelString: 1, 'capabilities.vision': 1 } })
+    .find({}, { projection: { provider: 1, modelId: 1, modelString: 1, 'capabilities.vision': 1 } })
     .toArray()
   const entries: VisionCatalogEntry[] = rows.map((r) => {
     const label = String(r.modelId ?? r.modelString ?? r._id)
+    if (typeof r.provider !== 'string' || !r.provider) {
+      throw new Error(`Vision catalog: row "${label}" has no string provider`)
+    }
     if (typeof r.modelString !== 'string' || !r.modelString) {
       throw new Error(`Vision catalog: row "${label}" has no string modelString`)
     }
@@ -42,6 +45,7 @@ export async function loadVisionCatalog(db: Db): Promise<number> {
       throw new Error(`Vision catalog: row "${label}" (${r.modelString}) has no boolean capabilities.vision`)
     }
     return {
+      provider: r.provider,
       modelId: r.modelId as string | undefined,
       modelString: r.modelString,
       vision: r.capabilities.vision as boolean,

@@ -163,13 +163,13 @@ export class OpenAICodexOAuthAdapter implements ILLMClient {
           const extracted = await this.documentExtractor.extractDocuments(documentParts);
           extractedDocumentText = formatDocumentsAsText(extracted);
           const flat = collectEmbeddedImages(extracted);
-          if (flat.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+          if (flat.length > 0 && this.imagePipeline.supportsVision('openai-codex-oauth', this.defaultModel)) {
             for (const img of flat) {
               const processed = await this.imagePipeline.processBuffer(img.buffer, img.mimeType, 'openai');
               if (processed) documentEmbeddedImages.push(processed);
             }
           } else if (flat.length > 0) {
-            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images');
+            this.imagePipeline.reportDroppedImages('openai-codex-oauth', this.defaultModel, flat.length, 'embedded document images');
           }
         } catch (error: any) {
           log.error(MODULE, 'Failed to extract documents for message', undefined, { reason: error.message });

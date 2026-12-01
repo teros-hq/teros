@@ -568,7 +568,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
           content.push({ type: 'text', text: documentText });
         }
         const flat = collectEmbeddedImages(extracted);
-        if (flat.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+        if (flat.length > 0 && this.imagePipeline.supportsVision(this.providerName.toLowerCase(), this.defaultModel)) {
           for (const img of flat) {
             const processed = await this.imagePipeline.processBuffer(
               img.buffer,
@@ -587,7 +587,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
             }
           }
         } else if (flat.length > 0) {
-          this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images');
+          this.imagePipeline.reportDroppedImages(this.providerName.toLowerCase(), this.defaultModel, flat.length, 'embedded document images');
         }
       } catch (error: any) {
         log.error('AnthropicLLM', 'Failed to extract documents for message', undefined, { reason: error.message });
@@ -811,7 +811,7 @@ export class AnthropicLLMAdapter implements ILLMClient {
         streaming: true,
         tools: true,
         thinking: true,
-        vision: this.imagePipeline.supportsVision(this.defaultModel),
+        vision: this.imagePipeline.supportsVision(this.providerName.toLowerCase(), this.defaultModel),
       },
     };
   }

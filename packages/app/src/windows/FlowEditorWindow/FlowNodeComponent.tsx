@@ -115,7 +115,7 @@ function cardStyle(t: FlowEditorTheme, selected: boolean, ringColor: string): Re
   return {
     background: t.nodeBg,
     border: `1px solid ${selected ? "transparent" : t.nodeBorder}`,
-    borderRadius: 14,
+    borderRadius: 16,
     width: NODE_WIDTH,
     boxShadow: selected ? `0 0 0 2px ${ringColor}, ${t.nodeShadow}` : t.nodeShadow,
     overflow: "visible",
@@ -127,17 +127,19 @@ function cardStyle(t: FlowEditorTheme, selected: boolean, ringColor: string): Re
   }
 }
 
-function headerStyle(color: string, bg?: string): React.CSSProperties {
+// DS rule 17: a surface separates by fill, the line only hints — the header
+// sits on a hairline, and the node's colour lives in its glyph, not in a stripe.
+function headerStyle(_color: string, bg?: string, line = "rgba(150,143,167,0.18)"): React.CSSProperties {
   return {
     padding: "8px 20px",
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
-    borderBottom: `3px solid ${color}`,
+    borderBottom: `1px solid ${line}`,
     background: bg,
-    borderTopLeftRadius: 13,
-    borderTopRightRadius: 13,
+    borderTopLeftRadius: 15,
+    borderTopRightRadius: 15,
     minHeight: 36,
     boxSizing: "border-box",
   }

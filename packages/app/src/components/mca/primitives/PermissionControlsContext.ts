@@ -59,6 +59,7 @@ export interface PermissionControlsValue {
    * call it on unmount. MUST be referentially stable — see contract 1 above.
    */
   claimDetailSlot: () => () => void;
+  setConfirm?: (labels: { allow: string; deny: string } | undefined) => void;
 }
 
 export const PermissionControlsContext = createContext<PermissionControlsValue | null>(null);

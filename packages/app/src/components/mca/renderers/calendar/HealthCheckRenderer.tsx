@@ -1,9 +1,9 @@
 /**
  * Calendar Renderer — `-health-check`.
  *
- * Calcado del patrón Linear (`linear/HealthCheckRenderer.tsx`). El shape
- * es contrato del SDK: `{ status, issues?, version?, uptime? }`. La
- * identidad visual viene del `CalendarToolShell` (logo Google Calendar).
+ * Traced from the Linear pattern (`linear/HealthCheckRenderer.tsx`). The shape
+ * is an SDK contract: `{ status, issues?, version?, uptime? }`. The
+ * visual identity comes from `CalendarToolShell` (Google Calendar logo).
  */
 
 import { CheckCircle2, XCircle } from '../../primitives'

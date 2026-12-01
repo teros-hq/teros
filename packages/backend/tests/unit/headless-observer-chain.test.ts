@@ -1,16 +1,16 @@
 /**
  * TER-157: headless executor + observer chain
  *
- * En el flow start-task (board-runner ejecutando autorun), el sub-canal es
- * `headless: true` (no hay humano suscrito directamente) pero TIENE un
- * `originChannelId` que apunta al chat del manager — un humano sí está
- * suscrito allí. Con dual-broadcast (TER-338), el modal puede surfeacarse
- * en el parent.
+ * In the start-task flow (board-runner running autorun), the sub-channel is
+ * `headless: true` (no human is directly subscribed) but it HAS an
+ * `originChannelId` pointing to the manager's chat — a human IS
+ * subscribed there. With dual-broadcast (TER-338), the modal can surface
+ * in the parent.
  *
- * Verifica:
- *   - headless && !hasObserverChannel → auto-deny inmediato (board sin manager)
- *   - headless && hasObserverChannel → invoca onAskPermission (delega al observer)
- *   - !headless → invoca onAskPermission (flow normal)
+ * Verifies:
+ *   - headless && !hasObserverChannel → immediate auto-deny (board without manager)
+ *   - headless && hasObserverChannel → invokes onAskPermission (delegates to the observer)
+ *   - !headless → invokes onAskPermission (normal flow)
  */
 
 import { describe, expect, it, mock } from 'bun:test'

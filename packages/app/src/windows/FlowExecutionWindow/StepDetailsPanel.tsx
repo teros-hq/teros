@@ -10,6 +10,7 @@
  * - Timing info (started, completed, duration)
  */
 
+import i18n from "../../i18n"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, Pressable, ScrollView, View } from "react-native"
@@ -113,14 +114,14 @@ export function StepDetailsPanel({ nodeData, step }: StepDetailsPanelProps) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Tile xs icon={EXEC_NODE_TYPE_PH[nodeData.nodeType] ?? "circle"} />
         <T step="hsm" ellipsis style={{ flex: 1 }}>
-          {nodeData.label || typeMeta.label}
+          {nodeData.label || i18n.t(`flowExecution.nodeType.${nodeData.nodeType}`, { defaultValue: typeMeta.label })}
         </T>
       </View>
 
       {/* Status badge */}
       <View style={{ marginTop: 10, flexDirection: "row" }}>
         <Badge tone={tone} icon={glyph} mono>
-          {statusMeta.label}
+          {i18n.t(`flowExecution.status.${nodeData.stepStatus ?? "idle"}`, { defaultValue: statusMeta.label })}
         </Badge>
       </View>
 
@@ -133,7 +134,7 @@ export function StepDetailsPanel({ nodeData, step }: StepDetailsPanelProps) {
 
       <View style={{ height: 1, backgroundColor: c.border, marginVertical: 12 }} />
 
-      <Row label={t("flowExecution.field.type", { defaultValue: "Type" })} value={typeMeta.label} />
+      <Row label={t("flowExecution.field.type", { defaultValue: "Type" })} value={i18n.t(`flowExecution.nodeType.${nodeData.nodeType}`, { defaultValue: typeMeta.label })} />
       {nodeData.role ? (
         <Row
           label={t("flowExecution.field.role", { defaultValue: "Role" })}

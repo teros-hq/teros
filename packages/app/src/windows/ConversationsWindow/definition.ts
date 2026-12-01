@@ -1,7 +1,7 @@
 /**
  * Conversations Window Type Definition
  *
- * Lista de conversaciones con agentes, similar al sidebar pero como ventana movible.
+ * Conversation list with agents, similar to the sidebar but as a movable window.
  */
 
 import { MessageCircle } from "@tamagui/lucide-icons"
@@ -18,7 +18,7 @@ import i18n from "../../i18n"
 export interface ConversationsWindowProps {
   /** Workspace context */
   workspaceId?: string
-  /** Filtro inicial: 'active' | 'inactive' | 'archived' | 'all' */
+  /** Initial filter: 'active' | 'inactive' | 'archived' | 'all' */
   filter?: "active" | "inactive" | "archived" | "all"
 }
 

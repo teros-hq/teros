@@ -63,7 +63,7 @@ export function WindowContent({ window }: Props) {
 
   const Component = definition.component
   // resetKey changes when the actual window content changes,
-  // forzando al ErrorBoundary a limpiar su estado de error.
+  // forcing the ErrorBoundary to clear its error state.
   const resetKey = `${window.id}::${window.type}`
   // retryKey forces remount of the lazy component subtree
   const retryKey = `${resetKey}::${retryCount}`
@@ -112,6 +112,7 @@ function WindowError({
   retryLabel?: string
 }) {
   const c = useColors()
+  const { t } = useTranslation()
   return (
     <YStack
       flex={1}
@@ -132,7 +133,7 @@ function WindowError({
       )}
       {onRetry && (
         <Btn variant="sec" icon="arrow-clockwise" onPress={onRetry} style={{ marginTop: 6 }}>
-          {retryLabel ?? "Retry"}
+          {retryLabel ?? t("common.retry")}
         </Btn>
       )}
     </YStack>
@@ -140,7 +141,7 @@ function WindowError({
 }
 
 /**
- * Error Boundary con soporte de reset por clave.
+ * Error Boundary with reset-by-key support.
  *
  * When `resetKey` changes (e.g. when the window type or id changes,
  * or when the user clicks retry), the error state is automatically
@@ -156,7 +157,7 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean
   error?: Error
-  /** Clave en el momento en que se produjo el error */
+  /** Key at the moment the error occurred */
   errorResetKey?: string
 }
 

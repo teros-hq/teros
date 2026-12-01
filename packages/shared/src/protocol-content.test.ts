@@ -1,7 +1,7 @@
 /**
- * Contract — MessageContentSchema: los 12 tipos del union + refinements
- * (TER-455). Un refine roto rompe el render de mensajes en silencio: el
- * frontend descarta el content que no parsea.
+ * Contract — MessageContentSchema: the 12 types of the union + refinements
+ * (TER-455). A broken refine breaks message rendering silently: the
+ * frontend discards content that does not parse.
  */
 
 import { describe, expect, it } from "bun:test"
@@ -83,14 +83,6 @@ describe("VoiceMessageContentSchema — refine url||data", () => {
     ).toBe(true)
   })
 
-  it("el mensaje del refine es el documentado", () => {
-    const result = VoiceMessageContentSchema.safeParse({ type: "voice" })
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.errors[0].message).toBe("Either url or data must be provided")
-    }
-  })
-
   it("a través del UNION un voice sin url/data también se rechaza", () => {
     expect(MessageContentSchema.safeParse({ type: "voice", duration: 2 }).success).toBe(false)
   })
@@ -112,5 +104,6 @@ describe("MessageSenderSchema", () => {
     expect(MessageSenderSchema.safeParse({ type: "system", id: "teros", name: "Teros" }).success).toBe(
       true,
     )
+    expect(MessageSenderSchema.safeParse({ type: "bot", id: "x", name: "X" }).success).toBe(false)
   })
 })

@@ -75,6 +75,12 @@ export const PROVIDER_RETENTION: Record<string, RetentionInfo> = {
   // notice slug so the notice names the EU residency explicitly, instead of the
   // generic ZDR copy (which says "zero retention" but not WHERE the data lives).
   helmcode: { tier: 'zdr', noticeSlug: 'helmcode' },
+  // NaN Builders: EU-hosted inference (Spain — operated by Helmcode S.L.), published
+  // privacy policy (updated 2026-11-30): zero inference logs (prompts and responses
+  // are not stored; only aggregated server metrics), no training on user code, GDPR
+  // applies. Same standard as helmcode: their published declaration, not an audit.
+  // Own notice slug so the EU residency is stated explicitly, like helmcode.
+  'nan-builders': { tier: 'zdr', noticeSlug: 'nanBuilders' },
   // Local inference — data never leaves the user's machine (ZDR by construction).
   ollama: { tier: 'zdr', noticeSlug: 'local' },
 

@@ -7,7 +7,7 @@ import type { WsHandlerContext } from "@teros/shared"
 import { isProviderTypeAllowedInEdition } from "@teros/shared"
 import { terosProviderAvailable } from "../../../models/providers/teros"
 import { claimInstanceDefaultIfNone, instanceEdition } from "../../../services/instance-providers"
-import type { ProviderService, TestResult } from "../../../services/provider-service"
+import type { ProviderService, TestResult, UserProviderRecord } from "../../../services/provider-service"
 import { PROVIDER_TYPES_WITHOUT_SECRETS } from "../../../services/provider-service"
 import { HandlerError } from "../../../ws-framework/WsRouter"
 
@@ -54,7 +54,30 @@ export const VALID_PROVIDER_TYPES = [
   'fireworks',
   'together',
   'helmcode',
+  'nan-builders',
 ].filter((type) => type !== 'teros' || terosProviderAvailable())
+
+function sameAddress(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\/+$/, "").toLowerCase() : "")
+  return norm(a) === norm(b)
+}
+
+export async function findSameProvider(
+  providerService: Pick<ProviderService, "listUserProviders" | "getProviderSecrets">,
+  userId: string,
+  providerType: string,
+  config: Record<string, any> | undefined,
+  apiKey: string | undefined,
+): Promise<UserProviderRecord | null> {
+  const mine = (await providerService.listUserProviders(userId)).filter(
+    (p) => p.userId === userId && p.providerType === providerType && sameAddress(p.config?.baseUrl, config?.baseUrl),
+  )
+  for (const p of mine) {
+    const secrets = await providerService.getProviderSecrets(userId, p.providerId).catch(() => null)
+    if ((secrets?.apiKey ?? "") === (apiKey ?? "")) return p
+  }
+  return null
+}
 
 export function createAddProviderHandler(providerService: ProviderService, db?: Db) {
   return async function addProvider(ctx: WsHandlerContext, rawData: unknown) {
@@ -82,11 +105,14 @@ export function createAddProviderHandler(providerService: ProviderService, db?: 
       )
     }
 
-    const provider = await providerService.addProvider(ctx.userId, {
-      providerType: providerType as any,
-      displayName,
-      config,
-    })
+    const existing = await findSameProvider(providerService, ctx.userId, providerType, config, auth?.apiKey)
+    const provider =
+      existing ??
+      (await providerService.addProvider(ctx.userId, {
+        providerType: providerType as any,
+        displayName,
+        config,
+      }))
 
     const optionalKeyGiven = providerType === 'openai-compatible' && !!auth?.apiKey && !instanceEdition.isCloud()
     const credentialFree = PROVIDER_TYPES_WITHOUT_SECRETS.includes(providerType as any) && !optionalKeyGiven
@@ -95,7 +121,7 @@ export function createAddProviderHandler(providerService: ProviderService, db?: 
       let testResult: TestResult
       try {
         const tested = (async () => {
-          if (!credentialFree) {
+          if (!credentialFree && !existing) {
             await providerService.setProviderSecrets(ctx.userId, provider.providerId, { apiKey: auth!.apiKey })
           }
           return providerService.testProvider(provider.providerId)
@@ -104,7 +130,7 @@ export function createAddProviderHandler(providerService: ProviderService, db?: 
         if (selfHosted && !testResult.ok) throw new Error(testResult.error || 'The provider did not answer')
       } catch (err) {
         if (!selfHosted) throw err
-        await providerService.deleteProvider(provider.providerId)
+        if (!existing) await providerService.deleteProvider(provider.providerId)
         throw new HandlerError('PROVIDER_TEST_FAILED', err instanceof Error ? err.message : String(err))
       }
       if (selfHosted && db) await claimInstanceDefaultIfNone(db, ctx.userId, provider.providerId)

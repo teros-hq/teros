@@ -1,15 +1,15 @@
 /**
  * Unit — getErrorBackoffMs & checkErrorCooldown (adaptive backoff for error MCAs).
  *
- * El bug: getOrSpawn() bloqueaba permanentemente un MCA tras maxRestarts (3)
- * fallos — lanzaba sin cooldown ni recuperación. Si el error era transitorio
- * (network blip, credencial temporal), el MCA quedaba muerto para siempre hasta
- * restart manual del backend.
+ * The bug: getOrSpawn() permanently blocked an MCA after maxRestarts (3)
+ * failures — it threw with no cooldown or recovery. If the error was transient
+ * (network blip, temporary credential), the MCA stayed dead forever until a
+ * manual backend restart.
  *
- * El fix: backoff adaptativo (60s → 60s → 3min → 5min → 15min permanente).
- * Tras cada fallo se registra errorAt; getOrSpawn() comprueba si el cooldown
- * ha elapsed antes de permitir un retry. El restartCount sigue subiendo, así
- * que el backoff crece con fallos consecutivos.
+ * The fix: adaptive backoff (60s → 60s → 3min → 5min → 15min permanent).
+ * After each failure errorAt is recorded; getOrSpawn() checks whether the cooldown
+ * has elapsed before allowing a retry. The restartCount keeps rising, so
+ * the backoff grows with consecutive failures.
  */
 
 import { describe, expect, it } from 'bun:test'

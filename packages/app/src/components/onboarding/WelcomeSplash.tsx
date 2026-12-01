@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { Animated, Easing, Platform, Pressable, StyleSheet, View } from "react-native"
+import { nativeDriver } from "../../lib/nativeDriver"
 import { TerosLogo } from "../TerosLogo"
 import { useColors } from "../mca/primitives/useColors"
 import { T } from "../ui/ds"
@@ -46,7 +47,7 @@ function timed(
   duration: number,
   extra: Partial<Animated.TimingAnimationConfig> = {},
 ): Animated.CompositeAnimation {
-  return Animated.timing(v, { toValue, duration, useNativeDriver: true, ...extra })
+  return Animated.timing(v, { toValue, duration, useNativeDriver: nativeDriver, ...extra })
 }
 
 // ── Animation sequence ─────────────────────────────────────────────────────────

@@ -69,10 +69,10 @@ export interface TerminalProviderConfig {
   /**
    * Resolve a permission request via the in-memory PermissionManager.
    * Called when the G2 Terminal user taps "Allow" or "Deny".
-   * Delegates to messageHandler.handlePermissionResponse(requestId, granted)
+   * Delegates to messageHandler.handlePermissionResponse(requestId, granted, userId)
    * which resolves the promise the agent loop is awaiting.
    */
-  resolvePermission?: (requestId: string, granted: boolean) => Promise<void>;
+  resolvePermission?: (requestId: string, granted: boolean, userId: string) => Promise<void>;
 }
 
 // ─── Session tracking ──────────────────────────────────────────────────────────
@@ -280,11 +280,11 @@ export function createTerminalProvider(config: TerminalProviderConfig) {
     const granted = decision === 'allow' || decision === 'allowAlways';
 
     // Resolve the permission via the in-memory PermissionManager.
-    // This calls messageHandler.handlePermissionResponse(requestId, granted)
+    // This calls messageHandler.handlePermissionResponse(requestId, granted, userId)
     // which resolves the promise the agent loop is awaiting — unblocking the turn.
     if (resolvePermission) {
       try {
-        await resolvePermission(reqId, granted);
+        await resolvePermission(reqId, granted, userId);
         console.log(`[Terminal] Permission ${granted ? 'granted' : 'denied'} for request ${reqId} on session ${sessionId}`);
       } catch (err) {
         console.error(`[Terminal] Error resolving permission ${reqId}:`, err);

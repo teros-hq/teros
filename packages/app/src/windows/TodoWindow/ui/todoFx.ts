@@ -7,7 +7,7 @@
  * prefers-reduced-motion: no-preference.
  */
 import { useLayoutEffect, useRef } from "react"
-import { Platform } from "react-native"
+import { Platform, StyleSheet } from "react-native"
 
 /**
  * Replays a CSS animation keyed by a data attribute: clears it, forces a
@@ -71,7 +71,7 @@ const CSS = `
 [data-tdx~="row"][data-dz="no"]{cursor:not-allowed}
 [data-tdx~="row"][data-dragging="1"]{opacity:.4}
 [data-tdx~="dlist"][data-over="1"]{box-shadow:inset 0 0 0 1.5px rgba(156,107,255,.5)}
-.tdx-tip{position:fixed;z-index:9999;pointer-events:none;font:400 10px/18px "Reddit Mono",ui-monospace,monospace;color:#fff;background:#6F27FF;border-radius:100px;padding:0 8px;white-space:nowrap;transform:translate(14px,10px);opacity:0;transition:opacity .12s}
+.tdx-tip{position:fixed;z-index:9999;pointer-events:none;font:400 10px/18px "Geist Mono",ui-monospace,monospace;color:#fff;background:#6F27FF;border-radius:100px;padding:0 8px;white-space:nowrap;transform:translate(14px,10px);opacity:0;transition:opacity .12s}
 .tdx-tip.on{opacity:1}
 [data-tdx~="scroll"]{scrollbar-width:thin}
 [data-tdx~="noscroll"]{scrollbar-width:none}
@@ -129,6 +129,14 @@ export function installTodoFx(): void {
 export function tdx(names: string, extra?: Record<string, string>): Record<string, never> {
   return { dataSet: { tdx: names, ...extra } } as unknown as Record<string, never>
 }
+
+/**
+ * A layer that takes no clicks itself while its children do. It has to be a
+ * StyleSheet style: react-native-web turns `box-none` into real CSS only when
+ * it compiles the style to a class; written inline it reaches the browser as an
+ * invalid `pointer-events` value, is dropped, and the layer eats the clicks.
+ */
+export const boxNone = StyleSheet.create({ layer: { pointerEvents: "box-none" } }).layer
 
 /** Web-only inline style (box-shadow strings etc.); empty on native. */
 export function web<T extends object>(style: T): T | Record<string, never> {

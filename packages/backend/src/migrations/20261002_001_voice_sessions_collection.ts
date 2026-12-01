@@ -2,7 +2,7 @@ import type { Db } from 'mongodb';
 import type { Migration } from './types.js';
 
 /**
- * Voice Mode v2 — Fase 0 (spec v1.1.0, REQ-2 + REQ-6):
+ * Voice Mode v2 — Phase 0 (spec v1.1.0, REQ-2 + REQ-6):
  *
  * 1. Create the `voice_sessions` collection with its indexes. One record per
  *    (channelId, agentId): the persistent voice session state (mode, presence,

@@ -1,25 +1,25 @@
 /**
- * @todo nira - 2026-10-19: OBSOLETE — este smoke valida el modo host-PTY, que se
- * eliminó con mca.teros.admin.bash el 2026-10-19 (reemplazado por Teros Remote).
- * Ya no corre: terminal.create no tiene rama createHost. Reescribir para modo
- * contenedor o borrar. Se conserva solo como referencia.
+ * @todo nira - 2026-10-19: OBSOLETE — this smoke validates the host-PTY mode, which was
+ * removed with mca.teros.admin.bash on 2026-10-19 (replaced by Teros Remote).
+ * It no longer runs: terminal.create has no createHost branch. Rewrite it for container
+ * mode or delete it. It is kept only as a reference.
  *
- * Smoke test E2E del MCA mca.teros.terminal con PTY REAL (node-pty).
+ * E2E smoke test for the mca.teros.terminal MCA with a REAL PTY (node-pty).
  *
- * ¿Por qué un script aparte si existe tests/integration/terminal-mca.test.ts?
- * La suite de integración corre bajo bun, y bun + node-pty es inestable: los
- * PTYs de host mueren a los ~15-20ms (bug de ciclo de vida de fds bajo bun).
- * Este script corre bajo node/tsx, donde node-pty es estable, y valida el
- * flujo completo contra PTYs reales de /bin/bash (modo host, sin Docker):
+ * Why a separate script when tests/integration/terminal-mca.test.ts exists?
+ * The integration suite runs under bun, and bun + node-pty is unstable: host
+ * PTYs die after ~15-20ms (fd lifecycle bug under bun).
+ * This script runs under node/tsx, where node-pty is stable, and validates the
+ * full flow against real /bin/bash PTYs (host mode, without Docker):
  *
- *   1. El proceso MCA real se conecta al bridge WS del backend
- *   2. Un host PTY es solo para un system admin en su propia sesión: el agente
- *      (bridge, ctx del owner) NO puede abrirlo, ni leerlo, ni verlo en la lista
- *   3. La UI del system admin (TERMINAL_HOST_PTY=1): create → write → read →
- *      python3 → waitFor('>>>') → ctrl-d → output en vivo → destroy
+ *   1. The real MCA process connects to the backend's WS bridge
+ *   2. A host PTY is only for a system admin in their own session: the agent
+ *      (bridge, owner ctx) CANNOT open it, nor read it, nor see it in the list
+ *   3. The system admin UI (TERMINAL_HOST_PTY=1): create → write → read →
+ *      python3 → waitFor('>>>') → ctrl-d → live output → destroy
  *
- * Uso:  npx tsx scripts/smoke-terminal-mca.ts
- * Requiere: MongoDB local (packages/backend/.env.test) y python3 en el host.
+ * Usage:  npx tsx scripts/smoke-terminal-mca.ts
+ * Requires: local MongoDB (packages/backend/.env.test) and python3 on the host.
  */
 
 import { spawn } from 'node:child_process';
@@ -29,9 +29,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 dotenvConfig({ path: join(ROOT, 'packages', 'backend', '.env.test') });
-// El dominio terminal lee el kill switch al registrarse (createTestServer).
+// The terminal domain reads the kill switch when it registers (createTestServer).
 process.env.TERMINAL_HOST_PTY = '1';
-// Un "secreto" en el env del backend que el host PTY no debe heredar.
+// A "secret" in the backend env that the host PTY must not inherit.
 process.env.SMOKE_BACKEND_SECRET = 'must-not-leak';
 
 import { createTestServer, type TestServerInstance, type TestWebSocketClient } from '@teros/testing';
@@ -68,15 +68,15 @@ function step(name: string, ok: boolean, detail = ''): void {
 
 let mcaHttp: McaHttpClient;
 
-// Contexto de ejecución que el MCA SDK exige en /tools/call (la authz real
-// ocurre en el backend vía el bridge WS, no aquí).
+// Execution context that the MCA SDK requires on /tools/call (the real authz
+// happens in the backend through the WS bridge, not here).
 const EXEC_CONTEXT = {
   userId: OWNER_ID,
   workspaceId: WORKSPACE_ID,
   appId: TERMINAL_APP_ID,
 } as const;
 
-/** Llama a una tool del MCA vía HTTP y parsea el content JSON. */
+/** Calls an MCA tool over HTTP and parses the JSON content. */
 async function callTool<T = any>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await mcaHttp.callTool(name, args, EXEC_CONTEXT as any, { timeout: 45_000 });
   if (!result.success) {
@@ -96,7 +96,7 @@ async function callTool<T = any>(name: string, args: Record<string, unknown> = {
   return r as T;
 }
 
-/** Request WS estilo UI contra el TestServer. */
+/** UI-style WS request against the TestServer. */
 async function wsAction(client: TestWebSocketClient, action: string, data: unknown): Promise<any> {
   const requestId = `req_${Math.random().toString(36).slice(2)}`;
   client.send({ type: 'request', requestId, action, data });
@@ -108,10 +108,10 @@ async function wsAction(client: TestWebSocketClient, action: string, data: unkno
   if (response.type === 'error') {
     throw new Error(`${action} failed: ${response.code} — ${response.error ?? response.message}`);
   }
-  return response.data; // el envelope del WsRouter envuelve el resultado en data
+  return response.data; // the WsRouter envelope wraps the result in data
 }
 
-/** Lee del terminal (vía la UI) hasta que el buffer contiene el patrón (con reintentos). */
+/** Reads from the terminal (via the UI) until the buffer contains the pattern (with retries). */
 async function readUntil(client: TestWebSocketClient, terminalId: string, re: RegExp, timeoutMs = 10_000): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   let last = '';
@@ -131,15 +131,15 @@ async function readUntil(client: TestWebSocketClient, terminalId: string, re: Re
 async function main(): Promise<void> {
   console.log('=== Smoke E2E mca.teros.terminal (PTY real, modo host, sin Docker) ===\n');
 
-  // ── PtyManager REAL: bajo node, node-pty es estable (bajo bun muere a ~15ms)
+  // ── REAL PtyManager: under node, node-pty is stable (under bun it dies after ~15ms)
   const ptyManager = new PtyManager({
     broadcastToTopic(topic: string, event: Record<string, unknown>) {
       server.pubSubService?.broadcastToTopic(topic, event);
     },
   } as any);
 
-  // Mock de McaManager solo para el warmup de terminal.create (no se llega a
-  // usar en modo host, pero el dominio lo exige en su constructor).
+  // McaManager mock only for the terminal.create warmup (it never gets
+  // used in host mode, but the domain requires it in its constructor).
   const mcaManager = {
     executeTool: async (toolName: string) => ({ output: `mock ${toolName}`, isError: false }),
   } as unknown as McaManager;
@@ -158,9 +158,9 @@ async function main(): Promise<void> {
     });
     console.log(`TestServer en :${server.port} (mongo: ${server.db.databaseName})`);
 
-    // ── Seed: workspace + owner system admin (accessGranted) + app con mcaId
-    // admin.bash → terminal.create entra en modo HOST (createHost, /bin/bash
-    // real) solo para la sesión UI del admin, nunca vía el bridge del MCA.
+    // ── Seed: workspace + system admin owner (accessGranted) + app with mcaId
+    // admin.bash → terminal.create enters HOST mode (createHost, real
+    // /bin/bash) only for the admin's UI session, never through the MCA bridge.
     const { db } = server;
     await db.collection('workspaces').insertOne({
       workspaceId: WORKSPACE_ID,
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
     });
     await db.collection('apps').insertOne({
       appId: TERMINAL_APP_ID,
-      mcaId: 'mca.teros.admin.bash', // ← activa el modo host en terminal.create
+      mcaId: 'mca.teros.admin.bash', // ← turns on host mode in terminal.create
       ownerId: WORKSPACE_ID,
       ownerType: 'workspace',
       name: 'terminal-smoke',
@@ -197,11 +197,11 @@ async function main(): Promise<void> {
       updatedAt: new Date(),
     });
 
-    // admin_request solo deja pasar las actions del manifest (backend.actions,
-    // sincronizado a mca_catalog por sync-mcas) — el TestServer no sincroniza.
+    // admin_request only lets through the manifest actions (backend.actions,
+    // synced to mca_catalog by sync-mcas) — the TestServer does not sync.
     await db.collection('mca_catalog').insertOne({ mcaId: 'mca.teros.terminal', backendActions: ['terminal.*'] });
 
-    // ── Spawn del proceso MCA real + bridge WS
+    // ── Spawn of the real MCA process + WS bridge
     const token = server.mcaConnectionManager!.registerPendingConnection(
       TERMINAL_APP_ID,
       'mca.teros.terminal',
@@ -218,10 +218,10 @@ async function main(): Promise<void> {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    mcaProcess.stdout!.on('data', () => {}); // drenar: sin esto el proceso se bloquea
+    mcaProcess.stdout!.on('data', () => {}); // drain: without this the process blocks
     mcaProcess.stderr!.on('data', () => {});
 
-    // Esperar a que el HTTP del MCA responda
+    // Wait for the MCA HTTP server to respond
     let mcaUp = false;
     for (let i = 0; i < 50 && !mcaUp; i++) {
       try {
@@ -235,8 +235,8 @@ async function main(): Promise<void> {
 
     mcaHttp = new McaHttpClient({ baseUrl: MCA_URL });
 
-    // El WS del MCA conecta lazy en el primer backendAction — forzarlo con
-    // terminal-list (el health-check no conecta: early-return 'degraded').
+    // The MCA WS connects lazily on the first backendAction — force it with
+    // terminal-list (the health-check does not connect: early-return 'degraded').
     let bridgeUp = false;
     for (let i = 0; i < 50 && !bridgeUp; i++) {
       try {
@@ -251,12 +251,12 @@ async function main(): Promise<void> {
     const health = await callTool('-health-check');
     step('health-check ready', health?.status === 'ready', `status=${health?.status}`);
 
-    // Cliente "UI" autenticado (la ventana de terminal del usuario)
+    // Authenticated "UI" client (the user's terminal window)
     uiClient = await server.createClient();
     await uiClient.authenticate(OWNER_EMAIL);
 
     // =======================================================================
-    // 1. El agente (bridge MCA) no obtiene un shell en el host
+    // 1. The agent (MCA bridge) does not get a shell on the host
     // =======================================================================
 
     let agentErr: unknown;
@@ -265,11 +265,11 @@ async function main(): Promise<void> {
     } catch (e) {
       agentErr = e;
     }
-    // El MCA re-envuelve el código (INTERNAL_ERROR); el mensaje es el del gate.
+    // The MCA re-wraps the code (INTERNAL_ERROR); the message is the gate's.
     step('agente: terminal-create sobre admin.bash rechazado', /FORBIDDEN|Admin privileges required/.test(String(agentErr)), String(agentErr).slice(0, 120));
 
     // =======================================================================
-    // 2. Flujo de la UI del system admin: host PTY real
+    // 2. System admin UI flow: real host PTY
     // =======================================================================
 
     const terminalId = `term_smoke_${Date.now().toString(36)}`;
@@ -303,10 +303,10 @@ async function main(): Promise<void> {
     await wsAction(uiClient, 'terminal.write', { terminalId, data: "print('REPL_OK')", sendEnter: true });
     await readUntil(uiClient, terminalId, /REPL_OK/);
     await wsAction(uiClient, 'terminal.input', { terminalId, data: '\x04' });
-    // Salida del REPL verificada semánticamente: si ctrl-d devolvió el control
-    // a bash, `echo $((6*7))` produce una línea propia '42'; si siguiéramos en
-    // python daría SyntaxError y nunca aparecería. No se matchea el prompt
-    // porque varía por máquina (aquí es '[user@host:cwd] ⚡', no '$ ').
+    // REPL exit verified semantically: if ctrl-d gave control back
+    // to bash, `echo $((6*7))` produces its own '42' line; if we were still in
+    // python it would raise SyntaxError and would never show up. The prompt is not
+    // matched because it varies per machine (here it is '[user@host:cwd] ⚡', not '$ ').
     await wsAction(uiClient, 'terminal.write', { terminalId, data: 'echo $((6*7))', sendEnter: true });
     const backOut = await readUntil(uiClient, terminalId, /^42$/m);
     step('ctrl-d: salida del REPL (bash evalúa de nuevo)', /^42$/m.test(backOut));
@@ -322,8 +322,8 @@ async function main(): Promise<void> {
     const live = await outputPromise;
     step('UI recibe terminal_output en vivo', String(live.data).includes('UI_SEES_THIS'));
 
-    // terminal.destroy desuscribe a quien lo llama antes de que llegue el
-    // terminal_exit del PTY: se verifica que la sesión desaparece.
+    // terminal.destroy unsubscribes its caller before the PTY's
+    // terminal_exit arrives: it verifies that the session disappears.
     await wsAction(uiClient, 'terminal.destroy', { terminalId });
     const afterDestroy = await wsAction(uiClient, 'terminal.list', {});
     step('UI destruye → la sesión desaparece',
@@ -334,8 +334,8 @@ async function main(): Promise<void> {
     // =======================================================================
 
     console.log(`\n=== Resultado: ${passed} OK, ${failed} FALLOS ===`);
-    // Salida explícita: el event loop queda vivo (mongoClient del TestServer,
-    // handles internos) y el proceso colgaría hasta el timeout del shell.
+    // Explicit exit: the event loop stays alive (TestServer's mongoClient,
+    // internal handles) and the process would hang until the shell timeout.
     process.exit(failed > 0 ? 1 : 0);
   } catch (error) {
     console.error(`\n💥 Error fatal: ${error instanceof Error ? error.stack : error}`);

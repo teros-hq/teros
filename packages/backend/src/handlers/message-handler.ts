@@ -40,7 +40,7 @@ import { COLLECTIONS, collection } from "../db"
 import * as path from "path"
 import type { WebSocket } from "ws"
 import { config } from "../config"
-import { captureException } from "../lib/sentry"
+import { reportError } from "../lib/observability"
 import { redactMessagesForViewer } from "../auth/redact-messages"
 import { sizeForLegacyModelId, TEROS_SIZE_MODEL_ID } from "../models/providers/teros"
 import { resolveTerosRoute } from "../services/teros-upstream"
@@ -55,6 +55,7 @@ import {
 import type { SecretsManager } from "../secrets/secrets-manager"
 import { assertTerosHoursAvailable, getUserTerosProviderConfig } from "../services/billing-gate"
 import type { ChannelManager } from "../services/channel-manager"
+import { HandlerError } from "../ws-framework/WsRouter"
 import type { FeatureFlagService } from "../services/feature-flag-service"
 import type { McaManager } from "../services/mca-manager"
 import { ChannelRunningTracker } from "../services/channel-running-tracker"
@@ -112,7 +113,8 @@ import {
   type StreamingState,
 } from "./message"
 import type { AwaitingAuthRegistry } from "./message/awaiting-auth-registry"
-import { updateTodoNodeRunning } from "./message/todo-running"
+import { isTaskConversation, updateTodoNodeRunning } from "./message/todo-running"
+import { broadcastAboutMessage, type OwnerEvent, withoutToolResult } from "./message/streaming-state"
 import type { TodoAutoplayService } from "../services/todo-autoplay-service"
 import { createLogger } from '../lib/logger'
 import { isMemoryConfigured } from '../mca-actions/memory-settings'
@@ -123,9 +125,9 @@ const log = createLogger('MessageHandler')
 let memoryNotConfiguredLogged = false
 
 /**
- * Escapa el nombre de archivo antes de incrustarlo en el markdown de referencia
- * que ve el LLM. Evita prompt-injection vía filename (markdown breakout / newlines).
- * Es solo para display: el path real del adjunto NUNCA se deriva de este label.
+ * Escapes the file name before embedding it in the reference markdown
+ * that the LLM sees. Prevents prompt-injection via filename (markdown breakout / newlines).
+ * It is display only: the real path of the attachment is NEVER derived from this label.
  */
 function sanitizeAttachmentLabel(name: string): string {
   return name
@@ -351,6 +353,7 @@ export class MessageHandler {
     // form_response user message + wakes the agent in a NEW turn.
     this.formManager = createFormManager({
       broadcastToChannel: this.broadcastToChannel.bind(this),
+      channelManager: this.channelManager,
       db: this.db,
       updateMessageContentFields: async (messageId, fields) => {
         await this.channelManager.updateMessageContentFields(messageId, fields)
@@ -782,7 +785,18 @@ export class MessageHandler {
    * Handle permission response from client
    * For restored permissions, executes the tool if granted
    */
-  async handlePermissionResponse(requestId: string, granted: boolean): Promise<void> {
+  async handlePermissionResponse(requestId: string, granted: boolean, userId: UserId): Promise<void> {
+    await this.assertCanAnswer(this.permissionManager.getPendingChannelId(requestId), userId)
+    await this.resolvePermissionRequest(requestId, granted)
+  }
+
+  private async assertCanAnswer(channelId: string | undefined, userId: UserId): Promise<void> {
+    if (channelId && !(await this.channelManager.canAccessChannel(channelId, userId))) {
+      throw new HandlerError("ACCESS_DENIED", "Only someone who can open this conversation can answer it")
+    }
+  }
+
+  private async resolvePermissionRequest(requestId: string, granted: boolean): Promise<void> {
     const result = await this.permissionManager.handleResponse(
       requestId,
       granted,
@@ -824,7 +838,7 @@ export class MessageHandler {
    * always" must cover every pending request of the same (appId, toolName) —
    * not only the widget the user clicked — otherwise the sibling widgets of
    * a multi-call batch keep asking for something the user already decided.
-   * Each request goes through handlePermissionResponse so restored tools
+   * Each request goes through resolvePermissionRequest so restored tools
    * execute and observer channels get their channel_resolved event.
    *
    * Returns the number of pending requests resolved.
@@ -844,7 +858,7 @@ export class MessageHandler {
     )
     for (const requestId of requestIds) {
       try {
-        await this.handlePermissionResponse(requestId, granted)
+        await this.resolvePermissionRequest(requestId, granted)
       } catch (err) {
         log.error(
           { err, requestId, appId, toolName },
@@ -977,8 +991,7 @@ export class MessageHandler {
       { $set: updateSet },
     )
 
-    // Broadcast the completion
-    this.broadcastToChannel(channelId, {
+    const chunk = {
       type: "message_chunk",
       channelId,
       messageId,
@@ -992,7 +1005,14 @@ export class MessageHandler {
         ? { attachments: result.attachments }
         : {}),
       timestamp: Date.now(),
-    })
+    }
+    await broadcastAboutMessage(
+      { channelManager: this.channelManager, broadcastToChannel: this.broadcastToChannel.bind(this) },
+      channelId,
+      messageId,
+      chunk,
+      () => withoutToolResult(chunk),
+    )
 
     log.info({ toolName, status, durationMs: duration }, "Restored tool completed")
 
@@ -1157,7 +1177,9 @@ export class MessageHandler {
   async handleFormResponse(
     formRequestId: string,
     payload: FormResponsePayload,
+    userId: UserId,
   ): Promise<{ channelId: string; idempotent?: boolean; errors?: string[] } | null> {
+    await this.assertCanAnswer(this.formManager.getPendingChannelId(formRequestId), userId)
     return this.formManager.handleResponse(formRequestId, payload)
   }
 
@@ -1293,10 +1315,10 @@ export class MessageHandler {
       // so the agent only wakes once. Persist them to the session store so the LLM
       // still sees them in context on the next turn.
       await this.persistToSessionStore(request.channelId, userMessage)
-      // Sin worker invocado no llegan `queue_state` events para este messageId.
-      // El frontend (que pinta el bubble como `queued` optimista cuando el canal
-      // está busy) se quedaría así para siempre. Emitimos un `done` sintético
-      // para que el bubble pase a `sent` y se reordene cronológicamente.
+      // With no worker invoked, no `queue_state` events arrive for this messageId.
+      // The frontend (which paints the bubble as an optimistic `queued` when the channel
+      // is busy) would stay that way forever. We emit a synthetic `done`
+      // so the bubble moves to `sent` and is reordered chronologically.
       this.emitSyntheticQueueDone(request.channelId, messageId)
     }
 
@@ -1801,8 +1823,8 @@ export class MessageHandler {
       }
 
       if (text.trim()) {
-        // Mismo motivo que en `processVoiceContent`: el worker hereda el id
-        // del bubble del audio para que el done event resuelva al bubble correcto.
+        // Same reason as in `processVoiceContent`: the worker inherits the id
+        // of the audio bubble so the done event resolves to the right bubble.
         await this.processAgentResponse(channelId, channel.agentId, text, messageId)
       } else {
         this.emitSyntheticQueueDone(channelId, messageId)
@@ -1894,9 +1916,9 @@ export class MessageHandler {
         // a freshly-generated id the frontend never saw).
         await this.processAgentResponse(channelId, agentId, text, messageId)
       } else {
-        // Transcripción vacía: no invocamos al worker (nada útil que pasarle).
-        // Pero el bubble del audio está optimistic en `queued` en el frontend;
-        // emitimos `done` sintético para liberarlo.
+        // Empty transcription: we do not invoke the worker (nothing useful to pass it).
+        // But the audio bubble is optimistically `queued` in the frontend;
+        // we emit a synthetic `done` to release it.
         this.emitSyntheticQueueDone(channelId, messageId)
       }
     } catch (error) {
@@ -1908,15 +1930,13 @@ export class MessageHandler {
       } else {
         log.error({ errorMessage }, "Failed to transcribe voice")
 
-        captureException(
-          error,
-          {
-            context: "processVoiceContent",
-            messageId,
-            mimeType: voiceContent.mimeType,
-          },
-          { userId, channelId, agentId },
-        )
+        reportError(error, {
+          area: "processVoiceContent",
+          userId,
+          channelId,
+          agentId,
+          extra: { messageId, mimeType: voiceContent.mimeType },
+        })
       }
 
       try {
@@ -2202,7 +2222,7 @@ export class MessageHandler {
         userAvatarUrl = user?.profile?.avatarUrl
       }
 
-      // Fase 1/2 — environment context (flag `prompt.environment-context`):
+      // Phase 1/2 — environment context (flag `prompt.environment-context`):
       // harness snapshot of the workspace volume + app context prehooks
       // (manifest `contextPrehook` of the agent's installed apps). Built here
       // (not in ModelService) because the flag service and the McaManager
@@ -2217,7 +2237,7 @@ export class MessageHandler {
           const { buildEnvironmentContext } = await import("../services/environment-context-service")
           const viewer = channelId ? await this.mcaService.getChannelViewer(channelId) : undefined
           const { apps } = await this.mcaService.getAgentApps(agentId, workspaceId, viewer ?? undefined)
-          // Resolve the workspace volume hostPath (cwd for the Fase 1 snapshot).
+          // Resolve the workspace volume hostPath (cwd for the Phase 1 snapshot).
           let volumeHostPath: string | undefined
           const workspace = await collection(this.db, COLLECTIONS.workspaces).findOne(
             { workspaceId },
@@ -2394,6 +2414,7 @@ export class MessageHandler {
         untrackToolCall: toolExecutor
           ? (toolCallId) => toolExecutor.untrackToolCall(toolCallId)
           : undefined,
+        announceUnread: this.announceUnread.bind(this),
       })
 
       // Set up callbacks on the per-channel executor. Race condition between
@@ -2523,6 +2544,8 @@ export class MessageHandler {
         boundExecutor ?? undefined,
         getChannelWorkerRegistry(),
         {
+          // TODOAP-REQ-19: the session id of a turn is its conversation id.
+          isTaskRun: (sessionID: string) => isTaskConversation(this.db, workspaceId, sessionID),
           maxSteps: agentConfig.llm.maxSteps,
           enableStreaming: true,
           clock: this.clock,
@@ -2744,7 +2767,7 @@ export class MessageHandler {
       // F3a retired the `captureLatitude` wrapper — the sole coupling of the
       // Latitude client to the hot path. Traces now leave via the post-session
       // OTLP export (agent-usage-event-applier → SessionTraceExporter), never
-      // from inside the turn. Soberanía by construction (grep-guard, Principio 2).
+      // from inside the turn. Sovereignty by construction (grep-guard, Principle 2).
       const runPrompt = () => conversationManager.prompt(promptInput)
 
       try {
@@ -3026,10 +3049,10 @@ export class MessageHandler {
   }
 
   /**
-   * Emite un `queue_state: done` sintético para mensajes que NO pasan por
-   * el worker (transcripción vacía, multi-file con wakeUpAgent=false…).
-   * Sin este evento el bubble que el frontend pintó como `queued`
-   * (optimistic mientras el canal está busy) quedaría así para siempre.
+   * Emits a synthetic `queue_state: done` for messages that do NOT go through
+   * the worker (empty transcription, multi-file with wakeUpAgent=false…).
+   * Without this event the bubble the frontend painted as `queued`
+   * (optimistic while the channel is busy) would stay that way forever.
    */
   private emitSyntheticQueueDone(channelId: string, messageId: string): void {
     this.broadcastToChannel(channelId, {
@@ -3055,6 +3078,7 @@ export class MessageHandler {
       broadcastToChannel: this.broadcastToChannel.bind(this),
       broadcastChannelListStatus: this.broadcastChannelListStatus.bind(this),
       broadcastChannelStatus: this.broadcastChannelStatus.bind(this),
+      announceUnread: this.announceUnread.bind(this),
       maybeAutonameChannel: this.maybeAutonameChannel.bind(this),
       maybeGenerateSuggestedPrompts: this.maybeGenerateSuggestedPrompts.bind(this),
       pubSubService: this.pubSubService,
@@ -3160,10 +3184,10 @@ export class MessageHandler {
   /**
    * Broadcast message to all channel subscribers
    */
-  private broadcastToChannel(channelId: string, message: any): void {
+  private broadcastToChannel(channelId: string, message: any, owner?: OwnerEvent): void {
     log.debug({ messageType: message.type, channelId }, "Broadcasting to channel")
     // PubSubService handles both WebSocket sessions and virtual listeners (voice handler)
-    this.pubSubService?.broadcastToTopic(`channel:${channelId}`, message)
+    this.pubSubService?.broadcastToTopic(`channel:${channelId}`, message, owner)
   }
 
   /**
@@ -3188,6 +3212,8 @@ export class MessageHandler {
       lastMessageAt?: string
       lastMessageContent?: string
       hasUnread?: boolean
+      /** The owner's exact unread count (CHAN-REQ-5). */
+      unreadCount?: number
       externalActionRequested?: boolean
     },
   ): Promise<void> {
@@ -3220,6 +3246,21 @@ export class MessageHandler {
     } catch (error) {
       log.error({ err: error }, "Error broadcasting channel_list_status")
     }
+  }
+
+  /**
+   * Send the owner's exact unread count of the conversation to the owner's
+   * sessions, so the sidebar count grows live (CHAN-REQ-5).
+   * @spec CHAN-REQ-5
+   */
+  private async announceUnread(channelId: string): Promise<void> {
+    const channel = await this.channelManager.getChannel(channelId)
+    if (!channel) return
+    const unreadCount = await this.channelManager.getUnreadCount(channelId, channel.userId)
+    await this.broadcastChannelListStatus(channelId, "updated", {
+      hasUnread: unreadCount > 0,
+      unreadCount,
+    })
   }
 
   /**
@@ -3262,6 +3303,20 @@ export class MessageHandler {
     } catch (error) {
       log.error({ err: error }, "Error in maybeGenerateSuggestedPrompts")
     }
+  }
+
+  /**
+   * Whether the conversation waits for the person: a pending permission, form
+   * or app sign-in. The conversation list carries it, so a page load shows
+   * what waits before any conversation is opened (ATTN-REQ-5).
+   * @spec ATTN-REQ-5
+   */
+  isAwaitingUser(channelId: string): boolean {
+    return (
+      this.formManager.hasPendingInChannel(channelId) ||
+      this.permissionManager.hasPendingInChannel(channelId) ||
+      (this.awaitingAuthRegistry?.hasChannel(channelId) ?? false)
+    )
   }
 
   /**

@@ -1,12 +1,12 @@
 /**
- * Auto-subscribe del canal iniciador (VOICE-NOTIFY-1 / P2 del spec
- * voice-events §3.3 + §3.5).
+ * Auto-subscribe of the initiator channel (VOICE-NOTIFY-1 / P2 of the
+ * voice-events spec §3.3 + §3.5).
  *
- * Fija el contrato de subscribeInitiatorChannelToPostCall: suscripción
- * one-time de canal con filtro conversationId al llamar; opt-out con
- * notifyChannel:false; llamadas sin canal iniciador (inbound/API) o sin
- * conversation_id no crean nada; fallo del backend es best-effort (nunca
- * rompe la tool call).
+ * Pins the contract of subscribeInitiatorChannelToPostCall: one-time
+ * channel subscription with a conversationId filter on the call; opt-out with
+ * notifyChannel:false; calls without an initiator channel (inbound/API) or without
+ * conversation_id create nothing; a backend failure is best-effort (it never
+ * breaks the tool call).
  */
 
 import { readFileSync } from 'fs';
@@ -155,12 +155,12 @@ describe('subscribeInitiatorChannelToPostCall', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Drift guard: el wiring de outbound-call (misma idea que events-payload.test.ts)
-// El handler vive dentro de server.tool() en index.ts, que arranca el server al
-// importarse — no es importable en tests. Este pin de fuente garantiza que la
-// tool sigue pasando notifyChannel + canal iniciador al helper y exponiendo el
-// resultado. Si alguien reescribe el handler y desconecta el auto-subscribe,
-// este test falla.
+// Drift guard: the outbound-call wiring (same idea as events-payload.test.ts)
+// The handler lives inside server.tool() in index.ts, which starts the server on
+// import — it is not importable in tests. This source pin guarantees that the
+// tool keeps passing notifyChannel + the initiator channel to the helper and exposing the
+// result. If someone rewrites the handler and disconnects the auto-subscribe,
+// this test fails.
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('outbound-call wiring (source pin)', () => {

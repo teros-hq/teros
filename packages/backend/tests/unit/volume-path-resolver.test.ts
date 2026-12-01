@@ -66,7 +66,7 @@ function makeWorkspaceService(volumeId: string | null) {
 describe('resolveVolumeHostPath — workspaceId', () => {
   it('resuelve filePath bajo /workspace/ usando work_ prefix', async () => {
     const filePath = '/workspace/report.html';
-    // Crear el archivo destino para que access() tenga éxito en el happy path
+    // Create the destination file so access() succeeds on the happy path
     writeFileSync(join(VOL_HOST_PATH, 'report.html'), '');
 
     const result = await resolveVolumeHostPath(
@@ -240,7 +240,7 @@ describe('resolveVolumeHostPath — path traversal', () => {
   });
 
   it('permite nombres con .. embebido (no es traversal real)', async () => {
-    // ..foo y foo..bar son nombres válidos: solo bloqueamos segmentos '..' literales
+    // ..foo and foo..bar are valid names: we only block literal '..' segments
     writeFileSync(join(VOL_HOST_PATH, '..foo'), '');
 
     const result = await resolveVolumeHostPath(
@@ -261,11 +261,11 @@ describe('resolveVolumeHostPath — path traversal', () => {
 
 describe('resolveVolumeHostPath — fallback y casos de no-existencia', () => {
   it('NO devuelve un literal fuera del container mount aunque exista (regresión host-read)', async () => {
-    // Antes del fix: LITERAL_FILE (path arbitrario del host) existe → se
-    // devolvía tal cual y el caller hacía fs.readFile/fs.watch sobre él.
-    // Eso era una lectura arbitraria de archivos del host para cualquier
-    // cliente autenticado (p.ej. /etc/passwd). Ahora el fallback literal
-    // queda restringido a paths bajo /workspace.
+    // Before the fix: LITERAL_FILE (an arbitrary host path) exists → it was
+    // returned as is and the caller did fs.readFile/fs.watch on it.
+    // That was an arbitrary host file read for any
+    // authenticated client (e.g. /etc/passwd). Now the literal fallback
+    // is restricted to paths under /workspace.
     const missingVol = join(TEST_BASE, 'vol_missing');
 
     const result = await resolveVolumeHostPath(
@@ -295,8 +295,8 @@ describe('resolveVolumeHostPath — fallback y casos de no-existencia', () => {
   });
 
   it('SÍ mantiene el fallback literal para paths bajo el container mount (backend dentro del contenedor)', async () => {
-    // Simula el mount inyectando containerMount=TEST_BASE: el "literal" es un
-    // path bajo el mount que existe en disco mientras el del volumen no.
+    // Simulates the mount by injecting containerMount=TEST_BASE: the "literal" is a
+    // path under the mount that exists on disk while the volume one does not.
     const missingVol = join(TEST_BASE, 'vol_missing');
 
     const result = await resolveVolumeHostPath(
@@ -322,8 +322,8 @@ describe('resolveVolumeHostPath — fallback y casos de no-existencia', () => {
       makeWorkspaceService('vol_001'),
     );
 
-    // Debe devolver el path del volumen (no el path literal), para que el caller
-    // pueda esperar a que aparezca el archivo con waitForFile
+    // Must return the volume path (not the literal path), so the caller
+    // can wait for the file to appear with waitForFile
     expect(result).toBe(join(missingVol, 'not-yet-written.html'));
   });
 });

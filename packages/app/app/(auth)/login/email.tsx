@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { normalizeAuthUser, useAuthStore } from "../../../src/store/authStore"
-import { setUser as setSentryUser } from "../../../src/lib/sentry"
+import { setUser as setReportUser } from "../../../src/lib/observability"
 import { getTerosClient } from "../../../src/services/terosClientSingleton"
 import { setPendingEmailVerification } from "../../../src/services/pendingEmailVerification"
 import { Btn, Field, FieldLabel, IconBtn } from "../../../src/components/ui/ds"
@@ -68,7 +68,7 @@ export default function EmailLogin() {
           name: email.trim().split("@")[0],
         })
         authLogin(user, sessionToken)
-        setSentryUser({ id: user.userId, email: user.email, username: user.name })
+        setReportUser({ id: user.userId, email: user.email, username: user.name })
         client.setSessionToken(sessionToken)
 
         router.replace("/")

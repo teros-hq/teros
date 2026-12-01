@@ -3,9 +3,9 @@ import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { VideoBubble } from './VideoBubble'
 
 /**
- * TER-461 — VideoBubble (rama web): monta un <video> nativo con src/poster/controles.
- * El harness corre como react-native-web (Platform.OS === 'web'), así que se ejercita
- * el reproductor inline real, no el fallback nativo.
+ * TER-461 — VideoBubble (web branch): mounts a native <video> with src/poster/controls.
+ * The harness runs as react-native-web (Platform.OS === 'web'), so the real
+ * inline player is exercised, not the native fallback.
  */
 describe('VideoBubble — render (web)', () => {
   it('monta un <video> con src, poster y controles nativos', () => {

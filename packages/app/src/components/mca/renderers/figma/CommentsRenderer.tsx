@@ -6,7 +6,6 @@
  * Delete: `EntityCard`-like compact card with `ActionBadge verb="deleted"`.
  */
 
-import { MessageSquare, Trash2 } from "@tamagui/lucide-icons"
 import { useTranslation } from "react-i18next"
 import { ScrollView } from "react-native"
 import { Text, XStack, YStack } from "tamagui"
@@ -34,6 +33,7 @@ import {
   truncate,
   unwrapList,
 } from "./shared"
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // get-comments
@@ -172,7 +172,7 @@ export function DeleteCommentRenderer({
           <XStack gap={8} alignItems="center" paddingHorizontal={10} paddingVertical={8}>
             <IconTile
               accent={FIGMA_PALETTE.red}
-              icon={<Trash2 size={14} color={FIGMA_PALETTE.red} />}
+              icon={<Ph name="trash" size={14} color={FIGMA_PALETTE.red} />}
               size={28}
             />
             <YStack flex={1} gap={2}>
@@ -186,7 +186,7 @@ export function DeleteCommentRenderer({
             <IconChip
               text={t('mca.figma.deleted')}
               accent={FIGMA_PALETTE.red}
-              icon={<MessageSquare size={9} color={FIGMA_PALETTE.red} />}
+              icon={<Ph name="chat-text" size={9} color={FIGMA_PALETTE.red} />}
             />
           </XStack>
         </EntityCard>

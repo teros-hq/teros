@@ -1,8 +1,8 @@
 /**
  * Conversations domain. Two tests:
  *  - @llm: a real round-trip against Kimi (teros provider) — create channel, send a
- *    message, wait for `queue_state` done, assert an assistant message came back.
- *    Loose assertion (role + non-empty text), never exact text. 60s timeout.
+ *    message, wait for `queue_state` done, assert the assistant answered PONG.
+ *    60s timeout.
  *  - lifecycle (no LLM): create → rename → close → reopen, asserted via the live client.
  */
 import { expect, test } from "../fixtures"
@@ -53,19 +53,19 @@ test.describe("conversations", () => {
     )
     expect(done, "queue_state state=done en 30s (el agente terminó su turno)").toBeTruthy()
 
-    const hasAssistantText = await evalTeros(
+    const assistantTexts = await evalTeros(
       terosPage,
       (cid) =>
         window.teros.channel
           .getMessages(cid)
           .then((r) =>
-            (r.messages || []).some(
-              (m) => m.role === "assistant" && (m.content?.text?.trim()?.length || 0) > 0,
-            ),
+            (r.messages || [])
+              .filter((m) => m.role === "assistant")
+              .map((m) => m.content?.text ?? ""),
           ),
       channelId,
     )
-    expect(hasAssistantText, "hay un mensaje assistant con texto no vacío").toBe(true)
+    expect(assistantTexts.join("\n"), "el agente contesta PONG").toContain("PONG")
 
     // cleanup
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)

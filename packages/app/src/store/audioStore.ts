@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Platform } from 'react-native'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { storeRegistry } from './session/StoreRegistry'
+import { registerSessionStore } from './session/createSessionStore'
 
 export interface PendingAudio {
   base64Data: string
@@ -76,11 +76,4 @@ export function getPendingAudio(channelId: string): PendingAudio | null {
   return entry
 }
 
-storeRegistry.register('audio', {
-  resetSession: () => {
-    useAudioStore.getState().resetSession()
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem('teros-pending-audio')
-    }
-  },
-})
+registerSessionStore('audio', useAudioStore)

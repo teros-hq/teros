@@ -38,7 +38,7 @@ import type { Server as HttpServer, IncomingMessage } from 'http';
 import type { Collection, Db } from 'mongodb';
 import { nanoid } from 'nanoid';
 import { type RawData, WebSocket, WebSocketServer } from 'ws';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 
 
 // ============================================================================
@@ -479,7 +479,7 @@ export class McaConnectionManager extends EventEmitter {
       });
     } catch (error) {
       console.error(`[McaConnectionManager] Error loading system secrets for ${appId}:`, error);
-      captureException(error, { context: 'mca-load-system-secrets', appId });
+      reportError(error, { area: 'mca-load-system-secrets', extra: { appId } });
       this.send(appId, {
         type: 'system_secrets',
         requestId,
@@ -554,7 +554,7 @@ export class McaConnectionManager extends EventEmitter {
       });
     } catch (error) {
       console.error(`[McaConnectionManager] Error loading user secrets for ${appId}:`, error);
-      captureException(error, { context: 'mca-load-user-secrets', appId });
+      reportError(error, { area: 'mca-load-user-secrets', extra: { appId } });
       this.send(appId, {
         type: 'user_secrets',
         requestId,
@@ -604,7 +604,7 @@ export class McaConnectionManager extends EventEmitter {
       });
     } catch (error) {
       console.error(`[McaConnectionManager] Error updating user secrets for ${appId}:`, error);
-      captureException(error, { context: 'mca-update-user-secrets', appId });
+      reportError(error, { area: 'mca-update-user-secrets', extra: { appId } });
       this.send(appId, {
         type: 'update_user_secrets_response',
         requestId,

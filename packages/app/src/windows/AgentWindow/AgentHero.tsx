@@ -76,8 +76,8 @@ export function AgentHero({
       {/* Glow — a blurred violet disc bleeding in from the top-right (web only;
           native draws a soft tinted disc instead, there is no filter: blur). */}
       <View
-        pointerEvents="none"
         style={{
+          pointerEvents: "none",
           position: "absolute",
           top: 0,
           left: 0,
@@ -148,7 +148,8 @@ export function AgentHero({
               },
               Platform.OS === "web"
                 ? ({
-                    boxShadow: `0 0 0 1px ${c.border}, 0 2px 8px rgba(52,47,61,0.15)`,
+                    // DS: one shadow per theme — the camera chip only needs its hairline.
+                    boxShadow: `0 0 0 1px ${c.border}`,
                     transition: "transform 0.3s cubic-bezier(.16,1,.3,1), color 0.2s",
                   } as any)
                 : null,

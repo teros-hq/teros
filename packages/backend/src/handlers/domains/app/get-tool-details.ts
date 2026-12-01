@@ -23,7 +23,7 @@ import type { WsHandlerContext } from "@teros/shared"
 import { assertAppVisible, assertAppManageable } from './app-visibility'
 import { createLogger } from "../../../lib/logger"
 import { humanizeToolDescription } from "../../../lib/mca-presentation"
-import { captureException } from "../../../lib/sentry"
+import { reportError } from "../../../lib/observability"
 import type { McaManager } from "../../../services/mca-manager"
 import type { StaticToolDefinition } from "../../../services/mca-manager.types"
 import type { McaService } from "../../../services/mca-service"
@@ -173,7 +173,7 @@ export function createGetToolDetailsHandler(
           `[GetToolDetails] Broken tools.json: tool "${t.name}" in mca "${mcaId}" is missing inputSchema.properties`,
         )
         log.error({ err, mcaId, toolName: t.name }, err.message)
-        captureException(err, { context: "getToolDetails", mcaId, toolName: t.name })
+        reportError(err, { area: "getToolDetails", extra: { mcaId, toolName: t.name } })
         continue
       }
 

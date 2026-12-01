@@ -549,44 +549,4 @@ describe('NavBar realtime events (TER-304)', () => {
       }
     })
   })
-
-  // -----------------------------------------------------------------------
-  // board.update-project — workspace fan-out, enriched project (TER-449)
-  // -----------------------------------------------------------------------
-
-  describe('board.update-project', () => {
-    it('update → both A and B receive project.updated with the enriched project', async () => {
-      const a = await server.createClient()
-      const b = await server.createClient()
-      try {
-        await a.authenticate(userAEmail)
-        await b.authenticate(userBEmail)
-
-        const created = await sendAndWaitForResponse(a, 'board.create-project', {
-          workspaceId,
-          name: 'Proj',
-        })
-        await Promise.all([
-          waitForBroadcast(a, 'project.created'),
-          waitForBroadcast(b, 'project.created'),
-        ])
-
-        const aUpdated = waitForBroadcast(a, 'project.updated')
-        const bUpdated = waitForBroadcast(b, 'project.updated')
-        await sendAndWaitForResponse(a, 'board.update-project', {
-          projectId: created.project.projectId,
-          name: 'Proj 2',
-        })
-
-        const [aEvent, bEvent] = await Promise.all([aUpdated, bUpdated])
-        expect(aEvent.project.projectId).toBe(created.project.projectId)
-        expect(aEvent.project.workspaceId).toBe(workspaceId)
-        expect(aEvent.project.name).toBe('Proj 2')
-        expect(bEvent.project.projectId).toBe(created.project.projectId)
-      } finally {
-        a.close()
-        b.close()
-      }
-    })
-  })
 })

@@ -32,7 +32,7 @@ import { TAB_FADE, tabStripReveal } from "./tabStrip"
 import { TilingLayout } from "./TilingLayout"
 
 const TYPE = "strip-probe"
-const NEW_TAB = '[aria-label="Open launcher - new window"]'
+const NEW_TAB = '[aria-label="windows.openLauncher"]'
 
 const definitionOf = (type: string): WindowTypeDefinition => ({
   type,
@@ -141,7 +141,7 @@ describe("the tab strip's new-tab button is always in view", () => {
     const tabs = Array.from(container.querySelectorAll("[data-tab]"))
     expect(tabs).toHaveLength(12)
     expect(tabs.every((el) => area.contains(el) && comesBefore(el, plus))).toBe(true)
-    expect(comesBefore(plus, q(container, '[aria-label="Window options menu"]'))).toBe(true)
+    expect(comesBefore(plus, q(container, '[aria-label="windows.optionsMenu"]'))).toBe(true)
     fireEvent.click(plus)
     const opened = Object.values(s().windows).filter((w) => w.type === "launcher")
     expect(opened).toHaveLength(1)
@@ -210,7 +210,7 @@ describe("the last tab's close button next to the new-tab button", () => {
   let moved: Mock<(to: number) => void>
 
   const tabsOf = (c: HTMLElement) => Array.from(c.querySelectorAll<HTMLElement>("[data-tab]"))
-  const closeOf = (el: HTMLElement) => el.querySelector('[aria-label="Close tab"]') as HTMLElement
+  const closeOf = (el: HTMLElement) => el.querySelector('[aria-label="windows.closeTab"]') as HTMLElement
 
   function layOut(c: HTMLElement) {
     const scroller = scrollArea(c).firstElementChild as HTMLElement

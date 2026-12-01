@@ -1,10 +1,10 @@
 /**
- * WS subscriptions handlers — contract-boundary (TER-481, grupo admin/resto).
+ * WS subscriptions handlers — contract-boundary (TER-481, admin/rest group).
  *
- * mca.subscribe/unsubscribe/list-event-subscriptions enrutan eventos MCA a un
- * canal. Authz: canAccessChannel del canal objetivo (subscribe/list) o del canal
- * de la suscripción (unsubscribe, vía lookup en 'subscriptions_channel'). Cubre
- * los gates + payload exacto + casos NOT_FOUND. Handlers mockeados (no Mongo).
+ * mca.subscribe/unsubscribe/list-event-subscriptions route MCA events to a
+ * channel. Authz: canAccessChannel of the target channel (subscribe/list) or of the
+ * subscription channel (unsubscribe, via lookup in 'subscriptions_channel'). Covers
+ * the gates + exact payload + NOT_FOUND cases. Mocked handlers (no Mongo).
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -40,7 +40,7 @@ function makeSubService(over: any = {}) {
   } as any;
 }
 
-/** db con 'subscriptions_channel' para unsubscribe lookup. */
+/** db with 'subscriptions_channel' for the unsubscribe lookup. */
 function makeDb(sub: any) {
   return { collection: () => ({ findOne: async () => sub }) } as any;
 }

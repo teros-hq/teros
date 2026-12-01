@@ -149,7 +149,7 @@ export const ErrorBlock: React.FC<ErrorBlockProps> = ({
         <T step="sm">{getErrorTitle(errorType)}</T>
       </View>
 
-      {/* Mensaje principal para el usuario */}
+      {/* Main message for the user */}
       <T step="sm" tone="text2" style={{ lineHeight: 19 }}>
         {resolvedMessage}
       </T>

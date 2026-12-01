@@ -1929,9 +1929,9 @@ server.tool('browser-html-to-pdf', {
     const format = (args.format as 'A4' | 'Letter') ?? 'A4';
     const margin = (args.margin as string) ?? '12mm';
 
-    // Papel en px ENTEROS — `format: 'A4'` redondea a 1122.52px y deja un
-    // hairline blanco de ~0.5px en el borde superior de cada pagina. Con px
-    // enteros, cero gaps (pdfinfo detecta 794x1123 como A4).
+    // Paper in WHOLE px — `format: 'A4'` rounds to 1122.52px and leaves a
+    // ~0.5px white hairline on the top edge of every page. With whole
+    // px, zero gaps (pdfinfo detects 794x1123 as A4).
     const PAPER: Record<string, { width: string; height: string }> = {
       A4: { width: '794px', height: '1123px' },
       Letter: { width: '816px', height: '1056px' },
@@ -1944,8 +1944,8 @@ server.tool('browser-html-to-pdf', {
     // Ensure the parent directory of the output exists
     await fs.mkdir(pathModule.dirname(outputPath), { recursive: true });
 
-    // Contexto aislado — NUNCA usa la page compartida del MCA (no rompe la
-    // sesion de navegacion del agente). Siempre cerrado en finally.
+    // Isolated context — it NEVER uses the MCA's shared page (so it does not break the
+    // agent's browsing session). Always closed in finally.
     const { browser } = await ensureBrowser();
     const ctx = await browser.newContext();
     const p = await ctx.newPage();
@@ -1960,11 +1960,11 @@ server.tool('browser-html-to-pdf', {
         } catch {}
       }
 
-      // Auto-detect del background efectivo (body -> html -> fallback blanco),
-      // aplicado a html+body: funciona igual para documentos claros y oscuros.
-      // NOTA: sin funciones internas con nombre dentro del callback — tsx/esbuild
-      // las envuelve con __name(...) y Playwright serializa el callback al browser,
-      // donde __name no existe (ReferenceError). Logica inline.
+      // Auto-detect of the effective background (body -> html -> white fallback),
+      // applied to html+body: it works the same for light and dark documents.
+      // NOTE: no named inner functions inside the callback — tsx/esbuild
+      // wraps them with __name(...) and Playwright serialises the callback to the browser,
+      // where __name does not exist (ReferenceError). Inline logic.
       const bg = await p.evaluate(() => {
         const b = getComputedStyle(document.body).backgroundColor;
         const h = getComputedStyle(document.documentElement).backgroundColor;
@@ -1973,11 +1973,11 @@ server.tool('browser-html-to-pdf', {
         return '#ffffff';
       });
 
-      // margin: 0 en TODO el papel (el background NO pinta la zona de margen de
-      // page.pdf) — los margenes van DENTRO como padding, y
-      // box-decoration-break: clone hace que CADA pagina clone su padding y
-      // background. headerTemplate/footerTemplate NO sirven para pintar
-      // margenes (Chromium no renderiza su bg de forma fiable — probado).
+      // margin: 0 on the WHOLE sheet (the background does NOT paint page.pdf's
+      // margin area) — the margins go INSIDE as padding, and
+      // box-decoration-break: clone makes EACH page clone its padding and
+      // background. headerTemplate/footerTemplate are NO good for painting
+      // margins (Chromium does not render their bg reliably — tested).
       await p.addStyleTag({
         content: `
         @page { margin: 0; }
@@ -2002,7 +2002,7 @@ server.tool('browser-html-to-pdf', {
         path: outputPath,
         width: PAPER[format].width,
         height: PAPER[format].height,
-        printBackground: true, // CRITICO — sin el, un doc dark sale texto blanco sobre blanco
+        printBackground: true, // CRITICAL — without it, a dark doc comes out white text on white
         margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
       });
 

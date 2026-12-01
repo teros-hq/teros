@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from "http"
 import { config } from "../config"
 import { renderOAuthResultPage, scriptJson } from "../lib/oauth-result-page"
 import type { AuthMessage } from "@teros/shared"
-import { captureException } from "../lib/sentry"
+import { reportError } from "../lib/observability"
 import {
   buildSessionCookie,
   buildSessionCookieClear,
@@ -196,7 +196,7 @@ export class HttpAuthHandler {
       res.end()
     } catch (error) {
       console.error("[HttpAuthHandler] Session endpoint error:", error)
-      captureException(error, { context: "http-auth-session" })
+      reportError(error, { area: "http-auth-session" })
       this.sendSessionJson(res, 500, { success: false, error: "Internal server error" })
     }
   }
@@ -236,7 +236,7 @@ export class HttpAuthHandler {
       res.end()
     } catch (error) {
       console.error("[HttpAuthHandler] Google connect error:", error)
-      captureException(error, { context: "http-auth-google-connect" })
+      reportError(error, { area: "http-auth-google-connect" })
       this.sendOAuthResult(res, {
         success: false,
         error: "Failed to start Google authentication",
@@ -274,7 +274,7 @@ export class HttpAuthHandler {
       )
     } catch (error) {
       console.error("[HttpAuthHandler] Google init error:", error)
-      captureException(error, { context: "http-auth-google-init" })
+      reportError(error, { area: "http-auth-google-init" })
       res.writeHead(500, { "Content-Type": "application/json" })
       res.end(JSON.stringify({ error: "Internal server error" }))
     }
@@ -347,7 +347,7 @@ export class HttpAuthHandler {
       })
     } catch (error) {
       console.error("[HttpAuthHandler] Google callback error:", error)
-      captureException(error, { context: "http-auth-google-callback" })
+      reportError(error, { area: "http-auth-google-callback" })
       this.sendOAuthResult(res, {
         success: false,
         error: "Internal server error",
@@ -382,7 +382,7 @@ export class HttpAuthHandler {
       res.end()
     } catch (error) {
       console.error("[HttpAuthHandler] Microsoft connect error:", error)
-      captureException(error, { context: "http-auth-microsoft-connect" })
+      reportError(error, { area: "http-auth-microsoft-connect" })
       this.sendOAuthResult(res, {
         success: false,
         error: "Failed to start Microsoft authentication",
@@ -418,7 +418,7 @@ export class HttpAuthHandler {
       )
     } catch (error) {
       console.error("[HttpAuthHandler] Microsoft init error:", error)
-      captureException(error, { context: "http-auth-microsoft-init" })
+      reportError(error, { area: "http-auth-microsoft-init" })
       res.writeHead(500, { "Content-Type": "application/json" })
       res.end(JSON.stringify({ error: "Internal server error" }))
     }
@@ -489,7 +489,7 @@ export class HttpAuthHandler {
       })
     } catch (error) {
       console.error("[HttpAuthHandler] Microsoft callback error:", error)
-      captureException(error, { context: "http-auth-microsoft-callback" })
+      reportError(error, { area: "http-auth-microsoft-callback" })
       this.sendOAuthResult(res, {
         success: false,
         error: "Internal server error",
@@ -524,7 +524,7 @@ export class HttpAuthHandler {
       res.end()
     } catch (error) {
       console.error("[HttpAuthHandler] GitHub connect error:", error)
-      captureException(error, { context: "http-auth-github-connect" })
+      reportError(error, { area: "http-auth-github-connect" })
       this.sendOAuthResult(res, {
         success: false,
         error: "Failed to start GitHub authentication",
@@ -560,7 +560,7 @@ export class HttpAuthHandler {
       )
     } catch (error) {
       console.error("[HttpAuthHandler] GitHub init error:", error)
-      captureException(error, { context: "http-auth-github-init" })
+      reportError(error, { area: "http-auth-github-init" })
       res.writeHead(500, { "Content-Type": "application/json" })
       res.end(JSON.stringify({ error: "Internal server error" }))
     }
@@ -631,7 +631,7 @@ export class HttpAuthHandler {
       })
     } catch (error) {
       console.error("[HttpAuthHandler] GitHub callback error:", error)
-      captureException(error, { context: "http-auth-github-callback" })
+      reportError(error, { area: "http-auth-github-callback" })
       this.sendOAuthResult(res, {
         success: false,
         error: "Internal server error",

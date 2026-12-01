@@ -111,6 +111,15 @@ export interface TurnDriverDeps {
   interruptStrategy: TurnInterruptStrategy
   maxStepsReached: Map<string, boolean>
   /**
+   * Whether the conversation runs or reviews a task. Only there does the
+   * max-steps block exempt progress-note and task-completion tools, reset the
+   * step counter on a progress note and use the runner block message; any
+   * other conversation gets the conversational message. Resolved once per
+   * turn, the first time the turn reaches the limit.
+   * @spec TODOAP-REQ-19
+   */
+  isTaskRun: (sessionID: string) => Promise<boolean>
+  /**
    * Shared mutable flag set by executeOneTool when a progress-note tool runs
    * while maxStepsReached is active. The main loop checks it after
    * dispatchToolsWithStepEndCheck and, if set, resets step to 0 and clears
@@ -143,9 +152,9 @@ export interface TurnDriverDeps {
    */
   toolExecutionMode: "sequential" | "parallel"
   /**
-   * Reloj inyectable para el timestamp del `[Current Context]`. Default
-   * `Date.now()` si no se inyecta; en replay/record un `FixedClock` lo hace
-   * determinista para que el hash del input del LLM coincida. TER-563.
+   * Injectable clock for the `[Current Context]` timestamp. Default
+   * `Date.now()` when not injected; in replay/record a `FixedClock` makes it
+   * deterministic so the LLM input hash matches. TER-563.
    */
   clock?: Clock
   /**
@@ -194,6 +203,12 @@ export interface TurnDriverDeps {
 }
 
 export class TurnDriver {
+  /**
+   * `deps.isTaskRun` of the turn in progress, per session: set the first time
+   * the turn reaches max steps, cleared when the turn ends (TODOAP-REQ-19).
+   */
+  private taskRunByTurn = new Map<string, boolean>()
+
   constructor(private deps: TurnDriverDeps) {}
 
   async runTurn(input: PromptInput, options: RunTurnOptions): Promise<MessageWithParts> {
@@ -272,6 +287,12 @@ export class TurnDriver {
             step,
             maxSteps: this.deps.maxSteps,
           })
+          // TODOAP-REQ-19: what the block exempts and says depends on
+          // whether this conversation runs or reviews a task — resolved once
+          // per turn, here, never per tool call.
+          if (!this.taskRunByTurn.has(input.sessionID)) {
+            this.taskRunByTurn.set(input.sessionID, await this.deps.isTaskRun(input.sessionID))
+          }
           this.deps.maxStepsReached.set(input.sessionID, true)
         }
 
@@ -674,7 +695,7 @@ export class TurnDriver {
             // 181k input tokens x2).
             if (this.deps.streamPublisher) {
               result.streamingUsed = true
-              this.publishCompletedTurn(input, result, turnAcc)
+              await this.publishCompletedTurn(input, result, turnAcc)
             }
             throw new MessageOutputLengthError(
               `The model exhausted its output token budget (${failedOutputTokens} tokens, ` +
@@ -775,7 +796,7 @@ export class TurnDriver {
             result.parts = await this.deps.sessionStore.listParts(result.info.id)
             if (this.deps.streamPublisher) {
               result.streamingUsed = true
-              this.publishCompletedTurn(input, result, turnAcc)
+              await this.publishCompletedTurn(input, result, turnAcc)
             }
             return result
           }
@@ -791,7 +812,7 @@ export class TurnDriver {
 
         if (this.deps.streamPublisher) {
           result.streamingUsed = true
-          this.publishCompletedTurn(input, result, turnAcc)
+          await this.publishCompletedTurn(input, result, turnAcc)
         }
 
         return result
@@ -801,6 +822,7 @@ export class TurnDriver {
       // so the next turn never inherits a stale max-steps or reset flag.
       this.deps.maxStepsReached.delete(input.sessionID)
       this.deps.stepResetRequested.delete(input.sessionID)
+      this.taskRunByTurn.delete(input.sessionID)
       // endsTurn marker flag (permission_requested / form_displayed): the turn
       // ended because the user must respond — the next turn (the wake) starts
       // clean. Never let the cut leak into an unrelated later turn.
@@ -925,11 +947,11 @@ export class TurnDriver {
     }
   }
 
-  private publishCompletedTurn(
+  private async publishCompletedTurn(
     input: PromptInput,
     result: MessageWithParts,
     turnAcc: TurnAccumulator,
-  ): void {
+  ): Promise<void> {
     if (!this.deps.streamPublisher) return
     const finalText = result.parts
       .filter((p) => p.type === "text")
@@ -939,7 +961,7 @@ export class TurnDriver {
     const toolCalls = turnAcc.getToolCalls()
     const telemetry = turnAcc.getTelemetry()
     log.debug("ConversationManager", "Publishing turn complete", { tools: toolCalls?.length ?? 0 })
-    this.deps.streamPublisher.publishMessageComplete(
+    await this.deps.streamPublisher.publishMessageComplete(
       input.sessionID,
       input.channelId,
       input.userId,
@@ -1153,8 +1175,10 @@ export class TurnDriver {
   ): Promise<boolean> {
     if (toolPart.state.status !== "running") return false
     if (this.deps.maxStepsReached.get(input.sessionID)) {
-      // Allow progress-note tools, task-completion tools and discovery
-      // meta-tools through the block.
+      // In a conversation that runs or reviews a task (TODOAP-REQ-19), allow
+      // progress-note tools and task-completion tools through the block; in
+      // any other conversation neither is exempt, whatever tools the agent
+      // has. Discovery meta-tools pass everywhere.
       // Progress notes: the agent reports progress and resets its step counter
       // — without this exemption, the agent is stuck: the block message tells
       // it to add a progress note, but the note tool itself is blocked.
@@ -1174,17 +1198,19 @@ export class TurnDriver {
       // input.tool (or input for discovery). The shared helpers handle both
       // direct and proxied calls.
       const toolInput = toolPart.state.input as Record<string, any> | undefined
-      const isNote = isProgressNoteTool(toolPart.tool, toolInput)
-      const isCompletion = isTaskCompletionTool(toolPart.tool, toolInput)
+      const taskRun = this.taskRunByTurn.get(input.sessionID) === true
+      const isNote = taskRun && isProgressNoteTool(toolPart.tool, toolInput)
+      const isCompletion = taskRun && isTaskCompletionTool(toolPart.tool, toolInput)
       const isDiscovery = isDiscoveryMetaTool(toolPart.tool)
       if (!isNote && !isCompletion && !isDiscovery) {
-        // WS3: adapt the block message to the agent's context. If the agent
-        // has a progress-note tool (the board's add-progress-note, the To Do
-        // app's add-log-entry — TODOAP-REQ-19), tell it to add a progress note
-        // with that tool to reset its counter — headless runs are the
-        // legitimate exception where no user is present. Otherwise it is in a
-        // conversational channel: it must return the ball to the user with a
-        // status summary and stop calling tools.
+        // WS3: adapt the block message to the conversation (TODOAP-REQ-19).
+        // In a task conversation, if the agent has a progress-note tool (the
+        // board's add-progress-note, the To Do app's add-log-entry), tell it
+        // to add a progress note with that tool to reset its counter — task
+        // runs are the legitimate exception where no user is present. In any
+        // other conversation it must return the ball to the user with a
+        // status summary and stop calling tools, whatever tools it has (the
+        // Tasks app is given to every agent).
         //
         // Proxy-aware inventory (2026-11-02): under the tool-execution proxy
         // the LLM-facing toolset is just execute-tool + meta-tools, so a
@@ -1201,9 +1227,8 @@ export class TurnDriver {
         // (tools.flat-toolcalls) the toolset carries todo_list_add_log_entry,
         // and a hyphen-only scan fell back to the conversational message —
         // hiding the reset valve from the very agents that needed it.
-        const noteTool =
-          findProgressNoteToolName(agentToolNames) ?? null
-        const completionTools = findTaskCompletionToolNames(agentToolNames)
+        const noteTool = taskRun ? (findProgressNoteToolName(agentToolNames) ?? null) : null
+        const completionTools = taskRun ? findTaskCompletionToolNames(agentToolNames) : []
         // 2026-11-02 (Pablo, direction fix): a runner at the execution limit
         // has NOT finished — leading with "set-output" pushed unfinished
         // runners to deliver. The DEFAULT path is the progress note (resets
@@ -1295,13 +1320,15 @@ export class TurnDriver {
             }) as FilePart,
         ),
       })
-      // If a progress-note tool ran while maxStepsReached was active, request
-      // a step reset so the agent gets a fresh batch of steps. Resolves the
+      // If a progress-note tool ran while maxStepsReached was active in a task
+      // conversation (TODOAP-REQ-19), request a step reset so the agent gets
+      // a fresh batch of steps. Resolves the
       // proxied target: under the tool-execution proxy the tool name is
       // 'execute-tool' and the real target lives in input.tool.
       if (
         !toolResult.isError &&
         this.deps.maxStepsReached.get(input.sessionID) &&
+        this.taskRunByTurn.get(input.sessionID) === true &&
         isProgressNoteTool(toolPart.tool, toolPart.state.input as Record<string, any> | undefined)
       ) {
         this.deps.stepResetRequested.set(input.sessionID, true)

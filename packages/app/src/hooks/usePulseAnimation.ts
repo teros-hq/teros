@@ -10,6 +10,7 @@
 
 import { useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
+import { nativeDriver } from '../lib/nativeDriver';
 
 export interface PulseAnimationOptions {
   /** Minimum opacity value reached during the pulse (default: 0.3) */
@@ -32,13 +33,13 @@ export function usePulseAnimation(
           toValue: minOpacity,
           duration,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
+          useNativeDriver: nativeDriver,
         }),
         Animated.timing(anim, {
           toValue: 1,
           duration,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
+          useNativeDriver: nativeDriver,
         }),
       ]),
     );

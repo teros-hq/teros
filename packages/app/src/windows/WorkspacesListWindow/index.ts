@@ -1,7 +1,7 @@
 /**
  * Workspaces List Window
  *
- * Lista de workspaces del usuario.
+ * The user's workspace list.
  */
 
 export type { WorkspacesListWindowProps } from './definition';

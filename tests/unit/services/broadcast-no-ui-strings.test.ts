@@ -22,7 +22,6 @@ const BACKEND_SRC = resolve(__dirname, '../../../packages/backend/src');
 const BROADCAST = /broadcastTo(?:User|Workspace|Channel|Topic)\s*\(/g;
 // A presentation key assigned a capitalised string literal inside the payload.
 const UI_STRING = /\b(?:message|text|toast|notification)\s*:\s*["'`][A-Z]/;
-const WINDOW = 500; // chars after the call opener — payloads are small objects
 
 function walk(dir: string, acc: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -37,6 +36,15 @@ function walk(dir: string, acc: string[] = []): string[] {
   return acc;
 }
 
+function callArgs(src: string, opener: number): string {
+  let depth = 0;
+  for (let i = src.indexOf('(', opener); i < src.length; i++) {
+    if (src[i] === '(') depth++;
+    else if (src[i] === ')' && --depth === 0) return src.slice(opener, i + 1);
+  }
+  return src.slice(opener);
+}
+
 function scan() {
   const sites: string[] = [];
   const violations: string[] = [];
@@ -44,8 +52,7 @@ function scan() {
     const src = readFileSync(f, 'utf8');
     for (const m of src.matchAll(BROADCAST)) {
       sites.push(`${f}:${m.index}`);
-      const window = src.slice(m.index!, m.index! + WINDOW);
-      if (UI_STRING.test(window)) {
+      if (UI_STRING.test(callArgs(src, m.index!))) {
         const line = src.slice(0, m.index).split('\n').length;
         violations.push(`${f.replace(`${BACKEND_SRC}/`, '')}:${line}`);
       }

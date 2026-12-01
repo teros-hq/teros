@@ -1,10 +1,10 @@
 /**
- * Contract — superRefines del manifest MCA (TER-455).
+ * Contract — MCA manifest superRefines (TER-455).
  *
- * Cada addIssue es una regla de seguridad/operación: api-key sin secrets,
- * github-app userOAuth incompleto, OAuth con containerMode compartido
- * (credential leakage entre usuarios). Fixtures derivados de MANIFESTS
- * REALES del catálogo (boundary fiel) y mutados por caso.
+ * Every addIssue is a security/operation rule: api-key without secrets,
+ * github-app incomplete userOAuth, OAuth with shared containerMode
+ * (credential leakage between users). Fixtures derived from the catalog's
+ * REAL MANIFESTS (faithful boundary) and mutated per case.
  */
 
 import { describe, expect, it } from "bun:test"
@@ -20,13 +20,13 @@ function loadManifest(mcaId: string): Record<string, any> {
 
 function issuesOf(result: {
   success: boolean
-  error?: { errors: Array<{ message: string; path: (string | number)[] }> }
+  error?: { issues: Array<{ message: string; path: PropertyKey[] }> }
 }) {
-  return result.success ? [] : (result.error?.errors ?? [])
+  return result.success ? [] : (result.error?.issues ?? [])
 }
 
 // ===========================================================================
-// Manifests REALES del catálogo siguen pasando el refined schema
+// REAL manifests from the catalog still pass the refined schema
 // ===========================================================================
 
 describe("manifests reales", () => {
@@ -83,9 +83,9 @@ describe("MCAAuthSchema — api-key", () => {
 })
 
 describe("MCAAuthSchema — github-app userOAuth", () => {
-  // Base válido (legacy server-to-server, userOAuth=false): el superRefine
-  // SOLO corre si el base schema parsea (provider/appSlug/permissions + 3
-  // system secrets base + INSTALLATION_ID — required in legacy mode).
+  // Valid base (legacy server-to-server, userOAuth=false): the superRefine
+  // ONLY runs if the base schema parses (provider/appSlug/permissions + 3
+  // base system secrets + INSTALLATION_ID — required in legacy mode).
   const base = {
     type: "github-app",
     provider: "github",
@@ -141,7 +141,7 @@ describe("MCAAuthSchema — github-app userOAuth", () => {
   })
 
   it("userOAuth true NO exige INSTALLATION_ID (task_16d9e3d1ee40658d)", () => {
-    // user-to-server: el MCA ni declara ni lee INSTALLATION_ID.
+    // user-to-server: the MCA neither declares nor reads INSTALLATION_ID.
     expect(MCAAuthSchema.safeParse(completo).success).toBe(true)
     expect(completo.userSecrets).not.toContain("INSTALLATION_ID")
   })
@@ -159,11 +159,11 @@ describe("MCAManifestRefinedSchema", () => {
     expect(result.success).toBe(false)
     const issues = issuesOf(result)
     expect(issues.map((i) => i.path.join("."))).toContain("runtime")
-    expect(issues).toHaveLength(1) // early return — no acumula reglas posteriores
+    expect(issues).toHaveLength(1) // early return — it does not accumulate later rules
   })
 
   it("SEGURIDAD: auth oauth2 con containerMode compartido → credential leakage issue", () => {
-    const manifest = loadManifest("mca.linear") // oauth2 + per-app en el real
+    const manifest = loadManifest("mca.linear") // oauth2 + per-app in the real one
     manifest.runtime.containerMode = "shared"
     const result = MCAManifestRefinedSchema.safeParse(manifest)
     expect(result.success).toBe(false)
@@ -176,7 +176,7 @@ describe("MCAManifestRefinedSchema", () => {
   it("auth none/false con containerMode shared SÍ está permitido", () => {
     const manifest = loadManifest("mca.teros.bash")
     const result = MCAManifestRefinedSchema.safeParse(manifest)
-    // bash es auth none/false con transporte http — el real ya lo demuestra
+    // bash is auth none/false with http transport — the real one already shows it
     expect(result.success).toBe(true)
   })
 
@@ -189,86 +189,6 @@ describe("MCAManifestRefinedSchema", () => {
     const result = MCAManifestRefinedSchema.safeParse(manifest)
     expect(result.success).toBe(false)
     expect(issuesOf(result).some((i) => i.path.join(".") === "runtime.containerMode")).toBe(true)
-  })
-})
-
-describe("MCAAuthSchema — alternative secret groups (systemSecretsAny)", () => {
-  const emailAuth = {
-    type: "api-key",
-    systemSecrets: [
-      "STALWART_BASE_URL",
-      "STALWART_ADMIN_TOKEN",
-      "STALWART_MASTER_SECRET",
-    ],
-    systemSecretsAny: [
-      ["STALWART_BASE_URL", "STALWART_ADMIN_TOKEN"],
-    ],
-    userSecretsOptional: false,
-    userSecretsRequired: ["MAIL_ACCOUNT"],
-    userSecrets: ["MAIL_ACCOUNT", "MAIL_PASSWORD", "MAIL_FROM_NAME"],
-  }
-
-  it("mca.teros.email shape (groups + complementary user secrets) parsea", () => {
-    const result = MCAAuthSchema.safeParse(emailAuth)
-    if (!result.success) {
-      throw new Error(`email shape FALLA: ${JSON.stringify(issuesOf(result), null, 2)}`)
-    }
-    expect(result.success).toBe(true)
-  })
-
-  it("grupo con secret NO declarado en systemSecrets → issue", () => {
-    const result = MCAAuthSchema.safeParse({
-      ...emailAuth,
-      systemSecretsAny: [["STALWART_BASE_URL", "NOT_DECLARED"]],
-    })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.path[0])).toContain("systemSecretsAny")
-  })
-
-  it("systemSecretsAny en oauth2 → issue (api-key only)", () => {
-    const result = MCAAuthSchema.safeParse({
-      type: "oauth2",
-      authorizeUrl: "https://example.com",
-      tokenUrl: "https://example.com",
-      scopes: ["read"],
-      systemSecrets: ["CLIENT_ID", "CLIENT_SECRET"],
-      userSecrets: ["ACCESS_TOKEN"],
-      systemSecretsAny: [["CLIENT_ID"]],
-    })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.message)).toContain(
-      "systemSecretsAny is only valid for api-key auth (found type 'oauth2')",
-    )
-  })
-
-  it("userSecretsRequired con secret NO declarado en userSecrets → issue", () => {
-    const result = MCAAuthSchema.safeParse({ ...emailAuth, userSecretsRequired: ["MAIL_ACCOUNT", "OTHER"] })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.path[0])).toContain("userSecretsRequired")
-  })
-
-  it("userSecretsRequired en oauth2 → issue (api-key only)", () => {
-    const result = MCAAuthSchema.safeParse({
-      type: "oauth2",
-      authorizeUrl: "https://example.com",
-      tokenUrl: "https://example.com",
-      scopes: ["read"],
-      systemSecrets: ["CLIENT_ID", "CLIENT_SECRET"],
-      userSecrets: ["ACCESS_TOKEN"],
-      userSecretsRequired: ["ACCESS_TOKEN"],
-    })
-    expect(result.success).toBe(false)
-    expect(issuesOf(result).map((i) => i.message)).toContain(
-      "userSecretsRequired is only valid for api-key auth (found type 'oauth2')",
-    )
-  })
-
-  it("manifest real de mca.teros.email parsea el refined schema completo", () => {
-    const result = MCAManifestRefinedSchema.safeParse(loadManifest("mca.teros.email"))
-    if (!result.success) {
-      throw new Error(`mca.teros.email FALLA: ${JSON.stringify(issuesOf(result), null, 2)}`)
-    }
-    expect(result.success).toBe(true)
   })
 })
 

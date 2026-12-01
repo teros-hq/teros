@@ -1,7 +1,7 @@
 import React from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
-import { captureException } from "../lib/sentry"
+import { reportError } from "../lib/observability"
 import { T } from "./ui/ds"
 
 /**
@@ -76,7 +76,7 @@ export class RenderBoundary extends React.Component<RenderBoundaryProps, RenderB
     }
     if (this.props.mcaId) context.mcaId = this.props.mcaId
     if (this.props.toolName) context.toolName = this.props.toolName
-    captureException(error, context)
+    reportError(error, { extra: context })
   }
 
   static getDerivedStateFromError(): Partial<RenderBoundaryState> {

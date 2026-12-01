@@ -31,8 +31,9 @@ describe('loggingMiddleware', () => {
 
     await loggingMiddleware(baseCtx, 'profile.get', {}, next);
 
-    expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-    const logMessage = consoleLogSpy.mock.calls[0][0] as string;
+    const logs = consoleLogSpy.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('profile.get'));
+    expect(logs).toHaveLength(1);
+    const logMessage = logs[0];
     expect(logMessage).toContain('✅');
     expect(logMessage).toContain('profile.get');
     expect(logMessage).toContain('user_1');
@@ -47,8 +48,9 @@ describe('loggingMiddleware', () => {
       loggingMiddleware(baseCtx, 'test.fail', {}, next),
     ).rejects.toThrow('Handler exploded');
 
-    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-    const logMessage = consoleErrorSpy.mock.calls[0][0] as string;
+    const errors = consoleErrorSpy.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('test.fail'));
+    expect(errors).toHaveLength(1);
+    const logMessage = errors[0];
     expect(logMessage).toContain('❌');
     expect(logMessage).toContain('test.fail');
     expect(logMessage).toContain('user_1');

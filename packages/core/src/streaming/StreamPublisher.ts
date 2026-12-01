@@ -88,7 +88,7 @@ export type MessageCompleteCallback = (data: {
    * `session.delta` event emitted to the UsageEventBuffer.
    */
   sessionUsageId?: string;
-}) => void;
+}) => void | Promise<void>;
 
 /**
  * StreamPublisher publishes streaming updates via callbacks
@@ -475,7 +475,7 @@ export class StreamPublisher {
   /**
    * Publish message complete (end of streaming)
    */
-  publishMessageComplete(
+  async publishMessageComplete(
     sessionId: string,
     channelId: string,
     userId: string,
@@ -507,7 +507,7 @@ export class StreamPublisher {
     },
     responseMetadata?: Record<string, any>,
     sessionUsageId?: string,
-  ): void {
+  ): Promise<void> {
     if (!this.config.enabled) {
       return;
     }
@@ -547,13 +547,15 @@ export class StreamPublisher {
       sessionUsageId,
     };
 
-    for (const callback of this.messageCompleteCallbacks) {
-      try {
-        callback(messageData);
-      } catch (error) {
-        console.error('Error in message complete callback:', error);
-      }
-    }
+    await Promise.all(
+      this.messageCompleteCallbacks.map(async (callback) => {
+        try {
+          await callback(messageData);
+        } catch (error) {
+          console.error('Error in message complete callback:', error);
+        }
+      }),
+    );
 
     console.log(
       `📤 Message complete: ${messageId}${toolCalls ? ` with ${toolCalls.length} tool calls` : ''}`,

@@ -36,7 +36,7 @@ import {
   requestIdsForAllowAll,
   requestIdsForDenyAll,
 } from "../../../hooks/chat/permission-grouping"
-import { captureMessage } from "../../../lib/sentry"
+import { reportMessage } from "../../../lib/observability"
 import { usePermissionCallbacks } from "../types"
 import { ConfirmDialog } from "./ConfirmDialog"
 import { ShieldCheck } from "./icons"
@@ -117,7 +117,10 @@ export function PermissionGroupFooter({ tools }: GroupedPermissionFrameProps) {
     if (typeof __DEV__ !== "undefined" && __DEV__) {
       throw new Error(message)
     }
-    captureMessage(message, "error", { source: "PermissionGroupFooter", count: tools.length })
+    reportMessage(message, "error", {
+      area: "PermissionGroupFooter",
+      extra: { count: tools.length },
+    })
     return null
   }
 

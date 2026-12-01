@@ -22,7 +22,6 @@ export function shouldRedirectToOnboarding(s: OnboardingGuardState): boolean {
   return (
     s.isProfileSynced &&
     !!s.accessGranted &&
-    !!s.termsAcceptedAt &&
     !s.onboardingCompletedAt
   )
 }

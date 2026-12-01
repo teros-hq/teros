@@ -4,22 +4,22 @@ import { T } from "../../ui/ds/Text"
 import { useColors } from "./useColors"
 
 interface PillListProps {
-  /** Items simples como texto, o React nodes (Badge, IconChip) ya renderizados. */
+  /** Simple items as text, or React nodes (Badge, IconChip) already rendered. */
   items: Array<string | React.ReactElement>
-  /** Máximo a mostrar; el resto se resume como "+N more". */
+  /** Maximum to show; the rest is summarized as "+N more". */
   max?: number
-  /** Accent para los pills auto-renderizados desde string. */
+  /** Accent for the pills auto-rendered from a string. */
   accent?: string
 }
 
 /**
- * Lista horizontal de pills compactos (`.badge` neutral del prototipo: wash
- * de fondo, 10px, radio 5). Útil para tags, members, labels, roles,
- * categorías — cualquier lista plana que deba ser browseable en un solo
- * vistazo.
+ * Horizontal list of compact pills (the prototype's neutral `.badge`: wash
+ * background, 10px, radius 5). Useful for tags, members, labels, roles,
+ * categories — any flat list that should be browsable at a single
+ * glance.
  *
- * Strings se convierten a pill simple; React elements (Badge, IconChip) se
- * insertan tal cual para permitir colores/iconos por item.
+ * Strings become a simple pill; React elements (Badge, IconChip) are
+ * inserted as-is to allow colors/icons per item.
  */
 export function PillList({ items, max = 8, accent }: PillListProps): React.ReactNode {
   const c = useColors()
@@ -47,7 +47,7 @@ export function PillList({ items, max = 8, accent }: PillListProps): React.React
             </XStack>
           )
         }
-        // React element — clonar con key
+      // React element — clone with key
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: stable, no reorder
           <XStack key={i}>{item}</XStack>

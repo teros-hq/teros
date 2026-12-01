@@ -16,12 +16,12 @@
  * outlive the entity (a task linked to a channel, an API token's channel) are
  * unset instead of deleting the referencing document.
  *
- * Each removal goes through the deletion log when it is initialised.
+ * Each removal goes through the deletion log.
  */
 
 import type { Db, Document, Filter } from 'mongodb';
 import type { DeletionReason } from '../models/deletion-log';
-import { getDeletionLogService } from './deletion-log-service';
+import { DeletionLogService } from './deletion-log-service';
 import { deleteAgentAvatarObjects } from './platform-objects';
 import { handOverInstanceProviders } from './instance-providers';
 
@@ -56,7 +56,11 @@ interface CascadeContext {
 }
 
 export class DeletionService {
-  constructor(private readonly db: Db) {}
+  private readonly deletionLog: DeletionLogService;
+
+  constructor(private readonly db: Db) {
+    this.deletionLog = new DeletionLogService(db);
+  }
 
   /** A conversation and everything that only exists for it. */
   async deleteChannel(channelId: string, actor: string, trigger = 'channel.delete'): Promise<CascadeReport> {
@@ -248,6 +252,7 @@ export class DeletionService {
   private channelSteps(channelId: string): Step[] {
     return [
       { collection: 'channel_messages', filter: { channelId } },
+      { collection: 'channel_reads', filter: { channelId } },
       // LLM-side history of the conversation (session id = channel id)
       { collection: 'session_messages', filter: { sessionId: channelId } },
       { collection: 'compactions', filter: { sessionId: channelId } },
@@ -271,7 +276,6 @@ export class DeletionService {
 
   private async run(ctx: CascadeContext, steps: Step[]): Promise<CascadeReport> {
     const report: CascadeReport = {};
-    const deletionLog = getDeletionLogService();
 
     for (const step of steps) {
       const col = this.db.collection(step.collection);
@@ -285,20 +289,16 @@ export class DeletionService {
       const count = await col.countDocuments(step.filter);
       if (count === 0) continue;
 
-      if (deletionLog) {
-        await deletionLog.logDeletion({
-          collection: step.collection,
-          filterSummary: JSON.stringify(step.filter),
-          count,
-          reason: ctx.reason,
-          actor: ctx.actor,
-          trigger: ctx.trigger,
-          metadata: ctx.metadata,
-          deleteFn: () => col.deleteMany(step.filter),
-        });
-      } else {
-        await col.deleteMany(step.filter);
-      }
+      await this.deletionLog.logDeletion({
+        collection: step.collection,
+        filterSummary: JSON.stringify(step.filter),
+        count,
+        reason: ctx.reason,
+        actor: ctx.actor,
+        trigger: ctx.trigger,
+        metadata: ctx.metadata,
+        deleteFn: () => col.deleteMany(step.filter),
+      });
       report[step.collection] = count;
     }
     return report;

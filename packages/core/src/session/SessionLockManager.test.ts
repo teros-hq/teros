@@ -1,10 +1,10 @@
 /**
  * SessionLockManager — unit (TER-454).
  *
- * Previene ejecución concurrente sobre la misma sesión. El caso fino es
- * `unset` con identidad de controller: un handle viejo (huérfano tras un
- * abort + re-acquire) NO debe liberar el lock del dueño nuevo — la misma
- * clase de carrera que el close stale del socket MCA (TER-456).
+ * Prevents concurrent execution on the same session. The subtle case is
+ * `unset` with controller identity: an old handle (orphaned after an
+ * abort + re-acquire) must NOT release the new owner's lock — the same
+ * class of race as the stale close of the MCA socket (TER-456).
  */
 
 import { describe, expect, it } from "bun:test"
@@ -47,7 +47,7 @@ describe("acquire / dispose", () => {
   })
 
   it("la signal del handle empieza sin abortar y dispose NO la aborta", () => {
-    // dispose = salida limpia del scope: las operaciones en vuelo no se cancelan
+    // dispose = clean exit from the scope: in-flight operations are not cancelled
     const mgr = new SessionLockManager()
     const lock = mgr.acquire(SID)
     expect(lock.signal.aborted).toBe(false)
@@ -88,10 +88,10 @@ describe("handle huérfano (identidad de controller en unset)", () => {
   it("el dispose de un handle VIEJO no libera el lock re-adquirido por otro", () => {
     const mgr = new SessionLockManager()
     const stale = mgr.acquire(SID)
-    mgr.abort(SID) // crash/interrupt: el lock se va, el handle queda huérfano
-    const fresh = mgr.acquire(SID) // nuevo dueño
-    stale[Symbol.dispose]() // cleanup tardío del scope viejo
-    expect(mgr.isBusy(SID)).toBe(true) // el dueño nuevo NO pierde su lock
+    mgr.abort(SID) // crash/interrupt: the lock goes away, the handle is left orphaned
+    const fresh = mgr.acquire(SID) // new owner
+    stale[Symbol.dispose]() // late cleanup of the old scope
+    expect(mgr.isBusy(SID)).toBe(true) // the new owner does NOT lose its lock
     expect(fresh.signal.aborted).toBe(false)
   })
 
@@ -100,20 +100,20 @@ describe("handle huérfano (identidad de controller en unset)", () => {
     const stale = mgr.acquire(SID)
     mgr.abort(SID)
     const fresh = mgr.acquire(SID)
-    stale.abort() // aborta SU controller (ya muerto), no el del nuevo
+    stale.abort() // aborts ITS controller (already dead), not the new one's
     expect(mgr.isBusy(SID)).toBe(true)
     expect(fresh.signal.aborted).toBe(false)
   })
 
   it("CHARACTERIZATION: un lock sin dispose queda huérfano para siempre (sin TTL) — abort() es el único rescate", () => {
-    // El manager es in-memory: un crash del PROCESO lo limpia todo; el
-    // huérfano real es intra-proceso (un handler que lanza sin `using`).
-    // No hay expiración: assertUnlocked seguirá lanzando hasta un abort.
+    // The manager is in-memory: a PROCESS crash wipes it all; the real
+    // orphan is intra-process (a handler that throws without `using`).
+    // There is no expiry: assertUnlocked keeps throwing until an abort.
     const mgr = new SessionLockManager()
-    mgr.acquire(SID) // nunca se libera
+    mgr.acquire(SID) // never released
     expect(mgr.isBusy(SID)).toBe(true)
     expect(() => mgr.assertUnlocked(SID)).toThrow(SessionLockedError)
-    expect(mgr.abort(SID)).toBe(true) // rescate
+    expect(mgr.abort(SID)).toBe(true) // rescue
     expect(() => mgr.assertUnlocked(SID)).not.toThrow()
   })
 })

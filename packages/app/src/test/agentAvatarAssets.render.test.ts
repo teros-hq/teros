@@ -4,16 +4,16 @@ import { describe, expect, it } from 'vitest'
 import { NAMES_WITH_AVATARS, getAvatarForName } from '../data/agentPersonalities'
 
 /**
- * TER-606 — lint-as-test (no render): cada nombre marcado en NAMES_WITH_AVATARS
- * debe tener su asset físico en el static dir del backend, con la MISMA extensión
- * que asume getAvatarForName (.jpg). Si no, generar un agente con ese nombre da
- * 404 → avatar roto. Muerde también si se añade un avatar .png/.webp a la
- * whitelist sin actualizar getAvatarForName.
+ * TER-606 — lint-as-test (no render): every name flagged in NAMES_WITH_AVATARS
+ * must have its physical asset in the backend's static dir, with the SAME extension
+ * that getAvatarForName assumes (.jpg). Otherwise, creating an agent with that name gives
+ * 404 → broken avatar. It also bites if a .png/.webp avatar is added to the
+ * whitelist without updating getAvatarForName.
  *
- * Vive en src/test/ (no en src/data/) porque .gitignore ignora cualquier `data/`.
+ * It lives in src/test/ (not in src/data/) because .gitignore ignores any `data/`.
  */
 describe('agent avatars · paridad whitelist ↔ assets', () => {
-  // El script `test:render` corre con cwd = packages/app → ../backend/static.
+  // The `test:render` script runs with cwd = packages/app → ../backend/static.
   const staticDir = resolve(process.cwd(), '..', 'backend', 'static')
 
   it('el static dir del backend es accesible (ancla del test)', () => {

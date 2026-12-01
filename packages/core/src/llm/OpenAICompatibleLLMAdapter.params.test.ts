@@ -47,10 +47,8 @@ function recordRequests(adapter: OpenAICompatibleLLMAdapter, respond: Responder 
 
 const tool = { name: "get_time", description: "time", input_schema: { type: "object", properties: {} } }
 
-let endpointCounter = 0
 function uniqueEndpoint(): string {
-  endpointCounter += 1
-  return `https://router-${endpointCounter}.example.test/v1`
+  return `https://router-${crypto.randomUUID()}.example.test/v1`
 }
 
 function catalogueAdapter(actualProvider: string): OpenAICompatibleLLMAdapter {

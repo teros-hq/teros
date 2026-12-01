@@ -27,7 +27,7 @@
  */
 
 import type { Db } from "mongodb"
-import { captureException } from "../../lib/sentry"
+import { reportError } from "../../lib/observability"
 import type { PermissionAskMarker } from "../../services/mca-tool-executor"
 import {
   PendingApprovalsRegistry,
@@ -308,16 +308,16 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
   }
 
   /**
-   * Broadcast a permission-related event al canal del ejecutor y a TODA la cadena
-   * de canales observadores (parent → grandparent → ...) hasta el root o el hard
-   * limit de hops. Cada emisión incluye `channelId: <destino>` explícito en el payload
-   * (sin esto el frontend hace early return en PendingApprovalsWindowContent), y en
-   * el caso del observer también `observedChannelId: <canal del ejecutor original>`
-   * para que el frontend sepa que la card vive en otro canal.
+   * Broadcasts a permission-related event to the executor's channel and to the WHOLE chain
+   * of observer channels (parent → grandparent → ...) up to the root or the hard
+   * hop limit. Each emission includes an explicit `channelId: <target>` in the payload
+   * (without this the frontend early-returns in PendingApprovalsWindowContent), and in
+   * the observer case also `observedChannelId: <original executor channel>`
+   * so the frontend knows the card lives in another channel.
    *
-   * Anti-loop: `Set<seen>` corta cualquier referencia circular (A.origin=B && B.origin=A)
-   * y el hard limit MAX_OBSERVER_HOPS (5) actúa como cinturón si la cadena es
-   * ilegítimamente larga.
+   * Anti-loop: `Set<seen>` cuts any circular reference (A.origin=B && B.origin=A)
+   * and the MAX_OBSERVER_HOPS (5) hard limit acts as a belt if the chain is
+   * illegitimately long.
    */
   const MAX_OBSERVER_HOPS = 5
 
@@ -325,7 +325,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
     channelId: string,
     event: Record<string, unknown>,
   ): Promise<void> {
-    // Siempre emitir al ejecutor con su channelId en el payload
+    // Always emit to the executor with its channelId in the payload
     broadcastToChannel(channelId, { ...event, channelId })
 
     if (!resolveObserverChannelId) return
@@ -358,8 +358,8 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
       seen.add(observerChannelId)
       hops++
 
-      // observedChannelId = canal del ejecutor original (no el padre intermedio)
-      // para que el frontend pueda anchor a la tool card correcta.
+      // observedChannelId = original executor channel (not the intermediate parent)
+      // so the frontend can anchor to the right tool card.
       broadcastToChannel(observerChannelId, {
         ...event,
         channelId: observerChannelId,
@@ -472,15 +472,13 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
             `[PermissionManager] getToolCallContext threw — auto-denying ${toolName}`,
             { channelId, toolCallId, toolName, err },
           )
-          captureException(
-            err as Error,
-            {
-              context: "getToolCallContext",
-              toolCallId,
-              toolName,
-            },
-            { userId, channelId, appId },
-          )
+          reportError(err as Error, {
+            area: "getToolCallContext",
+            userId,
+            channelId,
+            appId,
+            extra: { toolCallId, toolName },
+          })
           return 'denied'
         }
 
@@ -517,8 +515,8 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
             if (stillPending) {
               registry.delete(requestId) // also removes from user index
               registry.recordResolved(requestId, 'denied')
-              // Emit navbar update — sin esto el contador queda inflado
-              // mostrando un permiso que ya no existe.
+              // Emit navbar update — without this the counter stays inflated
+              // showing a permission that no longer exists.
               if (stillPending.userId) {
                 emitUserPendingPermissionsChanged(stillPending.userId)
               }
@@ -582,7 +580,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
           mcaId: context?.mcaId,
           irreversible,
           // 🛡️ Teros Guard: present only when the ask was guard-forced —
-          // the modal shows WHY (Fase 2 renders it; the field is inert now).
+          // the modal shows WHY (Phase 2 renders it; the field is inert now).
           ...(guardReason ? { guardReason } : {}),
           input,
           // Include context so frontend can update the correct tool call
@@ -810,6 +808,10 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
      */
     hasPendingInChannel(channelId: string): boolean {
       return hasOtherPendingInChannel(channelId)
+    },
+
+    getPendingChannelId(requestId: string): string | undefined {
+      return registry.get(requestId)?.channelId
     },
 
     /**
