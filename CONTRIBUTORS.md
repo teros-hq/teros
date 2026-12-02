@@ -17,7 +17,7 @@ Ordered by number of contributions.
 - Marius Serban ([@serban-marius](https://github.com/serban-marius))
 - Antonio Romero
 - Jairo San Miguel Sang
-- Rubén Zafra Traver
+- Rubén Zafra Traver ([@RubenZafra](https://github.com/RubenZafra))
 - María Rosado García ([@mariarosadog](https://github.com/mariarosadog))
 - Pablo Borja Hernández
 - Félix García ([@NoSoyKeJaY](https://github.com/NoSoyKeJaY))
