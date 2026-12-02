@@ -20,7 +20,7 @@ Ordered by number of contributions.
 - Rubén Zafra Traver
 - María Rosado
 - Pablo Borja Hernández
-- Félix García
+- Félix García ([@NoSoyKeJaY](https://github.com/NoSoyKeJaY))
 
 ## Teros agents
 
