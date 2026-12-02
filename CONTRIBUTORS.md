@@ -14,7 +14,7 @@ Teros is developed and maintained by Teros AI, S.L. Every contribution is made u
 
 Ordered by number of contributions.
 
-- Marius Serban
+- Marius Serban ([@serban-marius](https://github.com/serban-marius))
 - Antonio Romero
 - Jairo San Miguel Sang
 - Rubén Zafra Traver
@@ -39,3 +39,9 @@ the code under human review:
 
 Contributed to Teros and not on this list? Open a pull request that adds your name (and, if you
 like, your GitHub handle) at the end of the list; maintainers reorder it by number of contributions. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+Use the same format as the maintainer entry, linking your GitHub profile:
+
+```markdown
+- Your Name ([@your-handle](https://github.com/your-handle))
+```
