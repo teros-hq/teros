@@ -19,7 +19,7 @@ Ordered by number of contributions.
 - Jairo San Miguel Sang
 - Rubén Zafra Traver ([@RubenZafra](https://github.com/RubenZafra))
 - María Rosado García ([@mariarosadog](https://github.com/mariarosadog))
-- Pablo Borja Hernández
+- Pablo Borja Hernández ([@pabloborh](https://github.com/pabloborh))
 - Félix García ([@NoSoyKeJaY](https://github.com/NoSoyKeJaY))
 
 ## Teros agents
