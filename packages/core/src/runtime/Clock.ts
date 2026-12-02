@@ -1,21 +1,21 @@
 /**
- * Clock — inyección del tiempo para hacer deterministas los tests.
+ * Clock — time injection to make the tests deterministic.
  *
- * En producción `SystemClock` (`Date.now()`). En tests deterministas
- * `FixedClock` congela (o avanza de forma controlada) el instante.
+ * In production `SystemClock` (`Date.now()`). In deterministic tests
+ * `FixedClock` freezes (or advances in a controlled way) the instant.
  *
- * Superficie MÍNIMA a propósito: solo `now(): number`. El único punto que
- * necesita un tiempo determinista es el timestamp del `[Current Context]` que
- * el prompt inyecta como mensaje hasheado por el replay (TurnDriver). NO es un
- * reloj global del backend — el resto del sistema sigue usando `Date.now()`
- * real (timestamps de mensajes, TTLs, throttles). TER-563.
+ * Purposefully MINIMAL surface: only `now(): number`. The only point that
+ * needs a deterministic time is the `[Current Context]` timestamp that
+ * the prompt injects as a message hashed by the replay (TurnDriver). It is NOT a
+ * backend global clock — the rest of the system keeps using the real
+ * `Date.now()` (message timestamps, TTLs, throttles). TER-563.
  */
 export interface Clock {
-  /** Epoch en milisegundos, espejo de `Date.now()`. */
+  /** Epoch in milliseconds, mirroring `Date.now()`. */
   now(): number;
 }
 
-/** Reloj de producción: el reloj real del sistema. */
+/** Production clock: the real system clock. */
 export class SystemClock implements Clock {
   now(): number {
     return Date.now();
@@ -23,9 +23,9 @@ export class SystemClock implements Clock {
 }
 
 /**
- * Reloj determinista para replay/record. Congelado por defecto (`stepMs = 0`);
- * con `stepMs > 0` avanza monotónicamente por llamada. Para el hash del
- * `[Current Context]` interesa un instante fijo (stepMs = 0).
+ * Deterministic clock for replay/record. Frozen by default (`stepMs = 0`);
+ * with `stepMs > 0` it advances monotonically per call. For the `[Current
+ * Context]` hash a fixed instant is what matters (stepMs = 0).
  */
 export class FixedClock implements Clock {
   private current: number;

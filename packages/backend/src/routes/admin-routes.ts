@@ -36,6 +36,7 @@ import type { SecretsManager } from "../secrets/secrets-manager"
 import type { PubSubService } from "../services/pubsub-service"
 import type { SessionManager } from "../services/session-manager"
 import { auditPortOwnership, killForeignPortHolders } from "../lib/port-ownership"
+import { scheduleSelfRestart } from "../lib/self-restart"
 
 export interface AdminRoutesConfig {
   db: Db
@@ -114,20 +115,6 @@ async function verifyAdminAuth(
   }
 }
 
-/**
- * Delay between answering POST /admin/restart and sending SIGTERM.
- *
- * The permission flow ends the agent's turn BEFORE the restart tool runs. With
- * a 100ms delay the backend died before the tool result reached the
- * conversation and started the continuation turn, leaving the channel with
- * running=false, so the resume-service did not rescue the conversation.
- * With 10s: result delivered -> turn starts -> setRunning(true) -> backend
- * dies -> boot scan finds running=true -> system_resume wakes the agent.
- * See incident 2026-11-02 (3 occurrences).
- *
- * Margin: 10s < watchdog shutdown 25s < pm2 kill_timeout 30s — no overlap.
- */
-const RESTART_DELAY_MS = 10_000
 
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json" })
@@ -166,10 +153,7 @@ export function createAdminRoutes(cfg: AdminRoutesConfig) {
         timestamp: new Date().toISOString(),
       })
 
-      setTimeout(() => {
-        console.log("🔄 Initiating graceful restart...")
-        process.kill(process.pid, "SIGTERM")
-      }, RESTART_DELAY_MS)
+      scheduleSelfRestart()
 
       return true
     }

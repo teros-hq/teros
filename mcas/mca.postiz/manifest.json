@@ -1,0 +1,69 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-manifest.json",
+  "id": "mca.postiz",
+  "name": "Postiz",
+  "version": "1.0.0",
+  "description": "Postiz social media scheduler - upload media, create and schedule posts across X, LinkedIn, Instagram, Facebook, TikTok, YouTube and more, and check channels, media, posts and notifications.",
+  "type": "integration",
+  "icon": "icon.png",
+  "category": "media",
+  "entrypoint": "src/index.ts",
+  "author": {
+    "name": "Teros Team",
+    "email": "team@teros.ai"
+  },
+  "availability": {
+    "enabled": true,
+    "multi": false,
+    "system": false,
+    "hidden": false,
+    "role": "user"
+  },
+  "systemSecrets": [],
+  "userSecrets": ["POSTIZ_API_KEY", "POSTIZ_BASE_URL"],
+  "auth": {
+    "type": "api-key",
+    "provider": "postiz"
+  },
+  "layers": {
+    "tools": true,
+    "events": false,
+    "ui": true,
+    "permissions": false,
+    "auth": {
+      "type": "api-key",
+      "userSecrets": ["POSTIZ_API_KEY", "POSTIZ_BASE_URL"],
+      "userSecretsRequired": ["POSTIZ_API_KEY"]
+    },
+    "agent": false
+  },
+  "runtime": {
+    "transport": "http",
+    "containerMode": "per-app",
+    "port": 3000,
+    "healthCheck": "/health"
+  },
+  "keywords": [
+    "postiz",
+    "social-media",
+    "social",
+    "scheduling",
+    "posts",
+    "x",
+    "twitter",
+    "linkedin",
+    "instagram",
+    "facebook",
+    "tiktok",
+    "youtube",
+    "threads",
+    "mastodon",
+    "media"
+  ],
+  "tagline": "Schedule posts across every social network from Teros",
+  "homepage": "https://postiz.com",
+  "contextPrehook": {
+    "label": "Postiz usage",
+    "text": "Postiz social-media scheduler is installed and connected (API key stored as the POSTIZ_API_KEY user secret; POSTIZ_BASE_URL optional, defaults to https://api.postiz.com).\n\nWorkflow: call list-channels first to get channel ids. For media: upload-media (path on the workspace volume, /workspace/...) or upload-media-from-url, then check media-status until ready — media references need both id and path. create-post takes { type: draft|schedule|now, channels: [ids], content, media?, date? }: date is required for schedule (ISO 8601) and auto-filled for now/draft; the same content goes to every channel. Use find-slot for the next free publishing slot, get-integration-settings to respect a platform's limits before posting, get-analytics for performance and get-notifications for failed posts."
+  }
+}

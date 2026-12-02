@@ -7,6 +7,15 @@
 set -eu
 cd "$(dirname "$0")/.."
 . ./docker/ports.sh
+. ./docker/devmode/compose-env.sh
+
+# Developer Mode (DEVM-REQ-20): stop before changing anything when the source
+# copy has local work; the update would overwrite it.
+devmode=0
+if [ -f data/devmode/enabled ]; then
+  devmode=1
+  sh ./docker/devmode/check-local-work.sh "$(ports_env_value TEROS_IMAGE_TAG)" || exit 1
+fi
 
 pin_image_tag() {
   TEROS_IMAGE_TAG=$1
@@ -26,7 +35,7 @@ sh ./docker/naming.sh ensure
 
 if [ -d .git ]; then
   echo "Updating the repository..."
-  if git symbolic-ref -q HEAD >/dev/null; then
+  if [ "$devmode" = 0 ] && git symbolic-ref -q HEAD >/dev/null; then
     git pull --ff-only --quiet
   else
     git fetch --quiet --depth=1 --force --tags origin
@@ -35,12 +44,22 @@ if [ -d .git ]; then
       echo "No release tag found on origin; re-run the installer to update."
       exit 1
     fi
+    branch=$(git branch --show-current)
     git checkout --quiet --force "$latest"
     pin_image_tag "${latest#v}"
+    if [ "$devmode" = 1 ]; then
+      # The source copy moves with the images: same branch, at the new tag. The
+      # last version that started belongs to the old images, so it is dropped
+      # (the way back then goes to the new tag) and the scripts are refreshed.
+      [ -n "$branch" ] && git switch --quiet -C "$branch"
+      rm -f data/devmode/state/last-good
+      sh ./docker/devmode/enable.sh >/dev/null
+    fi
   fi
 fi
 
 echo "Pulling release images..."
+devmode_compose_env
 missing=""
 for ref in $(docker compose config --images 2>/dev/null | grep '^ghcr\.io/teros-hq/' || true); do
   docker image inspect "$ref" >/dev/null 2>&1 || missing="$missing $ref"

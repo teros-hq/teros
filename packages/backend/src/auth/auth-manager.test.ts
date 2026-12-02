@@ -2,10 +2,19 @@
  * Unit tests for AuthManager
  */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { type Db, MongoClient, ObjectId } from 'mongodb';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { secrets } from '../secrets/secrets-manager';
 import { type AuthManager, initAuth } from './auth-manager';
+
+const URI = process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017';
+const DB_NAME = `teros_test_auth_manager_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+const SECRETS_DIR = mkdtempSync(join(tmpdir(), 'teros-auth-secrets-'));
+const secretsPath = secrets as unknown as { basePath: string };
+const ORIGINAL_SECRETS_BASE_PATH = secretsPath.basePath;
 
 describe('AuthManager', () => {
   let mongoClient: MongoClient;
@@ -17,14 +26,16 @@ describe('AuthManager', () => {
   const testMcaId = 'mca.teros.gmail';
 
   beforeAll(async () => {
-    // Load secrets
+    mkdirSync(join(SECRETS_DIR, 'system'), { recursive: true });
+    writeFileSync(
+      join(SECRETS_DIR, 'system', 'encryption.json'),
+      JSON.stringify({ masterKey: '0'.repeat(64) }),
+    );
+    secretsPath.basePath = SECRETS_DIR;
     await secrets.load();
 
-    // Connect to MongoDB
-    const dbConfig = secrets.requireSystem('database');
-    mongoClient = new MongoClient(dbConfig.uri);
-    await mongoClient.connect();
-    db = mongoClient.db(dbConfig.database);
+    mongoClient = await MongoClient.connect(URI, { serverSelectionTimeoutMS: 3000 });
+    db = mongoClient.db(DB_NAME);
 
     // Initialize auth
     auth = initAuth(db);
@@ -38,12 +49,11 @@ describe('AuthManager', () => {
   });
 
   afterAll(async () => {
-    // Cleanup test data
-    await db.collection('user_credentials').deleteMany({ userId: testUserId });
-    await db.collection('user_encryption_keys').deleteMany({ userId: testUserId });
-    await db.collection('apps').deleteOne({ _id: new ObjectId(testAppId) });
-
+    secretsPath.basePath = ORIGINAL_SECRETS_BASE_PATH;
+    await secrets.reload();
+    await db.dropDatabase();
     await mongoClient.close();
+    rmSync(SECRETS_DIR, { recursive: true, force: true });
   });
 
   afterEach(async () => {

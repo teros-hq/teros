@@ -71,11 +71,11 @@ Generate the following files, each in a separate code block with its full path a
 After the files, output:
 
 - **Post-creation steps** (numbered list):
-  - `yarn install` in repo root
+  - `pnpm install` in repo root
   - `bun scripts/generate-mca-tools.ts mca.<name>` to generate tools.json
   - Create 256x256 PNG icon at `mcas/mca.<name>/static/icon.png`
   - Create renderer at `packages/app/src/components/mca/renderers/<Name>Renderer.tsx` (reference GmailRenderer.tsx)
-  - `yarn sync` to push the new MCA to the catalog
+  - `pnpm sync` to push the new MCA to the catalog
   - `npx tsx scripts/audit-mcas.ts --only mca.<name>` to verify L1
   - Create branch `TER-<NNN>/feat-mca-<name>` and open PR
 - **Compliance checklist status** for the 17 criteria (mark each as satisfied, pending the renderer for #13-15, pending the icon for #4, pending the test for #17 if not generated).

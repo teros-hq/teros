@@ -18,9 +18,9 @@ interface SpecsheetProps {
 }
 
 /**
- * Editorial datasheet. Sustituto del `KeyValueGrid` plano cuando hay datos
- * agrupados por dominio (Identity / Physical / Timeline en `stat`,
- * Roots / Diagnostics en `health-check`, etc.).
+ * Editorial datasheet. Substitute for the flat `KeyValueGrid` when there is data
+ * grouped by domain (Identity / Physical / Timeline in `stat`,
+ * Roots / Diagnostics in `health-check`, etc.).
  *
  *   IDENTITY ──────────────────────
  *     name        photo.png

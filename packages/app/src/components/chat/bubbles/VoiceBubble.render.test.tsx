@@ -12,18 +12,18 @@ afterEach(() => {
 })
 
 /**
- * TER-461 — VoiceBubble: función pura `formatDuration` + render de la transcripción.
- * El render evita i18n testeando el branch de `transcription` (texto crudo, sin `t()`).
+ * TER-461 — VoiceBubble: pure `formatDuration` function + transcription render.
+ * The render avoids i18n by testing the `transcription` branch (raw text, no `t()`).
  */
 describe('formatDuration', () => {
   it('formatea m:ss con cero-padding de segundos', () => {
     expect(formatDuration(0)).toBe('0:00')
     expect(formatDuration(5)).toBe('0:05') // padStart(2,'0')
     expect(formatDuration(59)).toBe('0:59')
-    expect(formatDuration(60)).toBe('1:00') // rollover exacto del minuto
+    expect(formatDuration(60)).toBe('1:00') // exact minute rollover
     expect(formatDuration(65)).toBe('1:05')
     expect(formatDuration(125)).toBe('2:05')
-    expect(formatDuration(600)).toBe('10:00') // minutos de dos dígitos
+    expect(formatDuration(600)).toBe('10:00') // two-digit minutes
   })
 
   it('trunca la fracción de segundo (Math.floor)', () => {
@@ -45,9 +45,9 @@ describe('VoiceBubble — render', () => {
   })
 
   it('prioriza la transcripción sobre el error de transcripción (orden de los ternarios)', () => {
-    // Con `transcription` y `transcriptionError` presentes a la vez, el ternario
-    // elige la transcripción. Si se invierte el orden, se pinta el error y la
-    // transcripción desaparece → getByText falla. La aserción positiva muerde.
+    // With `transcription` and `transcriptionError` both present, the ternary
+    // picks the transcription. If the order is inverted, the error is painted and the
+    // transcription disappears → getByText fails. The positive assertion bites.
     const { getByText } = renderWithTamagui(
       <VoiceBubble
         url="blob:x"

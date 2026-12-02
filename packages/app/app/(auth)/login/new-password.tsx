@@ -19,7 +19,7 @@ import {
 import { whenConnected } from "../../../src/components/auth/whenConnected"
 import { useColors } from "../../../src/components/mca/primitives/useColors"
 import { Btn, Field, FieldLabel, IconBtn, Ph, T } from "../../../src/components/ui/ds"
-import { setUser as setSentryUser } from "../../../src/lib/sentry"
+import { setUser as setReportUser } from "../../../src/lib/observability"
 import {
   MIN_PASSWORD_LENGTH,
   passwordRules,
@@ -131,7 +131,7 @@ export default function ResetPasswordNew() {
         name: email.split("@")[0],
       })
       authLogin(user, sessionToken)
-      setSentryUser({ id: user.userId, email: user.email, username: user.name })
+      setReportUser({ id: user.userId, email: user.email, username: user.name })
       client.setSessionToken(sessionToken)
       router.replace("/")
       settle()

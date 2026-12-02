@@ -2293,8 +2293,8 @@ export class PtyManager {
       this._appendLine(session, line)
     }
 
-    // Con parts.length === 0 pero remainder no vacío el chunk trajo un prompt
-    // parcial ('>>> ') — los waiters deben evaluarlo (ver _matchBuffer).
+    // With parts.length === 0 but a non-empty remainder the chunk brought a partial
+    // prompt ('>>> ') — the waiters must evaluate it (see _matchBuffer).
     if (parts.length > 0 || remainder.length > 0) {
       this._checkWaiters(session)
     }
@@ -2332,12 +2332,12 @@ export class PtyManager {
         return { matched: true, line: candidate, lineIndex: start + i, nextLine: start + i + 1 }
       }
     }
-    // Los prompts interactivos ('>>> ', 'user@host:~$ ') nunca terminan en
-    // \n: viven en linePending y nunca llegan a ser líneas completas del
-    // buffer. El contrato de waitFor (regex sobre el output, p.ej. '\$ $',
-    // '>>>') exige matchearlos — se tratan como línea virtual al final del
-    // buffer. Cuando la línea se complete después, quedará en un índice
-    // anterior al nextLine devuelto aquí, así que no hay doble match.
+    // Interactive prompts ('>>> ', 'user@host:~$ ') never end in
+    // \n: they live in linePending and never become complete lines of the
+    // buffer. The waitFor contract (regex over the output, e.g. '\$ $',
+    // '>>>') requires matching them — they are treated as a virtual line at the end of the
+    // buffer. When the line completes later, it will sit at an index
+    // before the nextLine returned here, so there is no double match.
     if (fromLine <= start + session.buffer.length) {
       const pending = this.linePending.get(session.terminalId)
       if (pending) {

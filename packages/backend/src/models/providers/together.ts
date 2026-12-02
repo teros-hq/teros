@@ -201,9 +201,9 @@ export const MODELS_TOGETHER: ModelDefinition[] = [
     },
     status: "active",
   },
-  // NOTE: Qwen 3.7 Max deliberadamente excluido — es propietario (Alibaba) y exige
-  // activar "third-party data sharing" en la org de Together: los prompts saldrían
-  // hacia Alibaba bajo sus términos, rompiendo la privacidad por defecto del catálogo.
+  // NOTE: Qwen 3.7 Max deliberately excluded — it is proprietary (Alibaba) and requires
+  // enabling "third-party data sharing" in the Together org: prompts would go
+  // to Alibaba under its terms, breaking the catalog's privacy by default.
   {
     modelId: "together-qwen-3.5-397b",
     provider: "together",
@@ -255,7 +255,7 @@ export const MODELS_TOGETHER: ModelDefinition[] = [
       thinking: false,
     },
     context: {
-      maxTokens: 128000,
+      maxTokens: 131072,
       maxOutputTokens: 131072,
     },
     defaults: {

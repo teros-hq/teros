@@ -19,7 +19,7 @@
     "mca"
   ],
   "author": "Kelify",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
     "axios": "^1.6.0",

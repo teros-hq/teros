@@ -1,14 +1,14 @@
 /**
  * mca.context7 — shared building blocks
  *
- * Patrón TER-281 zero-local-components: este módulo SOLO exporta constantes,
- * tipos, helpers de datos y helpers de props para primitivos globales. La
- * única excepción es `Context7ToolShell`, un wrapper compose-only sobre
- * `ToolCallCard` que pre-rellena defaults — no introduce visuals propios.
+ * TER-281 zero-local-components pattern: this module ONLY exports constants,
+ * types, data helpers and props helpers for global primitives. The
+ * only exception is `Context7ToolShell`, a compose-only wrapper over
+ * `ToolCallCard` that pre-fills defaults — it introduces no visuals of its own.
  *
- * Si descubres que estás escribiendo un componente JSX aquí, párate: o va a
- * `primitives/` (si es transversal a varios MCAs) o queda inline en el
- * sub-renderer que lo necesita.
+ * If you find yourself writing a JSX component here, stop: it either goes to
+ * `primitives/` (if it is shared across several MCAs) or stays inline in the
+ * sub-renderer that needs it.
  */
 
 import type React from 'react';
@@ -17,7 +17,7 @@ import { colors as semanticColors, parseOutput, ToolCallCard } from '../../primi
 import type { ToolCallRendererProps, ToolStatus } from '../../types';
 
 // ────────────────────────────────────────────────────────────────────────────
-// Tipos del structuredContent (mirror del backend mcas/mca.context7/src/lib/parser.ts)
+// Types of structuredContent (mirror of the backend mcas/mca.context7/src/lib/parser.ts)
 // ────────────────────────────────────────────────────────────────────────────
 
 export type Reputation = 'High' | 'Medium' | 'Low' | 'Unknown';
@@ -60,32 +60,32 @@ export interface GetDocsOutput {
 // Constantes
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Labels humanos por shortToolName. Fallback a humanize automático si falta. */
+/** Human labels per shortToolName. Falls back to automatic humanize if missing. */
 export const TOOL_LABELS: Record<string, string> = {
   'resolve-library': 'Resolve library',
   'get-docs': 'Library docs',
   '-health-check': 'Health check',
 };
 
-/** Tools cuyo output justifica auto-expansión al renderizar (alta señal). */
+/** Tools whose output justifies auto-expansion when rendered (high signal). */
 export const DEFAULT_EXPANDED_TOOLS = new Set<string>(['resolve-library', 'get-docs']);
 
-/** Cap visual para listas de candidatos (paginación lazy en el futuro). */
+/** Visual cap for candidate lists (lazy pagination in the future). */
 export const LIST_RENDER_CAP = 50;
 
-/** Identity palette derivada del logo Context7 (placeholder hoy — actualizar
- * cuando el icono oficial llegue). NO se usa para accents semánticos —
- * mantener señal con `reputation` y estado. */
+/** Identity palette derived from the Context7 logo (placeholder today — update
+ * when the official icon lands). NOT used for semantic accents —
+ * keep the signal in `reputation` and status. */
 export const CONTEXT7_BRAND_ACCENT = semanticColors.indigo;
 
 // ────────────────────────────────────────────────────────────────────────────
-// Helpers de datos
+// Data helpers
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Desempaqueta el `structuredContent` del MCP tool result. El backend envía
- * `{ content: [{ type, text }], structuredContent: T }` y el frontend recibe
- * el JSON serialized. parseOutput hace el parsing inicial.
+ * Unwraps the `structuredContent` of the MCP tool result. The backend sends
+ * `{ content: [{ type, text }], structuredContent: T }` and the frontend receives
+ * the serialized JSON. parseOutput does the initial parsing.
  */
 export function unwrap<T>(output?: string): T | null {
   if (!output) return null;
@@ -100,17 +100,17 @@ export function statusType(status: ToolStatus): McaStatusType {
   return status === 'pending' ? 'running' : status;
 }
 
-/** Iniciales para `IconTile` cuando no hay logo del library. */
+/** Initials for `IconTile` when there is no library logo. */
 export function libraryInitials(title: string): string {
   return title.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '?';
 }
 
-/** Hash-derived accent para el `IconTile` de cada library — diferenciación
- * visual estable por id. NO es señal semántica.
+/** Hash-derived accent for each library's `IconTile` — stable visual
+ * differentiation per id. It is NOT a semantic signal.
  *
- * Paleta construida exclusivamente con colores semánticos del DS:
- * indigo (brand), green, amber, violet, orange. Se evitan Tailwind blue
- * (#3b82f6) y cyan (#06b6d4) que no pertenecen a la paleta v2. */
+ * Palette built exclusively with semantic colors from the DS:
+ * indigo (brand), green, amber, violet, orange. Tailwind blue
+ * (#3b82f6) and cyan (#06b6d4) are avoided because they do not belong to the v2 palette. */
 export function libraryAccent(id: string): string {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
@@ -125,7 +125,7 @@ export function libraryAccent(id: string): string {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Helpers de props para primitivos globales
+// Prop helpers for global primitives
 // ────────────────────────────────────────────────────────────────────────────
 
 const REPUTATION_VARIANT: Record<Reputation, BadgeVariant> = {
@@ -136,16 +136,16 @@ const REPUTATION_VARIANT: Record<Reputation, BadgeVariant> = {
 };
 
 /**
- * Props para un Badge de reputación, o `null` si no hay señal real.
+ * Props for a reputation Badge, or `null` if there is no real signal.
  *
- * El upstream Context7 actualmente devuelve `Unknown` para todos los results
- * (verificado en audit TER-312, 2026-04-30 con API key válida). Mostrar un
- * badge gris "Unknown" en cada candidato es ruido visual sin información
- * (color-signal-over-noise) — lo omitimos. Si Context7 empieza a poblar
- * High/Medium/Low en el futuro, el badge aparece automáticamente.
+ * The Context7 upstream currently returns `Unknown` for all results
+ * (verified in audit TER-312, 2026-04-30 with a valid API key). Showing a
+ * gray "Unknown" badge on every candidate is visual noise with no information
+ * (color-signal-over-noise) — we omit it. If Context7 starts populating
+ * High/Medium/Low in the future, the badge appears automatically.
  *
- * Mismo patrón aplica a `snippetsCount` (siempre 0 hoy): el sub-renderer
- * filtra `c.snippetsCount > 0` antes de mostrar el badge.
+ * The same pattern applies to `snippetsCount` (always 0 today): the sub-renderer
+ * filters `c.snippetsCount > 0` before showing the badge.
  */
 export function reputationChipProps(
   rep: Reputation,
@@ -154,16 +154,16 @@ export function reputationChipProps(
   return { text: rep, variant: REPUTATION_VARIANT[rep] };
 }
 
-/** Pill que avisa cuando se está usando el pool anónimo (Context7 sin API key
- * personal). Solo aparece si `resolvedFrom === 'anonymous'`. */
+/** Pill that warns when the anonymous pool is being used (Context7 without a personal
+ * API key). Only appears if `resolvedFrom === 'anonymous'`. */
 export function anonymousChipProps(resolvedFrom: 'user' | 'anonymous'): { text: string; variant: BadgeVariant } | null {
   return resolvedFrom === 'anonymous' ? { text: 'anonymous', variant: 'warning' } : null;
 }
 
 type ToolHint = 'resolve-library' | 'get-docs' | '-health-check';
 
-/** Hint genérico cuando el error no matchea ningún patrón específico —
- * el agente o el user siempre tiene una guía accionable. */
+/** Generic hint when the error does not match any specific pattern —
+ * the agent or the user always has an actionable guide. */
 const GENERIC_HINT_BY_TOOL: Record<ToolHint, string> = {
   'resolve-library':
     'Try a different libraryName, or refine with the query parameter (e.g. "react" + "hooks").',
@@ -173,10 +173,10 @@ const GENERIC_HINT_BY_TOOL: Record<ToolHint, string> = {
 };
 
 /**
- * Enriquece un mensaje de error genérico con title + hint accionable.
- * Mapea heurísticamente patrones conocidos de Context7 a remediaciones útiles
- * (auth/quota/not-found/network). Si no encaja, cae a un hint genérico por
- * tool — siempre hay guía visible, nunca string desnudo.
+ * Enriches a generic error message with a title + actionable hint.
+ * Heuristically maps known Context7 patterns to useful remediations
+ * (auth/quota/not-found/network). If nothing matches, it falls back to a generic per-tool
+ * hint — there is always a visible guide, never a bare string.
  */
 export function context7ErrorProps(
   error: string | undefined,
@@ -225,20 +225,20 @@ interface Context7ToolShellProps {
   status: ToolStatus;
   duration?: number;
   appIcon?: string;
-  /** Override del label automático en TOOL_LABELS. */
+  /** Override of the automatic label in TOOL_LABELS. */
   description?: string;
   badge?: React.ReactNode;
-  /** Override del default-expand. Si se omite, se deriva de DEFAULT_EXPANDED_TOOLS. */
+  /** Override of default-expand. If omitted, it is derived from DEFAULT_EXPANDED_TOOLS. */
   defaultExpanded?: boolean;
   children?: React.ReactNode;
 }
 
 /**
- * Wrapper alrededor de `ToolCallCard` que pre-rellena defaults específicos de
- * Context7 (description del label table, default-expand para tools con high
- * signal). Compose-only — no introduce visuales propios.
+ * Wrapper around `ToolCallCard` that pre-fills Context7-specific
+ * defaults (description from the label table, default-expand for high
+ * signal tools). Compose-only — it introduces no visuals of its own.
  *
- * Mantiene `animateExpand` activado (signature motion del estándar v2.1).
+ * Keeps `animateExpand` enabled (signature motion of the v2.1 standard).
  */
 export function Context7ToolShell({
   toolName,

@@ -1,7 +1,7 @@
 {
   "tools": {
-    "memory-health-check": {
-      "name": "memory-health-check",
+    "-health-check": {
+      "name": "-health-check",
       "description": "내부 상태 점검. Qdrant 연결 및 OpenAI 키 존재 여부를 확인합니다."
     },
     "memory-search-conversations": {

@@ -5,7 +5,8 @@
 import React, { useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, Pressable, View, type ViewStyle } from "react-native"
-import { Btn, Tx } from "./kit"
+import { Btn } from "../../../components/ui/ds"
+import { Tx } from "./kit"
 import { tdx, web } from "./todoFx"
 import { useTd } from "./tokens"
 
@@ -40,7 +41,7 @@ export function ConfirmDelete({
       <Pressable
         accessibilityLabel={t("todo.cancel")}
         onPress={onCancel}
-        style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: td.dark ? "rgba(13,11,17,0.5)" : "rgba(52,47,61,0.18)" }}
+        style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: td.dark ? "rgba(32,28,39,0.60)" : "rgba(32,28,39,0.40)" }}
       />
       <View
         accessibilityRole="alert"
@@ -57,10 +58,11 @@ export function ConfirmDelete({
           {childCount > 0 ? t("todo.delete.withChildren", { count: childCount }) : t("todo.delete.noChildren")}
         </Tx>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6, marginTop: 4 }}>
-          <Btn sm tone="ghost" onPress={onCancel}>
+          <Btn size="sm" variant="ghost" onPress={onCancel}>
             {t("todo.cancel")}
           </Btn>
-          <Btn sm tone="pri" style={{ backgroundColor: "#D92D20" }} onPress={onConfirm}>
+          {/* DS: a delete is the danger button, not the violet one painted red. */}
+          <Btn size="sm" variant="danger" onPress={onConfirm}>
             {t("todo.delete.confirm")}
           </Btn>
         </View>

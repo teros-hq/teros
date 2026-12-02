@@ -24,7 +24,7 @@ const {
   getDriveInfo, listVersions,
 } = await import('../../src/tools')
 
-const { createGraphClient } = await import('../../src/lib')
+const { clock, createGraphClient } = await import('../../src/lib')
 import type { GraphSecrets } from '../../src/lib'
 
 // ─── Mock fixtures ──────────────────────────────────────────────────────────
@@ -86,8 +86,13 @@ function emptyResponse(status = 204): Response {
 let nextFetch: ((url: string, init?: RequestInit) => Response | Promise<Response>) | null = null
 
 const realFetch = globalThis.fetch
+const realSleep = clock.sleep
+let sleeps: number[] = []
 
 beforeAll(() => {
+  clock.sleep = async (ms) => {
+    sleeps.push(ms)
+  }
   globalThis.fetch = (async (url: any, init?: any) => {
     const u = String(url)
     fetchCalls.push({ url: u, init })
@@ -98,9 +103,11 @@ beforeAll(() => {
 
 afterAll(() => {
   globalThis.fetch = realFetch
+  clock.sleep = realSleep
 })
 
 beforeEach(() => {
+  sleeps = []
   userSecrets = {
     ACCESS_TOKEN: 'test-access-token',
     REFRESH_TOKEN: 'test-refresh-token',
@@ -673,6 +680,7 @@ describe('Microsoft OneDrive MCA', () => {
     const result = await getDriveInfo.handler!({} as any, buildCtx())
     expect(result.driveType).toBe('personal')
     expect(calls).toBe(2)
+    expect(sleeps).toEqual([0])
   })
 
   it('refreshes and replays once when Graph answers 401 mid-flight', async () => {
@@ -727,6 +735,7 @@ describe('Microsoft OneDrive MCA', () => {
       getDriveInfo.handler!({} as any, buildCtx()),
     ).rejects.toThrow()
     expect(calls).toBe(3)
+    expect(sleeps).toEqual([0, 0])
   })
 
   it('does not retry a throttled POST', async () => {
@@ -739,6 +748,7 @@ describe('Microsoft OneDrive MCA', () => {
       createFolder.handler!({ name: 'Reports' } as any, buildCtx()),
     ).rejects.toThrow()
     expect(calls).toBe(1)
+    expect(sleeps).toEqual([])
   })
 
   // ── Retry-After (direct graph-client tests) ───────────────────────────────
@@ -762,14 +772,23 @@ describe('Microsoft OneDrive MCA', () => {
         return jsonResponse({ id: 'drive-1', driveType: 'personal' })
       }
       const client = await buildDirectClient()
-      const start = Date.now()
       const result = await client.graphRequest('GET', '/me/drive')
-      const elapsed = Date.now() - start
       expect(result).toMatchObject({ id: 'drive-1' })
       expect(calls).toBe(2)
-      // Retry-After is 1s; exponential backoff for attempt 0 would be 500ms.
-      // If we waited >= 900ms, the Retry-After won (not the backoff).
-      expect(elapsed).toBeGreaterThanOrEqual(900)
+      expect(sleeps).toEqual([1000])
+    })
+
+    it('falls back to exponential backoff without a Retry-After', async () => {
+      let calls = 0
+      nextFetch = () => {
+        calls++
+        if (calls < 3) return jsonResponse({ error: { code: 'serviceNotAvailable' } }, 503)
+        return jsonResponse({ id: 'drive-1', driveType: 'personal' })
+      }
+      const client = await buildDirectClient()
+      const result = await client.graphRequest('GET', '/me/drive')
+      expect(result).toMatchObject({ id: 'drive-1' })
+      expect(sleeps).toEqual([500, 1000])
     })
 
     it('clamps a large Retry-After to the 10 s ceiling', async () => {
@@ -780,15 +799,10 @@ describe('Microsoft OneDrive MCA', () => {
         return jsonResponse({ id: 'drive-1', driveType: 'personal' })
       }
       const client = await buildDirectClient()
-      const start = Date.now()
       const result = await client.graphRequest('GET', '/me/drive')
-      const elapsed = Date.now() - start
       expect(result).toMatchObject({ id: 'drive-1' })
       expect(calls).toBe(2)
-      // Retry-After is 600s but MAX_RETRY_DELAY_MS is 10s.
-      // The retry should fire at ~10s, not 600s.
-      expect(elapsed).toBeLessThan(15_000)
-      expect(elapsed).toBeGreaterThanOrEqual(9_000)
-    }, 20000) // 20s timeout — needs ~10s for the clamped retry
+      expect(sleeps).toEqual([10_000])
+    })
   })
 })

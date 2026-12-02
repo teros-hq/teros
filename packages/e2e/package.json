@@ -1,7 +1,7 @@
 {
   "name": "@teros/e2e",
   "version": "2.0.0",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,7 +20,7 @@
     "bcrypt": "^6.0.0",
     "chai": "^6.2.2",
     "mongodb": "^6.11.0",
-    "playwright": "^1.52.0",
+    "playwright": "1.65.1",
     "ts-node": "^10.9.2",
     "tsx": "^4.21.0",
     "ws": "^8.18.0"

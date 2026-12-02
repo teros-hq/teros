@@ -37,6 +37,60 @@ function schemaAcceptsNull(propSchema: unknown): boolean {
   return false;
 }
 
+/** Exact integer literal: optional minus sign and digits, nothing else. */
+const INTEGER_LITERAL = /^-?\d+$/;
+/** Exact decimal literal, optionally with an exponent (`0.5`, `-3`, `1e3`). */
+const NUMBER_LITERAL = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
+
+/** The primitive types a property schema declares (`type` as a string or an array). */
+function declaredTypes(propSchema: unknown): string[] {
+  if (!propSchema || typeof propSchema !== 'object' || Array.isArray(propSchema)) return [];
+  const type = (propSchema as Record<string, unknown>).type;
+  if (typeof type === 'string') return [type];
+  return Array.isArray(type) ? type.filter((t): t is string => typeof t === 'string') : [];
+}
+
+/**
+ * Converts quoted primitives to the type the tool's schema declares, for the
+ * top-level properties only: `"3"` → `3` for `integer`, `"0.5"` → `0.5` for
+ * `number`, `"true"`/`"false"` → booleans for `boolean`.
+ *
+ * Models often quote numbers and booleans (in production `limit: "3"` broke
+ * 223 calls to conversations get-channel-messages). Only exact literals are
+ * converted, and only when the property does not also accept strings; any
+ * other value is passed unchanged so the tool reports its own error. Returns
+ * the same object when nothing changes.
+ *
+ * @spec TCR-REQ-7
+ */
+export function coercePrimitiveArgs(
+  input: Record<string, any>,
+  schema: { properties?: Record<string, unknown> } | undefined,
+): Record<string, any> {
+  const properties = schema?.properties;
+  if (!properties || !input || typeof input !== 'object' || Array.isArray(input)) return input;
+  let out: Record<string, any> | null = null;
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value !== 'string') continue;
+    const types = declaredTypes(properties[key]);
+    // A property that also accepts strings keeps the string as sent.
+    if (types.length === 0 || types.includes('string')) continue;
+    let converted: unknown = value;
+    if (types.includes('integer') && INTEGER_LITERAL.test(value)) {
+      converted = Number(value);
+    } else if (types.includes('number') && NUMBER_LITERAL.test(value) && Number.isFinite(Number(value))) {
+      converted = Number(value);
+    } else if (types.includes('boolean') && (value === 'true' || value === 'false')) {
+      converted = value === 'true';
+    }
+    if (converted !== value) {
+      out ??= { ...input };
+      out[key] = converted;
+    }
+  }
+  return out ?? input;
+}
+
 /**
  * MCA Tool Executor
  *
@@ -67,13 +121,23 @@ import type { GuardEvaluation, TerosGuardService } from './teros-guard-service';
 import type { McaManager, McaStatus, ToolDefinition } from './mca-manager';
 import type { McaService } from './mca-service';
 import type { ToolExecutionService, ToolExecutionHandle } from './tool-execution-service';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import {
   PROXY_TOOL_EXECUTE,
   PROXY_TOOL_LIST_APPS,
   PROXY_TOOL_LIST_APP_TOOLS,
+  buildInstalledAppsSummary,
   buildProxyToolDefinitions,
+  disabledCapabilityError,
+  isAppUnavailableError,
+  isProxyMetaToolName,
   isProxyTool,
+  metaToolInsideExecuteError,
+  missingParametersError,
+  type SummaryApp,
+  type SummaryTool,
+  systemCapabilityForAppRef,
+  unknownToolError,
 } from './agent-proxy-tools';
 import { buildFlatToolDefinitions, FlatToolRegistry, type FlatAppInfo } from './agent-proxy-flat-tools';
 import { buildFormToolDefinition, isFormTool } from './agent-form-tool';
@@ -85,7 +149,7 @@ import {
   VOICE_SET_MODE_TOOL,
   type VoiceModeToolResult,
 } from './voice-mode-tools';
-import { FormSpecSchema, type FormSpec, isSystemCapabilityMca } from '@teros/shared';
+import { FormSpecSchema, type FormSpec } from '@teros/shared';
 import { SkillService, type SkillInterpolationContext } from './skill-service';
 import { escapePromptBlockAttr } from './prompt-safety';
 import { createLogger } from '../lib/logger';
@@ -157,7 +221,7 @@ const DEFAULT_GUARD_APPS = [
   'mca.teros.gmail',
   'mca.teros.web-fetch',
   'mca.teros.replicate',
-  'mca.teros.holded',
+  'mca.holded',
 ];
 
 /**
@@ -215,6 +279,13 @@ export class McaToolExecutor implements IToolExecutor {
   private accessCache: Map<string, AgentAppAccess> = new Map();
   /** App display info for the tool-execution proxy (list-installed-apps, app-ref resolution) */
   private appInfoById: Map<string, { name: string; mcaId: string; description?: string }> = new Map();
+  /**
+   * TCR-REQ-15: apps found unusable in this turn (not connected / not
+   * configured), keyed by appId, with the error the agent got. Later
+   * execute-tool calls to the same app in the turn return it without reaching
+   * the app. Cleared by startTurn().
+   */
+  private unavailableApps: Map<string, { output: string; isError: true }> = new Map();
   /** Apps with toolExposure 'proxy' — their tools are omitted from getTools() but stay executable */
   private proxiedAppIds: Set<string> = new Set();
   /**
@@ -308,7 +379,7 @@ export class McaToolExecutor implements IToolExecutor {
   private hasObserverChannel = false;
 
 
-  /** 🛡️ Teros Guard — optional review service over allowed calls (design Fase 1). Wired post-construction. */
+  /** 🛡️ Teros Guard — optional review service over allowed calls (design Phase 1). Wired post-construction. */
   private terosGuard?: TerosGuardService;
   /** Global rollout flag for the guard (`tools.teros-guard`, cached-global-flag). Wired post-construction. */
   private terosGuardFlag?: { get(): boolean };
@@ -638,7 +709,10 @@ export class McaToolExecutor implements IToolExecutor {
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err));
         console.error('[McaToolExecutor] Failed to register app ' + appId + ' - skipping:', error.message);
-        captureException(error, { context: 'McaToolExecutor.initialize', appId, agentId: this.agentId });
+        reportError(error, {
+          area: 'McaToolExecutor.initialize',
+          extra: { appId, agentId: this.agentId },
+        });
       }
     }
 
@@ -695,7 +769,10 @@ export class McaToolExecutor implements IToolExecutor {
         } catch (err) {
           const error = err instanceof Error ? err : new Error(String(err));
           console.error('[McaToolExecutor] Failed to register app ' + appId + ' - skipping:', error.message);
-          captureException(error, { context: 'McaToolExecutor.updateToolCache', appId, agentId: this.agentId });
+          reportError(error, {
+            area: 'McaToolExecutor.updateToolCache',
+            extra: { appId, agentId: this.agentId },
+          });
         }
       }
     }
@@ -956,31 +1033,58 @@ export class McaToolExecutor implements IToolExecutor {
   }
 
   /**
-   * One stable line per installed app, baked into the execute-tool description
-   * so the agent knows its apps without a discovery round-trip. STABLE data
-   * only (name, description, tool count) — live status would bust the prompt
-   * cache mid-conversation; that detail stays behind list-installed-apps.
+   * The installed-apps summary baked into the execute-tool description (see
+   * `buildInstalledAppsSummary` in agent-proxy-tools.ts for the format).
    *
-   * System capabilities (memory, tasks, … — v1.4.4) are EXCLUDED:
-   * their tools are already exposed as flat tools with their own descriptions,
-   * so listing them as "apps" adds noise, not signal. The summary is for the
-   * agent's third-party/user apps only.
+   * Every app of the agent with a runnable tool is listed, system capability
+   * apps included (apps with none are dropped by buildInstalledAppsSummary): the
+   * executor only holds the apps the agent was granted, so a capability turned
+   * off or a workspace app not granted never reaches this list. Until TCR the
+   * system capabilities were skipped on the assumption that their tools were
+   * flat tools, which only holds with `tools.flat-toolcalls` on; with the proxy
+   * on and flat tools off they were invisible to the agent.
+   *
+   * An app counts as listed directly when its tools are individually in the
+   * tool list: pinned `toolExposure: 'direct'` (not proxied), or proxied with
+   * flat tools on (getTools() then emits a flat tool for each of them).
+   *
+   * @spec TCR-REQ-12
+   * @spec TCR-REQ-2
    */
   private buildInstalledAppsSummary(): string {
-    const toolCounts = this.publicToolCounts();
-    const lines: string[] = [];
-    const sorted = [...this.appInfoById.entries()].sort(([, a], [, b]) =>
-      a.name.localeCompare(b.name),
-    );
-    for (const [appId, info] of sorted) {
-      if (isSystemCapabilityMca(info.mcaId)) continue;
-      const description = info.description
-        ? ` — ${info.description.length > 120 ? `${info.description.slice(0, 117)}...` : info.description}`
-        : '';
-      const direct = this.proxiedAppIds.has(appId) ? '' : ' [tools listed directly]';
-      lines.push(`- ${info.name}${description} (${toolCounts.get(appId) ?? 0} tools)${direct}`);
+    const apps: SummaryApp[] = [];
+    for (const [appId, info] of this.appInfoById) {
+      apps.push({
+        name: info.name,
+        description: info.description,
+        listedDirectly: !this.proxiedAppIds.has(appId) || this.flatToolsEnabled,
+        tools: this.runnableAppTools(appId, info.name),
+      });
     }
-    return lines.join('\n');
+    return buildInstalledAppsSummary(apps);
+  }
+
+  /**
+   * The tools of one app the agent can run, by short name with their required
+   * parameters. Same exclusions as execution: private ('-'-prefixed) tools are
+   * never offered, and Workflows tools are blocked while flows.enabled is off.
+   * Shared by the installed-apps summary and the unknown-tool error, so both
+   * always name the same set.
+   *
+   * @spec TCR-REQ-2
+   * @spec TCR-REQ-4
+   */
+  private runnableAppTools(appId: string, appName: string): SummaryTool[] {
+    const tools: SummaryTool[] = [];
+    for (const tool of this.cachedTools) {
+      if (this.toolToAppId.get(tool.name) !== appId) continue;
+      const shortName = this.shortToolName(tool.name, appName);
+      if (isPrivateTool(shortName)) continue;
+      if (!this.flowsEnabled && this.isFlowsTool(tool.name)) continue;
+      const required = tool.input_schema?.required;
+      tools.push({ name: shortName, required: Array.isArray(required) ? required.map(String) : [] });
+    }
+    return tools;
   }
 
   /**
@@ -1152,7 +1256,7 @@ export class McaToolExecutor implements IToolExecutor {
       if (guardResult.result) return { permCheck, result: guardResult.result };
       if (guardResult.permission === 'ask') {
         // Guard forced the ask: same flow as a configured 'ask', but the
-        // request payload carries guardReason so the UI can show WHY (Fase 2
+        // request payload carries guardReason so the UI can show WHY (Phase 2
         // renders it; the field is already on the wire).
         return this.runAskPermissionFlow(toolName, input, options, permCheck, guardResult.reason);
       }
@@ -1728,6 +1832,12 @@ export class McaToolExecutor implements IToolExecutor {
         };
       }
     }
+
+    // TCR-REQ-7: quoted primitives become the type the schema declares. Every
+    // real tool call passes here — direct ones, and flat and proxied ones when
+    // they re-enter with the target name — so one conversion covers all paths.
+    const toolSchema = this.cachedTools.find((t) => t.name === toolName)?.input_schema;
+    input = coercePrimitiveArgs(input, toolSchema);
 
     // If bypassPermissions is true, skip permission checks (for internal/system calls)
     if (options?.bypassPermissions) {
@@ -2330,6 +2440,12 @@ export class McaToolExecutor implements IToolExecutor {
     options?: Parameters<McaToolExecutor['executeTool']>[2],
   ): Promise<Awaited<ReturnType<McaToolExecutor['executeTool']>>> {
     const appRef = input?.app;
+    // TCR-REQ-16: one of the agent's own top-level tools named as the app
+    // (execute-tool {app: "list-app-tools", ...}) — name the direct call.
+    if (typeof appRef === 'string' && isProxyMetaToolName(appRef)) {
+      const innerApp = typeof input?.input?.app === 'string' ? input.input.app : undefined;
+      return this.proxyError(metaToolInsideExecuteError(appRef.trim(), innerApp));
+    }
     if (typeof appRef !== 'string' || !appRef.trim()) {
       return this.proxyError(
         `Error: 'app' is required — the app name or appId from ${PROXY_TOOL_LIST_APPS}.`,
@@ -2346,6 +2462,12 @@ export class McaToolExecutor implements IToolExecutor {
       );
     }
     const toolRef = resolvedTool.toolRef;
+    // TCR-REQ-16: a top-level tool wrapped as a tool of an app
+    // (execute-tool {app: "automate", tool: "list-app-tools"}) is not run;
+    // the error names the direct call.
+    if (isProxyMetaToolName(toolRef)) {
+      return this.proxyError(metaToolInsideExecuteError(toolRef.trim(), appRef));
+    }
     // Use the shared normaliser so string-typed input is coerced, not dropped.
     // On error, surface an actionable message naming the target tool so the
     // model can self-correct on the next step.
@@ -2357,6 +2479,14 @@ export class McaToolExecutor implements IToolExecutor {
 
     const resolved = this.resolveAppRef(appRef);
     if (!resolved) {
+      // TCR-REQ-5: the app of a system capability the agent does not have is
+      // not a made-up name — retrying or hunting for another app cannot fix it,
+      // and granting it is the user's decision (in production agents with core
+      // granted the app to themselves). Any other name keeps the listing error.
+      const capability = systemCapabilityForAppRef(appRef);
+      if (capability) {
+        return this.proxyError(disabledCapabilityError(appRef, capability));
+      }
       return this.proxyError(
         `Error: No installed app matches '${appRef}'. Installed apps: ${this.installedAppNames()}.`,
       );
@@ -2371,10 +2501,10 @@ export class McaToolExecutor implements IToolExecutor {
     }
     const targetAppId = this.toolToAppId.get(targetName);
     if (!targetAppId) {
-      return this.proxyError(
-        `Error: App '${resolved.name}' has no tool '${toolRef.trim()}'. ` +
-          `Call ${PROXY_TOOL_LIST_APP_TOOLS} with app '${resolved.name}' to see its tools.`,
-      );
+      // TCR-REQ-4: list the app's tools in the error itself, so the next call
+      // can name the right one without a list-app-tools round-trip.
+      const toolNames = this.runnableAppTools(resolved.appId, resolved.name).map((t) => t.name);
+      return this.proxyError(unknownToolError(resolved.name, toolRef.trim(), toolNames));
     }
     if (targetAppId !== resolved.appId) {
       // Defensive: namespaced names are keyed by app name; if two apps ever
@@ -2406,15 +2536,33 @@ export class McaToolExecutor implements IToolExecutor {
         return value === undefined || value === '';
       });
       if (missing.length > 0) {
-        const missingList = missing.map((p) => `'${p}'`).join(', ');
+        // TCR-REQ-6: carry the compact schema in the error itself instead of
+        // pointing to list-app-tools, so the fix takes one step, not two.
         return this.proxyError(
-          `Error: Tool '${toolRef.trim()}' is missing required parameter${missing.length > 1 ? 's' : ''}: ${missingList}. ` +
-            `Call ${PROXY_TOOL_LIST_APP_TOOLS} with app '${resolved.name}' and tools: ['${toolRef.trim()}'] to see the full schema.`,
+          missingParametersError(toolRef.trim(), missing, targetToolDef?.input_schema),
         );
       }
     }
 
-    return this.executeTool(targetName, targetInput, options);
+    // TCR-REQ-15: an app found unusable earlier in this turn is not called again.
+    const known = this.unavailableApps.get(resolved.appId);
+    if (known) return known;
+
+    const result = await this.executeTool(targetName, targetInput, options);
+    if (result.isError && isAppUnavailableError(result.output)) {
+      this.unavailableApps.set(resolved.appId, { output: result.output, isError: true });
+    }
+    return result;
+  }
+
+  /**
+   * Start of an agent turn: forget the apps found unusable in the previous
+   * turn (the person may have connected or configured them since).
+   *
+   * @spec TCR-REQ-15
+   */
+  startTurn(): void {
+    this.unavailableApps.clear();
   }
 
   /**

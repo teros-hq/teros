@@ -21,6 +21,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  jest.useRealTimers()
   process.off("unhandledRejection", onUnhandled)
   for (const s of spies) s.mockRestore()
   ;(globalThis as any).WebSocket = RealWebSocket
@@ -33,7 +34,7 @@ function connectOpen(t: WsTransport): FakeWebSocket {
   return ws
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 20))
+const nextTurn = () => new Promise((r) => setImmediate(r))
 
 describe("failed requests nobody listens to", () => {
   it("an error reply to a fire-and-forget request raises no unhandled rejection", async () => {
@@ -47,15 +48,18 @@ describe("failed requests nobody listens to", () => {
       code: "UNKNOWN_ACTION",
       message: "Unknown action: terminal.agentAuthLoginCancel",
     })
-    await settle()
+    await nextTurn()
     expect(unhandled).toEqual([])
   })
 
   it("a timed-out fire-and-forget request raises no unhandled rejection", async () => {
     const t = new WsTransport()
     connectOpen(t)
-    void t.request("terminal.agentAuthLoginCancel", {}, { timeout: 1 })
-    await settle()
+    jest.useFakeTimers()
+    void t.request("terminal.agentAuthLoginCancel", {}, { timeout: 1_000 })
+    jest.advanceTimersByTime(1_000)
+    jest.useRealTimers()
+    await nextTurn()
     expect(unhandled).toEqual([])
   })
 
@@ -65,7 +69,7 @@ describe("failed requests nobody listens to", () => {
     void t.request("terminal.agentAuthLoginCancel", {})
     ws.simulateServerClose()
     t.disconnect()
-    await settle()
+    await nextTurn()
     expect(unhandled).toEqual([])
   })
 
@@ -84,7 +88,7 @@ describe("failed requests nobody listens to", () => {
     expect(err).toBeInstanceOf(Error)
     expect(err.message).toBe("Unknown action: terminal.agentAuthLoginState")
     expect(err.code).toBe("UNKNOWN_ACTION")
-    await settle()
+    await nextTurn()
     expect(unhandled).toEqual([])
   })
 })

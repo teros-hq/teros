@@ -8,11 +8,11 @@ import { MarkdownContent, PreRenderer } from "./MarkdownContent"
 
 /**
  * TER-461 — MarkdownContent:
- *  - PreRenderer.extractText: recorre recursivamente el árbol de nodos para sacar el
- *    texto plano del <pre> (lógica propia, no de la lib).
- *  - El componente parsea el markdown con `marked` y pasa el HTML resultante a
- *    RenderHtml. RenderHtml está stubbeado (lib Flow-typed) y captura su `source`,
- *    así verificamos el cableado marked→HTML sin renderizar HTML real.
+ *  - PreRenderer.extractText: walks the node tree recursively to pull out the
+ *    plain text of the <pre> (own logic, not the lib's).
+ *  - The component parses the markdown with `marked` and passes the resulting HTML
+ *    to RenderHtml. RenderHtml is stubbed (Flow-typed lib) and captures its `source`,
+ *    so we verify the marked→HTML wiring without rendering real HTML.
  */
 describe("PreRenderer — extractText", () => {
   it("concatena el texto de un árbol de nodos anidado", () => {

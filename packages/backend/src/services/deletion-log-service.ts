@@ -33,11 +33,10 @@
  * ## Usage
  *
  * ```typescript
- * import { getDeletionLogService } from '../services/deletion-log-service';
+ * import { DeletionLogService } from '../services/deletion-log-service';
  *
  * // --- Single document delete by id ---
- * const svc = getDeletionLogService();
- * if (!svc) throw new Error('DeletionLogService not initialized');
+ * const svc = new DeletionLogService(db);
  *
  * const result = await svc.logDeletion({
  *   collection: 'channels',
@@ -86,8 +85,8 @@
  * ```
  */
 
-// @todo alice - 2026.09.24 : wire logDeletion into real delete paths (channel close, app uninstall,
-// expiry sweeper) — service + model + migration landed, but no production caller invokes it yet
+// @todo alice - 2026.09.24 : wire logDeletion into the delete paths outside DeletionService (app uninstall,
+// expiry sweeper)
 
 import { randomUUID } from 'crypto';
 import type { ClientSession, Collection, Db, DeleteResult } from 'mongodb';
@@ -182,18 +181,8 @@ export interface LogDeletionResult {
 export class DeletionLogService {
   private collection: Collection<DeletionLogEntry>;
 
-  constructor(private db: Db) {
+  constructor(db: Db) {
     this.collection = getDeletionLogCollection(db);
-  }
-
-  /**
-   * Ensure indexes on the deletion_log collection.
-   * Called during backend startup alongside other index creation.
-   */
-  async ensureIndexes(): Promise<void> {
-    const { ensureDeletionLogIndexes } = await import('../models/deletion-log');
-    await ensureDeletionLogIndexes(this.db);
-    log.info('Deletion log service indexes ensured');
   }
 
   /**
@@ -307,27 +296,4 @@ export class DeletionLogService {
       .limit(filter.limit ?? 100)
       .toArray();
   }
-}
-
-// ============================================================================
-// SINGLETON
-// ============================================================================
-
-let deletionLogInstance: DeletionLogService | null = null;
-
-/**
- * Initialize the DeletionLogService singleton with a Db instance.
- * Called once during server bootstrap.
- */
-export function initDeletionLogService(db: Db): DeletionLogService {
-  deletionLogInstance = new DeletionLogService(db);
-  return deletionLogInstance;
-}
-
-/**
- * Get the DeletionLogService singleton.
- * Returns null if not yet initialized.
- */
-export function getDeletionLogService(): DeletionLogService | null {
-  return deletionLogInstance;
 }

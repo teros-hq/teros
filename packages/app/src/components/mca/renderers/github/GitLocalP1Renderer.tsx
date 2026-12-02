@@ -6,7 +6,6 @@
  * `GitOperationRenderer` from `GitLocalRenderer.tsx`.
  */
 
-import { ArrowRight, FileText, GitBranch, GitCommit, User } from '@tamagui/lucide-icons';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
 import {
@@ -27,6 +26,7 @@ import {
 import type { ToolCallRendererProps } from '../../types';
 import { GITHUB_PALETTE, GitHubToolShell, actionLabel, scrollStyle, noun, detailText } from './shared';
 import i18n from "i18next"
+import { Ph } from "../../../ui/ds"
 
 // =============================================================================
 // git-diff
@@ -81,7 +81,7 @@ export function GitDiffRenderer({ toolName, status, output, error, duration }: T
               {data.files.map((f) => (
                 <EntityRow
                   key={`${f.origPath ?? ''}-${f.path}`}
-                  leading={<IconTile icon={<FileText size={11} color={c.text2} />} accent={globalColors.indigo} size={20} />}
+                  leading={<IconTile icon={<Ph name="file-text" size={11} color={c.text2} />} accent={globalColors.indigo} size={20} />}
                   title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}
                   badges={
                     <>
@@ -171,7 +171,7 @@ export function GitLogRenderer({ toolName, status, output, error, duration }: To
               {data.commits.map((c) => (
                 <EntityRow
                   key={c.sha}
-                  leading={<IconTile icon={<GitCommit size={11} color={GITHUB_PALETTE.brand} />} accent={GITHUB_PALETTE.brand} size={20} />}
+                  leading={<IconTile icon={<Ph name="git-commit" size={11} color={GITHUB_PALETTE.brand} />} accent={GITHUB_PALETTE.brand} size={20} />}
                   title={c.subject}
                   subtitle={`${c.author} · ${formatRelativeTime(c.date)}`}
                   badges={<IconChip text={c.shortSha} accent={globalColors.text3} />}
@@ -317,7 +317,7 @@ export function GitBatchCommitRenderer({ toolName, status, output, error, durati
       {error && <ErrorBlock error={error} />}
       {!error && data && (
         <ResourceCard
-          leading={<IconTile icon={<GitBranch size={14} color={GITHUB_PALETTE.brand} />} accent={GITHUB_PALETTE.brand} size={28} />}
+          leading={<IconTile icon={<Ph name="git-branch" size={14} color={GITHUB_PALETTE.brand} />} accent={GITHUB_PALETTE.brand} size={28} />}
           title={data.branch}
           subtitle={data.shortSha}
         >
@@ -439,7 +439,7 @@ export function GitBlameRenderer({ toolName, status, output, error, duration }: 
                     <Text fontSize={9} fontFamily="$mono" color={g.accent} width={56}>
                       {g.shortSha}
                     </Text>
-                    <User size={10} color={g.accent} />
+                    <Ph name="user" size={10} color={g.accent} />
                     <Text fontSize={10} color={c.text2}>
                       {g.author}
                     </Text>

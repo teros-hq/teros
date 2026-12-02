@@ -7,12 +7,12 @@
  *
  * What lives here:
  *  - `CALENDAR_ICON` (logo url) + `EVENT_COLORS` + `RSVP_COLORS` + `MEET_COLOR`.
- *  - Tolerant tipos (`CalendarEvent`, `CalendarRef`, `Attendee`, etc.) que aceptan
- *    el shape curado del backend post TER-222 y degradan suave si faltan campos.
+ *  - Tolerant types (`CalendarEvent`, `CalendarRef`, `Attendee`, etc.) that accept
+ *    the backend's curated shape post TER-222 and degrade gracefully if fields are missing.
  *  - Data helpers: `formatEventTime`, `getMyAttendee`, `parseRecurrence` (the
  *    backend already ships `recurrenceDescription` parsed, but we have a fallback
  *    in case it's missing on legacy payloads).
- *  - **Prop factories** que se pasan a primitivos globales:
+ *  - **Prop factories** that are passed to global primitives:
  *      `eventColorChipProps(colorId, summary) → { icon, accent, text }`
  *      `rsvpChipProps(responseStatus)`
  *      `meetChipProps()`
@@ -58,20 +58,20 @@ import { backendUrl } from "../../../../config/runtime"
 // ============================================================================
 
 /**
- * Logo oficial servido por el backend. Pasarlo al `iconUri` de
- * `<ToolCallCard/>` para reconocimiento visual inmediato.
+ * Official logo served by the backend. Pass it to the `iconUri` of
+ * `<ToolCallCard/>` for immediate visual recognition.
  */
 export const CALENDAR_ICON = `${backendUrl()}/static/mcas/mca.google.calendar/icon.svg`;
 
 /**
- * Los 11 colores oficiales de Google Calendar. Hex validados contra la UI
- * del producto (color picker en la web app). El backend devuelve `colorId`
- * como string '1'..'11'; mapear con este record. Fallback a `COLOR_DEFAULT`
- * (Google Blue) cuando no hay colorId.
+ * The 11 official Google Calendar colors. Hex values validated against the product's
+ * UI (color picker in the web app). The backend returns `colorId`
+ * as a string '1'..'11'; map it with this record. Fallback to `COLOR_DEFAULT`
+ * (Google Blue) when there is no colorId.
  *
- * IMPORTANTE: No usar tokens Tailwind defaults (`#3b82f6` etc.) — son
- * incorrectos. Ej: Calendar "Banana" es amarillo `#F6BF26`, no el típico
- * `#fbbf24` de Tailwind.
+ * IMPORTANT: Do not use default Tailwind tokens (`#3b82f6` etc.) — they are
+ * wrong. E.g. Calendar "Banana" is yellow `#F6BF26`, not the usual
+ * `#fbbf24` from Tailwind.
  */
 export const EVENT_COLORS: Record<string, string> = {
   "1": "#7986CB", // Lavender
@@ -90,9 +90,9 @@ export const COLOR_DEFAULT = "#1A73E8" // Google Blue
 export const MEET_COLOR = "#1A73E8" // Google Meet brand uses the same blue
 
 /**
- * Palette para el RSVP status del attendee. Validada contra los chips de la
- * UI de Google Calendar (la página del evento muestra accepted/declined con
- * estos verdes/rojos).
+ * Palette for the attendee's RSVP status. Validated against the Google Calendar
+ * UI chips (the event page shows accepted/declined with
+ * these greens/reds).
  */
 export const RSVP_COLORS: Record<string, string> = {
   accepted: "#0B8043", // Basil green
@@ -109,7 +109,7 @@ const RSVP_LABELS: Record<string, string> = {
 }
 
 // ============================================================================
-// Tolerant tipos (curated post-TER-222 + legacy fallback)
+// Tolerant types (curated post-TER-222 + legacy fallback)
 // ============================================================================
 
 export interface CalendarPerson {
@@ -613,8 +613,8 @@ export type EventType =
   | "fromGmail"
 
 /**
- * Palette por eventType para chips. Validada contra la UI de Google Calendar
- * (el color picker del producto). Usar al pintar `eventTypeChipProps`.
+ * Palette per eventType for chips. Validated against the Google Calendar UI
+ * (the product's color picker). Use it when painting `eventTypeChipProps`.
  */
 export const EVENT_TYPE_COLORS: Record<EventType, string> = {
   default: COLOR_DEFAULT, // #1A73E8 Google Blue
@@ -667,8 +667,8 @@ export interface CalendarAttachment {
 }
 
 /**
- * Chip que destaca el eventType cuando NO es 'default'. Returns null para
- * 'default' (no se renderiza nada porque el evento típico no necesita chip).
+ * Chip that highlights the eventType when it is NOT 'default'. Returns null for
+ * 'default' (nothing is rendered because the typical event does not need a chip).
  */
 export function eventTypeChipProps(
   eventType?: string,
@@ -701,9 +701,9 @@ export function eventTypeChipProps(
 }
 
 /**
- * Chip de attachment Drive. El icono se elige por mimeType (Doc, Sheet,
- * Slides, Image, fallback File). Title truncado a 30 chars. El renderer
- * envuelve el chip en un Pressable que abre `fileUrl`.
+ * Drive attachment chip. The icon is picked by mimeType (Doc, Sheet,
+ * Slides, Image, File fallback). Title truncated to 30 chars. The renderer
+ * wraps the chip in a Pressable that opens `fileUrl`.
  */
 export function attachmentChipProps(attachment: CalendarAttachment): {
   icon: React.ReactNode
@@ -724,7 +724,7 @@ export function attachmentChipProps(attachment: CalendarAttachment): {
 }
 
 /**
- * Frase humana para working location.
+ * Human sentence for working location.
  *  - homeOffice → "Home"
  *  - officeLocation → "Office: <label>"
  *  - customLocation → "Custom: <label>"
@@ -758,14 +758,14 @@ export function workingLocationIcon(type?: string, color?: string): React.ReactN
 // ============================================================================
 
 /**
- * Pre-rellena `iconUri` con el logo Google Calendar + `description` (lookup
- * en `TOOL_LABELS` o humanize) + `badge` derivado del status. Es la única
- * "componente" permitida en `shared.tsx` por el estándar TER-281: compose-only,
- * no duplica primitivos. El resto del shared es helpers + constantes.
+ * Pre-fills `iconUri` with the Google Calendar logo + `description` (lookup
+ * in `TOOL_LABELS` or humanize) + `badge` derived from the status. It is the only
+ * "component" allowed in `shared.tsx` by the TER-281 standard: compose-only,
+ * it does not duplicate primitives. The rest of shared is helpers + constants.
  *
- * Patrón equivalente a `LinearToolShell`. Toda sub-renderer envuelve su body
- * con `<CalendarToolShell .../>`, NUNCA con `<ToolCallCard/>` directo —
- * para garantizar identidad de marca consistente.
+ * Equivalent pattern to `LinearToolShell`. Every sub-renderer wraps its body
+ * with `<CalendarToolShell .../>`, NEVER with `<ToolCallCard/>` directly —
+ * to guarantee consistent brand identity.
  */
 interface CalendarToolShellProps {
   toolName: string

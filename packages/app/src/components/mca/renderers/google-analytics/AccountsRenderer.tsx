@@ -2,7 +2,6 @@
  * GA4 Renderer — Accounts. analytics-list-accounts.
  */
 
-import { Building2 } from '@tamagui/lucide-icons';
 import { ScrollView, Text, YStack } from 'tamagui';
 
 import {
@@ -16,6 +15,7 @@ import {
 } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { GA_BRAND, type GAAccount, formatDate, GoogleAnalyticsToolShell, useScrollStyle } from './shared';
+import { Ph } from "../../../ui/ds"
 
 interface ListAccountsOutput {
   account?: string;
@@ -63,7 +63,7 @@ export function ListAccountsRenderer({
                   leading={
                     <IconTile
                       accent={GA_BRAND.orange}
-                      icon={<Building2 size={14} color={GA_BRAND.orange} />}
+                      icon={<Ph name="buildings" size={14} color={GA_BRAND.orange} />}
                       size={26}
                     />
                   }

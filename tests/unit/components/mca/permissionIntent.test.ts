@@ -3,7 +3,7 @@
  *
  * The spec sanctions exactly one presentation-precedence chain and requires it to
  * be OBSERVABLE rather than silent (engineering principle 2): every resolution
- * reports which layer produced it, so layer-4 usage is a measurable coverage gap
+ * reports which layer produced it, so label usage is a measurable coverage gap
  * instead of a hidden substitution.
  */
 
@@ -63,14 +63,14 @@ describe("resolveIntent", () => {
     })
   })
 
-  it("(4) layer 4 — the caller's tense fallback when no metadata arrived", () => {
+  it("(4) last layer — the caller's static label when no metadata arrived", () => {
     const result = resolveIntent({
       toolName: "mydrive_share-file",
       mcaId: "mca.google.drive",
       fallbackText: FALLBACK,
     })
 
-    expect(result).toEqual({ text: FALLBACK, source: "tense" })
+    expect(result).toEqual({ text: FALLBACK, source: "label" })
   })
 
   it("(5) an override that returns null falls through to the next layer", () => {
@@ -86,28 +86,10 @@ describe("resolveIntent", () => {
     expect(result.source).toBe("description")
   })
 
-  it("(6) the admin variants of bash and filesystem are registered too", () => {
-    const bash = resolveIntent({
-      toolName: "adminbash_run",
-      mcaId: "mca.teros.admin.bash",
-      input: { command: "ls -la" },
-      fallbackText: FALLBACK,
-    })
-    expect(bash.source).toBe("override")
-
-    const fs = resolveIntent({
-      toolName: "adminfs_delete",
-      mcaId: "mca.teros.admin.filesystem",
-      input: { path: "/workspace/tmp.txt" },
-      fallbackText: FALLBACK,
-    })
-    expect(fs.source).toBe("override")
-  })
-
   it("(7) the filesystem override receives the SHORT tool name", () => {
-    // toolName is namespaced; the override keys on `delete`, not `fs_delete`.
+    // toolName is namespaced; the override keys on `delete-file`, not `fs_delete-file`.
     const result = resolveIntent({
-      toolName: "fs_delete",
+      toolName: "fs_delete-file",
       mcaId: "mca.teros.filesystem",
       input: { path: "/workspace/notes.md" },
       fallbackText: FALLBACK,
@@ -131,7 +113,7 @@ describe("resolveIntent", () => {
 
   it("(9) an absent mcaId skips layer 1 without throwing", () => {
     const result = resolveIntent({ toolName: "x_y", fallbackText: FALLBACK })
-    expect(result).toEqual({ text: FALLBACK, source: "tense" })
+    expect(result).toEqual({ text: FALLBACK, source: "label" })
   })
 
   it("(10) a blank summary or description is treated as absent, not rendered empty", () => {
@@ -141,7 +123,7 @@ describe("resolveIntent", () => {
       fallbackText: FALLBACK,
     })
 
-    expect(result).toEqual({ text: FALLBACK, source: "tense" })
+    expect(result).toEqual({ text: FALLBACK, source: "label" })
   })
 })
 
@@ -187,7 +169,7 @@ describe("resolveIntent — layer 1 survives hostile input", () => {
       fallbackText: FALLBACK,
     })
 
-    expect(result).toEqual({ text: FALLBACK, source: "tense" })
+    expect(result).toEqual({ text: FALLBACK, source: "label" })
   })
 
   it("(15) a container where a string was expected declines the override", () => {
@@ -198,7 +180,7 @@ describe("resolveIntent — layer 1 survives hostile input", () => {
         input: { command: {} },
         fallbackText: FALLBACK,
       }).source,
-    ).toBe("tense")
+    ).toBe("label")
 
     expect(
       resolveIntent({
@@ -207,7 +189,7 @@ describe("resolveIntent — layer 1 survives hostile input", () => {
         input: { path: [] },
         fallbackText: FALLBACK,
       }).source,
-    ).toBe("tense")
+    ).toBe("label")
   })
 
   it("(16) an override that throws is reported and falls through, never escaping", () => {
@@ -229,14 +211,14 @@ describe("resolveIntent — layer 1 survives hostile input", () => {
       onOverrideError: (error) => reported.push(error),
     })
 
-    expect(result).toEqual({ text: FALLBACK, source: "tense" })
+    expect(result).toEqual({ text: FALLBACK, source: "label" })
     expect(reported).toEqual([boom])
   })
 
   it("(17) a whitespace-only toolName still resolves rather than crashing", () => {
     const result = resolveIntent({ toolName: "   ", fallbackText: FALLBACK })
 
-    expect(result).toEqual({ text: FALLBACK, source: "tense" })
+    expect(result).toEqual({ text: FALLBACK, source: "label" })
   })
 
   it("(18) a tool name that is only separators does not produce an empty short name", () => {
@@ -436,7 +418,7 @@ describe("resolveIntent — template layer", () => {
     expect(result.source).toBe("override")
   })
 
-  test("an undeclinable template falls through to summary, not to tense", () => {
+  test("an undeclinable template falls through to summary, not to the label", () => {
     const result = resolveIntent({
       ...base,
       input: {},

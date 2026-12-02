@@ -10,9 +10,8 @@
 # Stage 1: Build
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 
-# The official Node image no longer ships yarn (gone in node:26); the version is the
-# root package.json's packageManager.
-RUN npm install -g yarn@1.22.22
+# pnpm at the version of the root package.json's packageManager (node:26 has no corepack).
+RUN npm install -g pnpm@12.23.0
 
 WORKDIR /app
 
@@ -20,7 +19,7 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++
 
 # Copy workspace root files
-COPY package.json yarn.lock ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 # Only the workspaces the backend is built from. @teros/testing is a backend
 # devDependency, so its manifest must exist for the install to resolve.
@@ -32,8 +31,12 @@ COPY packages/testing/package.json ./packages/testing/
 COPY packages/workflows/package.json ./packages/workflows/
 
 # --no-frozen-lockfile: the lockfile covers the whole monorepo (app, e2e, MCAs);
-# with those workspaces absent yarn prunes their entries instead of failing.
-RUN yarn install --no-frozen-lockfile --ignore-engines
+# with those workspaces absent pnpm prunes their entries (keeping every locked
+# version) instead of installing their dependencies too. The root devDependencies
+# serve the root-level tests and scripts, which this image does not run, and name
+# workspaces that are not copied, so they are dropped first. CI=true: no TTY prompts.
+ENV CI=true
+RUN npm pkg delete devDependencies && pnpm install --no-frozen-lockfile --prefer-offline
 
 # Copy source code
 COPY packages/shared ./packages/shared
@@ -45,33 +48,40 @@ COPY packages/workflows ./packages/workflows
 
 # Build the TS packages in dependency order
 WORKDIR /app/packages/shared
-RUN yarn build
+RUN pnpm build
 WORKDIR /app/packages/core
-RUN yarn build
+RUN pnpm build
 WORKDIR /app/packages/mca-sdk
-RUN yarn build
+RUN pnpm build
 WORKDIR /app/packages/workflows
-RUN yarn build
+RUN pnpm build
 WORKDIR /app/packages/backend
-RUN yarn build
+RUN pnpm build
 
 # Drop devDependencies (typescript, vitest, @types, …) now that dist/ exists.
 # tsx itself is installed globally in the runtime stage.
 WORKDIR /app
-RUN yarn install --production --no-frozen-lockfile --ignore-engines && yarn cache clean
+RUN pnpm install --prod --no-frozen-lockfile --prefer-offline
 
 # MCAs: manifests, tool definitions, static assets and sources for the boot sync.
 # They are not workspaces of this install, so no node_modules come with them.
 COPY mcas ./mcas
+
+# Every package the runtime stage copies has a node_modules (possibly empty).
+RUN mkdir -p /app/packages/shared/node_modules /app/packages/core/node_modules \
+    /app/packages/mca-sdk/node_modules /app/packages/workflows/node_modules /app/packages/backend/node_modules
 
 # Stage 2: Production
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 WORKDIR /app
 
-# Install tsx globally for running TypeScript, and yarn for the default command
-# (`yarn start`): the node:26 base image no longer ships it.
-RUN npm install -g tsx yarn@1.22.22
+# Install tsx globally for running TypeScript, and pnpm for the default command
+# (`pnpm start`), at the version of the root package.json's packageManager.
+RUN npm install -g tsx pnpm@12.23.0
+# This stage has no pnpm-workspace.yaml: `pnpm start` must not try to install first
+# (pnpm 11+ verifies the dependencies before running a script by default).
+ENV pnpm_config_verify_deps_before_run=false
 
 # docker CLI: the container-agent launches MCA containers with `docker run` over the
 # mounted socket, and the backend shells into them with `docker exec` for the terminal
@@ -81,6 +91,13 @@ RUN apk add --no-cache docker-cli
 # Copy built artifacts and dependencies
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./
+# pnpm keeps a workspace's dependency in the workspace's own node_modules when it
+# cannot go to the root (e.g. pino for the backend, nanoid for workflows).
+COPY --from=builder /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=builder /app/packages/core/node_modules ./packages/core/node_modules
+COPY --from=builder /app/packages/mca-sdk/node_modules ./packages/mca-sdk/node_modules
+COPY --from=builder /app/packages/workflows/node_modules ./packages/workflows/node_modules
+COPY --from=builder /app/packages/backend/node_modules ./packages/backend/node_modules
 
 # Copy shared package (compiled + source for resolution)
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
@@ -130,5 +147,10 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD node -e "fetch('http://localhost:3000/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"
 
+# The commit this image is built from (release-images.yml passes it); the community
+# admin app reports it as the served commit (CADM-REQ-4). Empty on a local build.
+ARG TEROS_REVISION=
+ENV TEROS_REVISION=$TEROS_REVISION
+
 # Start backend server
-CMD ["yarn", "start"]
+CMD ["pnpm", "start"]

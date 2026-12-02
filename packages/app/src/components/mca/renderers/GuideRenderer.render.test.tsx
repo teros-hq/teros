@@ -1,15 +1,15 @@
 /**
  * Render test for the Teros Guide renderer (TER-583).
  *
- * Mordedura: afirma que el header (texto estático desde c3085299b) se compone
- * a partir del `output` REAL del backend (los datos serializados como texto plano), tolera
- * además el wrapper legacy `{content, structuredContent}`, y pinta el
- * badge/health correctos. El parsing del output es la clase de bug que importa
- * (cambio de significado del shape). El body expandido (EntityRows /
- * MarkdownContent) lo valida el smoke en vivo.
+ * Bite: asserts that the header (static text from c3085299b) is composed
+ * from the backend's REAL `output` (the data serialized as plain text), also tolerates
+ * the legacy `{content, structuredContent}` wrapper, and paints the correct
+ * badge/health. Output parsing is the class of bug that matters
+ * (a change in the shape's meaning). The expanded body (EntityRows /
+ * MarkdownContent) is validated by the live smoke.
  *
- * `MarkdownContent` se mockea: arrastra react-native-webview y no aporta nada
- * al header bajo test.
+ * `MarkdownContent` is mocked: it drags in react-native-webview and adds nothing
+ * to the header under test.
  */
 
 import { describe, expect, it, vi } from 'vitest';

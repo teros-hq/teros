@@ -10,7 +10,6 @@
  * + external link button — RN Image cannot decode either cross-platform.
  */
 
-import { ExternalLink, FileImage } from "@tamagui/lucide-icons"
 import { useTranslation } from "react-i18next"
 import { Linking } from "react-native"
 import { Image, Text, XStack, YStack } from "tamagui"
@@ -24,6 +23,7 @@ import {
 } from "../../primitives"
 import type { ToolCallRendererProps } from "../../types"
 import { FIGMA_PALETTE, type FigmaExportedImage, FigmaToolShell, unwrapList } from "./shared"
+import { Ph } from "../../../ui/ds"
 
 const INLINE_RENDER_CAP = 6
 const THUMB_WIDTH = 240
@@ -125,7 +125,7 @@ function PolaroidCard({ img }: { img: FigmaExportedImage }) {
         >
           <IconTile
             accent={FIGMA_PALETTE.orange}
-            icon={<FileImage size={28} color={FIGMA_PALETTE.orange} />}
+            icon={<Ph name="file-image" size={28} color={FIGMA_PALETTE.orange} />}
             size={56}
           />
           <Text color={c.text3} fontSize={9} fontFamily="$mono" marginTop={6}>
@@ -157,7 +157,7 @@ function PolaroidCard({ img }: { img: FigmaExportedImage }) {
             borderRadius={3}
             hoverStyle={{ backgroundColor: c.borderStrong }}
           >
-            <ExternalLink size={14} color={c.text2} />
+            <Ph name="arrow-square-out" size={14} color={c.text2} />
           </XStack>
         )}
       </XStack>

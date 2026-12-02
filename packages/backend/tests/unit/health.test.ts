@@ -48,7 +48,7 @@ describe('buildHealthReport — /health profundo (TER-418 #218)', () => {
         },
       }),
     )
-    // El contrato que el deploy-gate consume: 503 ⇒ abortar + rollback (no 200 silencioso).
+    // The contract the deploy-gate consumes: 503 ⇒ abort + rollback (no silent 200).
     expect(r.statusCode).toBe(503)
     expect(r.body.status).toBe('degraded')
     expect(r.body.checks).toEqual({ mongodb: 'down' })

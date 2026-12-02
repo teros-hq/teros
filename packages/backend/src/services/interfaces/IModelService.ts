@@ -18,7 +18,8 @@ export type LLMProvider =
   | 'groq'
   | 'zhipu'
   | 'zhipu-coding'
-  | 'helmcode';
+  | 'helmcode'
+  | 'nan-builders';
 
 /**
  * Interface for Model Service

@@ -210,7 +210,7 @@ export const useAuthStore = createSessionStore<AuthState>('auth', (set, get) => 
   impersonation: null,
 
   login: (user, sessionToken) => {
-    set({ user, sessionToken, isAuthenticated: true, cookieAuth: false })
+    set({ user, sessionToken, isAuthenticated: true, cookieAuth: false, isProfileSynced: true })
     storage.set(STORAGE_KEYS.AUTH, buildPersistedAuth(user, sessionToken))
     broadcastAuthLogin(sessionToken)
     // Web: persist the token in the backend's httpOnly cookie so the session

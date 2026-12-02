@@ -400,7 +400,7 @@ export function WhatsNewModal({ entries, onDismiss, isManualReopen = false }: Wh
     </Animated.View>
   )
 
-  const scrim = isDark ? "rgba(10,8,14,0.7)" : "rgba(32,28,39,0.35)"
+  const scrim = isDark ? "rgba(32,28,39,0.60)" : "rgba(32,28,39,0.40)" // = c.scrim
 
   // ─── Web render ──────────────────────────────────────────────────────────────
 

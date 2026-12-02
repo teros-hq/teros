@@ -6,7 +6,7 @@ Feature: User authentication
   # This lane runs against the embedded TestServer (MockAuthHandler): any
   # well-formed email authenticates and the userId follows the
   # "user:test_<localPart>" convention. Real-credential rejection paths are
-  # covered by the against-real-backend lane (src/tests/auth.test.ts).
+  # covered by packages/backend/tests/integration/identity-lockout.test.ts.
 
   Background:
     Given the WebSocket server is available

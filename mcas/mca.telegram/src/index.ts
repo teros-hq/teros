@@ -65,7 +65,7 @@ server.setHealthCheck(async () => {
 });
 
 // ── Register tools ─────────────────────────────────────────────────────────
-server.tool('health-check', {
+server.tool('-health-check', {
   annotations: { readOnlyHint: true },
   description: 'Internal health check. Verifies MTProto connectivity and reports link status.',
   parameters: { type: 'object', properties: {} },

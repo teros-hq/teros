@@ -1,51 +1,51 @@
 /**
- * Tipos públicos del core de @teros/ocr.
- * Diseñados para que un futuro MCA de Teros los exponga 1:1 como tool.
+ * Public types of the @teros/ocr core.
+ * Designed so a future Teros MCA can expose them 1:1 as a tool.
  */
 type OcrLanguage = 'spa' | 'eng';
 type InputType = 'pdf' | 'image' | 'unknown';
 type PageSource = 'ocr' | 'embedded';
 type OutputFormat = 'text' | 'json' | 'markdown';
 interface PreprocessOptions {
-    /** Escala de grises + normalización de contraste. Default: true */
+    /** Greyscale + contrast normalisation. Default: true */
     normalize?: boolean;
-    /** Threshold adaptativo (binarización). Default: 'auto' — solo si la confianza inicial es baja */
+    /** Adaptive threshold (binarisation). Default: 'auto' — only if the initial confidence is low */
     threshold?: boolean | 'auto';
-    /** Upscale si la imagen es pequeña (< minWidth px de ancho). Default: true */
+    /** Upscale if the image is small (< minWidth px wide). Default: true */
     upscale?: boolean;
-    /** Ancho mínimo para disparar el upscale. Default: 1500 */
+    /** Minimum width that triggers the upscale. Default: 1500 */
     minWidth?: number;
 }
 interface OcrOptions {
-    /** Idiomas del motor OCR. Default: ['spa'] */
+    /** OCR engine languages. Default: ['spa'] */
     languages?: OcrLanguage[];
-    /** Preprocesado de imagen. `false` lo desactiva. Default: preset documento */
+    /** Image preprocessing. `false` turns it off. Default: document preset */
     preprocess?: PreprocessOptions | false;
-    /** Páginas a procesar (1-indexed). Default: 'all' */
+    /** Pages to process (1-indexed). Default: 'all' */
     pages?: number[] | 'all';
-    /** Límite de seguridad de páginas. Default: 100 */
+    /** Safety limit on pages. Default: 100 */
     maxPages?: number;
-    /** Umbral de confianza (0-100) bajo el cual una zona se marca con ⚠️. Default: 60 */
+    /** Confidence threshold (0-100) below which a zone is marked with ⚠️. Default: 60 */
     lowConfidenceThreshold?: number;
-    /** Callback de progreso (para reporting del agente/MCA) */
+    /** Progress callback (for agent/MCA reporting) */
     onProgress?: (p: {
         page: number;
         totalPages: number;
         stage: 'extract' | 'preprocess' | 'ocr' | 'orientation';
     }) => void;
-    /** Directorio de caché para traineddata. Default: node_modules/.cache/teros-ocr */
+    /** Cache directory for traineddata. Default: node_modules/.cache/teros-ocr */
     cachePath?: string;
     /**
-     * Page Segmentation Mode de tesseract. Default: 'auto' (empieza en 3 y reintenta
-     * en 4 si la confianza es baja — clave para layouts con columnas/cabeceras).
-     * '3' = auto clásico · '4' = columna única de tamaño variable (fuerza desde el inicio).
+     * Tesseract Page Segmentation Mode. Default: 'auto' (it starts at 3 and retries
+     * at 4 if the confidence is low — key for layouts with columns/headers).
+     * '3' = classic auto · '4' = single column of variable size (forced from the start).
      */
     psm?: 'auto' | '3' | '4';
-    /** DPI objetivo del render de páginas PDF compuestas. Default: 360 (scale 5.0). */
+    /** Target DPI for rendering composed PDF pages. Default: 360 (scale 5.0). */
     dpi?: number;
     /**
-     * Orientación automática (parche local teros). Si la confianza de una página es
-     * baja, prueba 0/90/180/270° y aplica el giro que mejor lee. Default: true.
+     * Automatic orientation (teros local patch). If a page's confidence is
+     * low, it tries 0/90/180/270° and applies the rotation that reads best. Default: true.
      */
     autoRotate?: boolean;
 }
@@ -56,26 +56,26 @@ interface OcrWord {
 interface PageResult {
     pageNumber: number;
     text: string;
-    /** Confianza media 0-100. Para páginas 'embedded' es 100 (texto fiel). */
+    /** Mean confidence 0-100. For 'embedded' pages it is 100 (faithful text). */
     confidence: number;
     source: PageSource;
-    /** Palabras/zonas bajo el umbral de confianza (solo OCR) */
+    /** Words/zones below the confidence threshold (OCR only) */
     lowConfidenceWords: OcrWord[];
     durationMs: number;
-    /** Avisos específicos de la página (p.ej. "sin imagen extraíble") */
+    /** Page-specific warnings (e.g. "sin imagen extraíble") */
     warnings: string[];
-    /** Giro aplicado (grados, sentido horario) si la página se reorientó automáticamente */
+    /** Rotation applied (degrees, clockwise) if the page was reoriented automatically */
     rotation?: 90 | 180 | 270;
 }
 interface OcrResult {
-    /** Texto completo, páginas concatenadas con separadores */
+    /** Full text, pages concatenated with separators */
     text: string;
     pages: PageResult[];
     languages: OcrLanguage[];
-    /** Tipo de entrada detectado por magic bytes */
+    /** Input type detected by magic bytes */
     inputType: InputType;
     engine: 'tesseract.js-wasm' | 'embedded-text';
-    /** Confianza media de las páginas OCR (las embedded no cuentan) */
+    /** Mean confidence of the OCR pages (embedded ones do not count) */
     meanConfidence: number | null;
     totalDurationMs: number;
     warnings: string[];
@@ -89,18 +89,18 @@ declare class OcrError extends Error {
 declare function extractText(input: Buffer | Uint8Array, options?: OcrOptions): Promise<OcrResult>;
 
 /**
- * Detección de tipo de entrada por magic bytes (nunca por extensión).
+ * Input type detection by magic bytes (never by extension).
  */
 
 declare function detectInputType(input: Buffer | Uint8Array): InputType;
 
 /**
- * Formateadores de salida del OcrResult.
+ * Output formatters for the OcrResult.
  *
- * El formato markdown está pensado para que un LLM lo post-procese:
- *  - separadores de página con fuente y confianza,
- *  - zonas de baja confianza marcadas con ⚠️ para que el modelo sepa
- *    qué puede reconstruir con criterio y qué no debe tocar.
+ * The markdown format is meant to be post-processed by an LLM:
+ *  - page separators with source and confidence,
+ *  - low-confidence zones marked with ⚠️ so the model knows
+ *    what it can reconstruct with judgement and what it must not touch.
  */
 
 declare function toMarkdown(result: OcrResult): string;

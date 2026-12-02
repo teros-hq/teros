@@ -2,8 +2,8 @@
  * Dev Seed Script — a functional dev@teros.local in a LOCAL database.
  *
  * Usage (repo root):
- *   MONGODB_DATABASE=<db> yarn dev:seed            # create / top up
- *   RESET=1 MONGODB_DATABASE=<db> yarn dev:seed    # wipe the dev user's data, recreate
+ *   MONGODB_DATABASE=<db> pnpm dev:seed            # create / top up
+ *   RESET=1 MONGODB_DATABASE=<db> pnpm dev:seed    # wipe the dev user's data, recreate
  *
  * Env:
  *   MONGODB_DATABASE   required, from the shell (never taken from .env or secrets)
@@ -43,7 +43,7 @@ async function main() {
 
   if (process.env.NODE_ENV === "production") fail("refusing to run with NODE_ENV=production")
   if (!SHELL_DATABASE)
-    fail("set MONGODB_DATABASE explicitly, e.g. MONGODB_DATABASE=teros_dev yarn dev:seed")
+    fail("set MONGODB_DATABASE explicitly, e.g. MONGODB_DATABASE=teros_dev pnpm dev:seed")
   const hosts = mongoHosts(SHELL_URI)
   if (!hosts?.every(isLocalHost))
     fail("refusing a non-local MongoDB (only localhost / private addresses)")

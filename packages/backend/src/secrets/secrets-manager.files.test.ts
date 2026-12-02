@@ -79,6 +79,16 @@ describe('SecretsManager file behaviour', () => {
     expect(sm.getSystemFresh('costs')).toEqual({ apiKey: 'c' });
   });
 
+  test('a parse error on a fresh read keeps the last good value cached', async () => {
+    writeMca('mca.x', { A: '1' });
+    const sm = new SecretsManager(base);
+    await sm.load();
+    expect(sm.mca('mca.x')).toEqual({ A: '1' });
+    writeFileSync(join(base, 'mcas', 'mca.x', 'credentials.json'), '{nope');
+    expect(sm.getMcaFresh('mca.x')).toEqual({ A: '1' });
+    expect(sm.mca('mca.x')).toEqual({ A: '1' });
+  });
+
   test('require throws with the expected file path', async () => {
     const sm = new SecretsManager(base);
     await sm.load();

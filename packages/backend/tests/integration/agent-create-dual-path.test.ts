@@ -9,7 +9,7 @@
  * Uses the ephemeral test MongoDB (MONGODB_URI, default :27019).
  * Skips silently if Mongo is unreachable.
  */
-import { afterAll, beforeAll, describe, expect, it, mock } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { type Db, MongoClient } from 'mongodb';
 import { AgentProvisioningService } from '../../src/services/agent-provisioning-service';
 import { McaService } from '../../src/services/mca-service';
@@ -48,6 +48,7 @@ beforeAll(async () => {
     available = true;
   } catch {
     console.warn('[dual-path test] Mongo unreachable — skipping');
+    if (process.env.CI) throw new Error('MongoDB is unreachable: in CI this suite must run, not skip');
     return;
   }
 
@@ -76,7 +77,27 @@ afterAll(async () => {
 
 const profile = (name: string) => ({ name, fullName: name, role: 'r', intro: 'i' });
 
+async function createThroughBothPaths(): Promise<void> {
+  await provisioning.createAgentFromCore({ ownerId: 'u1', profile: profile('WsGlobal') });
+  await provisioning.createAgentFromCore({ ownerId: 'u1', workspaceId: 'work_1', profile: profile('WsWorkspace') });
+  const ctx: any = { userId: 'u1', channelId: 'ch_1' };
+  await handleAgentCreate(makeRes(), ctx, db, profile('McaGlobal'), provisioning, makePubSub());
+  await handleAgentCreate(
+    makeRes(),
+    ctx,
+    db,
+    { ...profile('McaWorkspace'), workspaceId: 'work_1' },
+    provisioning,
+    makePubSub(),
+  );
+}
+
 describe('dual-path core assignment is symmetric', () => {
+  beforeEach(async () => {
+    if (!available) return;
+    await db.collection('agents').deleteMany({});
+  });
+
   it('WsRouter path assigns by scope', async () => {
     if (!available) return;
     const global = await provisioning.createAgentFromCore({ ownerId: 'u1', profile: profile('WsGlobal') });
@@ -204,6 +225,7 @@ describe('dual-path core assignment is symmetric', () => {
 
   it('both paths agree for the same scope', async () => {
     if (!available) return;
+    await createThroughBothPaths();
     expect(await coreOf('WsGlobal')).toBe(await coreOf('McaGlobal')); // super-agent
     expect(await coreOf('WsWorkspace')).toBe(await coreOf('McaWorkspace')); // agent
   });
@@ -214,6 +236,7 @@ describe('dual-path core assignment is symmetric', () => {
   // fields (the historical divergences) fails here.
   it('both paths produce an identical agent shape', async () => {
     if (!available) return;
+    await createThroughBothPaths();
     // Required fields that a divergent hand-built path historically dropped.
     const REQUIRED_KEYS = [
       'agentId',

@@ -37,11 +37,15 @@ export interface SetupTestWarning {
   params?: Record<string, string>;
 }
 
+export type SetupTestCode = 'unreachable' | 'timeout' | 'refused' | 'address' | 'model' | 'quota' | 'empty' | 'other';
+
 export interface SetupTestResult {
   ok: boolean;
   message: string;
   ms?: number;
   warning?: SetupTestWarning;
+  code?: SetupTestCode;
+  detail?: string;
 }
 
 export interface SetupField {
@@ -83,10 +87,27 @@ export interface SetupCapabilities {
   backgroundModel: boolean;
 }
 
+export type SetupSectionId = 'required' | 'recommended' | 'team' | 'system';
+
+export const SETUP_SECTIONS: Record<SetupSectionId, readonly string[]> = {
+  required: ['model.default'],
+  recommended: ['memory', 'voice.notes'],
+  team: ['email'],
+  system: ['apps.runtime'],
+};
+
+export interface SetupSectionSummary {
+  total: number;
+  ready: number;
+  missing: string[];
+  broken: string[];
+}
+
 export interface SetupSummary {
   ready: number;
   total: number;
   pendingRecommended: number;
+  sections?: Record<SetupSectionId, SetupSectionSummary>;
 }
 
 export interface SetupStatus {
@@ -130,6 +151,30 @@ export function summarizeRequirements(reqs: readonly Requirement[]): SetupSummar
       (r) => r.level === 'recommended' && r.state !== 'ready' && r.state !== 'unavailable',
     ).length,
   };
+}
+
+export function summarizeSections(reqs: readonly Requirement[]): Record<SetupSectionId, SetupSectionSummary> {
+  const byId = new Map(reqs.map((r) => [r.id, r]));
+  const one = (ids: readonly string[]): SetupSectionSummary => {
+    const items = ids.map((id) => byId.get(id)).filter((r): r is Requirement => !!r && r.state !== 'unavailable');
+    return {
+      total: items.length,
+      ready: items.filter(isReady).length,
+      missing: items.filter((r) => r.state === 'missing').map((r) => r.id),
+      broken: items.filter((r) => r.state === 'broken').map((r) => r.id),
+    };
+  };
+  return {
+    required: one(SETUP_SECTIONS.required),
+    recommended: one(SETUP_SECTIONS.recommended),
+    team: one(SETUP_SECTIONS.team),
+    system: one(SETUP_SECTIONS.system),
+  };
+}
+
+export function setupActionCount(sections: Record<SetupSectionId, SetupSectionSummary>): number {
+  const pending = (x: SetupSectionSummary) => x.missing.length + x.broken.length;
+  return pending(sections.required) + pending(sections.recommended) + pending(sections.team);
 }
 
 export const APP_NOT_CONFIGURED = 'APP_NOT_CONFIGURED';

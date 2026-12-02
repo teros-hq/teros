@@ -1,4 +1,12 @@
-import type { LocalServiceView, SetupStatus, SetupTestResult } from '@teros/shared'
+import type {
+  LocalServiceView,
+  MemoryActivateInput,
+  MemoryActivateResult,
+  MemoryPullJob,
+  MemoryState,
+  SetupStatus,
+  SetupTestResult,
+} from '@teros/shared'
 import type { Transport } from './transport/types'
 
 export type { SetupTestResult }
@@ -67,5 +75,21 @@ export class SetupApi {
 
   localRemove(id: string): Promise<{ freedBytes: number; status: SetupStatus }> {
     return this.transport.request<{ freedBytes: number; status: SetupStatus }>('setup.local-remove', { id })
+  }
+
+  memoryState(ollamaUrl?: string): Promise<MemoryState> {
+    return this.transport.request<MemoryState>('setup.memory-state', { ollamaUrl }, { timeout: 30_000 })
+  }
+
+  memoryPull(ollamaUrl?: string, model?: string): Promise<MemoryPullJob> {
+    return this.transport.request<MemoryPullJob>('setup.memory-pull', { ollamaUrl, model })
+  }
+
+  memoryPullCancel(): Promise<MemoryPullJob | null> {
+    return this.transport.request<MemoryPullJob | null>('setup.memory-pull-cancel', {})
+  }
+
+  memoryActivate(input: MemoryActivateInput): Promise<MemoryActivateResult> {
+    return this.transport.request<MemoryActivateResult>('setup.memory-activate', { ...input }, { timeout: 60_000 })
   }
 }

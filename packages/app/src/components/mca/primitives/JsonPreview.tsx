@@ -4,32 +4,32 @@ import { T } from "../../ui/ds/Text"
 import { useColors } from "./useColors"
 
 interface JsonPreviewProps {
-  /** Valor a pintar. Puede ser objeto, array, string, number, etc. */
+  /** Value to paint. It can be an object, array, string, number, etc. */
   value: unknown
-  /** Máx. campos de un objeto a mostrar en línea. Default 10. */
+  /** Max. fields of an object to show inline. Default 10. */
   maxFields?: number
-  /** Máx. items de array a mostrar. Default 5. */
+  /** Max. array items to show. Default 5. */
   maxItems?: number
-  /** Truncar strings largos a esta longitud. Default 80. */
+  /** Truncate long strings to this length. Default 80. */
   maxStringLen?: number
 }
 
 /**
- * **Debug-only**. Pinta un valor desconocido de forma legible (clave:valor
- * compacto con colores, strings truncados, resumen de arrays/objetos
- * anidados) — alternativa al `JSON.stringify(x, null, 2)` crudo.
+ * **Debug-only**. Paints an unknown value legibly (compact key:value
+ * with colors, truncated strings, summary of nested arrays/objects)
+ * — an alternative to the raw `JSON.stringify(x, null, 2)`.
  *
- * ⚠️ NO usar en renderers de producción. Cada tool del MCA debe tener un
- * renderer dedicado que presente sus datos con primitivos semánticos
- * (`ResourceCard`, `DualEntity`, `EntityRow`, `KeyValueGrid`, …). El
- * JsonPreview queda reservado para:
- *   - El caso explícito `includeRaw: true` del tool (debug del LLM).
- *   - El `FallbackRenderer` cuando cae un tool sin renderer (bug visible
- *     solo en dev).
+ * ⚠️ Do NOT use in production renderers. Every MCA tool must have a
+ * dedicated renderer that presents its data with semantic primitives
+ * (`ResourceCard`, `DualEntity`, `EntityRow`, `KeyValueGrid`, …). The
+ * JsonPreview is reserved for:
+ *   - The tool's explicit `includeRaw: true` case (LLM debug).
+ *   - The `FallbackRenderer` when a tool without a renderer falls through (bug visible
+ *     only in dev).
  *
- * Este primitivo resume arrays de objetos como `[N items]`, lo cual es
- * inútil como señal para el usuario — refuerza por qué no debe usarse
- * fuera de debug.
+ * This primitive summarizes arrays of objects as `[N items]`, which is
+ * useless as a signal to the user — it reinforces why it must not be used
+ * outside debug.
  */
 export function JsonPreview({
   value,
@@ -79,9 +79,9 @@ function formatInline(v: unknown): string {
   if (typeof v === "number" || typeof v === "boolean") return String(v)
   if (Array.isArray(v)) {
     if (v.length === 0) return "[]"
-    // Inline si todos los items son primitivos y el total es corto.
-    // Arrays largos o con objetos/arrays anidados: resumen '[N items]' para
-    // no reventar la línea.
+    // Inline if all items are primitives and the total is short.
+    // Long arrays or ones with nested objects/arrays: '[N items]' summary to
+    // keep the line from blowing up.
     const allPrimitive = v.every(
       (item) =>
         item === null ||

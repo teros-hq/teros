@@ -1,6 +1,6 @@
-# Configuración de gitleaks para Teros.
-# Extiende el ruleset por defecto (NO desactiva ninguna regla) y añade un
-# allowlist para un falso positivo conocido.
+# Gitleaks configuration for Teros.
+# Extends the default ruleset (does NOT disable any rule) and adds an
+# allowlist for a known false positive.
 
 [extend]
 useDefault = true

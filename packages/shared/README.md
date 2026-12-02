@@ -66,7 +66,7 @@ message protocol; most traffic now uses typed actions (`domain.action`).
 ## Building
 
 ```bash
-yarn workspace @teros/shared build
+pnpm --filter @teros/shared build
 ```
 
 ## License

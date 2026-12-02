@@ -11,7 +11,7 @@
  *      (interim cleared + the real row added). Asserted at the wiring level
  *      (the full provider drags Tamagui + stores + client into jsdom —
  *      overkill for this contract; the repo's lint-as-test pattern).
- *   3. InterimRow: renders the flowing phrase tenue (gray italic), with the
+ *   3. InterimRow: renders the flowing phrase faint (gray italic), with the
  *      live meta — the being-said thing, not a said thing.
  *   4. The navbar's voice door was REMOVED (Pablo, 2026.10.05): the per-agent
  *      phone button no longer renders — the presence dot and the floating orb
@@ -219,7 +219,7 @@ describe('F5e — interim transcript wiring (the flowing live text)', () => {
   })
 })
 
-// ─── 3. InterimRow (the tenue live row) ─────────────────────────────────────
+// ─── 3. InterimRow (the faint live row) ─────────────────────────────────────
 
 describe('F5e — InterimRow (the user\'s words flowing live, tenue)', () => {
   it('renders the flowing phrase with the live meta', () => {
@@ -232,7 +232,7 @@ describe('F5e — InterimRow (the user\'s words flowing live, tenue)', () => {
 
 // ─── 4. The navbar's voice door (wiring) ─────────────────────────────────────
 
-const NAVBAR_SRC = readFileSync(resolve(here, '../../components/Navbar.tsx'), 'utf8')
+const NAVBAR_SRC = readFileSync(resolve(here, '../navbar/Navbar.tsx'), 'utf8')
 const PRESENCE_HOOK_SRC = readFileSync(
   resolve(here, '../../hooks/voice/useVoicePresence.ts'),
   'utf8',

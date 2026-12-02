@@ -1,18 +1,18 @@
 import { render } from '@testing-library/react'
 import { Text } from 'react-native'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { captureException } from '../lib/sentry'
+import { reportError } from '../lib/observability'
 import '../i18n'
 import { RootErrorBoundary } from './RootErrorBoundary'
 
 /**
- * TER-418: un crash de render de React (un throw en cualquier ruta) desmonta TODO
- * el árbol y el usuario ve una pantalla en blanco — y Sentry no recibe nada,
- * porque los errores de render NO los captura window.onerror. El RootErrorBoundary
- * debe (a) mostrar un fallback accionable en vez de la pantalla blanca y (b)
- * reportar el error a Sentry. Esto solo se ve renderizando de verdad (harness #131).
+ * TER-418: a React render crash (a throw in any route) unmounts the WHOLE
+ * tree and the user sees a blank screen — and Sentry receives nothing,
+ * because render errors are NOT caught by window.onerror. The RootErrorBoundary
+ * must (a) show an actionable fallback instead of the white screen and (b)
+ * report the error to Sentry. This is only visible by rendering for real (harness #131).
  */
-vi.mock('../lib/sentry', () => ({ captureException: vi.fn() }))
+vi.mock('../lib/observability', () => ({ reportError: vi.fn() }))
 
 function Boom(): never {
   throw new Error('render boom')
@@ -24,7 +24,7 @@ describe('RootErrorBoundary (render)', () => {
   })
 
   it('muestra el fallback y reporta a Sentry cuando un hijo lanza en render', () => {
-    // React vuelca el error capturado a console.error; silenciar ese ruido.
+    // React dumps the captured error to console.error; silence that noise.
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const { getByText, getByLabelText } = render(
@@ -37,9 +37,9 @@ describe('RootErrorBoundary (render)', () => {
     expect(getByText('Something went wrong')).toBeTruthy()
     expect(getByLabelText('Reload the app')).toBeTruthy()
 
-    // (b) reportado a Sentry con el error real (no un placeholder)
-    expect(captureException).toHaveBeenCalledTimes(1)
-    const [reportedError] = vi.mocked(captureException).mock.calls[0]
+    // (b) reported to Sentry with the real error (not a placeholder)
+    expect(reportError).toHaveBeenCalledTimes(1)
+    const [reportedError] = vi.mocked(reportError).mock.calls[0]
     expect(reportedError).toBeInstanceOf(Error)
     expect((reportedError as Error).message).toBe('render boom')
 
@@ -55,6 +55,6 @@ describe('RootErrorBoundary (render)', () => {
 
     expect(getByText('contenido OK')).toBeTruthy()
     expect(queryByText('Something went wrong')).toBeNull()
-    expect(captureException).not.toHaveBeenCalled()
+    expect(reportError).not.toHaveBeenCalled()
   })
 })

@@ -31,7 +31,7 @@ import type { Db } from 'mongodb';
 import { join } from 'path';
 import { createInterface } from 'readline';
 import type { Readable } from 'stream';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import type { McaConnectionManager } from './mca-connection-manager';
 import type { RemoteDeviceGateway } from './remote-device-gateway';
 import type { RemoteOfflineNotifier } from './remote-offline-notifier';

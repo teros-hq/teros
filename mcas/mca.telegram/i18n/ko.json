@@ -7,8 +7,8 @@
     }
   ],
   "tools": {
-    "health-check": {
-      "name": "health-check",
+    "-health-check": {
+      "name": "-health-check",
       "description": "내부 확인. MTProto 연결 상태와 계정 연결 여부를 확인합니다."
     },
     "auth-status": {

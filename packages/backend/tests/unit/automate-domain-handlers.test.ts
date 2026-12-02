@@ -1,18 +1,18 @@
 /**
- * Contract-boundary — handlers del dominio `automate` del WsRouter (modelo v2).
+ * Contract-boundary — `automate` domain handlers of the WsRouter (model v2).
  *
- * Cubre las acciones `automate.*` registradas por
- * `handlers/domains/automate/index.ts` contra MongoDB REAL. Los handlers se
- * obtienen del WsRouter tras `register()` para que el wiring de producción
- * quede bajo test.
+ * Covers the `automate.*` actions registered by
+ * `handlers/domains/automate/index.ts` against a REAL MongoDB. The handlers are
+ * obtained from the WsRouter after `register()` so the production wiring
+ * is under test.
  *
- * Focos:
- *   1. create-starter genérico: 3 triggers × 3 actions, validación, URL webhook,
- *      scoping por workspace de los targets, nextRunAt inicial del scheduler.
- *   2. update-starter genérico (patch de name/trigger/action) conservando el
- *      estado del trigger y devolviendo URL al pasar a webhook.
- *   3. test-webhook: ejecuta la action vía runner + dedupe por discriminator.
- *   4. Regeneración de URL y listado de llamadas webhook.
+ * Focus areas:
+ *   1. generic create-starter: 3 triggers × 3 actions, validation, webhook URL,
+ *      per-workspace scoping of the targets, initial nextRunAt of the scheduler.
+ *   2. generic update-starter (name/trigger/action patch) preserving the
+ *      trigger state and returning a URL when switching to webhook.
+ *   3. test-webhook: runs the action via the runner + dedupe by discriminator.
+ *   4. URL regeneration and webhook call listing.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -102,7 +102,7 @@ beforeAll(async () => {
 
   const router = new WsRouter()
   register(router, { db, workspaceService, runner: null })
-  // biome-ignore lint/suspicious/noExplicitAny: acceso al Map privado — patrón del repo
+  // biome-ignore lint/suspicious/noExplicitAny: private Map access — repo pattern
   handlers = (router as any).handlers
 })
 
@@ -330,7 +330,7 @@ describe('automate.create-starter', () => {
 })
 
 // ===========================================================================
-// automate.update-starter — patch genérico
+// automate.update-starter — generic patch
 // ===========================================================================
 
 describe('automate.update-starter', () => {
@@ -446,7 +446,7 @@ describe('automate.update-starter', () => {
 })
 
 // ===========================================================================
-// automate.test-webhook — ejecuta la action vía runner
+// automate.test-webhook — runs the action via the runner
 // ===========================================================================
 
 describe('automate.test-webhook', () => {
@@ -468,7 +468,7 @@ describe('automate.test-webhook', () => {
 
     const router2 = new WsRouter()
     register(router2, { db, workspaceService, runner })
-    // biome-ignore lint/suspicious/noExplicitAny: acceso al Map privado
+    // biome-ignore lint/suspicious/noExplicitAny: private Map access
     const handlers2: Map<string, Handler> = (router2 as any).handlers
 
     const result = (await handlers2.get('automate.test-webhook')!(ctx(USER_ALICE), {

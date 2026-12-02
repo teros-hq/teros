@@ -1,25 +1,25 @@
 /**
- * OverheardRow — la transparencia hecha fila (ui-evolution.md §3.4) ⭐
+ * OverheardRow — transparency turned into a row (ui-evolution.md §3.4) ⭐
  *
- * REQ-9, decisión de Pablo #5: todo lo oído-no-dirigido (passive)
- * se guarda VISIBLE en el chat, en tenue — "Voz · escuchado", sin avatar,
- * tipografía un tono menor. Es la prueba visible de que nada entra en
- * contexto en secreto (UX §6.2, §10.4).
+ * REQ-9, Pablo's decision #5: everything heard-but-not-addressed (passive)
+ * is kept VISIBLE in the chat, faint — "Voz · escuchado", no avatar,
+ * type one notch smaller. It is the visible proof that nothing enters the
+ * context in secret (UX §6.2, §10.4).
  *
- * Densidad (feedback de Pablo, 20:20 — "aún más tenue"): sin caja, sin
- * borde, sin icono — solo la frase en gris itálica y su meta debajo. Lo
- * overheard no compite por forma con nada: se lee al pasar, como se oyó.
+ * Density (Pablo's feedback, 20:20 — "aún más tenue"): no box, no
+ * border, no icon — just the sentence in italic gray and its meta below. What is
+ * overheard does not compete for form with anything: it is read in passing, as it was heard.
  *
- * En `passive` es TODO lo que aparece, acumulándose en silencio — cero
- * respuestas alrededor (AC-3).
+ * In `passive` it is ALL that appears, piling up in silence — zero
+ * replies around it (AC-3).
  *
- * Diferencia con una burbuja de voz normal (UX §8.2): la normal lleva meta
- * "Voz" a la misma altura que el texto (contenido de primera clase); la
- * overheard es un tono menor — se leyó, pero no entró al diálogo.
+ * Difference from a normal voice bubble (UX §8.2): the normal one carries the meta
+ * "Voz" at the same height as the text (first-class content); the
+ * overheard one is a notch smaller — it was heard, but did not enter the dialogue.
  *
- * El gris es `c.text3` — el tono "escuchado sin respuesta" del lenguaje de
- * voz (el mismo paso neutro que la luna de `passive` en el orbe), en claro
- * y en oscuro.
+ * The gray is `c.text3` — the "escuchado sin respuesta" tone of the voice
+ * language (the same neutral step as the `passive` moon in the orb), in light
+ * and in dark.
  *
  * Gated by the voice.mode-ui feature flag (mounted only by v2 surfaces).
  */
@@ -57,7 +57,7 @@ export function OverheardRow({ text, timestamp }: OverheardRowProps) {
       <T step="sm" tone="text3" style={{ fontStyle: "italic", textAlign: "right" }}>
         {text}
       </T>
-      {/* Meta — "13:26 · Voz · escuchado": un tono menor que la burbuja normal */}
+      {/* Meta — "13:26 · Voz · escuchado": one notch smaller than the normal bubble */}
       <T step="codenote" tone="text3" style={{ textTransform: "none", opacity: 0.85 }}>
         {timeString} · {t("voice.overheard.meta", { defaultValue: "Voz · escuchado" })}
       </T>

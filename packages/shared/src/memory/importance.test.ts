@@ -1,9 +1,9 @@
 /**
- * Unit — importance scoring (TER-470). Función pura: tabla exhaustiva de las
- * 5 reglas + clamps + coherencia level↔retention↔cleanup.
+ * Unit — importance scoring (TER-470). Pure function: exhaustive table of the
+ * 5 rules + clamps + level↔retention↔cleanup coherence.
  *
- * (Property-based con fast-check queda para cuando TER-469 — que introduce la
- * dep al lockfile — esté en dev; aquí la tabla cubre el dominio discreto.)
+ * (Property-based with fast-check waits until TER-469 — which introduces the
+ * dep into the lockfile — is on dev; here the table covers the discrete domain.)
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -42,8 +42,8 @@ describe('calculateImportance — reglas individuales', () => {
   });
 
   it('-0.3 con mensaje trivial EXACTO (tras trim, no substring)', () => {
-    expect(calculateImportance({ userMessage: '  hola  ', assistantResponse: 'r' })).toBeCloseTo(0.1, 10); // clamp inferior: 0.3-0.3=0 → 0.1
-    // 'hola amigo' NO es trivial (match exacto, no substring)
+    expect(calculateImportance({ userMessage: '  hola  ', assistantResponse: 'r' })).toBeCloseTo(0.1, 10); // lower clamp: 0.3-0.3=0 → 0.1
+    // 'hola amigo' is NOT trivial (exact match, not substring)
     expect(calculateImportance({ userMessage: 'hola amigo', assistantResponse: 'r' })).toBe(0.3);
   });
 
@@ -73,9 +73,9 @@ describe('getImportanceLevel / getRetentionDays — boundaries exactos', () => {
   it.each([
     [0.1, 'low', 30],
     [0.29, 'low', 30],
-    [0.3, 'medium', 90], // boundary: < 0.3 es low → 0.3 ya es medium
+    [0.3, 'medium', 90], // boundary: < 0.3 is low → 0.3 is already medium
     [0.69, 'medium', 90],
-    [0.7, 'high', null], // boundary: < 0.7 es medium → 0.7 ya es high
+    [0.7, 'high', null], // boundary: < 0.7 is medium → 0.7 is already high
     [1.0, 'high', null],
   ])('score %p → level %p, retention %p', (score, level, retention) => {
     expect(getImportanceLevel(score as number)).toBe(level as 'low' | 'medium' | 'high');

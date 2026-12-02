@@ -3,7 +3,7 @@
   "mcaId": "mca.teros.memory",
   "tools": [
     {
-      "name": "memory-health-check",
+      "name": "-health-check",
       "description": "Internal health check. Verifies Qdrant connectivity and OpenAI key presence.",
       "inputSchema": {
         "type": "object",

@@ -20,9 +20,8 @@
 # ── Stage 1: builder ─────────────────────────────────────────────────────────
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 
-# The official Node image no longer ships yarn (gone in node:26); the version is the
-# root package.json's packageManager.
-RUN npm install -g yarn@1.22.22
+# pnpm at the version of the root package.json's packageManager (node:26 has no corepack).
+RUN npm install -g pnpm@12.23.0
 
 WORKDIR /app
 
@@ -35,9 +34,9 @@ ENV EXPO_PUBLIC_WS_URL=$EXPO_PUBLIC_WS_URL \
 # Build tools for native modules (node-pty, sharp, bcrypt)
 RUN apk add --no-cache python3 make g++
 
-# Workspace manifests first (layer caching), then full mcas/ — yarn.lock
+# Workspace manifests first (layer caching), then full mcas/ — pnpm-lock.yaml
 # references the MCA workspace packages, so they must exist for resolution.
-COPY package.json yarn.lock ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/core/package.json ./packages/core/
 COPY packages/backend/package.json ./packages/backend/
@@ -48,9 +47,7 @@ COPY packages/e2e/package.json ./packages/e2e/
 COPY packages/workflows/package.json ./packages/workflows/
 COPY mcas ./mcas
 
-# --no-frozen-lockfile: yarn.lock has host-absolute paths for local MCAs that
-# differ inside Docker; yarn regenerates those entries.
-RUN yarn install --no-frozen-lockfile --ignore-engines
+RUN pnpm install --frozen-lockfile
 
 # Source code
 COPY packages/shared ./packages/shared
@@ -62,11 +59,11 @@ COPY packages/app ./packages/app
 COPY scripts ./scripts
 
 # Build the TS packages in dependency order (same as the compose backend image)
-RUN cd packages/shared && yarn build \
- && cd ../core && yarn build \
- && cd ../mca-sdk && yarn build \
- && cd ../workflows && yarn build \
- && cd ../backend && yarn build
+RUN cd packages/shared && pnpm build \
+ && cd ../core && pnpm build \
+ && cd ../mca-sdk && pnpm build \
+ && cd ../workflows && pnpm build \
+ && cd ../backend && pnpm build
 
 # Build the web frontend (static export → packages/app/dist)
 WORKDIR /app/packages/app
@@ -74,22 +71,35 @@ WORKDIR /app/packages/app
 # its own origin, which is exactly this image's layout (nginx proxies /ws and the
 # API paths to the backend). Pass them only to point the web at another host.
 ENV NODE_OPTIONS="--max-old-space-size=8192"
-RUN yarn build
+RUN pnpm build
+
+# Every package the runtime stage copies has a node_modules (possibly empty).
+RUN mkdir -p /app/packages/shared/node_modules /app/packages/core/node_modules \
+    /app/packages/mca-sdk/node_modules /app/packages/workflows/node_modules /app/packages/backend/node_modules
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 WORKDIR /app
 
-# tsx runs the backend + sync scripts; yarn starts the backend (docker/railway/entrypoint.sh).
-# The node:26-alpine base image no longer ships yarn, so it is installed here at the
-# version of the root package.json's packageManager.
+# tsx runs the backend + sync scripts; pnpm starts the backend (docker/railway/entrypoint.sh),
+# at the version of the root package.json's packageManager.
 # nginx serves the static frontend and proxies to the backend.
-RUN npm install -g tsx yarn@1.22.22 && apk add --no-cache nginx
+RUN npm install -g tsx pnpm@12.23.0 && apk add --no-cache nginx
+# This stage has no pnpm-workspace.yaml: `pnpm start` must not try to install first
+# (pnpm 11+ verifies the dependencies before running a script by default).
+ENV pnpm_config_verify_deps_before_run=false
 
 # Built artifacts and dependencies (mirrors packages/backend/Dockerfile)
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./
+# pnpm keeps a workspace's dependency in the workspace's own node_modules when it
+# cannot go to the root (e.g. pino for the backend, nanoid for workflows).
+COPY --from=builder /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=builder /app/packages/core/node_modules ./packages/core/node_modules
+COPY --from=builder /app/packages/mca-sdk/node_modules ./packages/mca-sdk/node_modules
+COPY --from=builder /app/packages/workflows/node_modules ./packages/workflows/node_modules
+COPY --from=builder /app/packages/backend/node_modules ./packages/backend/node_modules
 
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/packages/shared/src ./packages/shared/src

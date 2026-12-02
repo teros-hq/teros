@@ -71,7 +71,8 @@ import { matchesModelQuery, modelOptionTitle, ModelOptionRow, ModelSearchField }
 import { useAuthStore } from "../../store/authStore"
 import { isAdminRole } from "../../services/windowRegistry"
 
-const RED = semanticColors.red
+// DS: what waits on you is amber, never red (red is an error).
+const WAITING = semanticColors.amber
 
 // App icon names stored on apps → Phosphor glyphs
 const APP_ICON_PH: Record<string, string> = {
@@ -839,8 +840,8 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
             {new Date(conv.lastMessageAt).toLocaleDateString()}
           </T>
         ) : null}
-        {/* Red dot: external action requested (awaiting human or other agent) */}
-        {externalActionRequested ? <Dot color={RED} /> : null}
+        {/* Amber dot: external action requested (awaiting human or other agent) */}
+        {externalActionRequested ? <Dot color={WAITING} /> : null}
         {/* Violet dot: has unread content */}
         {!externalActionRequested && hasUnread ? <Dot color={c.accent} /> : null}
       </LRow>
@@ -1605,7 +1606,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
               animation={"lazy" as any}
               enterStyle={{ opacity: 0 }}
               exitStyle={{ opacity: 0 }}
-              backgroundColor={isDark ? "rgba(0,0,0,0.5)" : "rgba(32,28,39,0.3)"}
+              backgroundColor={c.scrim}
             />
             <Sheet.Frame
               backgroundColor={c.bgSheet}
@@ -1705,7 +1706,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
               animation={"lazy" as any}
               enterStyle={{ opacity: 0 }}
               exitStyle={{ opacity: 0 }}
-              backgroundColor={isDark ? "rgba(0,0,0,0.5)" : "rgba(32,28,39,0.3)"}
+              backgroundColor={c.scrim}
             />
             <Sheet.Frame
               backgroundColor={c.bgSheet}
@@ -1762,7 +1763,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
           onPress={() => setShowAppearanceModal(false)}
           style={{
             flex: 1,
-            backgroundColor: isDark ? "rgba(0,0,0,0.6)" : "rgba(32,28,39,0.45)",
+            backgroundColor: c.scrim,
             justifyContent: "center",
             alignItems: "center",
             padding: 16,

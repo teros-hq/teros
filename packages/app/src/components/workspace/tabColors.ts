@@ -104,7 +104,7 @@ export function buildTabColors(c: ReturnType<typeof useColors>) {
     // 2.76:1 on the dark strip).
     spinnerAccent: c.accent,
     // Status dots
-    redDot: semanticColors.red,
+    // Needs you is amber (ATTN-REQ-3): it lives in TabStatusSlot, not here.
     blueDot: semanticColors.purple300,
     // Lock icon on active tab
     lockActive: semanticColors.purple300,

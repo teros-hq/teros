@@ -1,9 +1,9 @@
 /**
- * Unit test — lógica de decisión del refresh lazy OAuth en /secrets/user (TER-388).
+ * Unit test — decision logic of the lazy OAuth refresh in /secrets/user (TER-388).
  *
- * Cubre los helpers puros que deciden CUÁNDO refrescar el access_token antes de
- * servirlo al contenedor. El flujo completo (llamar mcaOAuth.refreshToken +
- * re-leer credenciales) se valida en el smoke contra Gmail real.
+ * Covers the pure helpers that decide WHEN to refresh the access_token before
+ * serving it to the container. The complete flow (calling mcaOAuth.refreshToken +
+ * re-reading credentials) is validated in the smoke against real Gmail.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -31,8 +31,8 @@ describe('parseExpiryToMs', () => {
   })
 
   it('NO confunde un epoch en segundos con ISO (regresión del parseInt buggy)', () => {
-    // El bug viejo hacía parseInt("2026-06-01T...") = 2026. Aquí el ISO se parsea
-    // correctamente a epoch ms, no a 2026.
+    // The old bug made parseInt("2026-06-01T...") = 2026. Here the ISO is parsed
+    // correctly to epoch ms, not to 2026.
     const result = parseExpiryToMs('2026-06-01T10:00:00.000Z')
     expect(result).toBe(Date.parse('2026-06-01T10:00:00.000Z'))
     expect(result).toBeGreaterThan(1e12)

@@ -114,19 +114,6 @@ export function resolveDockerNetworks(mcaId: string, workspaceId: string): strin
 }
 
 /**
- * Legacy single-network resolution — kept for backward compatibility.
- * Returns the FIRST non-workspace network (internal or egress), or undefined.
- * New code should use resolveDockerNetworks() which includes the workspace network.
- *
- * @deprecated Use resolveDockerNetworks(mcaId, workspaceId) instead.
- */
-export function resolveDockerNetwork(mcaId: string): string | undefined {
-  if (MCAS_WITH_INTERNAL_ACCESS.includes(mcaId)) return TEROS_INTERNAL_NETWORK;
-  if (MCAS_WITH_EGRESS.includes(mcaId)) return TEROS_EGRESS_NETWORK;
-  return undefined;
-}
-
-/**
  * Structural invariant (lint-as-test): no MCA may be in BOTH lists. If one were, it
  * would join the internal network and the egress isolation would be silently void
  * for it. Called from a test so a future edit that puts an MCA in both fails the

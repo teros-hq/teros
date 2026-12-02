@@ -36,6 +36,7 @@ import { MessagingToolCallRenderer } from './renderers/MessagingRenderer';
 import { NetlifyToolCallRenderer } from './renderers/NetlifyRenderer';
 import { NotionToolCallRenderer } from './renderers/NotionRenderer';
 import { PerplexityToolCallRenderer } from './renderers/PerplexityRenderer';
+import { PostizToolCallRenderer } from './renderers/PostizRenderer';
 import { ReplicateToolCallRenderer } from './renderers/ReplicateRenderer';
 import { ConversationsToolCallRenderer } from './renderers/ConversationsRenderer';
 import { Context7ToolCallRenderer } from './renderers/Context7Renderer';
@@ -49,6 +50,7 @@ import { SlackToolCallRenderer } from './renderers/SlackRenderer';
 import { RemoteToolCallRenderer } from './renderers/RemoteRenderer';
 import { TwilioToolCallRenderer } from './renderers/TwilioRenderer';
 import { TerosCoreToolCallRenderer } from './renderers/TerosCoreRenderer';
+import { AdminCommunityToolCallRenderer } from './renderers/AdminCommunityRenderer';
 import { WhatsappToolCallRenderer } from './renderers/WhatsappRenderer';
 import { TelegramToolCallRenderer } from './renderers/TelegramRenderer';
 import { ActiveCampaignToolCallRenderer } from './renderers/ActiveCampaignRenderer';
@@ -108,6 +110,14 @@ export function registerAllMcas(): void {
     name: 'Perplexity',
     toolNames: [],
     ToolCallRenderer: PerplexityToolCallRenderer,
+  });
+
+  // Register Postiz MCA (social scheduling: channels, media, posts, calendar)
+  McaRegistry.register({
+    mcaId: 'mca.postiz',
+    name: 'Postiz',
+    toolNames: [],
+    ToolCallRenderer: PostizToolCallRenderer,
   });
 
   // Register Figma MCA (Design API integration)
@@ -351,6 +361,14 @@ export function registerAllMcas(): void {
     name: 'Telegram',
     toolNames: [],
     ToolCallRenderer: TelegramToolCallRenderer,
+  });
+
+  // Register Teros Admin for community installs (CADM): Setup rows shown in the chat
+  McaRegistry.register({
+    mcaId: 'mca.teros.admin.community',
+    name: 'Teros Admin',
+    toolNames: [],
+    ToolCallRenderer: AdminCommunityToolCallRenderer,
   });
 
   // Register Automate MCA (agent tools over the automate.* API)

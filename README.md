@@ -8,11 +8,10 @@
 
 Build, run, and extend AI agents that actually get things done.
 
-Fair source under FSL-1.1; each release becomes Apache 2.0 two years after it ships.
+Open source under the GNU AGPL v3.
 
 [![GitHub Stars](https://img.shields.io/github/stars/teros-hq/teros?style=flat&logo=github&color=yellow)](https://github.com/teros-hq/teros/stargazers)
-[![License](https://img.shields.io/badge/license-FSL--1.1-blue.svg)](./LICENSE.md)
-[![Fair Source](https://img.shields.io/badge/Fair%20Source-fair.io-5e4b8b.svg)](https://fair.io)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE.md)
 [![GitHub Issues](https://img.shields.io/github/issues/teros-hq/teros?style=flat&logo=github)](https://github.com/teros-hq/teros/issues)
 [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?style=flat&logo=discord&logoColor=white)](https://discord.gg/zHxZrbkUhb)
 
@@ -234,17 +233,16 @@ to get it. What you save there is encrypted in the database and works at once, w
 Three processes: the backend has no direct Docker access — all container
 operations for MCAs go through a separate `container-agent` daemon (see
 `.env.example` — `CONTAINER_AGENT_TOKEN` is required by both sides).
-You need Node 26, Yarn 1, Docker, and a C/C++ toolchain (`build-essential`, or the Xcode
+You need Node 26, pnpm 12 (`npm install -g pnpm@12.23.0`), Docker, and a C/C++ toolchain (`build-essential`, or the Xcode
 command line tools): the terminal app compiles `node-pty` on install. Bun runs the tests
 and the repository checks.
 
 ```bash
-# Install dependencies (Node 26, see .nvmrc). --ignore-engines is what CI and the
-# Docker images use.
-yarn install --ignore-engines
+# Install dependencies (Node 26, see .nvmrc)
+pnpm install
 
 # Build all packages
-yarn build
+pnpm build
 
 # Seed secrets (same as Quick Start — required to boot). For local dev, also set
 # MCA_BASE_PATH in .env to an absolute host path to this repo's mcas/ directory,
@@ -259,16 +257,16 @@ docker compose up -d mongodb qdrant
 
 # Seed the DB with the MCA catalog and models (fresh DB only; onboarding and agent
 # replies fail silently without it)
-yarn workspace @teros/backend sync
+pnpm --filter @teros/backend sync
 
 # Terminal 1 — container agent (spawns/stops MCA containers)
-yarn dev:container-agent
+pnpm dev:container-agent
 
 # Terminal 2 — backend (with hot reload)
-yarn dev:backend
+pnpm dev:backend
 
 # Terminal 3 — frontend
-yarn dev:app
+pnpm dev:app
 ```
 
 ---
@@ -298,7 +296,7 @@ Names are sent only for things that ship with Teros (provider types, catalogue m
 **Turn it off** in any of these ways:
 
 - **Setup → Telemetry**, with the switch.
-- `TEROS_TELEMETRY=false` in the install's `.env` (the installer writes your answer there).
+- `TEROS_TELEMETRY=false` in the install's `.env` (the installer writes `TEROS_TELEMETRY=0` there when you answer no).
 - `DO_NOT_TRACK=1`. It is also off when `CI=true`.
 
 A report that cannot be sent is dropped: nothing is retried and nothing else in Teros depends on it.
@@ -368,31 +366,38 @@ See [packages/mca-sdk/README.md](./packages/mca-sdk/README.md) for the SDK refer
 | Database | MongoDB 7.0 |
 | LLM Core | Custom adapters per provider |
 | Infrastructure | Docker, Docker Compose |
-| Monorepo | Yarn Workspaces |
+| Monorepo | pnpm workspaces |
 
 ---
 
 ## Contributing
 
-Teros is fair source (FSL-1.1) and contributions are welcome.
+Teros is open source (AGPL-3.0) and contributions are welcome.
 
 ```bash
 # Fork, clone, create a branch
 git checkout -b feat/my-feature
 
 # Make changes, test locally
-yarn dev:backend
+pnpm dev:backend
 
 # Submit a PR
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the contributor agreement and how to open a pull request.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the contributor agreement and how to open a pull request, and [CONTRIBUTORS.md](./CONTRIBUTORS.md) for the people who build Teros.
  
 ---
 
 ## License
 
-[FSL-1.1-Apache-2.0](./LICENSE.md): use it for anything except offering a competing product. Each release converts to Apache 2.0 two years after it ships.
+Teros is licensed under the [GNU AGPL v3](./LICENSE.md) (`AGPL-3.0-only`) with [additional terms](./NOTICE.md):
+
+- Use, modify and self-host it for anything. If you offer a modified version to others, including as a network service, share its source under the same license.
+- Products built on Teros keep the attribution **"Based on Teros by Teros AI, S.L. — https://teros.ai"** visible in their legal notices.
+- The Teros name and logos are not part of the license: forks use their own name and logo. See the [Trademark Policy](./TRADEMARKS.md).
+- The MCA kit (`mca-sdk`, `mca-testing`, `shared`) and the MCAs for third-party services are [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), so you can build and reuse MCAs anywhere. See [NOTICE.md](./NOTICE.md#apache-20-parts).
+
+Commercial licenses without these obligations are available: `legal@teros.ai`.
 
 ---
 

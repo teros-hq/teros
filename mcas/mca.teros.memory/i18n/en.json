@@ -1,7 +1,7 @@
 {
   "tools": {
-    "memory-health-check": {
-      "name": "memory-health-check",
+    "-health-check": {
+      "name": "-health-check",
       "description": "Internal health check. Verifies Qdrant connectivity and OpenAI key presence."
     },
     "memory-search-conversations": {

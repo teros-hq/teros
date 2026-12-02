@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, View } from 'react-native';
+import { nativeDriver } from '../lib/nativeDriver';
 import Svg, { Circle } from 'react-native-svg';
 import { useColors } from './mca/primitives/useColors';
 
@@ -8,52 +9,52 @@ interface TerosLoadingProps {
   color?: string;
 }
 
+/**
+ * TerosLoading — the mark turning, for a load.
+ *
+ * DS v0.3.0 rule 20: the six dots never light up in turn as a sign of
+ * activity (that read as "thinking", which is the TerosThinking dot). The
+ * continuous turn of the whole mark (`motion.durationSpin`, 2400 ms, linear)
+ * is an available motion that carries no state, so a load is the mark, whole,
+ * turning slowly.
+ */
 export function TerosLoading({ size = 24, color }: TerosLoadingProps) {
-  // Bug 2026-10-06: the default was a FIXED palette color (indigo = Purple/300) —
-  // weak on dark surfaces whenever a caller forgot to pass one. Resolve the ACTIVE
-  // theme's accent instead (Purple/200 dark / Purple/300 light) so a forgotten prop
-  // can never draw a dark-on-dark dot.
-  const c = useColors()
-  const resolvedColor = color ?? c.accent
-  const [activeIndex, setActiveIndex] = useState(0);
-
-  // Coordinates of the 6 hexagon points
-  const padding = size * 0.15;
-  const innerSize = size - padding * 2;
-
-  const points = [
-    { x: size / 2, y: padding }, // Top
-    { x: size - padding - innerSize * 0.067, y: padding + innerSize * 0.25 }, // Top Right
-    { x: size - padding - innerSize * 0.067, y: padding + innerSize * 0.75 }, // Bottom Right
-    { x: size / 2, y: size - padding }, // Bottom
-    { x: padding + innerSize * 0.067, y: padding + innerSize * 0.75 }, // Bottom Left
-    { x: padding + innerSize * 0.067, y: padding + innerSize * 0.25 }, // Top Left
-  ];
+  // Bug 2026-10-06: the default resolves the ACTIVE theme's accent, so a
+  // forgotten prop can never draw a dark-on-dark mark.
+  const c = useColors();
+  const resolvedColor = color ?? c.accent;
+  const turn = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % 6);
-    }, 150);
+    const loop = Animated.loop(
+      Animated.timing(turn, { toValue: 1, duration: 2400, easing: Easing.linear, useNativeDriver: nativeDriver }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [turn]);
 
-    return () => clearInterval(interval);
-  }, []);
+  // The six points of the mark (DS.mark geometry, hexagon).
+  const padding = size * 0.15;
+  const innerSize = size - padding * 2;
+  const points = [
+    { x: size / 2, y: padding },
+    { x: size - padding - innerSize * 0.067, y: padding + innerSize * 0.25 },
+    { x: size - padding - innerSize * 0.067, y: padding + innerSize * 0.75 },
+    { x: size / 2, y: size - padding },
+    { x: padding + innerSize * 0.067, y: padding + innerSize * 0.75 },
+    { x: padding + innerSize * 0.067, y: padding + innerSize * 0.25 },
+  ];
+  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   return (
     <View style={{ width: size, height: size }}>
-      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        {points.map((point, i) => {
-          // Calculate distance from active index (wrapping around)
-          const distance = Math.min(Math.abs(i - activeIndex), 6 - Math.abs(i - activeIndex));
-
-          // Opacity based on distance: active = 1, neighbors = 0.6, others = 0.3
-          const opacity = distance === 0 ? 1 : distance === 1 ? 0.6 : 0.3;
-          const radius = size * 0.08 * (distance === 0 ? 1.2 : 1);
-
-          return (
-            <Circle key={i} cx={point.x} cy={point.y} r={radius} fill={resolvedColor} opacity={opacity} />
-          );
-        })}
-      </Svg>
+      <Animated.View style={{ width: size, height: size, transform: [{ rotate }] }}>
+        <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          {points.map((point, i) => (
+            <Circle key={i} cx={point.x} cy={point.y} r={size * 0.08} fill={resolvedColor} />
+          ))}
+        </Svg>
+      </Animated.View>
     </View>
   );
 }

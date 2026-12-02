@@ -1,28 +1,28 @@
 #!/usr/bin/env node
 /**
- * Diagnóstico + remediación del subsistema scheduler tras el incidente de
- * cross-user writes (2026-06-03). Pensado para que lo corra alguien con acceso
- * a la DB de prod, SIN editar Mongo a mano.
+ * Diagnosis + remediation of the scheduler subsystem after the
+ * cross-user writes incident (2026-06-03). Meant to be run by someone with access
+ * to the prod DB, WITHOUT editing Mongo by hand.
  *
- * El bug estuvo vivo en prod, así que afecta a una población DESCONOCIDA de
- * usuarios/tasks, no solo a las 2 del postmortem. Este script primero mide
- * (read-only) y solo muta lo seguro/inequívoco; lo ambiguo lo reporta para
- * juicio humano. Todas las mutaciones requieren `--apply` (default dry-run) y
- * están scopeadas por {id, user_id}.
+ * The bug was live in prod, so it affects an UNKNOWN population of
+ * users/tasks, not just the 2 from the postmortem. This script first measures
+ * (read-only) and only mutates what is safe/unambiguous; whatever is ambiguous it reports for
+ * human judgement. All mutations require `--apply` (dry-run by default) and
+ * are scoped by {id, user_id}.
  *
- * IMPORTANTE — qué se auto-cura SOLO con el deploy (NO necesita este script):
- *   - Toda recurring task `enabled` (víctimas del bucle con next_run en pasado,
- *     y víctimas colaterales con next_run cruzado): el tick corregido recomputa
- *     su next_run desde su propio cron en la primera pasada. Aquí solo se
- *     REPORTAN para visibilidad.
- * Lo que NO se auto-cura y este script atiende:
- *   - Reminders atascados en `dispatching` (estado muerto) → heal seguro.
- *   - Recurring tasks DESHABILITADAS (Task A manual + auto-disable por fallos)
- *     → re-enable DIRIGIDO (Pablo decide cuáles).
+ * IMPORTANT — what self-heals with JUST the deploy (does NOT need this script):
+ *   - Every `enabled` recurring task (loop victims with next_run in the past,
+ *     and collateral victims with a crossed next_run): the fixed tick recomputes
+ *     its next_run from its own cron on the first pass. Here they are only
+ *     REPORTED for visibility.
+ * What does NOT self-heal and this script handles:
+ *   - Reminders stuck in `dispatching` (dead state) → safe heal.
+ *   - DISABLED recurring tasks (manual Task A + auto-disable after failures)
+ *     → TARGETED re-enable (Pablo decides which ones).
  *
- * Comandos:
+ * Commands:
  *   node scripts/remediate-scheduler.mjs                       # diagnose (read-only)
- *   node scripts/remediate-scheduler.mjs heal-reminders        # dry-run del reset
+ *   node scripts/remediate-scheduler.mjs heal-reminders        # dry-run of the reset
  *   node scripts/remediate-scheduler.mjs heal-reminders --apply
  *   node scripts/remediate-scheduler.mjs reenable 4:user_xxx 7:user_yyy        # dry-run
  *   node scripts/remediate-scheduler.mjs reenable 4:user_xxx --apply
@@ -46,7 +46,7 @@ const STUCK_MIN = Number(process.env.STUCK_DISPATCHING_MINUTES || 10);
 const now = Date.now();
 const iso = (v) => (v == null ? 'null' : new Date(typeof v === 'number' ? v : v).toISOString());
 
-/** Recomputa next_run validando exactamente 5 campos (igual que el fix). */
+/** Recomputes next_run validating exactly 5 fields (same as the fix). */
 function computeNextRun(cron, tz) {
   const fields = String(cron).trim().split(/\s+/);
   if (fields.length !== 5) throw new Error(`cron no-5-campos: "${cron}"`);
@@ -75,7 +75,7 @@ async function diagnose(db) {
   console.log('\n================ DIAGNÓSTICO SCHEDULER (read-only) ================');
   console.log(`DB: ${DB_NAME} @ ${URI.replace(/\/\/[^@]*@/, '//***@')}  |  ${new Date(now).toISOString()}\n`);
 
-  // 1) id duplicados (la exposición raíz del bug).
+  // 1) duplicate ids (the root exposure of the bug).
   const taskDups = await dupGroups(tasks);
   const remDups = await dupGroups(reminders);
   console.log(`── id duplicados (mismo id, varios usuarios) — origen del cross-user ──`);
@@ -84,7 +84,7 @@ async function diagnose(db) {
   console.log(`   reminders:       ${remDups.length} grupos`);
   remDups.slice(0, 20).forEach((g) => console.log(`     id=${g.id}: ${g.distinctUsers} usuarios`));
 
-  // 2) Recurring enabled overdue (víctimas del bucle) — SE AUTO-CURAN al desplegar.
+  // 2) Recurring enabled overdue (loop victims) — THEY SELF-HEAL on deploy.
   const overdue = await tasks
     .find({ enabled: true, next_run: { $lte: now }, user_id: { $ne: '__orphaned__' } })
     .project({ id: 1, user_id: 1, next_run: 1, cron_expression: 1, _id: 0 })
@@ -95,7 +95,7 @@ async function diagnose(db) {
     console.log(`     id=${t.id} user=${t.user_id} next_run=${iso(t.next_run)} cron="${t.cron_expression}"`),
   );
 
-  // 3) Recurring DESHABILITADAS — clasificar por firma.
+  // 3) DISABLED recurring tasks — classify by signature.
   const disabled = await tasks
     .find({ enabled: false })
     .project({ id: 1, user_id: 1, last_error: 1, consecutive_failures: 1, cron_expression: 1, timezone: 1, _id: 0 })
@@ -111,14 +111,14 @@ async function diagnose(db) {
   console.log(`   sin firma (probablemente deshabilitadas a propósito por el usuario) — NO tocar a ciegas: ${disabledClean.length}`);
   disabledClean.slice(0, 30).forEach((t) => console.log(`     id=${t.id} user=${t.user_id} cron="${t.cron_expression}"`));
 
-  // 4) Crons de 6 campos (sub-minuto) — el fix las auto-deshabilita al ejecutarse.
+  // 4) 6-field crons (sub-minute) — the fix auto-disables them when it runs.
   const all = await tasks.find({}).project({ id: 1, user_id: 1, cron_expression: 1, enabled: 1, _id: 0 }).toArray();
   const sixField = all.filter((t) => String(t.cron_expression || '').trim().split(/\s+/).length !== 5);
   console.log(`\n── tasks con cron != 5 campos (sub-minuto / nicknames) ──`);
   console.log(`   ${sixField.length} → el fix las rechaza (auto-disable). El usuario debe recrearlas con cron de 5 campos.`);
   sixField.slice(0, 20).forEach((t) => console.log(`     id=${t.id} user=${t.user_id} enabled=${t.enabled} cron="${t.cron_expression}"`));
 
-  // 5) Reminders atascados en dispatching (estado muerto — NO se auto-curan).
+  // 5) Reminders stuck in dispatching (dead state — they do NOT self-heal).
   const stuckCutoff = new Date(now - STUCK_MIN * 60_000);
   const stuck = await reminders
     .find({ status: 'dispatching', $or: [{ dispatching_at: { $lt: stuckCutoff } }, { dispatching_at: { $exists: false } }] })

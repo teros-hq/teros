@@ -60,7 +60,7 @@ describe('Lifecycle', () => {
     const tools = await env.mcaClient.listTools();
     expect(tools.tools.length).toBe(10);
     expectToolsInclude(tools, [
-      'memory-health-check',
+      '-health-check',
       'memory-search-conversations',
       'memory-get-recent-conversations',
       'memory-save-conversation',
@@ -207,7 +207,7 @@ describe('Error Scenarios', () => {
   it('health-check reports issues when secrets callback fails', async () => {
     env.mockBackend.setSecretError(500, 'Internal server error');
 
-    const result = await env.mcaClient.callTool('memory-health-check', {});
+    const result = await env.mcaClient.callTool('-health-check', {});
 
     expect(result.success).toBe(true);
     const data = result.result as { status: string; issues?: { code: string }[] };
@@ -217,7 +217,7 @@ describe('Error Scenarios', () => {
   it('health-check reports AUTH_REQUIRED when secrets are empty', async () => {
     env.mockBackend.setSystemSecrets({});
 
-    const result = await env.mcaClient.callTool('memory-health-check', {});
+    const result = await env.mcaClient.callTool('-health-check', {});
 
     expect(result.success).toBe(true);
     const data = result.result as { status: string; issues?: { code: string }[] };

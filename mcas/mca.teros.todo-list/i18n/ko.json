@@ -191,7 +191,7 @@
     },
     "set-reviewer": {
       "name": "set-reviewer",
-      "description": "태스크의 리뷰어를 지정하거나 null로 제거(기본값인 수동 검증 — 아무도 평가하지 않음으로 돌아감). reviewer는 { kind: \"agent\" | \"user\", id } — 이 워크스페이스에서 사용 가능한 agentId 또는 멤버의 userId; 그 외에는 INVALID_ASSIGNEE 실패. 그룹은 리뷰할 수 없습니다 (NOT_A_TASK). 기본값은 비어 있음: 리뷰어가 없는 태스크는 지금과 동일하게 작동합니다. 리뷰어가 있는 태스크가 review 상태에 들어가면 리뷰어가 자동으로 알림을 받고 자신의 뷰에서 태스크가 보입니다 — 구독 필요 없습니다. \"Reviewer set to <name>\" / \"Reviewer removed\"를 로그에 기록합니다. 반환: { node: { nodeId, reviewer, reviewedAt, state, ... } }.",
+      "description": "태스크의 리뷰어를 지정하거나 null로 제거(기본값인 수동 검증 — 아무도 평가하지 않음으로 돌아감). reviewer는 { kind: \"agent\" | \"user\", id } — 이 워크스페이스에서 사용 가능한 agentId 또는 멤버의 userId; 그 외에는 INVALID_ASSIGNEE 실패. 그룹은 리뷰할 수 없습니다 (NOT_A_TASK). 기본값은 비어 있음: 리뷰어가 없는 태스크는 지금과 동일하게 작동합니다. 리뷰어가 있는 태스크가 review 상태에 들어가면 리뷰어가 자동으로 알림을 받고 자신의 뷰에서 태스크가 보입니다 — 구독 필요 없습니다. 이미 review 상태인 태스크는 새 리뷰어가 지정되는 즉시 그 리뷰어의 라운드를 시작합니다(리뷰어가 지정된 채로 review에 들어간 것과 동일); review 중에 리뷰어를 제거하면 대기 중이던 라운드를 회수합니다. \"Reviewer set to <name>\" / \"Reviewer removed\"를 로그에 기록합니다. 반환: { node: { nodeId, reviewer, reviewedAt, state, ... } }.",
       "params": {
         "nodeId": "태스크 노드 ID.",
         "reviewer": "누가 리뷰하는지, 또는 null(수동 검증 — 아무도 평가하지 않음)."

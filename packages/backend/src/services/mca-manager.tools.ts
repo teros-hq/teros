@@ -15,7 +15,7 @@ import { getSetupService, type SetupService } from './setup/setup-service';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { Db } from 'mongodb';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import { createLogger } from '../lib/logger';
 import type { McaConnectionManager } from './mca-connection-manager';
 import type { McaContainerManager } from './mca-container-manager';
@@ -106,11 +106,9 @@ export function loadStaticTools(ctx: ToolsContext, mcaId: string): StaticToolDef
             result.error.issues.map((e) => `${e.path.join('.')} ${e.message}`).join(', '),
         );
         log.error({ err, mcaId, toolName: tool.name }, err.message);
-        captureException(err, {
-          context: 'loadStaticTools.annotationsValidation',
-          mcaId,
-          toolName: tool.name,
-          rawAnnotations: tool.annotations,
+        reportError(err, {
+          area: 'loadStaticTools.annotationsValidation',
+          extra: { mcaId, toolName: tool.name, rawAnnotations: tool.annotations },
         });
         return [];
       }
@@ -149,7 +147,10 @@ export function convertStaticTools(
         '" is missing inputSchema.properties',
       );
       log.error({ err, inputSchema: tool.inputSchema }, err.message);
-      captureException(err, { context: 'convertStaticTools', appName, toolName: originalName, inputSchema: tool.inputSchema });
+      reportError(err, {
+        area: 'convertStaticTools',
+        extra: { appName, toolName: originalName, inputSchema: tool.inputSchema },
+      });
       continue;
     }
 
@@ -293,7 +294,7 @@ export async function executeTool(
         'appId is mandatory — refusing to resolve via global fallback (cross-tenant security).',
     );
     log.error({ toolName }, err.message);
-    captureException(err, { context: 'executeTool.missingAppId', toolName });
+    reportError(err, { area: 'executeTool.missingAppId', extra: { toolName } });
     return {
       output: `Error: Tool '${toolName}' cannot be executed without an appId. This is a security requirement.`,
       isError: true,
@@ -470,7 +471,7 @@ export async function executeTool(
     return { output, isError, mcaId: managed.mcaId, ...(attachments.length > 0 ? { attachments } : {}) };
   } catch (error: any) {
     log.error({ err: error, toolName, appId: managed.appId }, 'Tool execution failed');
-    captureException(error, { context: 'executeToolStdio', toolName, appId: managed.appId });
+    reportError(error, { area: 'executeToolStdio', extra: { toolName, appId: managed.appId } });
     return {
       output: `Error executing tool '${toolName}': ${error.message}`,
       isError: true,
@@ -492,6 +493,19 @@ export async function executeTool(
  * `teros-remote start`" without depending on the agent relaying it. The
  * notifier rate-limits per device (5 min) so retry loops don't spam.
  */
+/**
+ * The backend's wait for a remote `bash` call: the command's own `timeout` (the
+ * tool contract: default 120 s, at most 600 s; the daemon kills the process group
+ * then) plus a margin for the daemon to answer with the partial output. The
+ * default tool-call budget (30 s) cut long commands such as a `pnpm add`.
+ * @spec docs/specs/remote/teros-remote.md AC-4 (bash with cwd + timeout)
+ */
+export function remoteBashBudgetMs(timeout: unknown): number {
+  const requested =
+    typeof timeout === 'number' && Number.isFinite(timeout) && timeout > 0 ? timeout : 120_000;
+  return Math.min(requested, 600_000) + 15_000;
+}
+
 export async function executeToolViaRemote(
   ctx: ToolsContext,
   managed: ManagedMca,
@@ -583,13 +597,18 @@ export async function executeToolViaRemote(
       originalToolName === 'pull-directory' ||
       originalToolName === 'push-directory' ||
       originalToolName === 'sync-directory';
+    const timeoutMs = isDirectoryTool
+      ? 30 * 60_000
+      : originalToolName === 'bash'
+        ? remoteBashBudgetMs(input.timeout)
+        : undefined;
     result = await ctx.remoteGateway.dispatch(
       { appId: managed.appId },
       {
         tool: originalToolName,
         arguments: input,
         signal: context?.signal,
-        ...(isDirectoryTool ? { timeoutMs: 30 * 60_000 } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       },
     );
   }
@@ -862,7 +881,7 @@ export async function executeToolViaHttp(
     }
 
     log.error({ err: error, toolName, appId: managed.appId }, 'HTTP tool execution failed');
-    captureException(error, { context: 'executeToolHttp', toolName, appId: managed.appId });
+    reportError(error, { area: 'executeToolHttp', extra: { toolName, appId: managed.appId } });
     return {
       output: `Error executing tool '${toolName}': ${error.message}`,
       isError: true,

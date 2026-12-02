@@ -1,12 +1,12 @@
 /**
- * WS feature-flag handlers — contract-boundary (TER-468, grupo config/acceso).
+ * WS feature-flag handlers — contract-boundary (TER-468, config/access group).
  *
- * Lo CRÍTICO: el gating admin. list/update/setOverride/deleteOverride/
- * getOverrides/resetDefault son super-only (FORBIDDEN si role !== 'super');
- * get/getAll abiertos a cualquier autenticado. El guard `role !== 'super'` está
- * DUPLICADO inline en cada handler (no hay middleware compartido) → cada uno es
- * un punto de regresión independiente y se testea por separado. Cubre los 6
- * guards, la validación de cada uno y los shapes exactos. Handlers mockeados.
+ * The CRITICAL part: the admin gating. list/update/setOverride/deleteOverride/
+ * getOverrides/resetDefault are super-only (FORBIDDEN if role !== 'super');
+ * get/getAll open to any authenticated user. The `role !== 'super'` guard is
+ * DUPLICATED inline in each handler (there is no shared middleware) → each one is
+ * an independent regression point and is tested separately. It covers the 6
+ * guards, the validation of each and the exact shapes. Mocked handlers.
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -26,8 +26,8 @@ const userService = (role: string | null) =>
 function flagService(over: any = {}) {
   return {
     listFlags: mock(async () => over.flags ?? []),
-    // getOverridesForAllFlags devuelve un ARRAY de overrides (cada uno con .key);
-    // el handler los agrupa y cuenta por key.
+    // getOverridesForAllFlags returns an ARRAY of overrides (each with .key);
+    // the handler groups them and counts by key.
     getOverridesForAllFlags: mock(async () => over.overrides ?? []),
     setOverride: mock(async () => {}),
     setDefault: mock(async () => {}),
@@ -56,7 +56,7 @@ describe('feature-flag super-only gating', () => {
     const handler = createListFlagsHandler(
       flagService({
         flags,
-        // 3 overrides de la misma key → overrideCount: 3
+        // 3 overrides of the same key → overrideCount: 3
         overrides: [{ key: 'voice.enabled' }, { key: 'voice.enabled' }, { key: 'voice.enabled' }],
       }),
       userService('super'),
@@ -123,10 +123,10 @@ describe('feature-flag setOverride — validación (como super)', () => {
   });
 });
 
-// Los 4 hermanos del MISMO guard inline que list/setOverride: el loop solo
-// testeó esos 2 (TER-468 #171). Cada handler repite `role !== 'super'` sin
-// middleware, así que cada uno es punto de regresión propio. deleteOverride es
-// DESTRUCTIVO — su gate sin test era el hueco de más riesgo.
+// The 4 siblings of the SAME inline guard as list/setOverride: the loop only
+// tested those 2 (TER-468 #171). Each handler repeats `role !== 'super'` with no
+// middleware, so each one is its own regression point. deleteOverride is
+// DESTRUCTIVE — its untested gate was the riskiest gap.
 describe('feature-flag update/getOverrides/deleteOverride/resetDefault — super-only inline', () => {
   const su = () => userService('super');
 

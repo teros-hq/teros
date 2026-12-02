@@ -5,7 +5,6 @@
  * author + label / description.
  */
 
-import { History } from "@tamagui/lucide-icons"
 import { useTranslation } from "react-i18next"
 import { ScrollView } from "react-native"
 import { Text, XStack, YStack } from "tamagui"
@@ -30,6 +29,7 @@ import {
   truncate,
   unwrapList,
 } from "./shared"
+import { Ph } from "../../../ui/ds"
 
 interface VersionsResponse {
   versions?: FigmaVersion[]
@@ -75,7 +75,7 @@ export function ListFileVersionsRenderer({
                         <IconChip
                           text={shortId(v.id, 6, 4)}
                           accent={FIGMA_PALETTE.purple}
-                          icon={<History size={9} color={FIGMA_PALETTE.purple} />}
+                          icon={<Ph name="clock-counter-clockwise" size={9} color={FIGMA_PALETTE.purple} />}
                         />
                       </XStack>
                     }

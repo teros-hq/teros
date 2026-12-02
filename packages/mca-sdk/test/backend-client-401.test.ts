@@ -1,12 +1,12 @@
 /**
- * Test — mapping del 401 de callback a code CALLBACK_TOKEN_INVALID (TER-389).
+ * Test — mapping of the callback 401 to code CALLBACK_TOKEN_INVALID (TER-389).
  *
- * Cuando el backend rechaza una llamada a /secrets/* con 401 (MCA_CALLBACK_TOKEN
- * desincronizado), el cliente debe marcar el error con code 'CALLBACK_TOKEN_INVALID'
- * para que los consumidores (p.ej. el email watcher) puedan detenerse limpiamente
- * en vez de seguir martillando el endpoint. Otros status mantienen BACKEND_ERROR.
+ * When the backend rejects a call to /secrets/* with 401 (MCA_CALLBACK_TOKEN
+ * out of sync), the client must mark the error with code 'CALLBACK_TOKEN_INVALID'
+ * so that consumers (e.g. the email watcher) can stop cleanly
+ * instead of hammering the endpoint. Other statuses keep BACKEND_ERROR.
  *
- * Boundary fiel: mockea fetch devolviendo el body real del backend.
+ * Faithful boundary: mocks fetch returning the backend's real body.
  */
 
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -47,7 +47,7 @@ describe('backend-client 401 → CALLBACK_TOKEN_INVALID', () => {
     expect(caught).toBeDefined();
     expect(caught.code).toBe('CALLBACK_TOKEN_INVALID');
     expect(caught.statusCode).toBe(401);
-    // El mensaje upstream del backend se preserva.
+    // The backend upstream message is preserved.
     expect(caught.message).toContain('Invalid or missing MCA_CALLBACK_TOKEN');
   });
 

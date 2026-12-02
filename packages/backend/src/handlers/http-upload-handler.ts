@@ -570,10 +570,10 @@ async function handleStaticUpload(req: IncomingMessage, res: ServerResponse): Pr
     // Generate unique filename (keep sanitised original name + uuid suffix).
     const ext = extname(filename);
     const baseName = filename.replace(ext, '').replace(/[^a-zA-Z0-9_-]/g, '_');
-    // En modo test (TEROS_DETERMINISTIC) el sufijo se deriva del CONTENIDO del
-    // archivo en vez de un UUID aleatorio: así el `[User sent a file: …](url)`
-    // del mensaje es estable y el replay @llm hace match por hash. Robusto al
-    // orden de subidas (sin estado). En producción: UUID aleatorio. TER-563.
+    // In test mode (TEROS_DETERMINISTIC) the suffix is derived from the CONTENT of the
+    // file instead of a random UUID: that way the `[User sent a file: …](url)`
+    // of the message is stable and the @llm replay matches by hash. Robust to the
+    // upload order (stateless). In production: random UUID. TER-563.
     const fileId =
       process.env.TEROS_DETERMINISTIC === '1'
         ? createHash('sha256').update(`${baseName}:${file.length}`).digest('hex').slice(0, 12)

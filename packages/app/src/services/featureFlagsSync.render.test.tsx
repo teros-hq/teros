@@ -1,19 +1,15 @@
 /**
- * The navbar_v2 switch follows the flags once they load, whatever started the
- * session. On a fresh browser the session starts on the sign-in screen (form
- * or dev auto-login); the flags used to be loaded only on the restored-session
- * path, so NavbarShell stayed on navbar v1 until a reload.
+ * The flags load once the session starts, whatever started it. On a fresh
+ * browser the session starts on the sign-in screen (form or dev auto-login);
+ * the flags used to be loaded only on the restored-session path, so every flag
+ * stayed at its default until a reload.
  *
- * Renders the real NavbarShell over the real flags store and hook; only the
- * two navbars and the transport are stand-ins.
+ * Renders nothing: the resolved flags in the store are the observable, over
+ * the real flags store and a stand-in transport.
  */
-import { act, render, screen } from "@testing-library/react"
+import { act } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("../components/Navbar", () => ({ Navbar: () => <div data-testid="old" /> }))
-vi.mock("../components/navbarV2/NavbarV2", () => ({ NavbarV2: () => <div data-testid="v2" /> }))
-
-import { NavbarShell } from "../components/navbarV2/NavbarShell"
 import { useFeatureFlagsStore } from "../store/featureFlagsStore"
 import { subscribeFeatureFlags } from "./featureFlagsSync"
 
@@ -31,18 +27,17 @@ function fakeClient(flags: Record<string, unknown>) {
   }
 }
 
-const NAVBAR_V2_ON = { navbar_v2: { value: true, source: "user_override", type: "boolean" } }
+const FLAGS_ON = { automate_v1: { value: true, source: "user_override", type: "boolean" } }
 
-describe("feature flags sync → navbar_v2 switch", () => {
+describe("feature flags sync", () => {
   beforeEach(() => useFeatureFlagsStore.getState().resetSession())
   afterEach(() => useFeatureFlagsStore.getState().resetSession())
 
-  it("a session started on the sign-in screen loads the flags and the shell switches to navbar v2 without a reload", async () => {
-    const client = fakeClient(NAVBAR_V2_ON)
+  it("a session started on the sign-in screen loads the flags without a reload", async () => {
+    const client = fakeClient(FLAGS_ON)
     const unsubscribe = subscribeFeatureFlags(client)
-    render(<NavbarShell />)
-    // Before any session the flag is at its default: navbar v1.
-    expect(screen.getByTestId("old")).toBeTruthy()
+    // Before any session the flag is at its default (off).
+    expect(useFeatureFlagsStore.getState().flags.automate_v1).toBeUndefined()
 
     // The sign-in (dev auto-login here) ends in the transport's auth_success.
     await act(async () => {
@@ -50,22 +45,20 @@ describe("feature flags sync → navbar_v2 switch", () => {
     })
 
     expect(client.featureFlags.getAll).toHaveBeenCalledTimes(1)
-    expect(await screen.findByTestId("v2")).toBeTruthy()
-    expect(screen.queryByTestId("old")).toBeNull()
+    expect(useFeatureFlagsStore.getState().flags.automate_v1).toEqual({ value: true, source: "user_override", type: "boolean" })
     unsubscribe()
   })
 
-  it("a featureFlags.changed push switches the mounted shell back, and unsubscribing stops both", async () => {
-    const client = fakeClient(NAVBAR_V2_ON)
+  it("a featureFlags.changed push updates the store, and unsubscribing stops both", async () => {
+    const client = fakeClient(FLAGS_ON)
     const unsubscribe = subscribeFeatureFlags(client)
-    render(<NavbarShell />)
     await act(async () => {
       client.emit("authenticated")
     })
-    expect(screen.getByTestId("v2")).toBeTruthy()
+    expect(useFeatureFlagsStore.getState().flags.automate_v1?.value).toBe(true)
 
-    act(() => client.emit("featureFlags.changed", { changes: [{ flagKey: "navbar_v2", value: false, source: "user_override" }] }))
-    expect(screen.getByTestId("old")).toBeTruthy()
+    act(() => client.emit("featureFlags.changed", { changes: [{ flagKey: "automate_v1", value: false, source: "user_override" }] }))
+    expect(useFeatureFlagsStore.getState().flags.automate_v1?.value).toBe(false)
 
     unsubscribe()
     await act(async () => {

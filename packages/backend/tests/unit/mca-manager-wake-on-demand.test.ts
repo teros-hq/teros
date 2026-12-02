@@ -33,21 +33,21 @@ function makeManaged(overrides: Partial<ManagedMca> = {}): ManagedMca {
     lastUsed: new Date(0),
     restartCount: 0,
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fixture parcial
+    // biome-ignore lint/suspicious/noExplicitAny: partial fixture
   } as any;
 }
 
 function makeCtx(overrides: Partial<ToolsContext> = {}): ToolsContext {
   return {
     mcas: new Map(),
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+    // biome-ignore lint/suspicious/noExplicitAny: minimal fake
     mcaService: { getApp: mock(async () => null) } as any,
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+    // biome-ignore lint/suspicious/noExplicitAny: minimal fake
     containerManager: { touch: mock(() => {}) } as any,
     httpClients: new Map(),
     staticToolsCache: new Map(),
     containerBackendHost: 'host.docker.internal',
-    // biome-ignore lint/suspicious/noExplicitAny: config parcial requerida
+    // biome-ignore lint/suspicious/noExplicitAny: required partial config
     config: { mcaBasePath: '/tmp', serverPort: 10001 } as any,
     getOrSpawn: mock(async () => makeManaged()),
     registerApp: mock(async () => null),
@@ -163,7 +163,7 @@ describe('checkHealth: dormant MCAs are not poisoned', () => {
       registerApp: mock(async () => null),
       executeTool: mock(async () => ({ output: '', isError: false, mcaId: 'mca.test' })),
       ...overrides,
-      // biome-ignore lint/suspicious/noExplicitAny: fixture parcial
+      // biome-ignore lint/suspicious/noExplicitAny: partial fixture
     } as any;
   }
 

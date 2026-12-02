@@ -5,7 +5,6 @@
  * `get-node` returns a single `FigmaSimplifiedNode` (root-level, NOT wrapped).
  */
 
-import { File } from "@tamagui/lucide-icons"
 import { useTranslation } from "react-i18next"
 import { ScrollView } from "react-native"
 import { Image, Text, XStack, YStack } from "tamagui"
@@ -37,6 +36,7 @@ import {
   nodeTypeChipProps,
   scrollStyle,
 } from "./shared"
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // get-file
@@ -71,7 +71,7 @@ export function GetFileRenderer({
             ) : (
               <IconTile
                 accent={FIGMA_PALETTE.purple}
-                icon={<File size={20} color={FIGMA_PALETTE.purple} />}
+                icon={<Ph name="file" size={20} color={FIGMA_PALETTE.purple} />}
                 size={56}
               />
             )

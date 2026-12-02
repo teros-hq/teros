@@ -27,15 +27,25 @@ export interface RedactedPlaceholder {
   originalTimestamp: string
 }
 
-/**
- * A message after redaction enforcement. For non-owners viewing a redacted
- * message, `content` contains obfuscated text (all alphanumeric chars replaced
- * with `·`) and `redactedPlaceholder` carries metadata.
- */
-export type RedactedMessage = Omit<Message, 'content'> & {
-  content: Message['content'] | null
-  redactedPlaceholder?: RedactedPlaceholder
+export type RedactedEnvelope = Pick<
+  Message,
+  | 'messageId'
+  | 'channelId'
+  | 'role'
+  | 'sender'
+  | 'userId'
+  | 'agentId'
+  | 'timestamp'
+  | 'turnId'
+  | 'redacted'
+  | 'redactedBy'
+  | 'redactedAt'
+> & {
+  content: { type: 'text'; text: string }
+  redactedPlaceholder: RedactedPlaceholder
 }
+
+export type RedactedMessage = Message & { redactedPlaceholder?: RedactedPlaceholder }
 
 /**
  * Replace every Unicode letter (\p{L}) and number (\p{N}) with the middle dot (·, U+00B7).
@@ -60,30 +70,34 @@ export function redactMessagesForViewer(
   messages: Message[],
   isOwner: boolean,
 ): RedactedMessage[] {
-  // Owner sees everything — no filtering
-  if (isOwner) return messages as RedactedMessage[]
+  if (isOwner) return messages
 
-  // Non-owner: obfuscate redacted messages
-  return messages.map((msg) => {
-    if (!msg.redacted) return msg as RedactedMessage
+  return messages.map((msg): RedactedMessage => {
+    if (!msg.redacted) return msg
 
-    // Obfuscate the text content: replace all alphanumeric chars with ·
-    // This preserves Markdown structure while making the text unrecoverable.
-    const originalText =
-      msg.content?.type === 'text' ? msg.content.text : ''
-    const obfuscatedText = obfuscateText(originalText)
+    const originalText = msg.content?.type === 'text' ? msg.content.text : ''
 
-    return {
-      ...msg,
-      content: { type: 'text' as const, text: obfuscatedText },
+    const envelope: RedactedEnvelope = {
+      messageId: msg.messageId,
+      channelId: msg.channelId,
+      role: msg.role,
+      sender: msg.sender,
+      userId: msg.userId,
+      agentId: msg.agentId,
+      timestamp: msg.timestamp,
+      turnId: msg.turnId,
       redacted: true,
+      redactedBy: msg.redactedBy,
+      redactedAt: msg.redactedAt,
+      content: { type: 'text', text: obfuscateText(originalText) },
       redactedPlaceholder: {
         type: 'redacted',
         reason: 'protected_by_owner',
         originalAuthor: msg.role,
         originalTimestamp: msg.timestamp,
       },
-    } as RedactedMessage
+    }
+    return envelope
   })
 }
 

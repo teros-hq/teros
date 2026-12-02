@@ -165,8 +165,11 @@ describe('Canva shape builders', () => {
 
   it('buildAssetUploadJobShape attaches asset on success', () => {
     const s = buildAssetUploadJobShape({
-      job: { id: 'J1', status: 'success' },
-      asset: { id: 'A1', name: 'logo.png', thumbnail: { url: 'https://t' } },
+      job: {
+        id: 'J1',
+        status: 'success',
+        asset: { id: 'A1', name: 'logo.png', thumbnail: { url: 'https://t' } },
+      },
     });
     expect(s.result?.id).toBe('A1');
     expect(s.result?.thumbnailUrl).toBe('https://t');

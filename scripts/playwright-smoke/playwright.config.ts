@@ -4,9 +4,9 @@ import { CONFIG } from "./helpers/config"
 /**
  * Smoke suite config. Sequential (workers:1) on purpose: realtime + LLM scenarios
  * share live state and must not race. Run with the root scripts:
- *   yarn smoke           # full suite (includes @llm with real Kimi)
- *   yarn smoke:health    # @health only (~30s sanity)
- *   yarn smoke:no-llm    # everything except @llm (no Fireworks cost)
+ *   pnpm smoke           # full suite (includes @llm with real Kimi)
+ *   pnpm smoke:health    # @health only (~30s sanity)
+ *   pnpm smoke:no-llm    # everything except @llm (no Fireworks cost)
  * Requires the stack up (backend :10001 + Expo :8081) and `node seed.mjs`.
  */
 export default defineConfig({
@@ -15,9 +15,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  // Retries absorb @llm/timing flakes (real-model latency). 0 locally so a determin-
-  // istic regression shows as red while developing; 2 in CI for resilience.
-  retries: process.env.CI ? 2 : 0,
+  retries: 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { outputFolder: `${__dirname}/.report`, open: "never" }]],

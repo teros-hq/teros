@@ -1541,6 +1541,9 @@ function CreateDirectoryRenderer({ input, output, status, error, appIcon }: Tool
  * tools.json tool has no entry here — guard against future renames.
  */
 const RENDERERS: Record<string, React.ComponentType<ToolCallRendererProps>> = {
+  // TCR-REQ-13: the tool is the private `-health-check`; the old public name
+  // stays for the cards already in the history.
+  '-health-check': HealthCheckRenderer,
   'health-check': HealthCheckRenderer,
   'list-roots': ListRootsRenderer,
   'read-file': ReadFileRenderer,

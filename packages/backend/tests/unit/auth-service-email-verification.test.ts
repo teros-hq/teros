@@ -164,7 +164,7 @@ describe("completeEmailVerification", () => {
     expect(result.success).toBe(true)
     expect(result.session).toEqual({ token: "tok_1" } as never)
     expect(stubs.userService.markEmailVerified.mock.calls[0]).toEqual(["usr_1"])
-    // MUW-14 Fase 2: verifying the email no longer activates pending
+    // MUW-14 Phase 2: verifying the email no longer activates pending
     // invitations — they stay pending until the user accepts them in the app
     // (workspace.accept_invitation).
     expect(stubs.userService.activatePendingMemberships).not.toHaveBeenCalled()

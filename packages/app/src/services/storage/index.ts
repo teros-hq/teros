@@ -33,6 +33,11 @@ export const persistedDriver = new PersistedDriver(
   () => _getWorkspaceId(),
 )
 
+// A reload or close must not drop a pending layout save (LAYOUT-REQ-2).
+if (isWeb && typeof window !== 'undefined' && typeof document !== 'undefined') {
+  persistedDriver.flushOnLeave(window, document)
+}
+
 export const storage = new StorageRegistry({
   auth:         new TypedStorage(isWeb ? new LocalStorageDriver()   : new SecureStorageDriver()),
   userSettings: new TypedStorage(isWeb ? new LocalStorageDriver()   : new AsyncStorageDriver()),

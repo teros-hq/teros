@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import type { SetupCapabilities, SetupStatus } from "@teros/shared"
+import { type SetupCapabilities, type SetupStatus, setupActionCount, summarizeSections } from "@teros/shared"
 import { getTerosClient } from "../services/terosClientSingleton"
 import { isAdminRole } from "../services/windowRegistry"
 import { useAuthStore } from "./authStore"
@@ -61,7 +61,8 @@ export function useSetupGuidance(): SetupGuidance {
 }
 
 export function pendingSetupCount(status: SetupStatus | null): number {
-  return status?.isAdmin ? status.summary.pendingRecommended : 0
+  if (!status?.isAdmin || status.edition === "cloud") return 0
+  return setupActionCount(summarizeSections(status.requirements))
 }
 
 let ensureRequested = false

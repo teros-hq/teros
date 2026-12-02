@@ -69,9 +69,9 @@ export async function createTestClient(
   await client.connect();
   const auth = await client.authenticate(user.email, user.password);
 
-  // Bug preexistente arreglado en TER-453: comparaba con 'auth:error' (type
-  // inexistente) → una auth fallida pasaba silenciosa y el test moría después
-  // con un timeout opaco.
+  // Pre-existing bug fixed in TER-453: it compared against 'auth:error' (a
+  // non-existent type) → a failed auth passed silently and the test died later
+  // with an opaque timeout.
   if (auth.type === 'auth_error') {
     throw new Error(`Failed to authenticate as ${user.email}: ${auth.error}`);
   }

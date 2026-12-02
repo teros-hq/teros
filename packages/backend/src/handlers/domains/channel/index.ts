@@ -80,7 +80,10 @@ export function register(router: WsRouter, deps: ChannelDomainDeps): void {
   const { channelManager, sessionManager, pubSubService, messageHandler, workspaceService, db, getSessionId, letterService } =
     deps
 
-  router.register('channel.list', createListChannelsHandler(channelManager))
+  router.register(
+    'channel.list',
+    createListChannelsHandler(channelManager, (channelId) => messageHandler.isAwaitingUser(channelId)),
+  )
   router.register(
     'channel.create',
     createCreateChannelHandler(channelManager, sessionManager, workspaceService, db),
@@ -112,7 +115,7 @@ export function register(router: WsRouter, deps: ChannelDomainDeps): void {
   if (letterService) {
     router.register('channel.letter', createLetterChannelHandler(letterService, workspaceService))
   }
-  router.register('channel.mark-read', createMarkReadHandler(channelManager))
+  router.register('channel.mark-read', createMarkReadHandler(channelManager, sessionManager))
   router.register(
     'channel.subscribe',
     createSubscribeChannelHandler(channelManager, pubSubService, messageHandler),

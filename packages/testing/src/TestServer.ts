@@ -223,7 +223,7 @@ export interface TestServerInstance {
   mcaService?: McaService;
   volumeService?: VolumeService;
 
-  /** MCA WS bridge — solo con enableMcaBridge: true (registerPendingConnection) */
+  /** MCA WS bridge — only with enableMcaBridge: true (registerPendingConnection) */
   mcaConnectionManager?: McaConnectionManager;
 
   /** Create a WebSocket client connected to the server */

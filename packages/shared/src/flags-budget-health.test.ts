@@ -42,7 +42,7 @@ describe("validateFeatureFlagValue", () => {
 
   it("NaN se rechaza para flags numéricos (no es un number utilizable)", () => {
     const numericKey = FEATURE_FLAG_KEYS.find((k) => FEATURE_FLAG_REGISTRY[k].type === "number")
-    if (!numericKey) return // registry sin numéricos hoy — el case boolean ya cubre el switch
+    if (!numericKey) return // no numeric keys in the registry today — the boolean case already covers the switch
     expect(() => validateFeatureFlagValue(numericKey, Number.NaN)).toThrow(TypeError)
   })
 
@@ -90,7 +90,7 @@ describe("formatCost — boundary del centavo", () => {
 describe("estimateTokens — heurística 4 chars/token", () => {
   it.each([
     ["", 0],
-    ["ab", 1], // 2/4 = 0.5 → round 1... (verificar: Math.round(0.5)=1 — sí, hacia arriba en .5)
+    ["ab", 1], // 2/4 = 0.5 → round 1... (check: Math.round(0.5)=1 — yes, up on .5)
     ["abcd", 1],
     ["abcdef", 2], // 6/4 = 1.5 → 2
     ["a".repeat(400), 100],
@@ -107,7 +107,7 @@ describe("estimateTokens — heurística 4 chars/token", () => {
 })
 
 // ===========================================================================
-// mca-health — HealthCheckResultSchema canónico
+// mca-health — canonical HealthCheckResultSchema
 // ===========================================================================
 
 describe("HealthCheckResultSchema", () => {

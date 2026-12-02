@@ -62,7 +62,8 @@ export type ProviderType =
   | 'cloudflare'
   | 'fireworks'
   | 'together'
-  | 'helmcode';
+  | 'helmcode'
+  | 'nan-builders';
 
 /**
  * Provider types that do not require user-supplied secrets (no API key, no OAuth).
@@ -728,6 +729,17 @@ export class ProviderService {
             return { ok: false, error: 'No API key configured for Helmcode provider' };
           }
           cfg.helmcode = {
+            apiKey: secretsData.apiKey,
+            model: modelToTest.modelString,
+          };
+          break;
+        }
+        case 'nan-builders': {
+          // NaN Builders: apiKey from user secrets, fixed base URL (BYOK)
+          if (!secretsData?.apiKey) {
+            return { ok: false, error: 'No API key configured for NaN Builders provider' };
+          }
+          cfg['nan-builders'] = {
             apiKey: secretsData.apiKey,
             model: modelToTest.modelString,
           };

@@ -2,7 +2,6 @@
  * GA4 Renderer — Data streams. list, get, create.
  */
 
-import { Globe, Smartphone } from '@tamagui/lucide-icons';
 import { ScrollView, Text, YStack } from 'tamagui';
 
 import {
@@ -29,6 +28,7 @@ import {
   STREAM_TYPE_COLORS,
   streamTypeChipProps,
 } from './shared';
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // Helpers
@@ -70,7 +70,7 @@ function streamTile(type?: string) {
   return (
     <IconTile
       accent={accent}
-      icon={isApp ? <Smartphone size={14} color={accent} /> : <Globe size={14} color={accent} />}
+      icon={isApp ? <Ph name="device-mobile" size={14} color={accent} /> : <Ph name="globe" size={14} color={accent} />}
       size={26}
     />
   );

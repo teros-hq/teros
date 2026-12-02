@@ -126,7 +126,7 @@ async function openDocument(pdfBuf) {
       data: new Uint8Array(pdfBuf.buffer, pdfBuf.byteOffset, pdfBuf.byteLength),
       useSystemFonts: false,
       isEvalSupported: false,
-      // CLAVE (fase 0 → v0.2): la CLASE CanvasFactory aquí evita el segfault del render.
+      // KEY (phase 0 → v0.2): the CanvasFactory CLASS here avoids the render segfault.
       CanvasFactory,
       ...fonts ? { standardFontDataUrl: fonts } : {}
     }).promise;
@@ -415,10 +415,10 @@ var TesseractPool = class {
     }
   }
   /**
-   * OCR de una página (PNG).
-   * `psm`: Page Segmentation Mode de tesseract ('3' = auto, default; '4' = columna única
-   * de texto de tamaño variable — CLAVE para layouts con columnas/cabeceras complejas,
-   * validado en v0.2: sube la confianza de ~50% a ~85% en docs compuestos).
+   * OCR of a single page (PNG).
+   * `psm`: tesseract Page Segmentation Mode ('3' = auto, default; '4' = single column
+   * of variable-size text — KEY for layouts with complex columns/headers,
+   * validated in v0.2: it raises confidence from ~50% to ~85% on composed docs).
    */
   async recognize(png, psm = "3") {
     const worker = await this.acquire();

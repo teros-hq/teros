@@ -1,26 +1,26 @@
 import { createHash, randomBytes } from 'crypto';
 
 /**
- * IdGenerator — inyección de la generación de IDs para tests deterministas.
+ * IdGenerator — ID generation injection for deterministic tests.
  *
- * Genera el cuerpo `<hex16>` de un id con forma `<prefix>_<hex16>`. En
- * producción `RandomIdGenerator` (`crypto.randomBytes`). En tests deterministas
- * `SeededIdGenerator` produce una secuencia reproducible.
+ * Generates the `<hex16>` body of an id shaped `<prefix>_<hex16>`. In
+ * production `RandomIdGenerator` (`crypto.randomBytes`). In deterministic tests
+ * `SeededIdGenerator` produces a reproducible sequence.
  *
- * Hace deterministas los IDs que terminan dentro del input hasheado por el
- * replay del LLM — en la práctica el `channelId` del `[Current Context]`. El
- * resto de IDs del sistema siguen siendo aleatorios salvo que se inyecte el
- * generador determinista (solo en modo test). TER-563.
+ * Makes deterministic the IDs that end up inside the input hashed by the
+ * LLM replay — in practice the `channelId` of the `[Current Context]`. The
+ * rest of the system IDs stay random unless the deterministic generator is
+ * injected (test mode only). TER-563.
  */
 export interface IdGenerator {
-  /** 16 caracteres hex en minúscula (8 bytes de entropía). */
+  /** 16 lowercase hex characters (8 bytes of entropy). */
   hex16(): string;
-  /** Deriva un generador con secuencia propia para un sub-dominio (p.ej. 'ch',
-   *  'msg'). Para el generador aleatorio es un no-op (devuelve sí mismo). */
+  /** Derives a generator with its own sequence for a sub-domain (e.g. 'ch',
+   *  'msg'). For the random generator it is a no-op (returns itself). */
   fork(namespace: string): IdGenerator;
 }
 
-/** Generador de producción: aleatorio criptográfico. */
+/** Production generator: cryptographically random. */
 export class RandomIdGenerator implements IdGenerator {
   hex16(): string {
     return randomBytes(8).toString('hex');
@@ -31,15 +31,15 @@ export class RandomIdGenerator implements IdGenerator {
 }
 
 /**
- * Generador determinista con namespaces. NO es un contador global: cada
- * namespace lleva su propia secuencia, de modo que el n-ésimo id de un
- * namespace es siempre el mismo, sin acoplarse a cuántos ids de OTROS
- * namespaces se pidieron antes. `fork(ns)` deriva un generador aislado para un
- * sub-dominio (p.ej. uno por prefijo: 'ch', 'msg').
+ * Deterministic generator with namespaces. It is NOT a global counter: each
+ * namespace carries its own sequence, so the n-th id of a
+ * namespace is always the same, without coupling to how many ids from OTHER
+ * namespaces were requested before. `fork(ns)` derives an isolated generator for a
+ * sub-domain (e.g. one per prefix: 'ch', 'msg').
  *
- * El valor es `sha256(seed:namespace:n).slice(0,16)` — estable entre procesos
- * para el mismo `(seed, namespace, n)` y, dentro de un namespace, monótono y
- * sin colisiones.
+ * The value is `sha256(seed:namespace:n).slice(0,16)` — stable across processes
+ * for the same `(seed, namespace, n)` and, inside a namespace, monotonic and
+ * collision-free.
  */
 export class SeededIdGenerator implements IdGenerator {
   private counter = 0;
@@ -57,7 +57,7 @@ export class SeededIdGenerator implements IdGenerator {
       .slice(0, 16);
   }
 
-  /** Deriva un generador con su propia secuencia para un sub-dominio. */
+  /** Derives a generator with its own sequence for a sub-domain. */
   fork(namespace: string): SeededIdGenerator {
     return new SeededIdGenerator(this.seed, namespace);
   }

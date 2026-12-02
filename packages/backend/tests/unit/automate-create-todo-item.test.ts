@@ -72,7 +72,45 @@ beforeAll(async () => {
     status: 'active',
     workspaceId: WORKSPACE_A,
   })
-  // A group and a task in the workspace's to-do tree.
+  // The todo subscription service with a bus spy — the runner emits todo.*
+  // events through the shared emitters.
+  todoEvents = []
+  const todoSubscriptions = new TodoSubscriptionService(db)
+  setMcaActionDeps({
+    todoSubscriptions,
+    // biome-ignore lint/suspicious/noExplicitAny: bus spy
+    ...({} as any),
+  })
+  // Wire the emitters' bus dispatch to the spy (same hook server-bootstrap sets).
+  const { setTodoBusDispatch } = await import('../../src/services/todo-event-emitters')
+  setTodoBusDispatch(async (event) => {
+    todoEvents.push({ topic: event.topic, payload: event.payload })
+    return { matched: 0 }
+  })
+
+  runner = new AutomateRunner({
+    db,
+    model,
+    handleScheduledEvent: async () => ({ success: true }),
+    actionBridgeManager: null,
+  })
+
+  const router = new WsRouter()
+  register(router, { db, workspaceService, runner: null })
+  // biome-ignore lint/suspicious/noExplicitAny: private Map access — repo pattern
+  handlers = (router as any).handlers
+})
+
+afterAll(async () => {
+  await db.dropDatabase()
+  await client.close()
+})
+
+beforeEach(async () => {
+  for (const col of ['automate_starters', 'automate_executions', 'todo_nodes']) {
+    await db.collection(col).deleteMany({})
+  }
+  todoEvents.length = 0
   await db.collection('todo_nodes').insertOne({
     nodeId: GROUP_A,
     parentId: null,
@@ -108,49 +146,6 @@ beforeAll(async () => {
     output: null,
     input: null,
   })
-
-  // The todo subscription service with a bus spy — the runner emits todo.*
-  // events through the shared emitters.
-  todoEvents = []
-  const todoSubscriptions = new TodoSubscriptionService(db)
-  setMcaActionDeps({
-    todoSubscriptions,
-    // biome-ignore lint/suspicious/noExplicitAny: bus spy
-    ...({} as any),
-  })
-  // Wire the emitters' bus dispatch to the spy (same hook server-bootstrap sets).
-  const { setTodoBusDispatch } = await import('../../src/services/todo-event-emitters')
-  setTodoBusDispatch(async (event) => {
-    todoEvents.push({ topic: event.topic, payload: event.payload })
-    return { matched: 0 }
-  })
-
-  runner = new AutomateRunner({
-    db,
-    model,
-    handleScheduledEvent: async () => ({ success: true }),
-    actionBridgeManager: null,
-  })
-
-  const router = new WsRouter()
-  register(router, { db, workspaceService, runner: null })
-  // biome-ignore lint/suspicious/noExplicitAny: acceso al Map privado — patrón del repo
-  handlers = (router as any).handlers
-})
-
-afterAll(async () => {
-  await db.dropDatabase()
-  await client.close()
-})
-
-beforeEach(async () => {
-  for (const col of ['automate_starters', 'automate_executions', 'todo_nodes']) {
-    if (col === 'todo_nodes') continue // keep the seeded group/task
-    await db.collection(col).deleteMany({})
-  }
-  todoEvents.length = 0
-  // Clean nodes created by tests, keep the seeds.
-  await db.collection('todo_nodes').deleteMany({ nodeId: { $nin: [GROUP_A, TASK_LEAF] } })
 })
 
 // ===========================================================================

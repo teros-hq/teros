@@ -33,8 +33,8 @@ export function createWorkspacesListHandler(db: Db) {
   return async function workspacesList(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
     const data = (rawData ?? {}) as { includeAll?: boolean }
-    // Default: solo workspaces activos. includeAll: super admin tools que
-    // necesitan ver workspaces archived / legacy con `status:undefined`.
+    // Default: only active workspaces. includeAll: super admin tools that
+    // need to see archived / legacy workspaces with `status:undefined`.
     const filter: Record<string, unknown> = data.includeAll === true ? {} : { status: 'active' }
     const workspaces = await db.collection('workspaces').find(filter).toArray()
     return { workspaces }

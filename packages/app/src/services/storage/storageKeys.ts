@@ -1,19 +1,19 @@
 /**
  * storageKeys.ts
  *
- * Registro centralizado de todas las claves de storage y su dominio semántico.
- * El dominio determina qué driver usa cada clave (ver StorageRegistry).
+ * Centralized registry of all storage keys and their semantic domain.
+ * The domain determines which driver each key uses (see StorageRegistry).
  *
  * Dominios:
  *   auth          → localStorage / SecureStore. On native, stores user + sessionToken
  *                   (SecureStore is safe from XSS). On web, stores only the non-sensitive
  *                   user profile — the sessionToken is kept in-memory only (Zustand state)
  *                   to prevent XSS exfiltration via localStorage.
- *   user-settings → localStorage / AsyncStorage. Preferencias globales del usuario.
- *                   Candidatas a sincronizarse con el backend en el futuro.
- *   ui-state      → localStorage / AsyncStorage. Estado de UI que aplica a todas las tabs.
- *   tab-state     → sessionStorage / InMemory. Estado por-tab, muere al cerrar la tab.
- *   persisted     → PersistedDriver (backend WS). Sincronizado entre dispositivos.
+ *   user-settings → localStorage / AsyncStorage. Global user preferences.
+ *                   Candidates to be synced with the backend in the future.
+ *   ui-state      → localStorage / AsyncStorage. UI state that applies to all tabs.
+ *   tab-state     → sessionStorage / InMemory. Per-tab state, dies when the tab closes.
+ *   persisted     → PersistedDriver (backend WS). Synced across devices.
  */
 
 export const STORAGE_KEYS = {
@@ -41,7 +41,7 @@ export const STORAGE_KEYS = {
   ACTIVE_DESKTOP_INDEX: 'teros_active_desktop_index',
   VOICE_SESSION:        'teros_voice_session',
 
-  // ── persisted (backend WS, por workspaceId) ───────────────────────────────
+  // ── persisted (backend WS, per workspaceId) ──────────────────────────────
   WORKSPACE_LAYOUT:     'teros_workspace_layout',
 } as const
 
@@ -50,8 +50,8 @@ export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS]
 export type StorageDomain = 'auth' | 'user-settings' | 'ui-state' | 'tab-state' | 'persisted'
 
 /**
- * Mapeo explícito clave → dominio.
- * TypeScript obliga a declarar el dominio de cada clave nueva. Si falta una, no compila.
+ * Explicit key → domain mapping.
+ * TypeScript forces every new key to declare its domain. If one is missing, it does not compile.
  */
 export const KEY_DOMAIN: Record<StorageKey, StorageDomain> = {
   [STORAGE_KEYS.AUTH]:                 'auth',

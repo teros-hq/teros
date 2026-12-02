@@ -2,7 +2,6 @@
  * GA4 Renderer — Properties. list, get, create, update, delete.
  */
 
-import { Activity, Trash2 } from '@tamagui/lucide-icons';
 import { ScrollView, Text, YStack } from 'tamagui';
 
 import {
@@ -30,6 +29,7 @@ import {
   serviceLevelChipProps,
   useScrollStyle,
 } from './shared';
+import { Ph } from "../../../ui/ds"
 
 // ============================================================================
 // Helpers
@@ -98,7 +98,7 @@ function PropertyMeta({ property }: { property: GAProperty }) {
 const propertyTile = (
   <IconTile
     accent={GA_BRAND.orange}
-    icon={<Activity size={14} color={GA_BRAND.orange} />}
+    icon={<Ph name="pulse" size={14} color={GA_BRAND.orange} />}
     size={26}
   />
 );
@@ -341,7 +341,7 @@ export function DeletePropertyRenderer({
           leading={
             <IconTile
               accent={globalColors.red}
-              icon={<Trash2 size={14} color={globalColors.red} />}
+              icon={<Ph name="trash" size={14} color={globalColors.red} />}
               size={26}
             />
           }

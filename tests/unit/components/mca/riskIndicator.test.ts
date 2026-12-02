@@ -16,7 +16,6 @@ import { describe, expect, it } from 'bun:test';
 
 import { isBashElevatedRisk } from '../../../../packages/app/src/components/mca/renderers/bash-permission-description';
 import {
-  _registeredRiskKeys,
   isToolCallElevatedRisk,
 } from '../../../../packages/app/src/components/mca/renderers/permission-heuristics';
 
@@ -127,10 +126,6 @@ describe('isToolCallElevatedRisk', () => {
     expect(isToolCallElevatedRisk('mca.teros.bash', 'bash', { command: 'ls' })).toBe(false);
   });
 
-  it('routes admin bash to isBashElevatedRisk', () => {
-    expect(isToolCallElevatedRisk('mca.teros.admin.bash', 'bash', { command: 'sudo ls' })).toBe(true);
-  });
-
   it('returns false for unregistered MCAs (Linear, etc.)', () => {
     expect(isToolCallElevatedRisk('mca.linear', 'delete-issue', {})).toBe(false);
   });
@@ -139,11 +134,5 @@ describe('isToolCallElevatedRisk', () => {
     expect(() => isToolCallElevatedRisk('mca.teros.bash', 'bash', 'not-an-object')).not.toThrow();
     expect(isToolCallElevatedRisk('mca.teros.bash', 'bash', 'not-an-object')).toBe(false);
     expect(isToolCallElevatedRisk('mca.teros.bash', 'bash', null)).toBe(false);
-  });
-
-  it('registry covers both bash variants', () => {
-    const keys = _registeredRiskKeys();
-    expect(keys).toContain('mca.teros.bash:bash');
-    expect(keys).toContain('mca.teros.admin.bash:bash');
   });
 });

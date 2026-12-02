@@ -6,9 +6,10 @@
  * quote in text3.
  */
 
+import { Avatar } from "../Avatar"
 import React from "react"
 import { useTranslation } from "react-i18next"
-import { Image, View } from "react-native"
+import { View } from "react-native"
 import { useColors } from "../mca/primitives/useColors"
 import { T } from "../ui/ds"
 import { type OnboardingStepId, STEP_COPY } from "./onboardingSteps"
@@ -20,46 +21,9 @@ interface AgentHeaderProps {
   stepId: OnboardingStepId
 }
 
+/** The agent in the onboarding header: the shared Avatar (DS brand ring), not a ring of its own. */
 function AgentAvatar({ avatarUrl, name }: { avatarUrl?: string; name: string }) {
-  const c = useColors()
-  if (avatarUrl) {
-    return (
-      <Image
-        source={{ uri: avatarUrl }}
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 18,
-          borderWidth: 2,
-          borderColor: c.borderAccent,
-        }}
-      />
-    )
-  }
-  const initials = name
-    .split(" ")
-    .map((w) => w[0] ?? "")
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
-  return (
-    <View
-      style={{
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        backgroundColor: c.tile,
-        borderWidth: 2,
-        borderColor: c.borderAccent,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <T step="12" tone="accent">
-        {initials || "?"}
-      </T>
-    </View>
-  )
+  return <Avatar name={name} imageUrl={avatarUrl} size={36} isAgent />
 }
 
 export function AgentHeader({ agentName, avatarUrl, stepId }: AgentHeaderProps) {

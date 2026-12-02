@@ -57,6 +57,8 @@ setup_case() {
   case_dir="$SCRATCH/$1"
   mkdir -p "$case_dir/repo/docker"
   cp "$ROOT/docker/db-ports.sh" "$ROOT/docker/ports.sh" "$case_dir/repo/docker/"
+  mkdir -p "$case_dir/repo/docker/devmode"
+  cp "$ROOT/docker/devmode/compose-env.sh" "$case_dir/repo/docker/devmode/compose-env.sh"
   : > "$case_dir/repo/.env"
   make_tools "$case_dir/bin"
   write_docker_stub "$case_dir/bin"

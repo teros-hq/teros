@@ -1,7 +1,7 @@
 /**
  * workspace.decline_invitation — Decline a pending workspace invitation
  *
- * MUW-14 Fase 2 (Pablo, 2026-10-27): the invitee can reject the invitation.
+ * MUW-14 Phase 2 (Pablo, 2026-10-27): the invitee can reject the invitation.
  * The pending member entry is removed entirely (same end-state as a revoke,
  * but performed by the invitee) — no residue, and the workspace never
  * appears for this email unless someone invites them again.

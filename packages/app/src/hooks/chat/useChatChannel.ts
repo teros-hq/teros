@@ -163,8 +163,8 @@ export function useChatChannel(
             setAgentAvatarUrl(agent.avatarUrl || null)
           }
 
-          // Crear draftConv siempre, aunque no se encuentre el agente,
-          // para evitar que conversation quede null y cause loader infinito
+          // Always create draftConv, even if the agent is not found,
+          // to keep conversation from staying null and causing an infinite loader
           const draftConv: Conversation = {
             sessionId: "draft",
             channelId: "draft",
@@ -311,6 +311,7 @@ export function useChatChannel(
           // Hydrate cached composer suggestions (regenerated server-side after
           // each agent response; empty/absent = nothing to show).
           suggestedPrompts: chAny.metadata?.suggestedPrompts ?? null,
+          setupTopic: chAny.metadata?.setupTopic ?? null,
         })
       } catch (error) {
         console.error("[useChatChannel] Error loading conversation:", error)
@@ -431,7 +432,7 @@ export function useChatChannel(
                 : undefined,
               source: msg.source,
               // REQ-9 (F3b): overheard flag rides with source:'voice' — the
-              // tenue row routing depends on it.
+              // faint row routing depends on it.
               ...(msg.overheard !== undefined ? { overheard: msg.overheard } : {}),
               timestamp: new Date(msg.timestamp),
               isStreaming: false,
@@ -562,8 +563,8 @@ export function useChatChannel(
     ) => {
       const store = useChatStore.getState()
       if (state === 'pending') {
-        // El selector `displayedMessageIds` en ChatView flota los queued
-        // al final visualmente — no hace falta reorder aquí.
+        // The `displayedMessageIds` selector in ChatView floats the queued
+        // ones to the end visually — no need to reorder here.
         store.updateMessage(messageId, { status: 'queued' })
         return
       }

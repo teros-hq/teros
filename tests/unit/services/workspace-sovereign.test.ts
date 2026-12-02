@@ -5,11 +5,12 @@
  * gate (owner or admin member only); update/archive/addMember all hang off it (or
  * off owner-only). A regression that let a writer or a stranger mutate a workspace
  * would breach the sovereignty invariant silently. This drives the role matrix and
- * the denial paths directly over an in-memory `workspaces` collection.
+ * the denial paths directly over in-memory `workspaces` and `workspace_members` collections.
  */
 
 import { describe, expect, it } from 'bun:test';
 import { WorkspaceService } from '../../../packages/backend/src/services/workspace-service';
+import { InMemoryDb } from '../../../packages/backend/tests/unit/_in-memory-db';
 
 const OWNER = 'user_owner';
 const ADMIN = 'user_admin';
@@ -17,21 +18,11 @@ const WRITER = 'user_writer';
 const STRANGER = 'user_stranger';
 
 function makeService(workspace: any) {
-  let current = workspace;
-  const collection = {
-    findOne: async (q: any) => (current && current.workspaceId === q.workspaceId ? current : null),
-    findOneAndUpdate: async (_q: any, u: any) => {
-      current = { ...current, ...(u.$set ?? {}) };
-      return current;
-    },
-    updateOne: async (_q: any, u: any) => {
-      current = { ...current, ...(u.$set ?? {}) };
-      return { modifiedCount: 1 };
-    },
-    createIndex: async () => undefined,
-  };
-  const db = { collection: () => collection } as any;
-  return new WorkspaceService(db, {} as any);
+  const { members = [], ...doc } = workspace;
+  const db = new InMemoryDb();
+  db.seed('workspaces', [doc]);
+  db.seed('workspace_members', members.map((m: any) => ({ workspaceId: doc.workspaceId, status: 'active', ...m })));
+  return new WorkspaceService(db as any, {} as any);
 }
 
 const WS = () => ({

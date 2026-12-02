@@ -11,7 +11,7 @@ export async function openViaNav(
   waitForTestId: string,
 ): Promise<void> {
   await page.getByTestId(navTestId).click({ timeout: 10_000 })
-  await page.getByTestId(waitForTestId).first().waitFor({ state: "visible", timeout: 15_000 })
+  await page.getByTestId(waitForTestId).filter({ visible: true }).first().waitFor({ state: "visible", timeout: 15_000 })
 }
 
 /**

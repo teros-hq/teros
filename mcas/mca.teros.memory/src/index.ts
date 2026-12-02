@@ -368,7 +368,7 @@ const server = new McaServer({
 // REGISTER MEMORY TOOLS
 // =============================================================================
 
-server.tool('memory-health-check', memoryHealthCheck);
+server.tool('-health-check', memoryHealthCheck);
 server.tool('memory-search-conversations', memorySearchConversations);
 server.tool('memory-get-recent-conversations', memoryGetRecentConversations);
 server.tool('memory-save-conversation', memorySaveConversation);

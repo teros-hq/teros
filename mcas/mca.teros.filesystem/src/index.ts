@@ -72,7 +72,7 @@ export function createFilesystemServer(options: { id: string; name: string }) {
     server.tool(wrapped.name, wrapped.config);
   };
 
-  register('health-check', healthCheck);
+  register('-health-check', healthCheck);
   register('list-roots', listRoots);
 
   register('read-file', readFile);

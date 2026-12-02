@@ -1,19 +1,19 @@
 /**
- * Invariante estructural: avatarUrl SIEMPRE resuelto antes de llegar al frontend.
+ * Structural invariant: avatarUrl ALWAYS resolved before reaching the frontend.
  *
- * El avatar de un agente se persiste como FILENAME desnudo (`iria-avatar.jpg`).
- * `buildAvatarUrl()` (lib/avatar-url.ts) lo convierte en URL pública. El bug
- * (TER-605) era ASIMÉTRICO: unos paths resolvían y otros devolvían el nombre
- * crudo → el frontend lo metía en <img src> relativo a la app → 404.
+ * An agent's avatar is persisted as a BARE FILENAME (`iria-avatar.jpg`).
+ * `buildAvatarUrl()` (lib/avatar-url.ts) turns it into a public URL. The bug
+ * (TER-605) was ASYMMETRIC: some paths resolved and others returned the raw
+ * name → the frontend put it in <img src> relative to the app → 404.
  *
- * Boundaries que leen la colección `agents` DIRECTO de Mongo (admin-api,
- * mca-resources REST, agent/*): cada uno resuelve en su sitio. (El dominio
- * board y su resolver se retiraron con el árbol unificado, UTT-REQ-1.)
+ * Boundaries that read the `agents` collection DIRECTLY from Mongo (admin-api,
+ * mca-resources REST, agent/*): each one resolves on its own. (The board
+ * domain and its resolver were retired with the unified tree, UTT-REQ-1.)
  *
- * Build-green NO basta (el campo es `string` opcional, sin tipo que ate la
- * resolución). Este guard escanea el SOURCE: revertir un fix, reintroducir la
- * construcción manual con process.env, o añadir una salida Mongo-directa sin
- * resolver → rojo. Patrón: agent-usage-wiring.test.ts + scheduler parity.
+ * Build-green is NOT enough (the field is an optional `string`, with no type tying
+ * the resolution). This guard scans the SOURCE: reverting a fix, reintroducing the
+ * manual construction with process.env, or adding a Mongo-direct exit without
+ * resolving → red. Pattern: agent-usage-wiring.test.ts + scheduler parity.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -24,8 +24,8 @@ const SRC = resolve(__dirname, '../../src')
 const read = (rel: string): string => readFileSync(resolve(SRC, rel), 'utf8')
 
 /**
- * Cada sitio DEBE resolver con buildAvatarUrl. Afirmación positiva dirigida —
- * revertir un fix a crudo lo pone en rojo.
+ * Every site MUST resolve with buildAvatarUrl. Targeted positive assertion —
+ * reverting a fix to raw turns it red.
  */
 const RESOLVED_OUTPUT_SITES: Array<[string, RegExp]> = [
   // Boundaries Mongo-directo arreglados en TER-607.
@@ -33,15 +33,15 @@ const RESOLVED_OUTPUT_SITES: Array<[string, RegExp]> = [
   ['handlers/domains/admin-api/agents.ts', /avatarUrl:\s*buildAvatarUrl\(\(agent as any\)/],
   ['routes/mca-resources-handlers.ts', /avatarUrl:\s*buildAvatarUrl\(a\.avatarUrl\)/],
   ['routes/mca-resources-handlers.ts', /avatarUrl:\s*buildAvatarUrl\(agent\.avatarUrl\)/],
-  // Ya estaban bien — protección contra regresión por refactor upstream.
-  // El payload de `agent.created` resuelve el avatar en el helper compartido
-  // buildAgentCreatedPayload (lo consumen agent/create.ts y mca-resources-handlers.ts);
-  // ése es ahora el punto canónico de resolución para AMBOS paths de creación (TER-611).
+  // They were already fine — protection against regression from an upstream refactor.
+  // The `agent.created` payload resolves the avatar in the shared helper
+  // buildAgentCreatedPayload (agent/create.ts and mca-resources-handlers.ts consume it);
+  // that is now the canonical resolution point for BOTH creation paths (TER-611).
   ['lib/agent-payload.ts', /avatarUrl:\s*buildAvatarUrl\(agent\.avatarUrl\)/],
-  // El payload de `agent.updated` resuelve en buildAgentUpdatedPayload (lo consumen
-  // agent/update.ts y el upload REST http-upload-handler.ts); punto canónico para
-  // AMBOS paths de mutación de avatar (TER-644). Por eso update.ts ya NO resuelve
-  // inline (hereda del helper).
+  // The `agent.updated` payload resolves in buildAgentUpdatedPayload (consumed by
+  // agent/update.ts and the REST upload http-upload-handler.ts); canonical point for
+  // BOTH avatar mutation paths (TER-644). That is why update.ts no longer resolves
+  // inline (it inherits from the helper).
   ['lib/agent-payload.ts', /avatarUrl:\s*buildAvatarUrl\(agent\.avatarUrl \|\| coreAvatarUrl\)/],
   ['handlers/domains/agent/list.ts', /avatarUrl:\s*buildAvatarUrl\(/],
   ['handlers/domains/agent/list-cores.ts', /avatarUrl:\s*buildAvatarUrl\(/],
@@ -62,9 +62,9 @@ describe('avatarUrl · resolución antes del frontend (invariante estructural)',
   })
 
   /**
-   * Cobertura: en los archivos que leen `agents` DIRECTO de Mongo, NINGUNA
-   * propiedad `*avatarUrl:` puede quedar cruda. Exime tipos (`?:`/`: string`),
-   * projections (`: 1`), escrituras (`$set`) y valores ya resueltos.
+   * Coverage: in the files that read `agents` DIRECTLY from Mongo, NO
+   * `*avatarUrl:` property may stay raw. It exempts types (`?:`/`: string`),
+   * projections (`: 1`), writes (`$set`) and already resolved values.
    */
   const SCAN_FILES = [
     'handlers/domains/admin-api/agents.ts',

@@ -6,7 +6,6 @@
  * git tool whose output is a flat `{ result, details }` shape.
  */
 
-import { FileEdit, FileMinus, FilePlus, GitBranch, GitMerge } from '@tamagui/lucide-icons';
 import { YStack } from 'tamagui';
 
 import {
@@ -28,6 +27,7 @@ import {
 import type { ToolCallRendererProps } from '../../types';
 import { GITHUB_PALETTE, GitHubToolShell, actionLabel, noun } from './shared';
 import i18n from "i18next"
+import { Ph } from "../../../ui/ds"
 
 // =============================================================================
 // git-status
@@ -66,18 +66,18 @@ function isGitStatusResult(o: unknown): o is GitStatusResult {
 function statusIconFor(staged: string, worktree: string) {
   // Conflict overrides everything.
   if (staged === 'U' || worktree === 'U') {
-    return { icon: <GitMerge size={11} color={globalColors.red} />, accent: globalColors.red };
+    return { icon: <Ph name="git-merge" size={11} color={globalColors.red} />, accent: globalColors.red };
   }
   // Untracked.
   if (staged === '?' || worktree === '?') {
-    return { icon: <FilePlus size={11} color={globalColors.indigo} />, accent: globalColors.indigo };
+    return { icon: <Ph name="file-plus" size={11} color={globalColors.indigo} />, accent: globalColors.indigo };
   }
   // Deleted.
   if (staged === 'D' || worktree === 'D') {
-    return { icon: <FileMinus size={11} color={globalColors.amber} />, accent: globalColors.amber };
+    return { icon: <Ph name="file-minus" size={11} color={globalColors.amber} />, accent: globalColors.amber };
   }
   // Modified or added.
-  return { icon: <FileEdit size={11} color={globalColors.amber} />, accent: globalColors.amber };
+  return { icon: <Ph name="pencil-simple" size={11} color={globalColors.amber} />, accent: globalColors.amber };
 }
 
 function statusEntryRow(entry: GitStatusEntry, label: 'staged' | 'modified' | 'untracked' | 'conflicted') {
@@ -211,7 +211,7 @@ export function GitOperationRenderer({ toolName, status, output, error, duration
       {error && <ErrorBlock error={error} />}
       {!error && data && (
         <ResourceCard
-          leading={<IconTile icon={<GitBranch size={14} color={GITHUB_PALETTE.brand} />} accent={GITHUB_PALETTE.brand} size={28} />}
+          leading={<IconTile icon={<Ph name="git-branch" size={14} color={GITHUB_PALETTE.brand} />} accent={GITHUB_PALETTE.brand} size={28} />}
           title={data.branch ?? data.target ?? 'git operation'}
           subtitle={data.shortSha ?? data.sha?.slice(0, 7)}
         >
@@ -221,7 +221,7 @@ export function GitOperationRenderer({ toolName, status, output, error, duration
               {stagedFiles.slice(0, 20).map((path) => (
                 <EntityRow
                   key={path}
-                  leading={<IconTile icon={<FileEdit size={11} color={globalColors.amber} />} accent={globalColors.amber} size={20} />}
+                  leading={<IconTile icon={<Ph name="pencil-simple" size={11} color={globalColors.amber} />} accent={globalColors.amber} size={20} />}
                   title={path}
                 />
               ))}

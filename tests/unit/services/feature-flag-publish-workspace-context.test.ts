@@ -1,21 +1,21 @@
 /**
- * FeatureFlagService.publishChanges — re-resuelve con workspace context (TER-460).
+ * FeatureFlagService.publishChanges — re-resolves with workspace context (TER-460).
  *
- * El push `featureFlags.changed` re-resolvía los flags con `{ userId }` pelado:
- * un override a nivel workspace salía INVISIBLE en el push — el cliente recibía
- * el default stale justo cuando un admin activaba el flag para su workspace. El
- * fix resuelve el primer workspace del usuario (mismo criterio que el handler
- * `featureFlags.get`) e incluye `workspaceId` en el context de resolución.
+ * The `featureFlags.changed` push re-resolved the flags with a bare `{ userId }`:
+ * a workspace-level override came out INVISIBLE in the push — the client received
+ * the stale default just when an admin enabled the flag for their workspace. The
+ * fix resolves the user's first workspace (same criterion as the
+ * `featureFlags.get` handler) and includes `workspaceId` in the resolution context.
  *
- * Estos tests MUERDEN el fix: espían `resolveWithSource` y afirman el context
- * EXACTO con el que se re-resuelve cada flag. Sin el fix, el context llega sin
- * `workspaceId` y el `toEqual` se pone rojo.
+ * These tests BITE the fix: they spy on `resolveWithSource` and assert the EXACT
+ * context each flag is re-resolved with. Without the fix, the context arrives with no
+ * `workspaceId` and the `toEqual` turns red.
  */
 
 import { describe, expect, it, spyOn } from 'bun:test';
 import { FeatureFlagService } from '../../../packages/backend/src/services/feature-flag-service';
 
-/** db mock mínimo: el constructor solo asigna colecciones; las queries devuelven vacío. */
+/** minimal db mock: the constructor only assigns collections; the queries return empty. */
 function fakeDb(): any {
   const col = {
     find: () => ({ toArray: async () => [], sort: () => ({ toArray: async () => [] }) }),
@@ -52,8 +52,8 @@ describe('publishChanges re-resuelve con workspace context (TER-460)', () => {
     expect(resolveSpy).toHaveBeenCalledTimes(1);
     const [key, context] = resolveSpy.mock.calls[0];
     expect(key).toBe('voice.enabled');
-    // Payload EXACTO: sin el fix el context es { userId: 'u1' } y este toEqual
-    // falla (workspaceId esperado 'ws1' vs ausente). Toma el PRIMER workspace.
+    // EXACT payload: without the fix the context is { userId: 'u1' } and this toEqual
+    // fails (expected workspaceId 'ws1' vs missing). Takes the FIRST workspace.
     expect(context).toEqual({ userId: 'u1', workspaceId: 'ws1' });
   });
 
@@ -76,7 +76,7 @@ describe('publishChanges re-resuelve con workspace context (TER-460)', () => {
     await svc.publishChanges(['voice.enabled']);
 
     const contexts = resolveSpy.mock.calls.map((c) => c[1]);
-    // Sin el fix, ambos contexts serían { userId } sin workspaceId → rojo.
+    // Without the fix, both contexts would be { userId } with no workspaceId → red.
     expect(contexts).toEqual([
       { userId: 'u1', workspaceId: 'wsA' },
       { userId: 'u2', workspaceId: 'wsB' },

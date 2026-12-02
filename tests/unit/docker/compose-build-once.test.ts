@@ -43,3 +43,11 @@ describe('docker-compose.yml builds each image once', () => {
     expect(smoke).not.toMatch(/compose build[^\n]*container-agent/);
   });
 });
+
+describe('docker-compose.yml hands the installer auto-login answer to the backend', () => {
+  it('[ALOGIN-AC-6] the backend gets TEROS_AUTOLOGIN and TEROS_AUTOLOGIN_USER from .env, empty when unset', () => {
+    const backend = services().get('backend') ?? '';
+    expect(backend).toContain('TEROS_AUTOLOGIN: ${TEROS_AUTOLOGIN:-}');
+    expect(backend).toContain('TEROS_AUTOLOGIN_USER: ${TEROS_AUTOLOGIN_USER:-}');
+  });
+});

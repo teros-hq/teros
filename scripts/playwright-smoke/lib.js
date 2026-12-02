@@ -90,7 +90,7 @@ async function waitServersUp({ timeoutMs = 20000 } = {}) {
   }
   throw new Error(
     `Stack no disponible. Esperaba backend en ${CONFIG.backendUrl}/health y frontend en ${CONFIG.targetUrl}.\n` +
-      `Levántalo: (backend) cd packages/backend && yarn dev ; (expo) cd packages/app && yarn web`,
+      `Levántalo: (backend) cd packages/backend && pnpm dev ; (expo) cd packages/app && pnpm web`,
   );
 }
 

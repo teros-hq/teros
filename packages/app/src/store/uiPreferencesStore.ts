@@ -33,7 +33,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import type { Theme } from '../components/mca/primitives/colors';
 
 interface UiPreferencesState {
@@ -85,9 +85,9 @@ export const useUiPreferencesStore = create<UiPreferencesState>()(
       // and the user's saved preference would be lost without trace.
       onRehydrateStorage: () => (_state, error) => {
         if (error) {
-          captureException(error instanceof Error ? error : new Error(String(error)), {
-            source: 'uiPreferencesStore',
-            phase: 'rehydrate',
+          reportError(error instanceof Error ? error : new Error(String(error)), {
+            area: 'uiPreferencesStore',
+            extra: { phase: 'rehydrate' },
           });
         }
       },

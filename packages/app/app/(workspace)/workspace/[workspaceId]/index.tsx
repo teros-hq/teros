@@ -14,7 +14,7 @@
 
 import { useLocalSearchParams } from 'expo-router';
 import { WorkspaceShellInit } from '../../../../src/components/workspace/WorkspaceShellInit';
-import { useWorkspaceReady } from '../../workspaceContext';
+import { useWorkspaceReady } from '../../../../src/contexts/workspaceContext';
 
 export default function WorkspaceRoute() {
   const { workspaceId } = useLocalSearchParams<{ workspaceId: string }>();

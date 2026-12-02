@@ -3,7 +3,7 @@
   "mcaId": "mca.teros.filesystem",
   "tools": [
     {
-      "name": "health-check",
+      "name": "-health-check",
       "description": "Internal health check. Verifies that the storage layer is accessible and ripgrep binary is available. Workspace role: ctx.volume (workspace volume via backend callbacks) rooted at /workspace. Admin role: native node:fs over the whole host (no callbacks involved).",
       "inputSchema": {
         "type": "object",

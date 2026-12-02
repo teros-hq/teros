@@ -48,7 +48,7 @@ export interface StreamingTranscriptionConfig {
   languageCode?: string;
   /**
    * Endpointing: ms of silence that close an utterance. Lower = snappier
-   * turn-taking, higher = fewer cut-offs. Default 300 (spec §Fase 1 risk:
+   * turn-taking, higher = fewer cut-offs. Default 300 (spec §Phase 1 risk:
    * Spanish turn-taking latency, tunable without redeploy via constructor).
    */
   endpointingMs?: number;

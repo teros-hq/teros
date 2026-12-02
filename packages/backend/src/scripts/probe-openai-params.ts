@@ -1,8 +1,8 @@
 /**
  * Probe: does the OpenAI adapter speak correctly to every catalog model?
  *
- *   yarn workspace @teros/backend probe-openai-params
- *   yarn workspace @teros/backend probe-openai-params --model=gpt-6-sol
+ *   pnpm --filter @teros/backend probe-openai-params
+ *   pnpm --filter @teros/backend probe-openai-params --model=gpt-6-sol
  *
  * WHY THIS EXISTS
  * On 2026-11-14 twelve of the fourteen `active` OpenAI models failed on the very
@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url"
 import { OpenAILLMAdapter, type ToolDefinition } from "@teros/core"
 import { MODELS_OPENAI } from "../models/providers/openai"
 
-/** Repo root = the cwd of `yarn workspace @teros/backend <script>` is the package. */
+/** Repo root = the cwd of `pnpm --filter @teros/backend <script>` is the package. */
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const SECRET = join(REPO_ROOT, ".secrets/system/openai.json")
 const ENDPOINT = "https://api.openai.com/v1/chat/completions"

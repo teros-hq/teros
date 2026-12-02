@@ -57,8 +57,8 @@ if [ "$need_mca_sdk" -eq 1 ]; then
   # export condition in mca-sdk's tsconfig). In the CI test container shared
   # ships as source only (dist/ is gitignored, never in the checkout), so
   # build shared first or mca-sdk's tsc fails with TS2307.
-  yarn workspace @teros/shared build
-  yarn workspace @teros/mca-sdk build
+  pnpm --filter @teros/shared build
+  pnpm --filter @teros/mca-sdk build
 fi
 
 echo "== SEC-7 security golden set =="

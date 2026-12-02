@@ -12,12 +12,14 @@ export function Note({
   children,
   action,
   style,
+  testID,
 }: {
   tone: NoteTone
   icon: string
   children: React.ReactNode
   action?: React.ReactNode
   style?: ViewStyle
+  testID?: string
 }) {
   const c = useColors()
   const bg =
@@ -42,6 +44,7 @@ export function Note({
             : c.text2
   return (
     <View
+      testID={testID}
       style={[
         {
           flexDirection: "row",

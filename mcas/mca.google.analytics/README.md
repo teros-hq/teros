@@ -90,7 +90,7 @@ the backend through the SDK.
 
 ```bash
 # Run the server directly (tsx)
-cd mcas/mca.google.analytics && yarn start
+cd mcas/mca.google.analytics && pnpm start
 
 # Unit tests (pure helpers: parsers, error mapping, report curation)
 bun test mcas/mca.google.analytics/

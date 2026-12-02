@@ -36,7 +36,7 @@
  *   "not verifiable" (check ollama.com/library/<model>/tags manually).
  *
  * Usage:
- *   yarn workspace @teros/backend check-models [options]
+ *   pnpm --filter @teros/backend check-models [options]
  *
  * Options:
  *   --json           Machine-readable output (for the phase-3 cron)

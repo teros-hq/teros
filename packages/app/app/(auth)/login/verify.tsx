@@ -10,7 +10,7 @@ import {
   AuthTitle,
 } from "../../../src/components/auth/AuthShell"
 import { Btn, Field, FieldLabel, T } from "../../../src/components/ui/ds"
-import { setUser as setSentryUser } from "../../../src/lib/sentry"
+import { setUser as setReportUser } from "../../../src/lib/observability"
 import {
   clearPendingEmailVerification,
   getPendingEmailVerification,
@@ -102,7 +102,7 @@ export default function VerifyEmail() {
         name: pending.displayName,
       })
       authLogin(user, sessionToken)
-      setSentryUser({ id: user.userId, email: user.email, username: user.name })
+      setReportUser({ id: user.userId, email: user.email, username: user.name })
       client.setSessionToken(sessionToken)
 
       router.replace("/")

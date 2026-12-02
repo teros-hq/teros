@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { FileBubble } from './FileBubble'
 
-/** TER-461 — render de FileBubble: nombre + tamaño formateado por rango. */
+/** TER-461 — FileBubble render: name + size formatted by range. */
 describe('FileBubble', () => {
   it('pinta el nombre del archivo y el tamaño formateado en KB', () => {
     const { getAllByText } = renderWithTamagui(

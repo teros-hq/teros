@@ -27,7 +27,7 @@ beforeAll(async () => {
   const router = new WsRouter()
   const ws = new WorkspaceService(db)
   register(router, { db, workspaceService: ws, runner: null })
-  // biome-ignore lint/suspicious/noExplicitAny: acceso al Map privado — patrón del repo
+  // biome-ignore lint/suspicious/noExplicitAny: private Map access — repo pattern
   handlers = (router as any).handlers
 })
 

@@ -1,7 +1,7 @@
 /**
  * workspace.accept_invitation — Accept a pending workspace invitation
  *
- * MUW-14 Fase 2 (Pablo, 2026-10-27): every invitation requires explicit
+ * MUW-14 Phase 2 (Pablo, 2026-10-27): every invitation requires explicit
  * acceptance. The invitee opens Teros from the email CTA
  * (`/?invite_email=...&invite_token=...`) or sees the pending-invitations
  * banner, and accepts — only then does the membership become active.

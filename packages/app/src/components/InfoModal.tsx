@@ -1,19 +1,19 @@
 /**
- * InfoModal — primitivo de UX para retirar texto explicativo denso de la vista
- * principal. Renderiza un icono (i) accesible que abre un Tamagui Dialog
- * con el contenido completo (rich children).
+ * InfoModal — UX primitive to move dense explanatory text out of the main
+ * view. Renders an accessible (i) icon that opens a Tamagui Dialog
+ * with the full content (rich children).
  *
- * Cuándo usar:
- *   - Bloques educativos > 100 chars que el usuario solo necesita on-demand.
- *   - Metodologías / disclaimers que no caben en un tooltip de hover.
- *   - Notas técnicas que añaden contexto pero no son la acción principal.
+ * When to use:
+ *   - Educational blocks > 100 chars that the user only needs on-demand.
+ *   - Methodologies / disclaimers that do not fit in a hover tooltip.
+ *   - Technical notes that add context but are not the main action.
  *
- * Cuándo NO usar (preferir tooltip):
- *   - Texto < 50 chars, una sola línea.
- *   - Operacionales tipo "p95 250ms · queue 0".
- *   - Hint repetitivo del estado actual (ej. duraciones).
+ * When NOT to use (prefer a tooltip):
+ *   - Text < 50 chars, a single line.
+ *   - Operational ones like "p95 250ms · queue 0".
+ *   - Repeated hints about the current state (e.g. durations).
  *
- * Patrón de uso:
+ * Usage pattern:
  *
  *   <InfoModal title="How caching works" ariaLabel="Cache mechanism details">
  *     <Paragraph>...</Paragraph>
@@ -21,7 +21,7 @@
  *   </InfoModal>
  *
  * Look: the OS prototype's centred card (radius 24, serif title, pill
- * buttons). Animación: curva signature del proyecto (`animation="card"` +
+ * buttons). Animation: the project's signature curve (`animation="card"` +
  * `enterStyle={{ opacity: 0, scale: 0.96 }}`, `transformOrigin="top"`).
  */
 

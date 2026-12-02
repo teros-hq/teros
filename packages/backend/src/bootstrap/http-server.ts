@@ -735,8 +735,8 @@ export function resolveStaticFilePath(url: string): string | null {
   const mcaMatch = filename.match(/^mcas\/([^/]+)\/(.+)$/)
   if (mcaMatch) {
     const [, mcaId, relativePath] = mcaMatch
-    // mcaId debe ser un id simple: '..'/'.' (o separadores) re-anclarían allowedRoot
-    // fuera del jail del MCA y evadirían el guard de containment de abajo.
+    // mcaId must be a simple id: '..'/'.' (or separators) would re-anchor allowedRoot
+    // outside the MCA jail and evade the containment guard below.
     if (mcaId === '..' || mcaId === '.' || !/^[a-zA-Z0-9._-]+$/.test(mcaId)) return null
     allowedRoot = resolve(config.mca.basePath!, mcaId, 'static')
     filePath = join(allowedRoot, relativePath)

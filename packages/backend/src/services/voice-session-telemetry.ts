@@ -1,7 +1,7 @@
 /**
  * Voice Session Telemetry — per-session health record (Voice Mode v2, F4)
  *
- * Spec v1.1.0 REQ-11 + UC-12 + §Fase 4: the backend MUST register the metrics
+ * Spec v1.1.0 REQ-11 + UC-12 + §Phase 4: the backend MUST register the metrics
  * of the loop — session duration, barge-ins per session, audio drops (STT/TTS
  * network errors), turns, overheard count — so "what happens inside voice
  * when nobody is watching" is observable. This module is the SESSION-level
@@ -21,14 +21,14 @@
  *   - bargeIns (client + server VAD, separately — REQ-11 barge-in rate has
  *     two trigger paths and their split is the calibration surface)
  *   - audioDrops: sttErrors / ttsErrors (network errors that killed audio
- *     but NOT the session — the resilience metric of §Fase 4 robustez)
+ *     but NOT the session — the resilience metric of §Phase 4 robustness)
  *   - reconnects (client resumed an open session — NFR-3 evidence)
  *   - endToEndLatencyMs samples (min/mean/max of the per-turn e2e — the
  *     p50/p95 histograms stay in the budget module; this carries the
  *     session-level summary for the health record)
  *
- * UC-12's health metric ("tasa de falsos positivos/negativos por sesión es
- * LA métrica de salud del modo Jane") is derived downstream: the gate
+ * UC-12's health metric ("false-positive/negative rate per session is
+ * THE health metric of Jane mode") is derived downstream: the gate
  * telemetry entries carry channelId+ts, so the per-session false-positive/
  * false-negative rates join on channelId — this module records the session
  * boundaries (startedAt/closedAt) that make that join possible.

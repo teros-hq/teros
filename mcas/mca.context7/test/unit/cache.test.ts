@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { TtlCache } from '../../src/lib/cache';
 
 describe('TtlCache', () => {
@@ -13,11 +13,15 @@ describe('TtlCache', () => {
     expect(cache.get('foo')).toBe('bar');
   });
 
-  test('expires entries after ttl', async () => {
+  test('expires entries after ttl', () => {
+    const now = spyOn(Date, 'now').mockReturnValue(1_000);
     const cache = new TtlCache<number>(50);
     cache.set('k', 1);
-    await new Promise((r) => setTimeout(r, 80));
+    now.mockReturnValue(1_050);
+    expect(cache.get('k')).toBe(1);
+    now.mockReturnValue(1_051);
     expect(cache.get('k')).toBeUndefined();
+    now.mockRestore();
   });
 
   test('evicts oldest when reaching maxSize', () => {

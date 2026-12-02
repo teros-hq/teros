@@ -1,13 +1,13 @@
 /**
- * search-guide ranking. MUERDE: afirma el TOP-1 esperado para queries reales
- * (si el ranking se rompe — orden fijo, pesos planos — el top-1 cambia y falla),
- * el shape plano, el fail-loud en query vacía, y el orden estable por score.
+ * search-guide ranking. It BITES: it asserts the expected TOP-1 for real queries
+ * (if the ranking breaks — fixed order, flat weights — the top-1 changes and it fails),
+ * the flat shape, the fail-loud on an empty query, and the stable order by score.
  */
 
 import { describe, expect, test } from 'bun:test';
 import { searchGuide, type SearchGuideOutput } from '../../src/tools/search-guide';
 
-// biome-ignore lint/suspicious/noExplicitAny: el handler no usa el ToolContext
+// biome-ignore lint/suspicious/noExplicitAny: the handler does not use the ToolContext
 const CTX: any = {};
 const run = (query: string, limit?: number) =>
   searchGuide.handler({ query, limit }, CTX) as Promise<SearchGuideOutput>;

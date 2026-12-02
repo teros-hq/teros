@@ -146,6 +146,27 @@ describe('MUW-F3: credential race condition — per-execution scoping', () => {
   })
 
   it('captured requests confirm per-request credential isolation', async () => {
+    capturedRequests.length = 0
+    const client = new McaHttpClient({
+      baseUrl: `http://127.0.0.1:${serverPort}`,
+      timeout: 5000,
+      maxRetries: 0,
+    })
+    await Promise.all([
+      client.callTool('test_tool', { query: 'from-A' }, {
+        userId: 'user-A',
+        appId: 'app-personal-1',
+        requestId: 'req-A',
+        credentials: { ACCESS_TOKEN: 'token-A-secret', REFRESH_TOKEN: 'refresh-A' },
+      }),
+      client.callTool('test_tool', { query: 'from-B' }, {
+        userId: 'user-B',
+        appId: 'app-personal-1',
+        requestId: 'req-B',
+        credentials: { ACCESS_TOKEN: 'token-B-secret', REFRESH_TOKEN: 'refresh-B' },
+      }),
+    ])
+
     // The server captured all requests — verify the isolation at the
     // transport level (the actual race surface)
     const reqA = capturedRequests.find((r) => r.userId === 'user-A')

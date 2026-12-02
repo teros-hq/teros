@@ -16,7 +16,7 @@
 import type { Db, Filter } from 'mongodb';
 import { COLLECTIONS, ensureIndexesFor } from '../db';
 import type { ActionBridgeManager } from './workflow-action-bridge';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 
 /** Collection name for flow event triggers. */
 const EVENT_TRIGGERS_COLLECTION = 'flow_event_triggers';
@@ -183,11 +183,9 @@ export class FlowEventService {
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : String(err);
         console.error(`[FlowEventService] Failed to execute flow ${trigger.flowId}:`, errorMsg);
-        captureException(err, {
-          context: 'flow-event-execution',
-          flowId: trigger.flowId,
-          projectId: trigger.projectId,
-          eventTopic: event.topic,
+        reportError(err, {
+          area: 'flow-event-execution',
+          extra: { flowId: trigger.flowId, projectId: trigger.projectId, eventTopic: event.topic },
         });
       }
     }

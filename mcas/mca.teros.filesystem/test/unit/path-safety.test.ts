@@ -3,8 +3,9 @@
  *
  * Workspace role (default): normalizeVolumePath enforces the STRICT
  * /workspace prefix — the canonical path form shared with mca.teros.bash.
- * It strips the prefix and returns the volume-relative path; anything else
- * (old bare `/` style, missing prefix, `/workspacefoo`, traversal out)
+ * It strips the prefix and returns the volume-relative path; relative paths
+ * resolve against /workspace; any other absolute path (old bare `/` style,
+ * `/workspacefoo`, traversal out)
  * throws a Forbidden-style error so agents self-correct on the next call.
  *
  * Admin role (MCA_FS_ROLE=admin): host paths pass through untouched.
@@ -37,10 +38,14 @@ describe('PathGuard — workspace role (strict /workspace prefix)', () => {
     expect(() => guard.resolve('/docs/foo.md')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
   });
 
-  it('rejects relative paths without the prefix', () => {
+  it('[TCR-AC-12] resolves relative paths against /workspace and still rejects escapes', () => {
     const guard = new PathGuard();
-    expect(() => guard.resolve('src/file.ts')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
-    expect(() => guard.resolve('docs/foo.md')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
+    expect(guard.resolve('notas/reunion.md')).toBe(guard.resolve('/workspace/notas/reunion.md'));
+    expect(guard.resolve('./notas')).toBe(guard.resolve('/workspace/notas'));
+    expect(guard.resolve('notas/reunion.md')).toBe('/notas/reunion.md');
+    expect(() => guard.resolve('../etc/passwd')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
+    expect(() => guard.resolve('/etc/passwd')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
+    expect(() => guard.resolve('/workspace/../x')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
   });
 
   it('rejects /workspacefoo — exact segment match, not substring', () => {

@@ -4,7 +4,7 @@
  * Every MCA ships the SDK `-health-check` tool; its output shape is
  * `HealthCheckResult = { status, issues?, version?, uptime? }`. Keeping a
  * dedicated renderer (instead of the FallbackRenderer) follows the MCA gotcha
- * "-health-check siempre en RENDERERS map".
+ * "-health-check always in the RENDERERS map".
  */
 
 import type React from 'react';

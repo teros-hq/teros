@@ -9,7 +9,7 @@
  * value, and the post-write sweep riding on the same confirmation.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { type Db, MongoClient } from 'mongodb'
 import type { ServerResponse } from 'node:http'
 import { handleAppCopyAuth, handleAppGetSecret, handleAppSetSecret } from './mca-resources-handlers'
@@ -93,8 +93,7 @@ describe('app-secrets-handlers: set/get user secrets', () => {
       db = mongoClient.db(DB_NAME)
       available = true
     } catch {
-      console.warn('[app-secrets test] Mongo unreachable — skipping')
-      return
+      throw new Error('MongoDB is unreachable: this suite needs it (MONGODB_URI)')
     }
 
     // Workspace + owner membership (canAccessApp → canAccessWorkspace)
@@ -134,11 +133,11 @@ describe('app-secrets-handlers: set/get user secrets', () => {
       workspaceId: workspaceId2,
       ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId,
       ownerId: workspaceId2,
-      mcaId: 'mca.teros.holded',
+      mcaId: 'mca.holded',
       name: 'Holded (other workspace)',
     })
     await db.collection('mca_catalog').insertOne({
-      mcaId: 'mca.teros.holded',
+      mcaId: 'mca.holded',
       auth: { type: 'api-key', userSecrets: ['HOLDED_API_KEY'] },
     })
 
@@ -157,6 +156,8 @@ describe('app-secrets-handlers: set/get user secrets', () => {
     })
   })
 
+  beforeEach(() => credStore.clear())
+
   afterAll(async () => {
     if (available) {
       await db.dropDatabase().catch(() => {})
@@ -165,7 +166,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('set: happy path — writes via panel path, returns mask + auth + sweep, never the value', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
     const channelManager = new ChannelManager(db, {} as ProviderService, new RandomIdGenerator())
 
@@ -198,7 +198,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('set: rejects scope app — agents never write MCA system secrets', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
 
     await handleAppSetSecret(
@@ -212,7 +211,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('set: rejects undeclared keys and lists allowedKeys', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
 
     await handleAppSetSecret(
@@ -228,8 +226,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('set: rejects missing key/value and bad scope', async () => {
-    if (!available) return
-
     const r1 = makeRes()
     await handleAppSetSecret(r1.res, ctx(ownerUserId), db, appId, {}, fakeMcaOAuth, undefined)
     expect(r1.status()).toBe(400)
@@ -252,7 +248,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('set: 403 for a user outside the workspace', async () => {
-    if (!available) return
     const { res, status } = makeRes()
 
     await handleAppSetSecret(
@@ -265,8 +260,8 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('get: returns configured + maskedValue only — never the stored value', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
+    await fakeMcaOAuth.saveApiKeyCredentials(ownerUserId, appId, 'mca.make', { MAKE_API_TOKEN: SECRET })
 
     await handleAppGetSecret(res, ctx(ownerUserId), db, appId, { key: 'MAKE_API_TOKEN' }, fakeMcaOAuth)
 
@@ -279,7 +274,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('get: configured=false for a key with no stored value', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
 
     await handleAppGetSecret(res, ctx(ownerUserId), db, appId, { key: 'MAKE_REGION' }, fakeMcaOAuth)
@@ -289,8 +283,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('get: rejects undeclared key and missing key', async () => {
-    if (!available) return
-
     const r1 = makeRes()
     await handleAppGetSecret(r1.res, ctx(ownerUserId), db, appId, { key: 'NOPE' }, fakeMcaOAuth)
     expect(r1.status()).toBe(400)
@@ -302,7 +294,6 @@ describe('app-secrets-handlers: set/get user secrets', () => {
   })
 
   test('get: 403 for a user outside the workspace', async () => {
-    if (!available) return
     const { res, status } = makeRes()
 
     await handleAppGetSecret(res, ctx(strangerUserId), db, appId, { key: 'MAKE_API_TOKEN' }, fakeMcaOAuth)
@@ -383,8 +374,7 @@ describe('app-secrets-handlers: copy-app-auth', () => {
       db = mongoClient.db(DB_NAME)
       available = true
     } catch {
-      console.warn('[copy-auth test] Mongo unreachable — skipping')
-      return
+      throw new Error('MongoDB is unreachable: this suite needs it (MONGODB_URI)')
     }
 
     // Two workspaces owned by the same user; the stranger has access to NEITHER.
@@ -402,7 +392,7 @@ describe('app-secrets-handlers: copy-app-auth', () => {
       appId: targetAppId, workspaceId: workspaceId2, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId2, mcaId: 'mca.make', name: 'Make (dst)',
     })
     await db.collection('apps').insertOne({
-      appId: crossMcaAppId, workspaceId: workspaceId2, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId2, mcaId: 'mca.teros.holded', name: 'Holded (dst)',
+      appId: crossMcaAppId, workspaceId: workspaceId2, ownerType: 'workspace', scope: 'shared', installedBy: ownerUserId, ownerId: workspaceId2, mcaId: 'mca.holded', name: 'Holded (dst)',
     })
     // Same-MCA instance that EXISTS but has NO stored credential — the route's
     // access gate passes, the service must reject with NO_SOURCE_CREDENTIAL.
@@ -413,7 +403,7 @@ describe('app-secrets-handlers: copy-app-auth', () => {
       mcaId: 'mca.make', auth: { type: 'api-key', userSecrets: ['MAKE_API_TOKEN', 'MAKE_REGION'] },
     })
     await db.collection('mca_catalog').insertOne({
-      mcaId: 'mca.teros.holded', auth: { type: 'api-key', userSecrets: ['HOLDED_API_KEY'] },
+      mcaId: 'mca.holded', auth: { type: 'api-key', userSecrets: ['HOLDED_API_KEY'] },
     })
 
     // The owner's credential on the SOURCE app — the blob to be copied.
@@ -430,7 +420,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: happy path — cross-workspace, full replace, masked only, correct scopes', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
 
     await handleAppCopyAuth(
@@ -464,7 +453,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: full replace — a pre-existing target secret NOT in the source is gone', async () => {
-    if (!available) return
     // Plant an extra field on the target that the source does NOT have
     credDocs.set(`${ownerUserId}:${targetAppId}`, {
       data: { MAKE_API_TOKEN: 'sk_live_OLD_value_000011', STALE_EXTRA: 'must-not-survive' },
@@ -486,7 +474,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: blocks cross-MCA (Make → Holded) with a clear error', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
 
     await handleAppCopyAuth(
@@ -503,7 +490,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: blocks a source with no stored credential', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
 
     await handleAppCopyAuth(
@@ -520,7 +506,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: blocks a revoked source credential', async () => {
-    if (!available) return
     // Revoke the owner's source credential (disconnect semantics)
     await fakeAuthManager.revoke(ownerUserId, sourceAppId)
 
@@ -542,7 +527,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: cross-user blocked — a stranger cannot copy the owner\'s credentials', async () => {
-    if (!available) return
     const { res, status } = makeRes()
 
     await handleAppCopyAuth(
@@ -558,7 +542,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: 403 for a caller without access to the target app', async () => {
-    if (!available) return
     const { res, status } = makeRes()
 
     await handleAppCopyAuth(
@@ -574,7 +557,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   // (infra sharded by workspaceId). Missing either ID → VALIDATION_ERROR before
   // anything is written.
   test('copy: missing sourceWorkspaceId → 400 VALIDATION_ERROR, nothing written', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
     const writesBefore = writeScopes.length
 
@@ -590,7 +572,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: missing targetWorkspaceId → 400 VALIDATION_ERROR, nothing written', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
     const writesBefore = writeScopes.length
 
@@ -606,7 +587,6 @@ describe('app-secrets-handlers: copy-app-auth', () => {
   })
 
   test('copy: WORKSPACE_MISMATCH intact — wrong sourceWorkspaceId rejected before any write', async () => {
-    if (!available) return
     const { res, status, body } = makeRes()
     const writesBefore = writeScopes.length
 

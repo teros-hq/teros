@@ -26,8 +26,8 @@
  *      - the release drops both listeners — no zombies after hang-up.
  *
  *    F5i-c probe (live evidence 19:15): with getUserMedia live iOS routes
- *    the stem press to MIC-CONTROL (the Dynamic Island toast "No se puede
- *    controlar el micrófono con los AirPods 4 (ANC)" is iOS, not web). The
+ *    the stem press to MIC-CONTROL (the Dynamic Island toast "Can't control the
+ *    microphone with AirPods 4 (ANC)" is iOS, not web). The
  *    hook probes the `togglemicrophone` media-session action: supported →
  *    the intent fires our toggleMute at the page (the cleanest door);
  *    unsupported → the register throws → logged fallback, play/pause keep

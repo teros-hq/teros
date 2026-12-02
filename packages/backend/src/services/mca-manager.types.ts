@@ -9,7 +9,7 @@ import type { HealthIssue, HealthStatus, McaToolAnnotations } from '@teros/share
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { ChildProcess } from 'child_process';
-import { captureMessage } from '../lib/sentry';
+import { reportMessage } from '../lib/observability';
 import { createLogger } from '../lib/logger';
 import type { AuthManager } from '../auth/auth-manager';
 import type { SecretsManager } from '../secrets/secrets-manager';
@@ -40,8 +40,14 @@ export function truncateToolOutput(
   const truncatedOutput =
     output.slice(0, MAX_TOOL_OUTPUT_CHARS) +
     `\n\n[... OUTPUT TRUNCATED BY SYSTEM: ${originalLength.toLocaleString()} chars exceeded ${MAX_TOOL_OUTPUT_CHARS.toLocaleString()} char limit ...]`;
-  captureMessage('Tool output truncated', 'warning', {
-    toolName, appId, originalLength, truncatedLength: truncatedOutput.length, limit: MAX_TOOL_OUTPUT_CHARS,
+  reportMessage('Tool output truncated', 'warning', {
+    extra: {
+      toolName,
+      appId,
+      originalLength,
+      truncatedLength: truncatedOutput.length,
+      limit: MAX_TOOL_OUTPUT_CHARS,
+    },
   });
   log.warn({ toolName, originalLength, maxLength: MAX_TOOL_OUTPUT_CHARS }, 'Tool output truncated');
   return truncatedOutput;

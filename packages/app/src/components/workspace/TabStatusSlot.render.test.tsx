@@ -121,7 +121,7 @@ describe("the generic window status", () => {
     const chat = { id: "w9", type: "chat", props: { channelId: "c1" }, hasNotification: false }
     const { result } = renderHook(() => useTabState(chat, false))
     expect(result.current.showSpinner).toBe(true)
-    expect(result.current.showRedDot).toBe(false)
+    expect(result.current.showNeedsYouDot).toBe(false)
     act(() =>
       useChatStore.setState({
         channels: {
@@ -129,7 +129,7 @@ describe("the generic window status", () => {
         },
       } as never),
     )
-    expect(result.current.showRedDot).toBe(true)
+    expect(result.current.showNeedsYouDot).toBe(true)
     expect(result.current.wantsYou).toBe(true)
   })
 
@@ -154,5 +154,21 @@ describe("the generic window status", () => {
     expect(queryByTestId("window-status-working")).toBeTruthy()
     rerender(<WindowStatusMark status={null} />)
     expect(queryByTestId("window-status-working")).toBeNull()
+  })
+
+  it("[ATTN-AC-4] a window whose conversation waits shows the needs-you dot in amber, not red, breathing", () => {
+    useChatStore.setState({
+      channels: { c1: { channelId: "c1", title: "Chat", isTyping: false, externalActionRequested: true } },
+    } as never)
+    function ChatSlot() {
+      const state = useTabState({ id: "w7", type: "chat", props: { channelId: "c1" }, hasNotification: false }, false)
+      return <TabStatusSlot state={state} glyph="#888888" />
+    }
+    const { getByTestId } = renderWithTamagui(<ChatSlot />)
+    const mark = getByTestId("window-status-needs-you")
+    expect(mark.getAttribute("data-fx")).toBe("breathe")
+    const dot = mark.firstElementChild as HTMLElement
+    expect(getComputedStyle(dot).backgroundColor).toBe("rgb(245, 158, 11)")
+    expect(getComputedStyle(dot).backgroundColor).not.toBe("rgb(239, 68, 68)")
   })
 })

@@ -121,6 +121,7 @@ describe("extractAttendee", () => {
       email: "me@x.com",
       displayName: "Me",
       responseStatus: "accepted",
+      organizer: false,
       optional: true,
       self: true,
       comment: "See you there",
@@ -131,7 +132,7 @@ describe("extractAttendee", () => {
 describe("extractPerson", () => {
   it("preserves email, displayName, self", () => {
     const out = extractPerson({ email: "org@x.com", displayName: "Org", self: false })
-    expect(out).toEqual({ email: "org@x.com", displayName: "Org" })
+    expect(out).toEqual({ email: "org@x.com", displayName: "Org", self: false })
   })
 })
 

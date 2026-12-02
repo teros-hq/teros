@@ -40,8 +40,8 @@ export interface Message {
   senderInfo?: MessageSenderInfo
 
   // Streaming-only field (NOT persisted, used only during live text streaming).
-  // Tool executions ya viven en `content` con `type: 'tool_execution'`; no hay
-  // un buffer separado para tools en este modelo.
+  // Tool executions already live in `content` with `type: 'tool_execution'`; there is
+  // no separate buffer for tools in this model.
   text?: string // For showing text in real-time before final content
 
   // Message delivery status (for user messages). `queued` = backend ack'd but waiting in the channel FIFO.
@@ -51,9 +51,9 @@ export interface Message {
   source?: "voice" | "web"
 
   /**
-   * REQ-9 (voice-mode-v2, decisión de Pablo #5): true when this voice
+   * REQ-9 (voice-mode-v2, Pablo's decision #5): true when this voice
    * transcript was heard-but-not-addressed (passive). Persisted
-   * alongside source:'voice' by the backend; rendered tenue by MessageBubble
+   * alongside source:'voice' by the backend; rendered faint by MessageBubble
    * (OverheardRow — "Voz · escuchado"). Absent/undefined = addressed speech.
    */
   overheard?: boolean
@@ -146,6 +146,7 @@ export interface Channel {
    * untouched — this only gates visibility.
    */
   suggestedPromptsSuppressed?: boolean
+  setupTopic?: string | null
 }
 
 interface ChatState {
@@ -670,8 +671,8 @@ export const useChatStore = createSessionStore<ChatState>('chat', (set, get) => 
     set((state) => {
       const existingMessage = state.messages[messageId]
 
-      // Si el message existe Y su content es ya tool_execution → merge granular
-      // del content. Preserva otros campos del Message (timestamp, sender, etc.).
+      // If the message exists AND its content is already tool_execution → granular merge
+      // of the content. Preserves other Message fields (timestamp, sender, etc.).
       if (existingMessage && existingMessage.content?.type === 'tool_execution') {
         const mergedContent = {
           ...existingMessage.content,
@@ -685,10 +686,10 @@ export const useChatStore = createSessionStore<ChatState>('chat', (set, get) => 
         }
       }
 
-      // Caso new message OR el message existe pero con otro content type.
-      // Si el update no incluye `toolName` (p.ej. un tool_status_update llega
-      // antes que tool_call_start por orden inverso), saltamos en silencio —
-      // el siguiente chunk con toolName completará la creación.
+      // Case: new message OR the message exists but with another content type.
+      // If the update does not include `toolName` (e.g. a tool_status_update arrives
+      // before tool_call_start in reverse order), we skip silently —
+      // the next chunk with toolName will complete the creation.
       if (!update.toolName) {
         if (typeof window !== 'undefined' && (window as any).__DEBUG_TOOL_UPSERT) {
           console.warn(
@@ -703,7 +704,7 @@ export const useChatStore = createSessionStore<ChatState>('chat', (set, get) => 
         type: 'tool_execution',
         status: 'pending',
         ...update,
-        // Re-aplicar campos required tras spread para satisfacer el tipo.
+        // Re-apply required fields after the spread to satisfy the type.
         toolCallId: update.toolCallId,
         toolName: update.toolName,
       }
@@ -720,7 +721,7 @@ export const useChatStore = createSessionStore<ChatState>('chat', (set, get) => 
 
       const newMessages = { ...state.messages, [messageId]: newMessage }
 
-      // Append a channelMessages solo si es nuevo en el canal.
+      // Append to channelMessages only if it is new in the channel.
       let newChannelMessages = state.channelMessages
       const channelMsgs = state.channelMessages[channelId] || []
       if (!channelMsgs.includes(messageId)) {

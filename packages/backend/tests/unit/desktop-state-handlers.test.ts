@@ -1,10 +1,10 @@
 /**
- * WS desktop-state handlers — contract-boundary (TER-481, grupo admin/resto).
+ * WS desktop-state handlers — contract-boundary (TER-481, admin/rest group).
  *
- * get/save persisten el layout del escritorio por (userId, workspaceId). El
- * scoping por ctx.userId lo hace el servicio; el handler valida params y delega.
- * Cubre validación (workspaceId requerido, state debe ser objeto plano) y que
- * el userId que se pasa al servicio es SIEMPRE ctx.userId.
+ * get/save persist the desktop layout per (userId, workspaceId). The
+ * ctx.userId scoping is done by the service; the handler validates params and delegates.
+ * Covers validation (workspaceId required, state must be a plain object) and that
+ * the userId passed to the service is ALWAYS ctx.userId.
  */
 
 import { describe, expect, it, mock } from 'bun:test';

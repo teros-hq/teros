@@ -334,7 +334,7 @@ export class GeminiLLMAdapter implements ILLMClient {
             mainParts.push({ text: documentText })
           }
           const flat = collectEmbeddedImages(extracted)
-          if (flat.length > 0 && this.imagePipeline.supportsVision(this.defaultModel)) {
+          if (flat.length > 0 && this.imagePipeline.supportsVision('google', this.defaultModel)) {
             for (const img of flat) {
               const processed = await this.imagePipeline.processBuffer(
                 img.buffer,
@@ -348,7 +348,7 @@ export class GeminiLLMAdapter implements ILLMClient {
               }
             }
           } else if (flat.length > 0) {
-            this.imagePipeline.reportDroppedImages(this.defaultModel, flat.length, 'embedded document images')
+            this.imagePipeline.reportDroppedImages('google', this.defaultModel, flat.length, 'embedded document images')
           }
         } catch (error: any) {
           log.error("GeminiLLM", "Failed to extract documents for message", undefined, {
@@ -536,7 +536,7 @@ export class GeminiLLMAdapter implements ILLMClient {
       capabilities: {
         streaming: true,
         tools: true,
-        vision: this.imagePipeline.supportsVision(this.defaultModel),
+        vision: this.imagePipeline.supportsVision('google', this.defaultModel),
         thinking: true, // Gemini 2.5 Pro has thinking
       },
     }

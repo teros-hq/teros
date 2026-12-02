@@ -12,6 +12,7 @@
  * - Stops polling when execution reaches a terminal state (completed/failed)
  */
 
+import i18n from "../../i18n"
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, ScrollView, View } from "react-native"
@@ -583,7 +584,7 @@ function FlowExecutionInner({
       >
         {execMeta ? (
           <Badge tone={execTone} icon={execGlyph} dot={!!execMeta.pulse} pill>
-            {execMeta.label}
+            {i18n.t(`flowExecution.execStatus.${execStatus}`, { defaultValue: execMeta.label })}
           </Badge>
         ) : null}
       </PHead>
@@ -730,7 +731,7 @@ function FlowExecutionInner({
                     >
                       <Dot color={dotColor} size={7} />
                       <T step="sm" color={on ? c.accent : c.text} ellipsis style={{ flex: 1 }}>
-                        {data.label || EXEC_NODE_TYPE_META[data.nodeType].label}
+                        {data.label || i18n.t(`flowExecution.nodeType.${data.nodeType}`, { defaultValue: EXEC_NODE_TYPE_META[data.nodeType].label })}
                       </T>
                       <T step="codenote" tone="text3">
                         {step?.startedAt

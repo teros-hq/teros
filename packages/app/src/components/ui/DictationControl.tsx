@@ -1,8 +1,8 @@
 /**
  * DictationControl — the chat composer's audio (dictation) control, extracted
  * so every text field in the OS carries THE SAME control, not a copy (Pablo,
- * 2026-10-30: "la UI debería ser exactamente la misma UI que tenemos en este
- * campo"). The composer renders it inside its pill (engine = its own recording
+ * 2026-10-30: "la UI debería ser exactamente la misma UI que tenemos en este campo").
+ * The composer renders it inside its pill (engine = its own recording
  * session); the To Do note boxes (blocked reply, send-back) render it at the
  * end of their field row (engine = `useDictationEngine`, the shared hook).
  *

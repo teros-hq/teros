@@ -6,9 +6,13 @@
  * tree. This test pins down the contract so future tweaks don't sneak
  * in the dreaded "raw JSON dump" the guide explicitly forbids.
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
+import * as reactNativeWeb from 'react-native-web';
 
-import { formatValue } from '../../../../packages/app/src/components/mca/primitives/ParamsTable';
+mock.module('react-native', () => reactNativeWeb);
+mock.module('../../../../packages/app/src/components/mca/primitives/icons', () => ({ Code: () => null }));
+
+const { formatValue } = await import('../../../../packages/app/src/components/mca/primitives/ParamsTable');
 
 describe('formatValue', () => {
   it('returns "null" for null', () => {

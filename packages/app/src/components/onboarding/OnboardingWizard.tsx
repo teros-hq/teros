@@ -32,7 +32,8 @@ import { OnboardingProgress, type OnboardingStep } from "./OnboardingProgress"
 import { StepFooter, type StepFooterConfig } from "./StepFooter"
 import { AgentStep } from "./steps/AgentStep"
 import { DoneStep } from "./steps/DoneStep"
-import { ModelStep } from "./steps/ModelStep"
+import { TermsStep } from "./steps/TermsStep"
+import { type ModelConnection, ModelStep } from "./steps/ModelStep"
 import { buildOnboardingSteps, instanceModelMissing, needsModelStep, type OnboardingStepId, STEP_COPY } from "./onboardingSteps"
 import { useEdition } from "../../config/edition"
 import { useAuthStore } from "../../store/authStore"
@@ -88,6 +89,7 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
 
   // Footer state — set by the active step via setFooterConfig
   const [footerConfig, setFooterConfig] = useState<StepFooterConfig>({})
+  const [modelConnection, setModelConnection] = useState<ModelConnection | null>(null)
 
   // Continue handler ref — each step registers its handler here
   const continueHandlerRef = useRef<(() => void) | null>(null)
@@ -134,7 +136,7 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
 
       setInitData({
         defaultAgent,
-        steps: buildOnboardingSteps({ edition, needsModel }),
+        steps: buildOnboardingSteps({ edition, needsModel, needsTerms: !useAuthStore.getState().user?.termsAcceptedAt }),
         noInstanceModel: instanceModelMissing({ edition, providers, isAdmin }),
       })
     } catch (err: any) {
@@ -289,7 +291,7 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
       <OnboardingProgress steps={STEPS} currentStep={currentStep} />
 
       {/* Agent header — hidden on welcome step; WelcomeStep owns that real estate */}
-      {stepId !== "welcome" && (
+      {stepId !== "welcome" && stepId !== "terms" && (
         <AgentHeader agentName={agentName} avatarUrl={agentAvatarUrl} stepId={stepId} />
       )}
 
@@ -308,7 +310,15 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
         }}
       >
         {/* WelcomeStep only mounts after splash completes — nothing to flash through */}
-        {stepId === "welcome" && splashDone && (
+        {stepId === "terms" && (
+          <TermsStep
+            userName={userName}
+            setFooterConfig={setFooterConfig}
+            registerContinueHandler={registerContinueHandler}
+            onComplete={goNext}
+          />
+        )}
+        {stepId === "welcome" && (splashDone || currentStep > 0) && (
           <WelcomeStep
             steps={steps}
             agentName={agentName}
@@ -328,6 +338,8 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
           <ModelStep
             agentName={agentName}
             agentAvatarUrl={agentAvatarUrl}
+            connection={modelConnection}
+            onConnection={setModelConnection}
             onComplete={handleModelComplete}
             setFooterConfig={setFooterConfig}
             registerContinueHandler={registerContinueHandler}
@@ -375,7 +387,7 @@ export function OnboardingWizard({ onFinish, userName }: OnboardingWizardProps) 
   // ── Responsive layout ──────────────────────────────────────────────────────
 
   const splashOverlay =
-    stepId === "welcome" && !splashDone ? (
+    stepId === "welcome" && currentStep === 0 && !splashDone ? (
       <WelcomeSplash exitPosY={splashExitY} onDone={() => setSplashDone(true)} />
     ) : null
 

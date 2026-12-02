@@ -186,9 +186,9 @@ export const LEADER_LOCKS = {
   ReconcileAgentUsage: "agent-usage-reconciler",
   RollupAgentUsage: "agent-usage-rollup-job",
   SentryAgentUsageAlerts: "agent-usage-sentry-alerts",
-  // El tick del scheduler debe correr en UNA sola instancia. El atomic claim
-  // por task/reminder cubre la ventana de fallover; este lock evita el trabajo
-  // duplicado (y dispatches duplicados) en multi-instancia en el caso normal.
+  // The scheduler tick must run in ONE single instance. The atomic claim
+  // per task/reminder covers the failover window; this lock avoids duplicated
+  // work (and duplicate dispatches) across instances in the normal case.
   Scheduler: "scheduler-tick",
   // Same rule for the Automate runner (cron / once starters): one instance ticks.
   Automate: "automate-tick",

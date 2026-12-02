@@ -1,11 +1,11 @@
 /**
- * PtyManager — buffer circular, read/waitFor, ninguna sesión muere sola y introspección.
+ * PtyManager — circular buffer, read/waitFor, no session dies on its own and introspection.
  *
- * El manager se ejercita con PTYs falsos inyectados vía _setupAndStore (los
- * paths create()/createHost() reales spawn procesos — fuera de alcance de
- * unit): el fake reproduce el contrato node-pty que el manager usa
- * (onData/onExit/write/resize/kill/pid) y permite emitir output sintético.
- * El sweep de ciclo de vida se invoca directamente con un reloj falso.
+ * The manager is exercised with fake PTYs injected via _setupAndStore (the real
+ * create()/createHost() paths spawn processes — out of scope for
+ * unit): the fake reproduces the node-pty contract the manager uses
+ * (onData/onExit/write/resize/kill/pid) and allows emitting synthetic output.
+ * The lifecycle sweep is invoked directly with a fake clock.
  */
 
 import { describe, expect, it } from "bun:test"
@@ -22,7 +22,7 @@ import {
 // Fakes
 // ---------------------------------------------------------------------------
 
-/** Fake fiel al contrato node-pty.IPty que usa PtyManager. */
+/** Fake faithful to the node-pty.IPty contract PtyManager uses. */
 function makeFakePty(pid = 424242) {
   const dataListeners: Array<(d: string) => void> = []
   const exitListeners: Array<(e: { exitCode: number }) => void> = []
@@ -64,7 +64,7 @@ function makePubSub() {
   }
 }
 
-/** Manager + sesión sembrada con un PTY falso (container 'host', owner work_1). */
+/** Manager + session seeded with a fake PTY (container 'host', owner work_1). */
 function setup(opts: { freezeAfterMs?: number; terminalId?: string } = {}) {
   const pubSub = makePubSub()
   const manager = new PtyManager(pubSub as any, { freezeAfterMs: opts.freezeAfterMs })
@@ -137,8 +137,8 @@ describe("read", () => {
   it("handles lone \r (progress-bar style) as part of the line, not a separator", () => {
     const { manager, pty } = setup()
     pty.emitData("10%\r50%\r100% done\n")
-    // \r no separa líneas (solo \n lo hace) y se preserva en el contenido:
-    // fiel al stream, igual que strip-ansi (que tampoco toca \r).
+    // \r does not separate lines (only \n does) and it is preserved in the content:
+    // faithful to the stream, same as strip-ansi (which does not touch \r either).
     expect(manager.read("t1").lines).toEqual(["10%\r50%\r100% done"])
   })
 
@@ -284,27 +284,27 @@ describe("waitFor", () => {
     const pending = manager.waitFor("t1", /dup/, { timeoutMs: 500 })
     pty.emitData("dup\n")
     await pending
-    // Sin rechazo por doble resolve ni unhandled rejection:
+    // No double-resolve rejection nor unhandled rejection:
     pty.emitData("dup\n")
     await sleep(30)
     expect(true).toBe(true)
   })
 
-  // ── T-004: el eco del propio comando no es un match ──────────────────────
+  // ── T-004: the command's own echo is not a match ──────────────────────
 
   it("T-004: write+waitFor inmediato NO matchea el eco del comando — espera al output real", async () => {
     const { manager, pty } = setup()
     pty.emitData("agent@teros:~$ ") // prompt parcial pendiente
 
-    // Reproducción del audit: write('sleep 3 && echo AUDIT-WAITFOR-OK') + waitFor inmediato.
-    // El TTY re-echa la línea tecleada; el patrón aparece literalmente en el eco.
+    // Audit reproduction: write('sleep 3 && echo AUDIT-WAITFOR-OK') + immediate waitFor.
+    // The TTY echoes back the typed line; the pattern appears literally in the echo.
     manager.write("t1", "sleep 3 && echo AUDIT-WAITFOR-OK\r")
     const pending = manager.waitFor("t1", /AUDIT-WAITFOR-OK/, { timeoutMs: 500 })
 
-    // El eco llega primero (prompt + comando tecleado, línea completa):
+    // The echo arrives first (prompt + typed command, a complete line):
     pty.emitData("sleep 3 && echo AUDIT-WAITFOR-OK\r\n")
     await sleep(30)
-    // No debe haber resuelto contra el eco — sigue pendiente.
+    // It must not have resolved against the echo — it is still pending.
     let settled = false
     void pending.then(
       () => (settled = true),
@@ -313,7 +313,7 @@ describe("waitFor", () => {
     await sleep(30)
     expect(settled).toBe(false)
 
-    // El output real llega después (tras el "sleep"):
+    // The real output arrives later (after the "sleep"):
     pty.emitData("AUDIT-WAITFOR-OK\r\n")
     const result = await pending
     expect(result.matched).toBe(true)
@@ -323,13 +323,13 @@ describe("waitFor", () => {
 
   it("T-004: waitFor sin fromLine no matchea ocurrencias ANTERIORES al último write", async () => {
     const { manager, pty } = setup()
-    // Ocurrencia vieja del patrón en el buffer (de un comando anterior):
+    // Old occurrence of the pattern in the buffer (from a previous command):
     pty.emitData("build DONE\n")
     manager.write("t1", "make build\r") // cursor queda tras esa línea
     pty.emitData("make build\r\n") // eco del nuevo comando
 
     const pending = manager.waitFor("t1", /DONE/, { timeoutMs: 200 })
-    // Ni la línea vieja ('build DONE') ni el eco sirven — llega output nuevo:
+    // Neither the old line ('build DONE') nor the echo counts — new output arrives:
     pty.emitData("compiling...\r\nALL DONE\r\n")
     const result = await pending
     expect(result.line).toBe("ALL DONE")
@@ -340,7 +340,7 @@ describe("waitFor", () => {
     const { manager, pty } = setup()
     pty.emitData("old marker\n")
     manager.write("t1", "echo hi\r")
-    // fromLine: 0 fuerza búsqueda desde el principio del buffer (override manual):
+    // fromLine: 0 forces a search from the start of the buffer (manual override):
     const result = await manager.waitFor("t1", /old marker/, { fromLine: 0 })
     expect(result.line).toBe("old marker")
     expect(result.lineIndex).toBe(0)
@@ -350,11 +350,11 @@ describe("waitFor", () => {
     const { manager, pty } = setup()
     pty.emitData("line0\nline1\n")
     const cursor = manager.write("t1", "echo hi\r")
-    expect(cursor).toBe(3) // bufferStartLine(0) + 2 líneas + 1 reservada para el eco
+    expect(cursor).toBe(3) // bufferStartLine(0) + 2 lines + 1 reserved for the echo
 
     pty.emitData("prompt$ ") // línea parcial pendiente — el eco la ocupará
     const cursor2 = manager.write("t1", "ls\r")
-    expect(cursor2).toBe(3) // mismo cálculo: el eco va en la pendiente (índice 2), output desde 3
+    expect(cursor2).toBe(3) // same math: the echo goes in the pending line (index 2), output from 3
   })
 
   it("T-004: write en sesión inexistente devuelve undefined (no rompe)", () => {
@@ -365,10 +365,10 @@ describe("waitFor", () => {
   it("T-004: write con moveCursor:false (keystrokes UI) NO mueve la ventana de waitFor", async () => {
     const { manager, pty } = setup()
     pty.emitData("READY\n")
-    // Keystroke crudo (flecha, ctrl-c, …) — no es un comando nuevo:
+    // Raw keystroke (arrow, ctrl-c, …) — it is not a new command:
     const ret = manager.write("t1", "\x1b[A", { moveCursor: false })
     expect(ret).toBeUndefined()
-    // El waitFor sin fromLine sigue viendo el output anterior (cursor intacto en 0):
+    // waitFor without fromLine still sees the previous output (cursor untouched at 0):
     const result = await manager.waitFor("t1", /READY/)
     expect(result.line).toBe("READY")
   })
@@ -489,13 +489,13 @@ describe("list and getStatus", () => {
 
   it("foregroundProcess is null for fake PTYs without real children (best-effort)", () => {
     const { manager } = setup()
-    // pid 424242 no existe → ps no devuelve hijo → null (no lanza)
+    // pid 424242 does not exist → ps returns no child → null (it does not throw)
     expect(manager.getStatus("t1")!.foregroundProcess).toBeNull()
   })
 })
 
 // ---------------------------------------------------------------------------
-// Compatibilidad con la superficie existente
+// Compatibility with the existing surface
 // ---------------------------------------------------------------------------
 
 describe("existing surface stays intact", () => {
@@ -528,7 +528,7 @@ describe("existing surface stays intact", () => {
     expect(pty.calls.kill).toBe(1)
     expect(manager.has("t1")).toBe(false)
     expect(manager.read("t1").notFound).toBe(true)
-    // destroy() directo no emite terminal_exit (lo hará onExit real)
+    // A direct destroy() emits no terminal_exit (the real onExit will)
     expect(pubSub.broadcasts.filter((b) => b.event.type === "terminal_exit")).toHaveLength(0)
   })
 
@@ -554,7 +554,7 @@ describe("existing surface stays intact", () => {
 })
 
 // ---------------------------------------------------------------------------
-// hostPtyEnv — el shell del host no hereda los secretos del backend
+// hostPtyEnv — the host shell does not inherit the backend secrets
 // ---------------------------------------------------------------------------
 
 describe("hostPtyEnv", () => {
@@ -570,7 +570,7 @@ describe("hostPtyEnv", () => {
       STRIPE_SECRET_KEY: "sk_live_x",
       ENCRYPTION_KEY: "k",
       ANTHROPIC_API_KEY: "a",
-      NODE_OPTIONS: "--import dd-trace/initialize.mjs",
+      NODE_OPTIONS: "--import some-tracer/initialize.mjs",
       UNSET: undefined,
     })
     expect(env).toEqual({

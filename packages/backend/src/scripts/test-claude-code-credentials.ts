@@ -5,8 +5,8 @@
  * Usage:
  *   bun src/scripts/test-claude-code-credentials.ts
  *
- * Or with yarn:
- *   yarn workspace @teros/backend oauth:status
+ * Or with pnpm:
+ *   pnpm --filter @teros/backend oauth:status
  */
 
 import { CLAUDE_4_5, LLMClientFactory } from "@teros/core"
@@ -51,7 +51,7 @@ async function main() {
     console.log("\n   To set up credentials, choose one option:")
     console.log("")
     console.log("   Option 1: Claude Max OAuth")
-    console.log("     yarn workspace @teros/backend oauth:login")
+    console.log("     pnpm --filter @teros/backend oauth:login")
     console.log("")
     console.log("   Option 2: Claude Code CLI")
     console.log("     npm install -g @anthropic-ai/claude-code")

@@ -73,11 +73,11 @@ const dockerCalls = () => spawnMock.mock.calls.map((c) => c[1] as string[])
 /** Args of the first `docker run` made via spawn. */
 const runArgs = () => dockerCalls().find((a) => a[0] === 'run')
 
-// biome-ignore lint/suspicious/noExplicitAny: passthrough del módulo nativo
+// biome-ignore lint/suspicious/noExplicitAny: passthrough of the native module
 const realChildProcess = require('node:child_process') as any
 
-// Solo se sustituyen las funciones que usa el SUT; el resto del módulo
-// real queda intacto para no romper otros consumidores del import-graph.
+// Only the functions the SUT uses are replaced; the rest of the real
+// module stays intact so other consumers of the import-graph do not break.
 mock.module('child_process', () => ({
   ...realChildProcess,
   execFileSync: execFileSyncMock,
@@ -85,18 +85,18 @@ mock.module('child_process', () => ({
   spawn: spawnMock,
 }))
 
-// `bun test tests/` comparte proceso entre archivos: restaurar el módulo real
-// al acabar para no contaminar tests posteriores que usen child_process.
+// `bun test tests/` shares a process across files: restore the real module
+// at the end so later tests using child_process are not polluted.
 afterAll(() => {
   mock.module('child_process', () => realChildProcess)
 })
 
-// `net.createServer` boundary del check de puertos (isPortFree). Lo controla
-// `occupiedPorts`: un puerto en el set hace que el bind emita 'error' (ocupado);
-// el resto emite 'listening' (libre). Restaurado en afterAll (mock.module es
-// global por proceso en bun). TER-559.
+// `net.createServer` boundary of the port check (isPortFree). It is controlled by
+// `occupiedPorts`: a port in the set makes the bind emit 'error' (busy);
+// the rest emit 'listening' (free). Restored in afterAll (mock.module is
+// global per process in bun). TER-559.
 const occupiedPorts = new Set<number>()
-// biome-ignore lint/suspicious/noExplicitAny: passthrough del módulo nativo
+// biome-ignore lint/suspicious/noExplicitAny: passthrough of the native module
 const realNet = require('node:net') as any
 mock.module('net', () => ({
   ...realNet,
@@ -164,7 +164,7 @@ afterEach(() => {
   randomSpy = undefined
 })
 
-/** Math.random determinista: devuelve la secuencia y luego repite el último. */
+/** Deterministic Math.random: returns the sequence and then repeats the last one. */
 function fixRandom(...values: number[]): void {
   let i = 0
   randomSpy = spyOn(Math, 'random').mockImplementation(() => values[Math.min(i++, values.length - 1)])
@@ -175,7 +175,7 @@ function healthyFetch(): void {
 }
 
 // ===========================================================================
-// Sanitización
+// Sanitization
 // ===========================================================================
 
 describe('assertSafeContainerName', () => {
@@ -187,7 +187,7 @@ describe('assertSafeContainerName', () => {
 
   it('rechaza vacío, no-string, >255 y metacaracteres de shell', () => {
     expect(() => assertSafeContainerName('')).toThrow('non-empty')
-    // biome-ignore lint/suspicious/noExplicitAny: boundary con input no tipado
+    // biome-ignore lint/suspicious/noExplicitAny: boundary with untyped input
     expect(() => assertSafeContainerName(42 as any)).toThrow('non-empty')
     expect(() => assertSafeContainerName(`a${'b'.repeat(255)}`)).toThrow('too long')
     for (const name of ['-empieza-mal', '.dot', 'a;b', 'a b', 'a$(x)', 'a|b', 'a`b`', 'a\nb']) {
@@ -237,9 +237,9 @@ describe('allocatePort', () => {
   })
 
   it('REGRESSION TER-559: comprueba puertos con net.createServer, no con `ss` (cross-platform)', async () => {
-    // El bug: `ss -tln` es Linux-only y falta en la imagen alpine del backend →
-    // ENOENT en cada candidato → agota el rango aunque haya puertos libres. El fix
-    // usa net.createServer (bind real), que no depende de iproute2.
+    // The bug: `ss -tln` is Linux-only and missing from the backend's alpine image →
+    // ENOENT on every candidate → it exhausts the range even when ports are free. The fix
+    // uses net.createServer (a real bind), which does not depend on iproute2.
     fixRandom(0)
     execFileSyncMock.mockClear()
     const backend = new DockerContainerBackend(makeConfig())
@@ -260,7 +260,7 @@ describe('allocatePort', () => {
 })
 
 // ===========================================================================
-// start — construcción exacta del docker run
+// start — exact construction of the docker run
 // ===========================================================================
 
 describe('start', () => {
@@ -366,7 +366,7 @@ describe('start', () => {
       dockerNetwork: 'teros_teros-network',
       appId: 'app_abc',
       image: 'custom:1.0',
-      // biome-ignore lint/suspicious/noExplicitAny: null intencional para el filtro
+      // biome-ignore lint/suspicious/noExplicitAny: intentional null for the filter
       environment: { FOO: 'bar', NADA: null as any },
       volumes: [
         { hostPath: '/data/x', containerPath: '/x', readOnly: true },
@@ -562,7 +562,7 @@ describe('ensureEgressNetwork (egress network creation)', () => {
     })
     const backend = new DockerContainerBackend(makeConfig())
 
-    // Sin el fallback (código previo) esto lanzaría "[EGRESS_NET] failed to create".
+    // Without the fallback (previous code) this would throw "[EGRESS_NET] failed to create".
     await expect(
       backend.start('mca.teros.http', 'mca-teros-http', 'tok', { dockerNetwork: TEROS_EGRESS }),
     ).resolves.toMatchObject({ status: 'running' })
@@ -615,7 +615,7 @@ describe('ensureEgressNetwork (egress network creation)', () => {
       backend.start('mca.teros.http', 'mca-teros-http', 'tok', { dockerNetwork: TEROS_EGRESS }),
     ).resolves.toMatchObject({ status: 'running' })
 
-    // "already exists" en el intento fijo → no se intenta el fallback.
+    // "already exists" on the fixed attempt → the fallback is not tried.
     expect(createCalls()).toHaveLength(1)
   })
 })
@@ -728,14 +728,14 @@ describe('waitForHealthy', () => {
   it('cualquier status <500 cuenta como healthy (p.ej. 404 del /health ausente)', async () => {
     global.fetch = mock(async () => new Response('nope', { status: 404 })) as unknown as typeof fetch
     const backend = new DockerContainerBackend(makeConfig())
-    // biome-ignore lint/suspicious/noExplicitAny: método privado — patrón del repo
+    // biome-ignore lint/suspicious/noExplicitAny: private method — repo pattern
     await expect((backend as any).waitForHealthy(info(), 500)).resolves.toBeUndefined()
   })
 
   it('5xx NO cuenta como healthy → timeout', async () => {
     global.fetch = mock(async () => new Response('err', { status: 503 })) as unknown as typeof fetch
     const backend = new DockerContainerBackend(makeConfig())
-    // biome-ignore lint/suspicious/noExplicitAny: método privado — patrón del repo
+    // biome-ignore lint/suspicious/noExplicitAny: private method — repo pattern
     await expect((backend as any).waitForHealthy(info(), 120)).rejects.toThrow(
       'did not become healthy within 120ms',
     )
@@ -746,21 +746,21 @@ describe('waitForHealthy', () => {
       throw new Error('ECONNREFUSED')
     }) as unknown as typeof fetch
     const backend = new DockerContainerBackend(makeConfig())
-    // biome-ignore lint/suspicious/noExplicitAny: método privado — patrón del repo
+    // biome-ignore lint/suspicious/noExplicitAny: private method — repo pattern
     await expect((backend as any).waitForHealthy(info(), 120)).rejects.toThrow('did not become healthy')
   })
 })
 
 // ===========================================================================
-// Two-host mode (hotfix incidente 2026-09-10) — CONTAINER_AGENT_ADVERTISE_HOST
+// Two-host mode (hotfix incident 2026-09-10) — CONTAINER_AGENT_ADVERTISE_HOST
 //
-// Con advertiseHost (agente remoto en int5, core en LXC 100) el backend NO
-// puede enrutar a la IP de bridge del contenedor (172.x del exec host, con
-// colisión de subredes contra los bridges locales del core). El contrato del
-// hotfix: publicar el puerto SOLO en la IP del túnel (nunca 0.0.0.0) y
-// anunciar advertiseHost:puerto como baseUrl. Sin advertiseHost (pre/raw,
-// single-host) el comportamiento de aislamiento por workspace-network se
-// mantiene intacto (sin -p, baseUrl = IP de bridge).
+// With advertiseHost (remote agent on int5, core on LXC 100) the backend CANNOT
+// route to the container's bridge IP (172.x of the exec host, with
+// subnet collision against the core's local bridges). The hotfix
+// contract: publish the port ONLY on the tunnel IP (never 0.0.0.0) and
+// announce advertiseHost:port as baseUrl. Without advertiseHost (pre/raw,
+// single-host) the workspace-network isolation behavior stays
+// intact (no -p, baseUrl = bridge IP).
 // ===========================================================================
 
 describe('start — two-host mode (advertiseHost)', () => {
@@ -776,7 +776,7 @@ describe('start — two-host mode (advertiseHost)', () => {
     })
 
     const args = runArgs() as string[]
-    // -p <tunnel-ip>:<hostPort>:3000 — NUNCA 0.0.0.0 ni hostPort:3000 a secas
+    // -p <tunnel-ip>:<hostPort>:3000 — NEVER 0.0.0.0 nor a bare hostPort:3000
     const pIdx = args.indexOf('-p')
     expect(pIdx).toBeGreaterThan(-1)
     expect(args[pIdx + 1]).toBe(`${ADVERTISE}:4000:3000`)
@@ -796,8 +796,8 @@ describe('start — two-host mode (advertiseHost)', () => {
       dockerNetworks: ['teros_ws_x'],
     })
 
-    // El inspect (resolución de IP de bridge) está desactivado en two-host:
-    // la IP de bridge NO es enrutable desde el core.
+    // The inspect (bridge IP resolution) is disabled in two-host:
+    // the bridge IP is NOT routable from the core.
     const inspectCalls = dockerCalls().filter((a) => a[0] === 'inspect')
     expect(inspectCalls).toEqual([])
     expect(info.baseUrl).toBe(`http://${ADVERTISE}:4000`)
@@ -814,7 +814,7 @@ describe('start — two-host mode (advertiseHost)', () => {
       backend.start('mca.x', 'mca-x', 'tok', { dockerNetworks: ['teros_ws_x'] }),
     ).rejects.toThrow('docker run failed: boom')
 
-    // El puerto 4000 (consumido por el primer intento) vuelve a estar libre
+    // Port 4000 (consumed by the first attempt) is free again
     expect(await backend.allocatePort(ADVERTISE)).toBe(4000)
   })
 
@@ -830,7 +830,7 @@ describe('start — two-host mode (advertiseHost)', () => {
     const args = runArgs() as string[]
     expect(args).not.toContain('-p')
     expect(info.hostPort).toBe(0)
-    // placeholder DNS → reemplazado por la IP de bridge vía inspect (mock devuelve 'cid')
+    // DNS placeholder → replaced by the bridge IP via inspect (mock returns 'cid')
     expect(info.baseUrl).toMatch(/^http:\/\/(mca-teros-bash|172\.|cid):3000$/)
     const inspectCalls = dockerCalls().filter((a) => a[0] === 'inspect')
     expect(inspectCalls.length).toBe(1)

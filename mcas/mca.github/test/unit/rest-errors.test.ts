@@ -4,6 +4,7 @@ import { githubRequestPacing } from '../../src/lib/github-client';
 import { GitHubUserNotAuthenticatedError } from '../../src/lib/github-user-token';
 import { classifyGitError } from '../../src/tools/_git-error';
 import { REST_TOOLS } from '../../src/tools/rest-tools';
+import { userSecretsMissingError } from '../../../../packages/mca-sdk/src/secrets-errors';
 
 const secrets = {
   USER_ACCESS_TOKEN: 'ghu_rest_errors_token_1234567890',
@@ -251,5 +252,44 @@ describe('git tools without a connection say what to do (002)', () => {
     }
     expect(message.startsWith('[USER_NOT_AUTHENTICATED]')).toBe(true);
     expect(message).toContain('What to do:');
+  });
+});
+
+describe('no credentials record at all: the SDK code reaches the agent (TCR-REQ-14)', () => {
+  const noRecordCtx = {
+    getUserSecrets: async () => {
+      throw userSecretsMissingError('No user credentials configured for this app');
+    },
+    getSystemSecrets: async () => system,
+  } as never;
+
+  it('[TCR-AC-17] a REST tool returns [AUTH_REQUIRED] unchanged, not [INVALID_INPUT] … Fix the arguments', async () => {
+    reply = () => ({ status: 200, body: {} });
+    const message = await failureOf('get-repo', noRecordCtx);
+    expect(message.startsWith('[AUTH_REQUIRED] No user credentials configured for this app')).toBe(true);
+    expect(message).toContain('do not call any other tool of this app');
+    expect(message).not.toContain('INVALID_INPUT');
+    expect(message).not.toContain('Fix the arguments');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('[TCR-AC-17] clone-repo says the same', async () => {
+    const { cloneRepo } = await import('../../src/tools');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const ws = mkdtempSync(join(tmpdir(), 'mca-rest-errors-ws-'));
+    process.env.MCA_WORKSPACE_PATH = ws;
+    let message = '';
+    try {
+      await cloneRepo.handler({ owner: 'acme', repo: 'api' }, noRecordCtx);
+    } catch (e) {
+      message = (e as Error).message;
+    } finally {
+      delete process.env.MCA_WORKSPACE_PATH;
+      rmSync(ws, { recursive: true, force: true });
+    }
+    expect(message.startsWith('[AUTH_REQUIRED] No user credentials configured for this app')).toBe(true);
+    expect(message).not.toContain('Fix the arguments');
   });
 });

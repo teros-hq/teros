@@ -7,7 +7,7 @@
  * request/response, like agent-apps-storage-routes.test.ts.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
@@ -65,6 +65,10 @@ beforeAll(async () => {
   })
     .png()
     .toBuffer()
+})
+
+beforeEach(async () => {
+  await db.collection("agent_app_objects").deleteMany({})
 })
 
 afterAll(async () => {
