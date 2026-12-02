@@ -32,6 +32,7 @@
 
 import React, { useEffect, useRef, useState } from "react"
 import { Animated, Easing, Image, Platform, Pressable, View as RNView } from "react-native"
+import { nativeDriver } from "../../lib/nativeDriver"
 import { Popover } from "tamagui"
 import type { VoiceActivity, VoiceMode, VoicePresence } from "@teros/shared"
 import { useColors } from "../mca/primitives/useColors"
@@ -45,9 +46,9 @@ import { ModePicker, MODE_COLORS, MODE_ICONS } from "./ModePicker"
 // ─── Breathing periods by mode (UX §3.2) ─────────────────────────────────────
 
 const BREATH_PERIOD_MS: Record<VoiceMode, number> = {
-  available: 9000, // gris, 9 s — la respiración más lenta: está, sin más
-  passive: 7000, // gris, 7 s — respiración lenta
-  conversation: 2500, // índigo intenso, 2.5 s — respiración viva
+  available: 9000, // gray, 9 s — the slowest breath: it is there, nothing more
+  passive: 7000, // gray, 7 s — slow breathing
+  conversation: 2500, // intense indigo, 2.5 s — live breathing
 }
 
 // ─── Rest drift (UX §3.2: "deriva a reposo") ──────────────────────────────────
@@ -186,13 +187,13 @@ export function PresenceOrb({
           toValue: 1,
           duration: half,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
+          useNativeDriver: nativeDriver,
         }),
         Animated.timing(breath, {
           toValue: 0,
           duration: half,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
+          useNativeDriver: nativeDriver,
         }),
       ]),
     )
@@ -215,12 +216,12 @@ export function PresenceOrb({
     Animated.timing(echo, {
       toValue: Math.min(1, audioLevel * 1.6),
       duration: 90,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     }).start()
   }, [activity, audioLevel, reducedMotion, echo])
 
-  // ── Speaking ring (F5c, UX §2.4/§3.1: "anillo índigo animado con el
-  // nivel real de playback; el avatar crece un 8%") ──────────────────────────
+  // ── Speaking ring (F5c, UX §2.4/§3.1: "animated indigo ring with the
+  // real playback level; the avatar grows 8%") ────────────────────────────────
   // While the agent's TTS sounds, an indigo ring scales with the REAL
   // playback level (the same audioLevel chain: ttsPlayer analyser → RAF
   // poll → setAudioLevel) and the body grows up to 8% (protagonismo —
@@ -250,7 +251,7 @@ export function PresenceOrb({
     Animated.timing(speak, {
       toValue: target,
       duration: 90,
-      useNativeDriver: true,
+      useNativeDriver: nativeDriver,
     }).start()
   }, [activity, audioLevel, reducedMotion, speak])
 
@@ -263,8 +264,8 @@ export function PresenceOrb({
       setFlashKey((k) => k + 1)
       if (!reducedMotion) {
         Animated.sequence([
-          Animated.timing(flash, { toValue: 1, duration: 150, useNativeDriver: true }),
-          Animated.timing(flash, { toValue: 0, duration: 300, useNativeDriver: true }),
+          Animated.timing(flash, { toValue: 1, duration: 150, useNativeDriver: nativeDriver }),
+          Animated.timing(flash, { toValue: 0, duration: 300, useNativeDriver: nativeDriver }),
         ]).start()
       }
     }
@@ -350,8 +351,8 @@ export function PresenceOrb({
             {/* Echo ring — real audio only (AC-UX2) */}
             {activity === "hearing" && (
               <Animated.View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   width: ORB_SIZE,
                   height: ORB_SIZE,
@@ -369,8 +370,8 @@ export function PresenceOrb({
                 The "wow-wow" — synced to what the user HEARS, never simulated. */}
             {activity === "speaking" && (
               <Animated.View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   width: ORB_SIZE,
                   height: ORB_SIZE,
@@ -386,8 +387,8 @@ export function PresenceOrb({
             {/* Recognition flash ring */}
             <Animated.View
               key={flashKey}
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 width: ORB_SIZE,
                 height: ORB_SIZE,
@@ -401,8 +402,8 @@ export function PresenceOrb({
 
             {/* Breathing halo — color = presence+mode */}
             <Animated.View
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 width: ORB_SIZE,
                 height: ORB_SIZE,
@@ -487,7 +488,7 @@ export function PresenceOrb({
         </Pressable>
       </Popover.Trigger>
 
-      {/* ── Popover: mode + ¿qué has oído? + hang up (a `.menu` card) ── */}
+      {/* ── Popover: mode + "¿Qué has oído?" + hang up (a `.menu` card) ── */}
       <Popover.Content
         backgroundColor={c.bgStep}
         borderWidth={1}
@@ -523,7 +524,7 @@ export function PresenceOrb({
             ) : null}
           </RNView>
 
-          {/* ¿Qué has oído? — last heard phrase (§3.1) */}
+          {/* "¿Qué has oído?" — last heard phrase (§3.1) */}
           {lastHeard && (
             <RNView
               style={{

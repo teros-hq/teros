@@ -1,0 +1,344 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-tools.json",
+  "mcaId": "mca.teros.admin.community",
+  "tools": [
+    {
+      "name": "-health-check",
+      "description": "Internal health check. Verifies the connection to the Teros backend.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "status",
+      "description": "Report the install's status: Teros version, the commit the backend serves, edition, time since the backend started, and Developer Mode (on or off, the last version that started and the last way back).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "reload",
+      "description": "Restart the Teros backend on the code it is configured to run (in Developer Mode, the source copy). Answers at once; the backend stops about 10 seconds later and this conversation resumes by itself when it is back. Your first action after resuming: call status and check the commit it serves.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "sync-catalog",
+      "description": "Read the apps from disk into the catalogue, as the backend does when it starts. Reports which apps were added, changed or removed, and which folders were rejected and why; a rejected folder is skipped and keeps its current catalogue entry.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "list-setup-rows",
+      "description": "List every Setup row an admin sees (the Setup window and the sign-in rows of the Agent Apps Login tab; model providers are not here), with each row's state, its fields and the telemetry switch. A secret field only says whether it is set, never its value.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "read-setup-row",
+      "description": "Read one Setup row: state, reason, fields (a secret field only says whether it is set) and local service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "save-setup-row",
+      "description": "Save non-secret fields of a Setup row, with the same checks and effect as saving it in Setup. Secret fields are refused: to set a secret, call show-setup-row-form so the person types it in the chat.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          },
+          "values": {
+            "type": "object",
+            "description": "Non-secret field keys of the row and their new values, as text.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "values"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "test-setup-row",
+      "description": "Run a Setup row's test on its saved values, as the Test button in Setup does (for email it sends a real message to you).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "safeWriteHint": true
+      }
+    },
+    {
+      "name": "clear-setup-row",
+      "description": "Clear what is saved for a Setup row, as Remove does in Setup.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "local-service-status",
+      "description": "Read the state of a Setup row's local service (for example the voice notes model installed on this machine).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "local-service",
+      "description": "Install, cancel or remove a Setup row's local service, as the row's buttons do in Setup.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "install",
+              "cancel",
+              "remove"
+            ],
+            "description": "What to do."
+          },
+          "variant": {
+            "type": "string",
+            "description": "For install: the variant to install, as the row lists it."
+          }
+        },
+        "required": [
+          "id",
+          "op"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "set-telemetry",
+      "description": "Turn the install's usage reports to Teros on or off, as the Telemetry row in Setup does.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "true to send the daily report, false to stop."
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "show-setup-row-form",
+      "description": "Show a Setup row as a form in the chat so the person types its secrets there; you never see them. Use it whenever a row needs a secret (an API key, a client secret). Afterwards call read-setup-row: it tells you whether the secret is set and the row's state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Setup row id, as list-setup-rows gives it (e.g. \"email\")."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "check-setup",
+      "description": "Look at how Configuración is doing, read only, no permission needed. Each check comes back as a line the person sees in the chat (✓ or ✗) plus facts for you. Use it before recommending anything, and again after the person says they fixed something. Explain the result in plain words; recommend one option and say why.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "type": "string",
+            "enum": [
+              "overview",
+              "memory",
+              "voice",
+              "mail"
+            ],
+            "description": "What to check: overview (every area of Configuración: AI model, memory, voice notes, email), memory (is Ollama here, does Teros reach it, is the model downloaded), voice (can this computer run Whisper: disk and memory), mail (is the Resend key saved, is email on)."
+          }
+        },
+        "required": [
+          "area"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "enable-memory",
+      "description": "Turn memory on. The chat first shows the person the plan (download the model if needed, a quick test, turn memory on for every agent) with Yes / No; nothing runs until they say yes, so do not ask in text as well: say in one short line what you are about to do and call this. Local uses Ollama on this computer (check-setup area memory first: download true only when the model is missing); online uses a connected OpenAI account. Answers when done, or with a jobId to follow with setup-progress.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "where": {
+            "type": "string",
+            "enum": [
+              "local",
+              "online"
+            ],
+            "description": "local: Ollama on this computer. online: an OpenAI account."
+          },
+          "download": {
+            "type": "boolean",
+            "description": "Local only: true to download the model into Ollama first."
+          },
+          "model": {
+            "type": "string",
+            "description": "Local only: the Ollama embeddings model (default nomic-embed-text)."
+          },
+          "accountId": {
+            "type": "string",
+            "description": "Online only: the connected OpenAI account to use (default: the first one)."
+          }
+        },
+        "required": [
+          "where"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "alwaysAsk": true
+      }
+    },
+    {
+      "name": "enable-voice",
+      "description": "Install Whisper on this computer and turn voice notes on for everyone. The chat first shows the person the plan (download Whisper, leave it running and test it, turn voice notes on) with Yes / No; nothing runs until they say yes, so do not ask in text as well. Check-setup area voice first. Whisper size is Small for now. Answers when done, or with a jobId to follow with setup-progress.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "variant": {
+            "type": "string",
+            "description": "Whisper size, as check-setup gives it (small)."
+          }
+        },
+        "required": [
+          "variant"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "alwaysAsk": true
+      }
+    },
+    {
+      "name": "setup-progress",
+      "description": "Follow a setup job started by enable-memory or enable-voice: waits up to 90 seconds and answers with each step's state. Call again while done is false.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "The jobId enable-memory or enable-voice answered with."
+          }
+        },
+        "required": [
+          "jobId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      }
+    }
+  ]
+}

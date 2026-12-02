@@ -15,14 +15,23 @@ import { useTranslation } from "react-i18next"
 import { Image, View } from "react-native"
 import { getTerosClient } from "../../../services/terosClientSingleton"
 import { useColors } from "../../mca/primitives/useColors"
-import { T } from "../../ui/ds"
+import { Btn, T } from "../../ui/ds"
 import { AddProviderForm, type OAuthState } from "../AddProviderForm"
 import type { StepFooterConfig } from "../StepFooter"
 import { StepHeader } from "../StepHeader"
 
+export interface ModelConnection {
+  providerId: string
+  providerName: string
+  reply: string
+  modelNote: string
+}
+
 interface ModelStepProps {
   agentName: string
   agentAvatarUrl?: string
+  connection?: ModelConnection | null
+  onConnection?: (connection: ModelConnection | null) => void
   onComplete: (data: { providerName: string }) => void
   setFooterConfig: (config: StepFooterConfig) => void
   registerContinueHandler: (handler: () => void) => void
@@ -56,6 +65,8 @@ export function discoveryErrorText(
 export function ModelStep({
   agentName,
   agentAvatarUrl,
+  connection,
+  onConnection,
   onComplete,
   setFooterConfig,
   registerContinueHandler,
@@ -64,14 +75,15 @@ export function ModelStep({
   const c = useColors()
   const client = getTerosClient()
 
-  const [phase, setPhase] = useState<Phase>("form")
+  const [phase, setPhase] = useState<Phase>(connection ? "connected" : "form")
   const [adding, setAdding] = useState(false)
   const [completing, setCompleting] = useState(false)
   const [oauthState, setOauthState] = useState<OAuthState | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [reply, setReply] = useState("")
-  const [providerName, setProviderName] = useState("")
-  const [modelNote, setModelNote] = useState("")
+  const [reply, setReply] = useState(connection?.reply ?? "")
+  const [providerName, setProviderName] = useState(connection?.providerName ?? "")
+  const [modelNote, setModelNote] = useState(connection?.modelNote ?? "")
+  const [providerId, setProviderId] = useState<string | null>(connection?.providerId ?? null)
 
   useEffect(() => {
     setFooterConfig({
@@ -92,7 +104,7 @@ export function ModelStep({
 
   /** Probe the provider just added; keep it as default on success, remove it on failure. */
   const probe = useCallback(
-    async (providerId: string, name: string) => {
+    async (providerId: string, name: string, keep = false) => {
       setPhase("probing")
       setError(null)
       try {
@@ -114,17 +126,52 @@ export function ModelStep({
         )
         await client.provider.update(providerId, { isDefault: true })
         // ONB-REQ-8: a probe answered with a tool call has no text to show.
-        setReply(res.reply || t("onboarding.modelStep.readyNoReply", { agentName }))
+        const note =
+          res.testedModel && chatModels.length > 0
+            ? t("onboarding.endpointModels.connected", { count: chatModels.length, model: res.testedModel })
+            : ""
+        const text = res.reply || t("onboarding.modelStep.readyNoReply", { agentName })
+        setReply(text)
         setProviderName(name)
+        setProviderId(providerId)
         setPhase("connected")
+        onConnection?.({ providerId, providerName: name, reply: text, modelNote: note })
       } catch (err) {
-        await client.provider.delete(providerId).catch(() => undefined)
+        if (!keep) await client.provider.delete(providerId).catch(() => undefined)
         setError(err instanceof Error ? err.message : String(err))
         setPhase("form")
       }
     },
-    [client, t, agentName],
+    [client, t, agentName, onConnection],
   )
+
+  useEffect(() => {
+    if (connection) return
+    let alive = true
+    Promise.resolve()
+      .then(() => client.provider.list())
+      .then(({ providers }: { providers: Array<{ providerId: string; displayName: string; isDefault?: boolean; status?: string }> }) => {
+        const current = providers.find((p) => p.isDefault && p.status === "active")
+        if (alive && current) void probe(current.providerId, current.displayName, true)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const chooseAnother = () => {
+    setPhase("form")
+    setError(null)
+  }
+
+  const removeCurrent = async () => {
+    if (providerId) await client.provider.delete(providerId).catch(() => undefined)
+    setProviderId(null)
+    onConnection?.(null)
+    setPhase("form")
+    setError(null)
+  }
 
   const handleAdd = async (type: string, name: string, apiKey: string, config?: Record<string, any>) => {
     setAdding(true)
@@ -200,6 +247,14 @@ export function ModelStep({
                 {modelNote}
               </T>
             ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 6 }}>
+              <Btn size="sm" variant="sec" testID="model-step-change" onPress={chooseAnother}>
+                {t("onboarding.modelStep.change")}
+              </Btn>
+              <Btn size="sm" variant="ghost" testID="model-step-remove" onPress={() => void removeCurrent()}>
+                {t("onboarding.modelStep.remove")}
+              </Btn>
+            </View>
           </View>
         </View>
       ) : (

@@ -209,7 +209,7 @@ test.describe("security — cross-workspace authz @security", () => {
       { aid: agentId, wid: privateWorkspaceId },
     )
     try {
-      // El canal de user1 EXISTE, así que el gate decide por ownership (no por not-found).
+      // user1's channel EXISTS, so the gate decides by ownership (not by not-found).
       expectDenied(
         await attemptAction(user2Page, "project.set-channel-project", { channelId, projectId: null }),
         "FORBIDDEN",
@@ -221,7 +221,7 @@ test.describe("security — cross-workspace authz @security", () => {
     }
   })
 
-  // 8) agent read-side (TER-513 / #211) — canAccessAgent gate en list-providers/get-apps → FORBIDDEN "No access to this agent".
+  // 8) agent read-side (TER-513 / #211) — canAccessAgent gate on list-providers/get-apps → FORBIDDEN "No access to this agent".
   test("user2 no puede leer providers ni apps del agente de user1", async ({
     terosPage,
     user2Page,

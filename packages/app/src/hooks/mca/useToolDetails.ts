@@ -8,13 +8,13 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { type ToolDetail, ToolDetailsCache } from "../../components/mca/tool-details-cache"
-import { captureException } from "../../lib/sentry"
+import { reportError } from "../../lib/observability"
 import { getTerosClient } from "../../services/terosClientSingleton"
 
 const cache = new ToolDetailsCache(
   (appId, toolNames) => getTerosClient().app.getToolDetails(appId, toolNames),
-  // The cache stays Sentry-free so bun can parse it; the reporter is wired here.
-  (error, context) => captureException(error, { source: "ToolDetailsCache", ...context }),
+  // The cache imports no reporting so bun can parse it; the reporter is wired here.
+  (error, context) => reportError(error, { area: "ToolDetailsCache", extra: { ...context } }),
 )
 
 /**

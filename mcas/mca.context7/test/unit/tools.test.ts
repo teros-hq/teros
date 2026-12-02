@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { resolveLibrary } from '../../src/tools/resolve-library';
+import { __testing, resolveLibrary } from '../../src/tools/resolve-library';
 import { getDocs } from '../../src/tools/get-docs';
 
 const originalFetch = globalThis.fetch;
@@ -22,6 +22,7 @@ function makeContext(userSecrets: Record<string, string> = {}) {
 
 describe('resolve-library tool', () => {
   beforeEach(() => {
+    __testing.cache.clear();
     globalThis.fetch = (async () =>
       new Response(
         JSON.stringify({

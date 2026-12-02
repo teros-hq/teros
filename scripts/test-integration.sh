@@ -5,8 +5,8 @@
 # For local iterative development, manage the environment manually instead:
 #
 #   docker compose -f docker-compose.test.yml up -d --build
-#   docker compose -f docker-compose.test.yml exec backend yarn test
-#   docker compose -f docker-compose.test.yml exec backend yarn test:integration
+#   docker compose -f docker-compose.test.yml exec backend pnpm test
+#   docker compose -f docker-compose.test.yml exec backend pnpm test:integration
 #   docker compose -f docker-compose.test.yml down -v
 
 set -euo pipefail
@@ -28,4 +28,4 @@ docker compose -f "$COMPOSE_FILE" up -d --build
 echo ""
 echo "🧪 Running full test suite..."
 docker compose -f "$COMPOSE_FILE" exec backend sh -c \
-  'bun test tests/unit/ && yarn workspace @teros/backend vitest run && bun test packages/backend/tests/integration/'
+  'bun test tests/unit/ && pnpm --filter @teros/backend vitest run && bun test packages/backend/tests/integration/'

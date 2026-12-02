@@ -3,7 +3,7 @@
   "mcaId": "mca.telegram",
   "tools": [
     {
-      "name": "health-check",
+      "name": "-health-check",
       "description": "Internal health check. Verifies MTProto connectivity and reports link status.",
       "inputSchema": {
         "type": "object",

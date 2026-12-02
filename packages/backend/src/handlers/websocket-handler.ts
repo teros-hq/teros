@@ -13,7 +13,7 @@ import type { AuthManager } from "../auth/auth-manager"
 import type { IdentityService } from "../auth/identity-service"
 import type { SessionService } from "../auth/session-service"
 import type { McaOAuth } from "../auth/mca-oauth"
-import { captureException, runWithRequestContext } from "../lib/sentry"
+import { reportError, runWithRequestContext } from "../lib/observability"
 import { getWsLogger, jsonBytes } from "../lib/ws-logger"
 import { createLogger } from "../lib/logger"
 import { upgradeCookieToken } from "../lib/session-cookie"
@@ -22,6 +22,7 @@ import { type SecretsManager, secrets as defaultSecrets } from "../secrets/secre
 import { bootSetupService } from "../services/setup/boot"
 import { bootCommunityTelemetry, getCommunityTelemetry } from "../services/telemetry/boot"
 import { register as registerSetupDomain } from "./domains/setup"
+import { register as registerAdminCommunityDomain } from "./domains/admin-community"
 import type { DesktopStateService } from "../services/desktop-state-service"
 import type { SkillService } from "../services/skill-service"
 import type { ChannelManager } from "../services/channel-manager"
@@ -318,6 +319,13 @@ export class WebSocketHandler {
       userService: options?.userService ?? null,
       telemetry: getCommunityTelemetry,
     })
+    // Community Admin App (CADM): reload, catalogue, status and Setup from a conversation.
+    registerAdminCommunityDomain(this.wsRouter, {
+      db,
+      setupService,
+      userService: options?.userService ?? null,
+      telemetry: getCommunityTelemetry,
+    })
     registerAgentDomain(this.wsRouter, {
       db,
       providerService: this.providerService,
@@ -359,12 +367,12 @@ export class WebSocketHandler {
       mcaManager: options?.mcaManager,
       workspaceService: options?.workspaceService,
       pubSubService: this.pubSubService ?? null,
-      handlePermissionResponse: (requestId, granted) =>
-        this.messageHandler.handlePermissionResponse(requestId, granted),
+      handlePermissionResponse: (requestId, granted, userId) =>
+        this.messageHandler.handlePermissionResponse(requestId, granted, userId),
       applyPermissionToPendingRequests: (appId, toolName, permission) =>
         this.messageHandler.applyToolPermissionToPendingRequests(appId, toolName, permission),
-      handleFormResponse: (formRequestId, payload) =>
-        this.messageHandler.handleFormResponse(formRequestId, payload),
+      handleFormResponse: (formRequestId, payload, userId) =>
+        this.messageHandler.handleFormResponse(formRequestId, payload, userId),
       // Pass the shared McaService so grant/revoke-access trigger onToolCacheInvalidate
       // and active conversations pick up the change without a backend restart.
       mcaService: this.mcaService,
@@ -677,7 +685,7 @@ export class WebSocketHandler {
       await this.handleClientMessage(ws, message)
     } catch (error) {
       log.error({ err: error }, "Error handling message")
-      captureException(error, { context: "handleClientMessage", messageType: message?.type })
+      reportError(error, { area: "handleClientMessage", extra: { messageType: message?.type } })
       const normalized = normalizeError(error)
       this.sendError(ws, "INVALID_MESSAGE", normalized.userMessage)
     }

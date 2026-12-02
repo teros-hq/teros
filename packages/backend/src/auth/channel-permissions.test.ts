@@ -142,6 +142,11 @@ describe('channel-permissions', () => {
       expect(await canUsePersonalApp(db, CREATOR_ID, CHANNEL_ID)).toBe(true)
     })
 
+    test('channel with null scope → true (null ?? personal, NFR-3 rev2)', async () => {
+      const db = createMockDb(makeChannel({ scope: null }))
+      expect(await canUsePersonalApp(db, CREATOR_ID, CHANNEL_ID)).toBe(true)
+    })
+
     test('non-existent channel → false', async () => {
       const db = createMockDb(null)
       expect(await canUsePersonalApp(db, CREATOR_ID, CHANNEL_ID)).toBe(false)

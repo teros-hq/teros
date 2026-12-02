@@ -408,7 +408,9 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
           })
           if (!result.success) {
             throw new Error(
-              typeof result.result === "string" ? result.result : "Failed to update artifact",
+              typeof result.result === "string"
+                ? result.result
+                : tr("flowEditor.errors.updateArtifact"),
             )
           }
         } else {
@@ -416,7 +418,9 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
           const result = await executeTool("create-artifact", baseInput)
           if (!result.success) {
             throw new Error(
-              typeof result.result === "string" ? result.result : "Failed to create artifact",
+              typeof result.result === "string"
+                ? result.result
+                : tr("flowEditor.errors.createArtifact"),
             )
           }
         }
@@ -432,7 +436,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
         setArtifactSaving(false)
       }
     },
-    [activeWorkspaceId, executeTool, loadArtifacts],
+    [activeWorkspaceId, executeTool, loadArtifacts, tr],
   )
 
   // Load workspace agents + current user (human) for the assignee selector
@@ -696,7 +700,8 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
         } else {
           const parsed = extractFlowError(result.result)
           const errMsg =
-            parsed?.message ?? (typeof result.result === "string" ? result.result : "Save failed")
+            parsed?.message ??
+            (typeof result.result === "string" ? result.result : tr("flowEditor.save.failed"))
           console.error("[FlowEditor] Save failed (update):", errMsg)
           setSaveErrorMessage(errMsg)
           setSaveStatus("error")
@@ -720,7 +725,8 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
         } else {
           const parsed2 = extractFlowError(result.result)
           const errMsg2 =
-            parsed2?.message ?? (typeof result.result === "string" ? result.result : "Save failed")
+            parsed2?.message ??
+            (typeof result.result === "string" ? result.result : tr("flowEditor.save.failed"))
           console.error("[FlowEditor] Save failed (create):", errMsg2)
           setSaveErrorMessage(errMsg2)
           setSaveStatus("error")
@@ -734,7 +740,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
     } finally {
       setIsSaving(false)
     }
-  }, [resolvedAppId, nodes, edges, flowName, flowData, activeWorkspaceId, executeTool])
+  }, [resolvedAppId, nodes, edges, flowName, flowData, activeWorkspaceId, executeTool, tr])
 
   // ========================================================================
   // TOGGLE ACTIVE (draft ↔ active)
@@ -768,7 +774,9 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
         const parsed = extractFlowError(result.result) ?? {
           code: "UNKNOWN",
           message:
-            typeof result.result === "string" ? result.result : "Failed to toggle active status",
+            typeof result.result === "string"
+              ? result.result
+              : tr("flowEditor.errors.toggleActive"),
           suggestion: null,
           raw: String(result.result),
         }
@@ -780,7 +788,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
     } finally {
       setIsTogglingActive(false)
     }
-  }, [resolvedAppId, flowData, nodes, edges, flowName, activeWorkspaceId, executeTool])
+  }, [resolvedAppId, flowData, nodes, edges, flowName, activeWorkspaceId, executeTool, tr])
 
   // ========================================================================
 
@@ -843,7 +851,9 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
           setTimeout(() => setSaveStatus("idle"), 2000)
         } else {
           const errMsg =
-            typeof result.result === "string" ? result.result : "Failed to save settings"
+            typeof result.result === "string"
+              ? result.result
+              : tr("flowEditor.settings.saveFailed")
           throw new Error(errMsg)
         }
       } catch (err) {
@@ -854,7 +864,16 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
         setSettingsSaving(false)
       }
     },
-    [resolvedAppId, flowData, nodes, edges, activeWorkspaceId, executeTool, buildTriggersForSave],
+    [
+      resolvedAppId,
+      flowData,
+      nodes,
+      edges,
+      activeWorkspaceId,
+      executeTool,
+      buildTriggersForSave,
+      tr,
+    ],
   )
 
   // EXECUTE FLOW
@@ -876,13 +895,16 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
           const exec = result.result
           const execId = exec?.executionId || exec?.execution?.executionId || "unknown"
           Alert.alert(
-            "Execution started",
-            `Flow execution has been started.\nExecution ID: ${execId}`,
+            tr("flowEditor.alerts.executionStartedTitle"),
+            tr("flowEditor.alerts.executionStartedMessage", { id: execId }),
           )
         } else {
           const parsed = extractFlowError(result.result) ?? {
             code: "UNKNOWN",
-            message: typeof result.result === "string" ? result.result : "Execution failed",
+            message:
+              typeof result.result === "string"
+                ? result.result
+                : tr("flowEditor.errors.executionFailed"),
             suggestion: null,
             raw: String(result.result),
           }
@@ -895,7 +917,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
         setIsExecuting(false)
       }
     },
-    [flowData, executeTool],
+    [flowData, executeTool, tr],
   )
 
   const loadProjectsAndShowPicker = useCallback(async () => {
@@ -903,8 +925,8 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
     setExecuteError(null)
     if (projects.length === 0) {
       Alert.alert(
-        "No projects",
-        "Create a project on the board first — execution requires a target project.",
+        tr("flowEditor.alerts.noProjectsTitle"),
+        tr("flowEditor.alerts.noProjectsMessage"),
       )
       return
     }
@@ -914,11 +936,14 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
     } else {
       setShowProjectPicker(true)
     }
-  }, [activeWorkspaceId, projects, doExecute])
+  }, [activeWorkspaceId, projects, doExecute, tr])
 
   const handleExecuteClick = useCallback(async () => {
     if (!flowData?.flowId) {
-      Alert.alert("Save required", "Please save the flow before executing it.")
+      Alert.alert(
+        tr("flowEditor.alerts.saveRequiredTitle"),
+        tr("flowEditor.alerts.saveRequiredMessage"),
+      )
       return
     }
     // If the flow has a default project, execute directly without showing the picker
@@ -928,12 +953,12 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
     }
     if (flowData.status !== "active") {
       Alert.alert(
-        "Activate required",
-        "The flow must be activated before it can be executed. Activate it now?",
+        tr("flowEditor.alerts.activateRequiredTitle"),
+        tr("flowEditor.alerts.activateRequiredMessage"),
         [
-          { text: "Cancel", style: "cancel" },
+          { text: tr("common.cancel"), style: "cancel" },
           {
-            text: "Activate & Execute",
+            text: tr("flowEditor.alerts.activateAndExecute"),
             onPress: async () => {
               await handleToggleActive()
               // Wait for state to update, then open project picker
@@ -945,7 +970,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
       return
     }
     loadProjectsAndShowPicker()
-  }, [flowData, handleToggleActive, loadProjectsAndShowPicker])
+  }, [flowData, handleToggleActive, loadProjectsAndShowPicker, tr])
 
   // ========================================================================
   // SELECTED NODE DATA
@@ -1271,7 +1296,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
                   }}
                   nodeColor={(node: Node) => {
                     const data = node.data as FlowNodeData
-                    return data.color || (NODE_TYPE_META[data.nodeType]?.borderColor ?? "#6B7280")
+                    return data.color || (NODE_TYPE_META[data.nodeType]?.borderColor ?? "#968FA7")
                   }}
                   maskColor={t.miniMapMaskColor}
                 />
@@ -1303,7 +1328,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
             side="left"
             open={paletteOpen}
             onClose={() => setPaletteOpen(false)}
-            title="Node Types"
+            title={tr("flowEditor.palette.title", { defaultValue: "Node types" })}
             width={260}
           >
             <NodePalette onAddNode={handleAddNode} variant="drawer" />
@@ -1316,7 +1341,7 @@ function FlowEditorInner({ appId: propAppId, flowId: propFlowId }: FlowEditorWin
             side="right"
             open={propertiesOpen}
             onClose={() => setPropertiesOpen(false)}
-            title="Properties"
+            title={tr("flowEditor.drawer.properties")}
             width={300}
           >
             <NodePropertiesPanel

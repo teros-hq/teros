@@ -1,10 +1,10 @@
 /**
- * WS profile handlers — contract-boundary (TER-468, grupo config/acceso).
+ * WS profile handlers — contract-boundary (TER-468, config/access group).
  *
- * profile es user-sovereign: TODO opera sobre ctx.userId, nunca acepta un
- * userId de params (no se puede leer/editar el perfil de otro). Cubre get
- * (shape + USER_NOT_FOUND), update (INVALID_UPDATE + usa ctx.userId) y stats
- * (cuenta scopeado a ctx.userId). Handlers mockeados.
+ * profile is user-sovereign: EVERYTHING operates on ctx.userId, it never accepts a
+ * userId from params (you cannot read/edit someone else's profile). Covers get
+ * (shape + USER_NOT_FOUND), update (INVALID_UPDATE + uses ctx.userId) and stats
+ * (count scoped to ctx.userId). Mocked handlers.
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -49,8 +49,8 @@ describe('profile.get', () => {
       onboardingCompletedAt: undefined,
       accessGranted: true,
       badges: ['founding_partner'],
-      // 5191e74de: profile.get siempre devuelve el bloque de consentimiento
-      // (opt-in por defecto false) y lastChangelogSeen.
+      // 5191e74de: profile.get always returns the consent block
+      // (opt-in, default false) and lastChangelogSeen.
       lastChangelogSeen: undefined,
       consent: {
         evaluationOptIn: false,
@@ -70,7 +70,7 @@ describe('profile.get', () => {
   it('siempre consulta por ctx.userId (user-sovereign — no hay forma de pedir otro perfil)', async () => {
     const userService = { getByUserId: mock(async () => USER) } as any;
     const handler = createGetProfileHandler(userService);
-    // Aunque un cliente malicioso mande userId en el payload, get() no recibe params.
+    // Even if a malicious client sends userId in the payload, get() receives no params.
     await handler(ctx('u_caller'));
     expect(userService.getByUserId).toHaveBeenCalledWith('u_caller');
   });
@@ -191,14 +191,14 @@ describe('profile.onboarding-status — todos los counts scopeados a ctx.userId'
     const res: any = await handler(ctx('u1'));
 
     expect(userService.getByUserId).toHaveBeenCalledWith('u1');
-    // El scoping: si alguno dejara de filtrar por el ctx.userId, este toEqual cae.
+    // The scoping: if either stopped filtering by ctx.userId, this toEqual fails.
     expect(filters.user_providers).toEqual({ userId: 'u1', status: 'active' });
     expect(filters.user_credentials).toEqual({ userId: 'u1' });
     expect(filters.agents).toEqual({ ownerId: 'u1' });
     expect(filters.agent_app_access).toEqual({ agentId: { $in: ['agent_a', 'agent_b'] } });
     // live messages, not the legacy `messages` collection (MOD-1)
     expect(filters.channel_messages).toEqual({ userId: 'u1', role: 'user' });
-    // El shape: cada flag es count > 0 (no >= 0), onboarding sale del user doc.
+    // The shape: each flag is count > 0 (not >= 0), onboarding comes from the user doc.
     expect(res).toEqual({
       hasProvider: true,
       hasOnboardingCompleted: true,

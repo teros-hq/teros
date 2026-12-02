@@ -6,7 +6,7 @@
  * the voice channel, the voice-channel listener injects the worker's result
  * into ElevenLabs on channel_finished and unregisters the worker, and cleanup
  * drops subscriptions of workers still in flight.
- * 0 tests previos del voice handler.
+ * 0 previous tests of the voice handler.
  */
 
 import { describe, expect, it } from 'bun:test';

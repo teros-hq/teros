@@ -6,7 +6,7 @@
  */
 
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import { createLogger } from '../lib/logger';
 import type { McaContainerManager } from './mca-container-manager';
 import type { McaHttpClient } from './mca-http-client';

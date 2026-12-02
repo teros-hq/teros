@@ -1,14 +1,532 @@
 {
-  "dataRetention": {
-    "tier": {
-      "zdr": {
-        "label": "데이터 미보관"
+  "setup": {
+    "runtimePage": {
+      "back": "설정",
+      "title": "앱 환경",
+      "lead": "에이전트가 사용하는 앱은 이 컴퓨터에서 격리되어 실행되므로 다른 것에 접근할 수 없습니다.",
+      "open": "열기",
+      "brokenTitle": "지금은 앱을 시작할 수 없습니다",
+      "fine": "자동으로 작동합니다. 할 일이 없습니다.",
+      "todo": "해야 할 일",
+      "unknown": "상태를 읽을 수 없습니다. 돌아가서 다시 시도하세요."
+    },
+    "memory": {
+      "crumb": "메모리",
+      "title": "메모리",
+      "statusInactive": "꺼짐",
+      "statusActive": "켜짐",
+      "statusReady": "켤 준비 완료",
+      "statusOllamaDown": "Ollama가 응답하지 않음",
+      "statusTestFailed": "테스트 실패",
+      "lead": "메모리를 켜면 에이전트가 이전 대화에서 들려준 내용을 기억합니다. 끄면 모든 대화가 처음부터 시작됩니다.",
+      "leadActive": "에이전트가 이전 대화에서 들려준 내용을 기억합니다.",
+      "howTitle": "어떻게 작동하나요?",
+      "howBody": "Teros는 각 대화의 중요한 내용을 의미로 검색할 수 있는 '지문'으로 저장합니다. 에이전트와 대화할 때 질문과 비슷한 지문을 찾아 상기시켜 줍니다. 지문을 만들려면 전용 서비스가 필요하며, 내 컴퓨터나 인터넷에 있을 수 있습니다.",
+      "chooseTitle": "Teros 메모리를 어디에서 처리할까요?",
+      "chooseBtn": "이 옵션 선택",
+      "privateTag": "더 안전함",
+      "simpleTag": "더 간단함",
+      "localTitle": "이 컴퓨터에서",
+      "localSub": "무료 프로그램인 Ollama 사용.",
+      "localPro1": "대화가 내 컴퓨터 밖으로 나가지 않습니다.",
+      "localPro2": "무료이며 계정이나 키가 필요 없습니다.",
+      "localCon1": "Ollama를 설치하고 모델을 내려받아야 합니다(안내해 드립니다).",
+      "localCon2": "이 컴퓨터의 메모리와 프로세서를 사용합니다.",
+      "onlineTitle": "온라인 서비스로",
+      "onlineSub": "OpenAI 또는 호환되는 다른 서비스.",
+      "onlinePro1": "설치할 것이 없습니다. 1분이면 준비됩니다.",
+      "onlinePro2": "이미 연결한 계정을 사용할 수 있습니다.",
+      "onlineCon1": "대화 텍스트가 해당 서비스로 전송됩니다.",
+      "onlineCon2": "사용량만큼 지불하며, 일반적인 사용에서는 비용이 매우 낮습니다.",
+      "helpTitle": "무엇을 고를지 모르겠나요?",
+      "helpPrivacy": "개인정보 보호가 최우선이거나 비용을 내고 싶지 않다면",
+      "helpPrivacyPick": "이 컴퓨터에서",
+      "helpEasy": "지금 바로 켜고 싶고 텍스트가 밖으로 나가도 괜찮다면",
+      "helpEasyPick": "온라인 서비스로",
+      "helpChange": "걱정하지 마세요. 언제든지 바꿀 수 있습니다.",
+      "localPage": "이 컴퓨터의 메모리",
+      "localLead": "세 단계입니다. 한 번만 하면 됩니다.",
+      "switchOnline": "온라인 서비스를 쓸래요",
+      "switchLocal": "이 컴퓨터에서 할래요",
+      "s1Title": "Ollama 설치",
+      "s1Missing": "이 컴퓨터에서 Ollama를 찾지 못했습니다.",
+      "s1MissingBody": "Ollama는 인터넷으로 아무것도 보내지 않고 AI 모델을 쓸 수 있는 무료 프로그램입니다. 다른 앱처럼 내려받아 설치하고 실행하세요.",
+      "s1Download": "Ollama 내려받기",
+      "s1Recheck": "설치했어요, 확인",
+      "s1Found": "이 컴퓨터에서 Ollama가 실행 중입니다.",
+      "s1Ready": "Ollama가 이 컴퓨터에서 실행 중입니다.",
+      "downTitle": "Ollama가 응답하지 않습니다",
+      "downBody": "Ollama는 설치되어 있지만 Teros가 연결하지 못합니다. 보통 아래 세 가지 중 하나로 해결됩니다.",
+      "downTip1t": "1. Ollama 앱 열기",
+      "downTip1b": "앱이 열려 있어야 합니다. Mac에서는 오른쪽 위 메뉴 막대에 아이콘이 보입니다.",
+      "downTip2t": "2. Teros가 Linux나 다른 기기에서 실행 중이라면",
+      "downTip2b": "Ollama가 외부 연결을 받아야 합니다. 종료한 뒤 다음과 같이 다시 시작하세요.",
+      "downCmd": "OLLAMA_HOST=0.0.0.0 ollama serve",
+      "downTip3t": "3. 방화벽이 있다면",
+      "downTip3b": "11434 포트를 허용해야 합니다.",
+      "downRecheck": "다시 확인",
+      "s2Title": "메모리 모델 내려받기",
+      "s2Waiting": "Ollama가 실행되면 할 일을 알려 드립니다.",
+      "s2Body": "Teros가 대신 내려받을 수 있습니다(약 300MB, 몇 분 걸릴 수 있음). 직접 하려면 터미널 앱을 열고 이 명령을 붙여넣은 뒤 Enter를 누르세요.",
+      "s2Copy": "복사",
+      "s2Pull": "모델 내려받기",
+      "s2Pulling": "모델 내려받는 중",
+      "s2Cancel": "취소",
+      "s2Found": "모델을 찾았습니다. 잘했어요!",
+      "s2Check": "했어요, 확인",
+      "s2Failed": "모델을 내려받지 못했습니다: {{message}}",
+      "s2Ready": "{{model}} 모델을 내려받았습니다.",
+      "s3Title": "메모리 켜기",
+      "s3Waiting": "빠른 테스트를 한 뒤 문제가 없으면 켜 둡니다.",
+      "s3Body": "빠른 테스트를 한 뒤 문제가 없으면 켜 둡니다. 에이전트는 다음 대화부터 기억하기 시작합니다.",
+      "s3BodyReady": "모든 준비가 끝났습니다. 빠른 테스트를 한 뒤 문제가 없으면 켜 둡니다. 에이전트는 다음 대화부터 기억하기 시작합니다.",
+      "activate": "테스트 후 켜기",
+      "activating": "테스트 중…",
+      "activated": "메모리가 켜졌습니다",
+      "activatedBody": "설정으로 돌아갈 수 있습니다.",
+      "advTitle": "고급 옵션",
+      "advLocalLead": "Ollama 주소, 모델, 지문 크기, 메모리 데이터베이스. 이미 채워져 있습니다.",
+      "advOnlineLead": "서비스 주소, 지문 크기(자동), 메모리 데이터베이스. 이미 채워져 있습니다.",
+      "show": "보기",
+      "hide": "숨기기",
+      "fOllama": "Ollama 주소",
+      "fOllamaHelp": "Teros에서 본 Ollama의 위치입니다. Mac이나 Windows의 Docker라면 그대로 두세요.",
+      "fModel": "모델",
+      "fModelHelp": "모델을 바꾸면 2단계의 명령도 바꾸세요.",
+      "fSize": "지문 크기",
+      "fSizeAuto": "{{size}} · 모델에 따라 자동 설정",
+      "fQdrant": "메모리 데이터베이스(Qdrant)",
+      "fQdrantHelp": "Teros가 자체 데이터베이스를 제공합니다. 직접 Qdrant를 쓸 때만 바꾸세요. 키가 필요할 수 있습니다.",
+      "onlinePage": "온라인 서비스 메모리",
+      "onlineLead": "사용할 계정을 고르면 끝입니다.",
+      "a1Title": "1 · 어떤 계정을 쓸까요?",
+      "aOpenai": "OpenAI",
+      "aConnected": "이미 연결됨",
+      "aOpenaiBody": "AI 제공자에 추가한 키를 사용합니다. 다시 입력할 필요가 없습니다.",
+      "aOther": "OpenAI 호환 다른 서비스",
+      "aOtherBody": "예: 회사 서버. 주소와 키를 물어봅니다.",
+      "m2Title": "2 · 어떤 메모리 모델?",
+      "mStandard": "표준",
+      "mRecommended": "권장",
+      "mStandardBody": "결과가 좋고 매우 저렴합니다. 대부분 충분합니다.",
+      "mPrecise": "더 정밀함",
+      "mPreciseBody": "더 섬세하게 기억하지만 비용이 몇 배 듭니다.",
+      "a3Title": "3 · 메모리 켜기",
+      "a3Body": "계정으로 빠른 테스트를 하고 작동하면 켜 둡니다.",
+      "noticeTitle": "유의하세요",
+      "noticeBody": "나중에 서비스나 모델을 바꾸면 저장된 메모리를 다시 만들어야 합니다.",
+      "noAccTitle": "연결된 호환 계정이 없습니다",
+      "noAccBody": "온라인 메모리에는 OpenAI 계정 또는 호환되는 다른 서비스가 필요합니다. 연결된 계정 중에는 없습니다.",
+      "aConnect": "OpenAI 계정 연결",
+      "aConnectBody": "AI 제공자에서 한 번 추가하면 여기와 에이전트에서 모두 쓸 수 있습니다.",
+      "oAddr": "서비스 주소",
+      "oAddrHelp": "서비스 관리자가 알려 줍니다. 보통 /v1로 끝납니다.",
+      "oKey": "키",
+      "oKeyOpt": "(서비스가 요구하는 경우)",
+      "oModel": "모델",
+      "oModelHelp": "테스트할 때 지문 크기를 감지합니다.",
+      "oModelPh": "모델-이름",
+      "failTitle": "테스트가 실패했습니다",
+      "failRejected": "서비스가 키를 거부했습니다. 삭제되었거나 계정에 잔액이 없을 수 있습니다.",
+      "failModel": "서비스가 해당 모델을 모릅니다. 이름을 확인하세요.",
+      "failQdrant": "메모리 데이터베이스를 사용할 수 없습니다: {{message}}",
+      "failUnreachable": "서비스에 연결할 수 없습니다.",
+      "failGeneric": "{{message}}",
+      "failKeep": "설정을 확인하고 다시 테스트하세요. 그동안 메모리는 꺼진 상태이며 Teros는 정상 작동합니다.",
+      "retry": "다시 시도",
+      "openProviders": "제공자 열기",
+      "detail": "기술 세부 정보 보기",
+      "actBanner": "메모리가 켜졌습니다",
+      "actBannerBody": "다음 대화부터 작동합니다. 이전 대화는 기억하지 않습니다.",
+      "actTitle": "설정 상태",
+      "actWhere": "처리 위치",
+      "actWhereLocal": "이 컴퓨터, Ollama 사용",
+      "actWhereOnline": "온라인 서비스",
+      "actModel": "모델",
+      "actLast": "마지막 확인",
+      "actWorks": "정상 작동 중",
+      "actChange": "처리 위치 변경",
+      "actDeactivate": "메모리 끄기",
+      "actDeactivating": "끄는 중…",
+      "back": "설정",
+      "askQ1": "로컬과 온라인 중 무엇이 좋을까요?",
+      "askQ2": "대신 해 주세요: 메모리 켜기",
+      "askQ3": "나중에 바꿀 수 있나요?",
+      "askWhyOllama": "Ollama가 응답하지 않는 이유 알아봐 줘"
+    },
+    "iria": {
+      "ask": "{{name}}에게 물어보기",
+      "kind": {
+        "explain": "{{name}}이(가) 설명하고 추천해요",
+        "act": "{{name}}이(가) 직접 하고, 바꾸기 전에 물어봐요",
+        "guide": "{{name}}이(가) 처음부터 끝까지 함께 해요"
       },
-      "retains": {
-        "label": "데이터 보관"
+      "from": "설정",
+      "origin": "새 대화 · {{where}}에서",
+      "back": "설정으로 돌아가기",
+      "topic": {
+        "memory": "메모리",
+        "voice": "음성 메모",
+        "mail": "이메일",
+        "privacy": "개인정보"
       },
-      "trains": {
-        "label": "데이터로 학습함"
+      "noAgent": "이 Teros에서 Iria를 찾을 수 없어요.",
+      "openFailed": "대화를 열지 못했어요. 다시 시도해 주세요.",
+      "state": {
+        "working": "작동 중",
+        "active": "켜짐",
+        "off": "꺼짐",
+        "broken": "작동 안 함"
+      },
+      "plan": {
+        "eyebrow": "{{name}}이(가) 하려는 일",
+        "yes": "네, 해 주세요",
+        "no": "아니요",
+        "memory": {
+          "titleLocal": "이 컴퓨터에서 메모리 켜기",
+          "titleOnline": "온라인으로 메모리 켜기",
+          "download": "Ollama에 {{model}} 모델 내려받기",
+          "test": "간단한 테스트 하기",
+          "activate": "모든 에이전트의 메모리 켜기"
+        },
+        "voice": {
+          "title": "이 컴퓨터에 Whisper 설치하기",
+          "download": "Whisper {{variant}} 내려받기",
+          "downloadSize": "Whisper {{variant}} 내려받기 ({{size}})",
+          "test": "실행해 두고 테스트하기",
+          "activate": "모두의 음성 메모 켜기"
+        }
+      },
+      "step": {
+        "check": {
+          "running": "설정 확인 중",
+          "done": "설정 확인 완료"
+        },
+        "plan": {
+          "declined": {
+            "failed": "아무것도 바꾸지 않았어요",
+            "done": "아무것도 바꾸지 않았어요"
+          },
+          "failed": {
+            "failed": "하지 못했어요",
+            "done": "하지 못했어요",
+            "failedArg": "{{detail}}"
+          }
+        },
+        "overview": {
+          "model": {
+            "done": "AI 모델"
+          },
+          "memory": {
+            "done": "메모리"
+          },
+          "voice": {
+            "done": "음성 메모"
+          },
+          "mail": {
+            "done": "이메일"
+          }
+        },
+        "ollama": {
+          "found": {
+            "done": "이 컴퓨터에서 Ollama 찾기",
+            "doneArg": "찾음",
+            "failed": "이 컴퓨터에서 Ollama 찾기",
+            "failedArg": "설치되지 않음"
+          },
+          "reachable": {
+            "done": "Teros에서 연결 테스트",
+            "doneArg": "{{detail}} · 응답함",
+            "failed": "Teros에서 연결 테스트",
+            "failedArg": "{{detail}} · 응답 없음"
+          },
+          "model": {
+            "done": "모델 {{detail}}",
+            "doneArg": "이미 내려받음",
+            "failed": "모델 {{detail}}",
+            "failedArg": "내려받지 않음"
+          }
+        },
+        "memory": {
+          "pull": {
+            "pending": "모델 내려받기",
+            "running": "모델 내려받는 중",
+            "runningArg": "ollama pull {{detail}}",
+            "done": "모델 내려받음",
+            "doneArg": "ollama pull {{detail}}",
+            "failed": "모델을 내려받지 못했어요",
+            "failedArg": "{{detail}}"
+          },
+          "test": {
+            "pending": "간단한 테스트",
+            "running": "간단한 테스트 중",
+            "done": "테스트 통과",
+            "failed": "테스트 실패",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "pending": "메모리 켜기",
+            "running": "메모리 켜는 중",
+            "done": "메모리 켜짐",
+            "doneArg": "{{detail}}",
+            "failed": "메모리가 켜지지 않았어요"
+          }
+        },
+        "voice": {
+          "disk": {
+            "done": "남은 디스크 공간 확인",
+            "doneArg": "충분함",
+            "failed": "남은 디스크 공간 확인",
+            "failedArg": "부족함"
+          },
+          "memory": {
+            "done": "사용 가능한 메모리 확인",
+            "doneArg": "충분함",
+            "failed": "사용 가능한 메모리 확인",
+            "failedArg": "부족함"
+          },
+          "local": {
+            "done": "이 컴퓨터의 Whisper",
+            "failed": "이 컴퓨터의 Whisper",
+            "failedArg": "여기서는 사용할 수 없음"
+          },
+          "download": {
+            "pending": "Whisper 내려받기",
+            "running": "Whisper 내려받는 중",
+            "runningArg": "{{detail}}",
+            "done": "Whisper 내려받음",
+            "doneArg": "{{detail}}",
+            "failed": "Whisper를 설치하지 못했어요",
+            "failedArg": "{{detail}}"
+          },
+          "test": {
+            "pending": "받아쓰기 테스트",
+            "running": "받아쓰기 테스트 중",
+            "done": "받아쓰기 테스트 통과",
+            "failed": "받아쓰기 테스트 실패",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "pending": "음성 메모 켜기",
+            "running": "음성 메모 켜는 중",
+            "done": "음성 메모 켜짐",
+            "failed": "음성 메모가 켜지지 않았어요"
+          }
+        },
+        "mail": {
+          "saved": {
+            "done": "설정 › 이메일에 저장함",
+            "failed": "Resend 키가 없어요"
+          },
+          "sent": {
+            "running": "테스트 이메일 보내는 중",
+            "done": "내 주소로 테스트 이메일 보냄",
+            "failed": "테스트 이메일을 보내지 못했어요",
+            "failedArg": "{{detail}}"
+          },
+          "active": {
+            "done": "이메일 켜짐",
+            "failed": "이메일이 아직 작동하지 않아요"
+          }
+        }
+      },
+      "overview": {
+        "checked": "Teros 설정을 확인했어요",
+        "memory": "이전 대화에서 나눈 이야기를 기억해요. 지금은 대화마다 처음부터 시작해요.",
+        "voice": "글 대신 음성을 보내면 텍스트로 바꿔 드려요.",
+        "mail": "Teros가 이메일로 초대장을 보내고, 각자 비밀번호를 직접 재설정할 수 있어요.",
+        "broken": "설정되어 있지만 지금은 작동하지 않아요.",
+        "configure": "설정하기"
+      }
+    },
+    "voice": {
+      "title": "음성 메모",
+      "titleLocal": "이 컴퓨터의 음성 메모",
+      "titleOnline": "온라인 서비스로 음성 메모",
+      "lead": "입력하는 대신 음성을 녹음하면 Teros가 텍스트로 바꿔 에이전트에게 전달합니다. 휴대폰이나 손이 바쁠 때 유용합니다.",
+      "activeLead": "입력하는 대신 음성을 녹음하면 Teros가 텍스트로 바꿔 줍니다.",
+      "back": "설정",
+      "adminOnly": "이 설치를 관리하는 사람만 음성 메모를 변경할 수 있습니다.",
+      "fileWins": "서버의 파일에서 설정됩니다. 변경하려면 해당 파일을 수정하세요.",
+      "status": {
+        "off": "비활성",
+        "installing": "설치 중",
+        "active": "활성",
+        "failed": "테스트 실패"
+      },
+      "choose": {
+        "howTitle": "어떻게 작동하나요?",
+        "howBody": "음성을 녹음하면 전사 프로그램이 텍스트로 바꿉니다. 이 프로그램은 이 컴퓨터나 인터넷 서비스에서 실행될 수 있습니다.",
+        "where": "어디에서 전사할까요?",
+        "pick": "이 옵션 선택",
+        "local": {
+          "badge": "더 비공개",
+          "title": "이 컴퓨터에서",
+          "desc": "Teros가 설치하는 무료 프로그램 Whisper를 사용합니다.",
+          "private": "음성이 내 컴퓨터를 벗어나지 않습니다.",
+          "free": "무료이며 계정이나 키가 필요 없습니다.",
+          "disk": "디스크 {{size}}와 작동 중 일부 메모리를 사용합니다.",
+          "slow": "사양이 낮은 컴퓨터에서는 전사가 조금 더 걸릴 수 있습니다."
+        },
+        "online": {
+          "badge": "공간 차지 없음",
+          "title": "온라인 서비스로",
+          "desc": "OpenAI, Groq, ElevenLabs 또는 자체 서버.",
+          "noInstall": "이 컴퓨터에 아무것도 설치하지 않습니다.",
+          "yours": "이미 쓰는 서비스를 고를 수 있습니다.",
+          "sent": "음성이 해당 서비스로 전송됩니다.",
+          "paid": "서비스에 따라 사용량만큼 비용이 듭니다."
+        }
+      },
+      "help": {
+        "title": "어떤 걸 고를지 모르겠나요?",
+        "local": "이 컴퓨터에 공간이 충분하고 음성이 밖으로 나가지 않길 원한다면",
+        "online": "아무것도 설치하고 싶지 않다면",
+        "later": "나중에 바꿀 수 있습니다."
+      },
+      "local": {
+        "lead": "한 단계면 됩니다: Whisper 설치. Teros가 내려받아 실행해 둡니다.",
+        "unavailable": "현재 이 기기에는 컨테이너 에이전트가 없어 Teros가 프로그램을 설치할 수 없습니다. 온라인 서비스를 쓰거나 설치를 확인하세요.",
+        "installTitle": "Whisper 설치",
+        "installBody": "Whisper는 음성을 텍스트로 바꾸는 프로그램입니다. 이 컴퓨터 안에서 실행되므로 음성이 밖으로 나가지 않습니다.",
+        "disk": "디스크 공간",
+        "memory": "작동 중 메모리",
+        "about": "약 {{size}}",
+        "model": "모델",
+        "modelName": "Whisper Small",
+        "install": "Whisper 설치",
+        "preferOnline": "온라인 서비스를 쓸게요",
+        "installing": "Whisper 설치 중",
+        "step": {
+          "image": "프로그램 내려받는 중",
+          "files": "모델 내려받는 중",
+          "start": "시작하는 중",
+          "test": "샘플로 테스트하는 중"
+        },
+        "amount": "{{done}} / {{total}}",
+        "wait": "연결 상태에 따라 몇 분 걸릴 수 있습니다. 이 화면을 나가도 백그라운드에서 계속됩니다.",
+        "cancel": "취소",
+        "retry": "다시 시도"
+      },
+      "online": {
+        "lead": "서비스를 고르고 키를 붙여 넣으면 끝입니다.",
+        "step1": "1 · 어떤 서비스를 쓰시겠어요?",
+        "step2": "2 · 키 붙여 넣기",
+        "step3": "3 · 테스트 후 활성화",
+        "keyOf": "{{service}} 키",
+        "address": "서버 주소",
+        "addressShort": "주소",
+        "addressHelp": "서버 관리자가 알려줍니다. 보통 /v1로 끝납니다.",
+        "model": "모델",
+        "advanced": "고급 옵션",
+        "advancedBody": "{{service}}에 맞게 이미 채워져 있습니다.",
+        "show": "보기",
+        "hide": "숨기기",
+        "testBody": "서비스에 짧은 테스트 음성을 보냅니다. 제대로 전사되면 음성 메모가 활성화됩니다.",
+        "testAndActivate": "테스트 및 활성화",
+        "preferLocal": "이 컴퓨터에서 할게요",
+        "needKey": "테스트하려면 {{service}} 키를 붙여 넣으세요.",
+        "needAddress": "테스트하려면 서버 주소를 입력하세요."
+      },
+      "service": {
+        "openai": {
+          "title": "OpenAI",
+          "desc": "OpenAI 계정이 이미 있다면. 매우 안정적입니다.",
+          "keyHint": "platform.openai.com의 API keys에서 찾을 수 있습니다."
+        },
+        "groq": {
+          "title": "Groq",
+          "desc": "매우 빠르고 저렴합니다.",
+          "keyHint": "console.groq.com의 API Keys에서 찾을 수 있습니다."
+        },
+        "eleven": {
+          "title": "ElevenLabs Scribe",
+          "desc": "음성 전문 서비스입니다. 키만 있으면 됩니다.",
+          "keyHint": "elevenlabs.io 프로필의 API Keys에서 찾을 수 있습니다."
+        },
+        "server": {
+          "title": "내 Whisper 서버",
+          "desc": "이미 운영 중인 서버가 있는 경우. 주소를 물어봅니다.",
+          "keyHint": "서버가 요구하는 경우에만 필요합니다."
+        }
+      },
+      "error": {
+        "unreachableServer": {
+          "title": "서버에 연결하지 못했습니다",
+          "body": "해당 주소에서 응답이 없습니다. 서버가 꺼져 있거나 주소가 틀렸거나 Teros가 그 네트워크에 접근할 수 없을 수 있습니다."
+        },
+        "unreachable": {
+          "title": "{{service}}에 연결하지 못했습니다",
+          "body": "Teros가 서비스에 도달하지 못했습니다. 이 컴퓨터의 인터넷 연결을 확인하세요."
+        },
+        "timeout": {
+          "title": "{{service}}의 응답이 너무 느립니다",
+          "body": "제때 응답하지 않았습니다. 잠시 후 다시 시도하세요."
+        },
+        "refused": {
+          "title": "{{service}}가 키를 받아들이지 않았습니다",
+          "body": "키를 전부 복사했는지, 계정에서 아직 유효한지 확인하세요."
+        },
+        "address": {
+          "title": "주소가 올바르지 않습니다",
+          "body": "서버는 응답하지만 해당 주소에 전사 서비스가 없습니다. 보통 /v1로 끝납니다."
+        },
+        "model": {
+          "title": "{{service}}가 해당 모델을 모릅니다",
+          "body": "고급 옵션에서 모델 이름을 확인하세요."
+        },
+        "quota": {
+          "title": "{{service}}가 지금 전사할 수 없습니다",
+          "body": "계정 한도에 도달했거나 요청이 너무 많습니다. 요금제를 확인하거나 잠시 기다리세요."
+        },
+        "empty": {
+          "title": "{{service}}가 텍스트를 돌려주지 않았습니다",
+          "body": "응답은 했지만 테스트 음성을 전사하지 않았습니다. 전사용 모델인지 확인하세요."
+        },
+        "other": {
+          "title": "테스트가 실패했습니다",
+          "body": "서비스가 오류로 응답했습니다. 기술 세부 정보에서 확인하세요."
+        },
+        "stillOff": "내용을 확인하고 다시 시도하세요. 그때까지 음성 메모는 꺼져 있습니다.",
+        "retry": "다시 시도",
+        "showDetail": "기술 세부 정보 보기",
+        "hideDetail": "기술 세부 정보 숨기기"
+      },
+      "active": {
+        "localOk": "Whisper가 이 컴퓨터에서 실행 중입니다",
+        "onlineOk": "음성 메모가 활성화되었습니다",
+        "ready": "이제 모든 대화에서 마이크를 사용할 수 있습니다.",
+        "configured": "현재 설정",
+        "where": "전사 위치",
+        "whereLocal": "이 컴퓨터에서 Whisper {{variant}}로",
+        "memory": "현재 사용 중인 메모리",
+        "idle": "대기 중: 사용 시 시작",
+        "disk": "디스크 공간",
+        "model": "모델",
+        "key": "키",
+        "saved": "저장됨",
+        "lastCheck": "마지막 확인",
+        "checking": "확인 중…",
+        "checkOk": "정상 작동",
+        "checkFailed": "작동하지 않음",
+        "toOnline": "온라인 서비스로 변경",
+        "removeWhisper": "Whisper 제거",
+        "removeInfo": "Whisper를 제거하면 {{size}}가 확보됩니다. 다른 옵션을 고를 때까지 음성 메모가 작동하지 않습니다.",
+        "removeConfirm": "Whisper를 제거하고 내려받은 파일을 삭제할까요? {{size}}가 확보됩니다.",
+        "removeYes": "네, 제거",
+        "keep": "유지",
+        "changeKey": "키 변경",
+        "changeService": "서비스 변경",
+        "removeKey": "저장된 키 제거",
+        "removeKeyConfirm": "저장된 키를 제거할까요? 다른 옵션을 고를 때까지 음성 메모가 작동하지 않습니다."
+      },
+      "ask": {
+        "canMachine": "이 컴퓨터에서 Whisper를 쓸 수 있나요?",
+        "installLocal": "이 컴퓨터에 Whisper를 설치해 줘",
+        "chooseOnline": "온라인 서비스 선택과 설정을 도와줘",
+        "removeLocal": "Whisper를 제거하고 공간을 확보해 줘",
+        "whichOnline": "어떤 온라인 서비스가 좋을까요?",
+        "getKey": "키를 받는 것을 도와줘"
       }
     },
     "notice": {
@@ -25,13 +543,130 @@
       "openaiConsumer": "ChatGPT Plus/Pro는 기본적으로 대화를 학습에 사용합니다. 계정의 Data Controls에서 'Improve the model for everyone'을 끄세요.",
       "minimax": "MiniMax의 데이터 정책은 불투명합니다. 데이터로 학습하는지, 어디에 저장하는지 명시하지 않으며 모회사가 중국에 있습니다. 민감한 데이터에는 권장하지 않습니다.",
       "unknown": "이 제공자의 데이터 정책을 분류하지 못했습니다. 데이터를 보관하는 것으로 간주하세요.",
-      "helmcode": "Helmcode는 EU 인프라에서 추론을 실행하며 기본적으로 Zero Data Retention을 제공합니다. 프롬프트가 저장되거나 학습에 사용되지 않습니다."
+      "helmcode": "Helmcode는 EU 인프라에서 추론을 실행하며 기본적으로 Zero Data Retention을 제공합니다. 프롬프트가 저장되거나 학습에 사용되지 않습니다.",
+      "nanBuilders": "NaN Builders는 정책상 추론 로그를 남기지 않는 EU(스페인) 인프라에서 추론을 실행합니다. 프롬프트와 응답이 저장되지 않으며 코드가 모델 학습에 사용되지 않습니다."
     },
     "modal": {
       "title": "데이터 관련 주의",
       "confirm": "그래도 사용",
       "cancel": "다른 것 선택",
       "verifiedAt": "정책 검증일: {{date}}"
+    },
+    "summary": {
+      "status": {
+        "working": "작동 중",
+        "active": "켜짐",
+        "off": "꺼짐",
+        "broken": "작동 안 함"
+      },
+      "placeholder": "이 페이지는 아직 만드는 중입니다.",
+      "hero": {
+        "ready": {
+          "title": "Teros를 사용할 준비가 되었습니다",
+          "lead": "꼭 필요한 기능이 작동합니다. 지금 바로 에이전트와 일할 수 있습니다. 나머지는 원할 때 켤 수 있는 선택 기능입니다."
+        },
+        "noModel": {
+          "pill": "필수 항목 누락",
+          "title": "Teros가 아직 답할 수 없습니다",
+          "lead": "AI 모델이 아직 연결되지 않았습니다. 모델이 없으면 에이전트가 요청을 이해하거나 답할 수 없습니다. 유일한 필수 단계이니 공급자에서 연결하세요."
+        },
+        "appsBroken": {
+          "pill": "작동하지 않는 항목이 있음",
+          "title": "에이전트는 답하지만 앱이 시작되지 않습니다",
+          "lead": "앱 환경이 작동하지 않아 에이전트가 도구를 쓸 수 없습니다. 아래 시스템 상태에서 원인과 해결 방법을 확인하세요."
+        }
+      },
+      "counters": {
+        "required": "필수",
+        "recommended": "추천 개선 사항",
+        "team": "팀 작업",
+        "none": "켤 항목 없음",
+        "offOne": "개 켜야 함",
+        "offOther": "개 켜야 함",
+        "brokenOne": "개 작동 안 함",
+        "brokenOther": "개 작동 안 함",
+        "allReady": "모두 준비됨",
+        "lineOff": "{{name}} 꺼짐",
+        "lineBroken": "{{name}} 작동 안 함"
+      },
+      "iria": {
+        "title": "설정이 어렵게 느껴지나요?",
+        "lead": "Iria가 도와드립니다. 단계마다 설명하고 함께 설정합니다.",
+        "action": "Iria, Teros 설정을 도와줘",
+        "question": "Teros 설정을 도와줘. 무엇이 빠졌고 어디서부터 시작해야 해?"
+      },
+      "sections": {
+        "required": {
+          "title": "필수",
+          "lead": "이것이 없으면 에이전트가 답할 수 없습니다."
+        },
+        "recommended": {
+          "title": "추천 개선 사항",
+          "lead": "없어도 Teros는 작동하지만, 켜면 훨씬 좋아집니다."
+        },
+        "team": {
+          "title": "팀으로 일하기",
+          "lead": "여러 사람이 이 Teros를 쓴다면 유용합니다."
+        },
+        "privacy": {
+          "title": "개인정보"
+        },
+        "system": {
+          "title": "시스템 상태",
+          "lead": "알아서 작동합니다. 문제가 생길 때만 알려드립니다.",
+          "leadBroken": "작동을 멈춘 항목이 있어 서버에서 고쳐야 합니다."
+        }
+      },
+      "rows": {
+        "model": {
+          "title": "AI 모델",
+          "description": "에이전트가 요청을 이해하고 답할 때 쓰는 \"두뇌\"입니다.",
+          "nowModel": "{{provider}}의 {{model}} 사용 중",
+          "nowProvider": "{{provider}} 사용 중",
+          "nowOff": "지금은 에이전트가 답할 수 없습니다."
+        },
+        "memory": {
+          "title": "메모리",
+          "description": "에이전트가 이전 대화에서 나눈 내용을 기억합니다.",
+          "nowOn": "{{detail}} 사용 중",
+          "nowOff": "지금은 대화마다 처음부터 시작합니다."
+        },
+        "voice": {
+          "title": "음성 메모",
+          "description": "입력 대신 녹음하면 Teros가 텍스트로 바꿉니다.",
+          "nowOn": "{{detail}} 사용 중",
+          "nowOff": "지금은 입력만 할 수 있습니다."
+        },
+        "mail": {
+          "title": "이메일",
+          "description": "이메일로 초대를 보내고 각자 비밀번호를 직접 재설정할 수 있게 합니다.",
+          "nowOn": "{{detail}}(으)로 보내는 중",
+          "nowOff": "그동안에는 사용자에서 직접 계정을 만듭니다."
+        },
+        "privacy": {
+          "title": "익명 사용 보고서",
+          "description": "하루에 한 번 Teros가 이름 없는 사용 데이터를 보내 제품 개선을 돕습니다. 메시지나 키는 절대 포함되지 않습니다.",
+          "nowOn": "언제든지 끌 수 있습니다.",
+          "nowOff": "꺼짐: 아무것도 보내지 않습니다.",
+          "nowUnknown": "상태를 읽을 수 없습니다."
+        },
+        "runtime": {
+          "title": "앱 환경",
+          "description": "에이전트가 쓰는 앱은 이 컴퓨터에서 격리되어 실행되므로 다른 것에 손댈 수 없습니다. 할 일은 없습니다."
+        },
+        "signin": {
+          "description": "선택 사항: 로그인 화면에 버튼이 하나 더 생깁니다."
+        }
+      },
+      "actions": {
+        "activate": "켜기",
+        "configure": "설정",
+        "review": "확인",
+        "details": "자세히 보기",
+        "openProviders": "공급자 열기",
+        "connectModel": "모델 연결",
+        "close": "닫기"
+      }
     }
   },
   "common": {
@@ -138,7 +773,7 @@
     "selfHosted": "셀프 호스팅",
     "selfHostedLead": "이 Teros는 사용자의 인프라에서 실행됩니다",
     "selfHostedNotice1": "데이터는 이 머신 또는 서버에 그대로 남습니다",
-    "selfHostedNotice2": "FSL-1.1 기반 페어 소스: 각 릴리스는 2년 후 Apache 2.0이 됩니다",
+    "selfHostedNotice2": "GNU AGPL v3 라이선스의 오픈 소스",
     "selfHostedNotice3": "얼리 알파: 기능이 바뀌고 다듬어지지 않은 부분이 있습니다",
     "selfHostedNotice4": "업데이트 전에 data 폴더와 Docker 볼륨을 백업하세요",
     "termsCheckboxSelfHosted": "Teros가 얼리 알파 단계임을 이해하고 <1>라이선스</1>에 동의합니다",
@@ -157,7 +792,8 @@
     "codeVerifiedFor": "{{email}} 코드 확인 완료",
     "ruleMinLength": "8자 이상",
     "ruleMatch": "두 비밀번호가 일치합니다",
-    "resetSignsOut": "로그인되며 다른 기기에서는 로그아웃됩니다."
+    "resetSignsOut": "로그인되며 다른 기기에서는 로그아웃됩니다.",
+    "footerAbout": "정보"
   },
   "nav": {
     "agents": "에이전트",
@@ -184,6 +820,7 @@
     "newConversation": "새 대화",
     "manageWorkspaces": "워크스페이스 관리",
     "noProjects": "프로젝트 없음",
+    "noConversations": "대화 없음",
     "newProject": "새 프로젝트",
     "nameLabel": "이름",
     "descriptionLabel": "설명",
@@ -208,7 +845,7 @@
     "themeToggle": "테마 전환",
     "pendingNotices_other": "알림 {{count}}개 대기 중",
     "zoneWorkspace": "워크스페이스",
-    "zonePersonal": "개인",
+    "zonePersonal": "나만을 위해",
     "visibleToAll": "{{name}}의 모든 구성원에게 표시",
     "visibleToAllShort": "모두에게 표시",
     "widgetToday": "오늘",
@@ -251,7 +888,11 @@
     "monitoring": "모니터링",
     "latitudeSignals": "Latitude Signals",
     "noAgents": "아직 에이전트가 없습니다",
-    "archivedProjects": "보관됨"
+    "archivedProjects": "보관됨",
+    "attention": {
+      "setup_other": "설정: 조치가 필요한 항목 {{count}}개.",
+      "label": "이 메뉴에 확인할 항목 {{count}}개."
+    }
   },
   "accessGate": {
     "talkToSales": "영업팀과 상담하기",
@@ -453,6 +1094,7 @@
   },
   "conversation": {
     "typeMessage": "메시지를 입력하세요...",
+    "typeMessageTo": "{{name}}에게 쓰기…",
     "dropFilesHere": "파일을 끌어다 놓아 첨부",
     "addNote": "메모 추가...",
     "newChat": "새 채팅",
@@ -600,7 +1242,8 @@
     "interrupted": "녹음 중단: 탭을 전환할 때 마이크가 일시 중지되었습니다. 마이크를 탭하여 다시 시도하세요.",
     "failed": "녹음을 시작하는 데 실패했습니다. 다시 시도해 주세요.",
     "sendFailed": "녹음 전송에 실패했습니다. 오디오가 저장되었습니다.",
-    "transcribeFailed": "음성 변환에 실패했습니다. 오디오는 계속 사용할 수 있습니다."
+    "transcribeFailed": "음성 변환에 실패했습니다. 오디오는 계속 사용할 수 있습니다.",
+    "for": "받는 사람"
   },
   "voice": {
     "sending": "전송 중...",
@@ -889,7 +1532,8 @@
     "browserDesktopOnly": "브라우저는 데스크톱 앱 창입니다",
     "browserDesktopOnlyText": "브라우저 창은 Teros 데스크톱 앱에서만 사용할 수 있습니다. 데스크톱의 런처에서 열어 실제 브라우저로 웹을 탐색하세요.",
     "browserDesktopOnlyCta": "데스크톱 앱 받기",
-    "agents": "에이전트"
+    "agents": "에이전트",
+    "optionsMenu": "창 옵션"
   },
   "archivedConversations": {
     "searchPlaceholder": "보관된 대화 검색...",
@@ -1899,8 +2543,12 @@
       "probing": "{{agentName}}에게 인사를 요청하는 중…",
       "noAnswer": "모델이 응답하지 않았습니다. 키를 확인하고 다시 시도하세요.",
       "readyNoReply": "연결되었고 준비됐어요.",
-      "connectedVia": "{{agentName}} · {{provider}} 경유"
-    }
+      "connectedVia": "{{agentName}} · {{provider}} 경유",
+      "change": "다른 제공자 사용",
+      "remove": "삭제"
+    },
+    "acceptToContinue": "확인란을 선택해 라이선스에 동의하면 계속할 수 있습니다.",
+    "stepTerms": "약관"
   },
   "catalog": {
     "title": "카탈로그",
@@ -1975,7 +2623,14 @@
     "eventsDescription": "이벤트를 통해 에이전트는 {{name}}에서 발생하는 일에 반응할 수 있습니다.",
     "dependenciesTitle": "누락된 종속성",
     "dependenciesBody": "{{name}}이(가) 제대로 작동하려면 이 워크스페이스에 다음 앱을 설치해야 합니다:",
-    "installDependency": "{{name}} 설치"
+    "installDependency": "{{name}} 설치",
+    "statsAll": "{{apps}}개 Agent Apps · {{cats}}개 카테고리 · {{tools}}개 도구",
+    "statsCategory": "{{apps}}개 Agent Apps · {{tools}}개 도구",
+    "availability": {
+      "system": "시스템",
+      "multi": "다중 인스턴스",
+      "admin": "관리자 전용"
+    }
   },
   "chat": {
     "queued": "대기 중",
@@ -2157,13 +2812,17 @@
       "leave": "워크스페이스 나가기",
       "leftTitle": "워크스페이스에서 나갔습니다",
       "left": "더 이상 {{name}}의 멤버가 아닙니다.",
-      "leaveError": "워크스페이스에서 나갈 수 없습니다"
+      "leaveError": "워크스페이스에서 나갈 수 없습니다",
+      "leaveConfirmTitle": "«{{name}}»에서 나가시겠습니까?",
+      "leaveConfirmBody": "대화, 프로젝트, 에이전트를 더 이상 볼 수 없습니다. 다시 참여하려면 새 초대가 필요합니다."
     },
     "workspaceContext": "워크스페이스 컨텍스트",
     "workspaceContextDescription": "컨텍스트는 이 워크스페이스의 에이전트 프롬프트에 포함됩니다. 프로젝트별 정보, 코딩 표준 또는 에이전트가 알아야 할 관련 정보를 제공하는 데 사용하세요.",
     "icon": "아이콘",
     "noIconsFound": "\"{{query}}\"에 대한 아이콘을 찾을 수 없습니다",
-    "editContext": "워크스페이스 컨텍스트 편집"
+    "editContext": "워크스페이스 컨텍스트 편집",
+    "archiveConfirmTitle": "«{{name}}»을(를) 보관하시겠습니까?",
+    "archiveConfirmBody": "모든 멤버에게 더 이상 표시되지 않습니다. 보관된 워크스페이스에서 복원할 수 있습니다."
   },
   "workspaces": {
     "active": "활성",
@@ -3401,7 +4060,7 @@
       "riskAriaLabel": "높은 위험: 이 작업은 보안에 영향을 주거나 영향 범위가 넓습니다"
     },
     "permissionGroup": {
-      "allowAll": "모두 허용",
+      "allowAll": "되돌릴 수 있는 것 허용",
       "denyAll": "모두 거부",
       "awaiting_other": "{{count}}개의 작업이 승인을 기다립니다",
       "destructiveNote": "{{count}}개 파괴적 — 개별로 결정하세요",
@@ -4340,6 +4999,206 @@
       "task_blocked": "작업 차단됨",
       "task_state_changed": "작업 상태 변경됨",
       "task_assigned": "작업 할당됨"
+    },
+    "status": {
+      "draft": "초안",
+      "active": "활성",
+      "archived": "보관됨"
+    },
+    "save": {
+      "failed": "저장 실패"
+    },
+    "palette": {
+      "title": "노드 유형"
+    },
+    "drawer": {
+      "properties": "속성"
+    },
+    "alerts": {
+      "executionStartedTitle": "실행 시작됨",
+      "executionStartedMessage": "플로우 실행이 시작되었습니다.\n실행 ID: {{id}}",
+      "noProjectsTitle": "프로젝트 없음",
+      "noProjectsMessage": "먼저 보드에 프로젝트를 만드세요. 실행하려면 대상 프로젝트가 필요합니다.",
+      "saveRequiredTitle": "저장 필요",
+      "saveRequiredMessage": "실행하기 전에 플로우를 저장하세요.",
+      "activateRequiredTitle": "활성화 필요",
+      "activateRequiredMessage": "플로우를 실행하려면 먼저 활성화해야 합니다. 지금 활성화할까요?",
+      "activateAndExecute": "활성화 후 실행"
+    },
+    "errors": {
+      "updateArtifact": "아티팩트를 업데이트하지 못했습니다",
+      "createArtifact": "아티팩트를 만들지 못했습니다",
+      "toggleActive": "활성 상태를 전환하지 못했습니다",
+      "executionFailed": "실행 실패"
+    },
+    "node": {
+      "emptyTitle": "선택된 항목 없음",
+      "emptyText": "속성을 편집할 노드를 선택하세요",
+      "properties": "{{label}} 속성",
+      "duplicate": "노드 복제",
+      "delete": "노드 삭제",
+      "label": "레이블",
+      "labelPlaceholder": "노드 레이블",
+      "description": "설명",
+      "descriptionPlaceholder": "이 노드는 무엇을 하나요?",
+      "instructions": "지침",
+      "instructionsPlaceholder": "에이전트에게 전송되는 지침입니다. Markdown 및 {{token}} 보간을 지원합니다.",
+      "projectOverride": "프로젝트 (재정의)",
+      "useFlowDefault": "플로우 기본값 사용",
+      "projectHelp": "이 노드의 작업이 들어갈 프로젝트 보드를 재정의합니다. 비워 두면 플로우 기본값을 사용합니다.",
+      "functionCode": "함수 코드",
+      "functionPlaceholder": "// JavaScript 함수 코드",
+      "functionHelp": "함수 노드는 코드를 자동으로 실행합니다. 1단계에서는 데이터를 변경 없이 전달합니다.",
+      "integrationMca": "통합 MCA",
+      "integrationPlaceholder": "예: mca.teros.gmail",
+      "integrationHelp": "실행할 MCA입니다. 1단계에서는 통합 노드가 데이터를 변경 없이 전달합니다.",
+      "inputGates": "입력 게이트",
+      "outputGates": "출력 게이트",
+      "addGate": "추가",
+      "noInputGates": "입력 게이트 없음",
+      "noOutputGates": "출력 게이트 없음",
+      "assignee": {
+        "label": "담당자 (실행 주체)",
+        "placeholder": "— 담당자 선택 —",
+        "agents": "에이전트",
+        "humans": "사람",
+        "typeAgent": "에이전트",
+        "typeHuman": "사람",
+        "notFound": "작업 공간에서 담당자 \"{{id}}\"을(를) 찾을 수 없습니다. 삭제되었을 수 있습니다",
+        "hint": "이 작업을 맡길 에이전트나 사람을 선택하세요"
+      },
+      "trigger": {
+        "title": "트리거",
+        "manual": "수동",
+        "schedule": "일정",
+        "webhook": "웹훅",
+        "event": "이벤트",
+        "manualHelp": "플로우는 실행 버튼으로만 수동 실행할 수 있습니다.",
+        "cronExpression": "Cron 표현식",
+        "cronHelp": "형식: 분 시 일 월 요일 (5필드 cron). 저장하고 활성화하면 적용됩니다.",
+        "secret": "시크릿 (선택)",
+        "secretPlaceholder": "선택적 인증 시크릿",
+        "webhookHelp": "JSON 본문으로 웹훅 URL에 POST 요청을 보내세요. 시크릿이 설정되어 있으면 x-webhook-secret 헤더에 포함하세요. URL은 저장하고 활성화한 뒤 생성됩니다.",
+        "eventTopic": "이벤트 토픽",
+        "selectEvent": "이벤트 선택…",
+        "eventHelp": "이 이벤트가 발생하면 플로우가 자동으로 실행됩니다. 와일드카드 지원: todo.*는 모든 작업 이벤트와 일치합니다. 저장하고 활성화하면 적용됩니다.",
+        "groups": {
+          "scheduler": "스케줄러",
+          "workflows": "워크플로",
+          "channel": "채널"
+        },
+        "events": {
+          "emailReceived": "이메일 수신",
+          "reminder": "알림 발생",
+          "recurringTask": "반복 작업",
+          "executionCompleted": "실행 완료",
+          "executionFailed": "실행 실패",
+          "turnStart": "대화 턴 시작",
+          "turnEnd": "대화 턴 종료"
+        }
+      }
+    },
+    "settings": {
+      "title": "플로우 설정",
+      "name": "이름",
+      "namePlaceholder": "제목 없는 플로우",
+      "description": "설명",
+      "descriptionPlaceholder": "이 플로우가 하는 일을 설명하세요…",
+      "project": "연결된 프로젝트",
+      "noProject": "프로젝트 없음 (실행 시 선택)",
+      "projectHelp": "이 플로우가 만든 작업은 기본적으로 이 프로젝트 보드에 배치됩니다.",
+      "status": "상태",
+      "activate": "활성화",
+      "deactivate": "비활성화",
+      "execute": "실행",
+      "activeHelp": "플로우가 활성 상태이며 실행하거나 트리거할 수 있습니다.",
+      "inactiveHelp": "플로우를 활성화해야 실행할 수 있습니다.",
+      "statusDesc": {
+        "draft": "작업 중 — 실행 불가",
+        "active": "활성 상태, 실행 준비 완료",
+        "archived": "보관됨, 비활성"
+      },
+      "metadata": "메타데이터",
+      "nodeCount_one": "노드 {{count}}개",
+      "nodeCount_other": "노드 {{count}}개",
+      "edgeCount_one": "연결 {{count}}개",
+      "edgeCount_other": "연결 {{count}}개",
+      "created": "생성: {{date}}",
+      "updated": "업데이트: {{date}}",
+      "save": "설정 저장",
+      "nameRequired": "플로우 이름은 필수입니다",
+      "saveFailed": "설정을 저장하지 못했습니다"
+    },
+    "gate": {
+      "input": "입력",
+      "output": "출력",
+      "remove": "게이트 제거",
+      "label": "레이블",
+      "labelPlaceholder": "게이트 레이블",
+      "artifact": "아티팩트 (스키마)",
+      "clearTitle": "신호 전용으로 설정 (데이터 없음)",
+      "editTitle": "아티팩트 스키마 편집",
+      "loadingArtifacts": "아티팩트 불러오는 중…",
+      "selectArtifact": "신호 전용 — 클릭하여 아티팩트 선택",
+      "searchPlaceholder": "아티팩트 검색…",
+      "createNew": "새 아티팩트 만들기…",
+      "signalOnly": "신호 전용 (데이터 없음)",
+      "noArtifacts": "아티팩트를 찾을 수 없습니다",
+      "loading": "불러오는 중…",
+      "allowModifying": "입력 수정 허용",
+      "signalOnlyHint": "신호 전용 게이트 — 제어 흐름만 전달하며 데이터는 없음"
+    },
+    "artifact": {
+      "editTitle": "아티팩트 편집",
+      "newTitle": "새 아티팩트",
+      "metadata": "아티팩트 메타데이터",
+      "name": "이름",
+      "namePlaceholder": "예: 리드, 이메일, 보고서",
+      "title": "제목",
+      "titlePlaceholder": "사람이 읽을 수 있는 제목",
+      "description": "설명",
+      "descriptionPlaceholder": "이 아티팩트가 나타내는 것",
+      "color": "색상",
+      "icon": "아이콘",
+      "schemaProperties": "스키마 속성",
+      "addProperty": "속성 추가",
+      "noProperties": "아직 속성이 없습니다. \"속성 추가\"를 클릭해 스키마 구조를 정의하세요.",
+      "strict": "엄격 모드 (스키마에 없는 추가 속성 거부)",
+      "update": "아티팩트 업데이트",
+      "create": "아티팩트 만들기",
+      "titleRequired": "제목은 필수입니다",
+      "required": "필수",
+      "collapse": "접기",
+      "expand": "펼치기",
+      "removeProperty": "속성 제거",
+      "label": "레이블",
+      "labelPlaceholder": "표시 이름",
+      "format": "형식",
+      "placeholder": "플레이스홀더",
+      "placeholderPlaceholder": "입력 플레이스홀더 텍스트",
+      "defaultValue": "기본값",
+      "defaultValuePlaceholder": "미리 채워진 값",
+      "hint": "힌트",
+      "hintPlaceholder": "필드 아래에 표시되는 도움말",
+      "propertyDescriptionPlaceholder": "이 속성의 내부 설명",
+      "preview": "미리보기",
+      "formats": {
+        "none": "— 없음 —",
+        "text": "텍스트",
+        "email": "이메일",
+        "phone": "전화",
+        "date": "날짜"
+      }
+    },
+    "nodeTypeDesc": {
+      "start": "진입점: 트리거 데이터를 받습니다",
+      "action": "에이전트나 사람을 위한 작업을 만듭니다",
+      "end": "종료 노드: 흐름이 여기서 끝납니다",
+      "function": "프로그래밍 노드: 코드를 자동으로 실행합니다",
+      "pin": "프록시/우회: 데이터를 그대로 전달합니다",
+      "integration": "MCA로 외부 통합을 실행합니다",
+      "split": "아티팩트 배열을 병렬 분기로 나눕니다",
+      "join": "병렬 분기를 기다렸다가 출력을 합칩니다"
     }
   },
   "tasks": {
@@ -4393,5 +5252,105 @@
       "close": "닫기"
     },
     "complete": "{{title}} 완료"
+  },
+  "agentState": {
+    "needsYou": "응답 필요",
+    "working": "작업 중"
+  },
+  "legal": {
+    "aboutTeros": "Teros 정보",
+    "license": "Teros는 추가 조건이 포함된 GNU Affero General Public License v3 라이선스의 오픈 소스입니다. <1>라이선스</1>와 <2>추가 조건</2>을 확인하세요.",
+    "noWarranty": "이 프로그램은 라이선스가 허용하는 범위 내에서 어떠한 보증도 제공하지 않습니다.",
+    "sourceCode": "소스 코드"
+  },
+  "monitoring": {
+    "colModel": "제공자 · 모델",
+    "colStatus": "상태",
+    "colTokens": "토큰",
+    "colDuration": "소요 시간",
+    "colCost": "비용",
+    "hubTitle": "모니터링 허브",
+    "refresh": "새로고침",
+    "globalHealth": "전체 상태",
+    "providersOk": "{{ok}}/{{total}} 제공자 정상",
+    "spend": "지출",
+    "agentHours": "에이전트 시간",
+    "errorRate": "오류율",
+    "inFlight": "처리 중",
+    "throughput": "처리량",
+    "agentActivity": "에이전트 활동",
+    "agentActivityDesc": "실시간 세션, 토큰, 트레이스로 이동",
+    "modelHealth": "모델 상태",
+    "modelHealthDesc": "제공자 × 모델별 신뢰도",
+    "requestsByModel": "모델별 요청",
+    "recentTraces": "최근 트레이스",
+    "noRecentSessionsText": "이 기간에 최근 세션이 없습니다."
+  },
+  "flowExecution": {
+    "status": {
+      "pending": "대기",
+      "running": "실행 중",
+      "completed": "완료",
+      "failed": "실패",
+      "blocked": "차단됨",
+      "retry": "재시도",
+      "idle": "대기 중"
+    },
+    "execStatus": {
+      "running": "실행 중",
+      "completed": "완료",
+      "failed": "실패",
+      "paused": "일시 중지",
+      "cancelled": "취소됨"
+    },
+    "nodeType": {
+      "start": "시작",
+      "action": "작업",
+      "end": "종료",
+      "function": "함수",
+      "pin": "핀",
+      "integration": "통합",
+      "split": "분기",
+      "join": "병합"
+    }
+  },
+  "dataRetention": {
+    "tier": {
+      "zdr": {
+        "label": "데이터 미보관"
+      },
+      "retains": {
+        "label": "데이터 보관"
+      },
+      "trains": {
+        "label": "데이터로 학습함"
+      },
+      "unknown": {
+        "label": "정책을 알 수 없음"
+      }
+    },
+    "notice": {
+      "zdr": "모델 제공자는 프롬프트를 보관하거나 학습에 사용하지 않습니다(Zero Data Retention).",
+      "local": "모델이 사용자의 기기에서 실행됩니다. 데이터가 기기를 벗어나지 않습니다.",
+      "api30d": "데이터로 학습하지 않지만 남용 방지를 위해 최대 30일간 보관합니다. 데이터 미보관(ZDR)은 엔터프라이즈 계약에서만 제공됩니다.",
+      "groq": "데이터로 학습하지 않지만 남용 방지를 위해 최대 30일간 로그를 보관합니다. Groq 계정의 Data Controls에서 Zero Data Retention을 활성화하세요.",
+      "openrouter": "OpenRouter는 요청을 다른 제공자로 전달하므로 보관 정책은 최종 제공자에 따라 달라집니다. 직접 설정하지 않는 한 프롬프트를 저장하지 않으며, 설정에서 Zero Data Retention 제공자만 사용하도록 필터링할 수 있습니다.",
+      "together": "Together AI는 기본적으로 데이터를 보관합니다. Together 계정에서 Zero Data Retention을 활성화하세요.",
+      "zhipu": "Z.ai(싱가포르)는 API 콘텐츠를 저장하거나 학습에 사용하지 않는다고 명시하지만 EU 외부에서 운영됩니다. 계약상 보호 장치 없이 개인 데이터에 사용하는 것은 권장하지 않습니다.",
+      "zhipuChina": "중국 엔드포인트(open.bigmodel.cn)로 설정됨: 데이터가 중국 법률에 따라 중국에 저장되고 모델 학습에 사용됩니다. 민감한 데이터에는 권장하지 않습니다.",
+      "google": "유료 Gemini는 데이터를 사용하지 않습니다. 그러나 무료 등급(Google AI Studio)은 제품 개선을 위해 데이터를 사용하며 사람이 검토할 수 있습니다. 데이터 보호를 위해 프로젝트에 결제를 연결하세요.",
+      "anthropicConsumer": "Claude Pro/Max는 기본적으로 대화를 학습에 사용하고 최대 5년간 보관합니다. 계정 개인정보 설정에서 'Help improve Claude'를 끄세요.",
+      "openaiConsumer": "ChatGPT Plus/Pro는 기본적으로 대화를 학습에 사용합니다. 계정의 Data Controls에서 'Improve the model for everyone'을 끄세요.",
+      "minimax": "MiniMax의 데이터 정책은 불투명합니다. 데이터로 학습하는지, 어디에 저장하는지 명시하지 않으며 모회사가 중국에 있습니다. 민감한 데이터에는 권장하지 않습니다.",
+      "unknown": "이 제공자의 데이터 정책을 분류하지 못했습니다. 데이터를 보관하는 것으로 간주하세요.",
+      "helmcode": "Helmcode는 EU 인프라에서 추론을 실행하며 기본적으로 Zero Data Retention을 제공합니다. 프롬프트가 저장되거나 학습에 사용되지 않습니다.",
+      "nanBuilders": "NaN Builders는 정책상 추론 로그를 남기지 않는 EU(스페인) 인프라에서 추론을 실행합니다. 프롬프트와 응답이 저장되지 않으며 코드가 모델 학습에 사용되지 않습니다."
+    },
+    "modal": {
+      "title": "데이터 관련 주의",
+      "confirm": "그래도 사용",
+      "cancel": "다른 것 선택",
+      "verifiedAt": "정책 검증일: {{date}}"
+    }
   }
 }

@@ -4,7 +4,8 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { pendingAppIds } from '../components/setup/appRequirements';
 import { useEdition } from '../config/edition';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
+import { registerSessionStore } from './session/createSessionStore';
 import { useSetupStore } from './setupStore';
 
 const STORAGE_KEY = 'teros-agent-apps-seen';
@@ -48,9 +49,9 @@ export const useAgentAppsSeenStore = create<AgentAppsSeenState>()(
       partialize: (state) => ({ seen: state.seen }),
       onRehydrateStorage: () => (_state, error) => {
         if (error) {
-          captureException(error instanceof Error ? error : new Error(String(error)), {
-            source: 'agentAppsSeenStore',
-            phase: 'rehydrate',
+          reportError(error instanceof Error ? error : new Error(String(error)), {
+            area: 'agentAppsSeenStore',
+            extra: { phase: 'rehydrate' },
           });
         }
       },
@@ -68,3 +69,5 @@ export function useAgentAppsUnseen(): boolean {
   const seen = useAgentAppsSeenStore((s) => s.seen);
   return pending !== '' && unseenPendingApps(pending.split('\n'), seen).length > 0;
 }
+
+registerSessionStore('agentAppsSeen', useAgentAppsSeenStore);

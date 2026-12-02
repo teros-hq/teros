@@ -58,7 +58,7 @@ export interface ResolveIntentArgs {
   fallbackText: string
   /**
    * Reports a layer-1 override that threw. Injected rather than importing
-   * `lib/sentry` here, for the same reason the module imports no React: it must
+   * `lib/observability` here, for the same reason the module imports no React: it must
    * stay parseable by `bun test`. Omitting it means the throw is neither
    * reported nor propagated, so callers rendering in a tree without an error
    * boundary should always pass one.

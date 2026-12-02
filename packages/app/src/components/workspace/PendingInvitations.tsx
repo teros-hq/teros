@@ -29,7 +29,7 @@ import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { AppSpinner } from "../ui/AppSpinner"
 import { EditorialScreen } from "../ui/EditorialScreen"
-import { Btn, IconBtn, Ph, T } from "../ui/ds"
+import { Btn, IconBtn, Ph, T, Tile } from "../ui/ds"
 import { useColors } from "../mca/primitives/useColors"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import type { PendingInvitation } from "../../services/WorkspaceApi"
@@ -158,7 +158,8 @@ export function PendingInvitationsScreen({
       }}
     >
       <View style={{ maxWidth: 440, width: "100%", gap: 10 }}>
-        <Ph name="envelope-open" size={40} color={c.tint.a.tx} />
+        {/* An invitation is news, not a warning: the accent tile, as the prototype (Invites.jsx). */}
+        <Tile icon="envelope-open" lg />
         <T step="xl">{t("invitations.screenTitle")}</T>
         <T step="sm" tone="text2" style={{ lineHeight: 19 }}>
           {t("invitations.screenDescription", { email: inviteEmail })}

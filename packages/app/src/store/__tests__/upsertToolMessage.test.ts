@@ -1,7 +1,7 @@
 /**
- * Tests para `upsertToolMessage` — single source of truth de tool execution
- * state en el store. Cubre los 3 paths principales (crear, merge, defensa)
- * + el flow estado completo del permission cycle.
+ * Tests for `upsertToolMessage` — single source of truth of tool execution
+ * state in the store. Covers the 3 main paths (create, merge, defense)
+ * + the full state flow of the permission cycle.
  */
 
 import { afterEach, describe, expect, it } from 'bun:test'
@@ -121,7 +121,7 @@ describe('upsertToolMessage — merge granular cuando el message existe', () => 
     const content = useChatStore.getState().messages['msg_1'].content as any
     expect(content.status).toBe('running')
     expect(content.permissionRequestId).toBeUndefined()
-    // appId se mantiene del previo (no se pasó undefined explícito).
+    // appId is kept from the previous one (undefined was not passed explicitly).
     expect(content.appId).toBe('app_a')
   })
 })
@@ -172,7 +172,7 @@ describe('upsertToolMessage — permission flow completo (transiciones)', () => 
     expect(content.status).toBe('completed')
     expect(content.output).toBe('OK')
     expect(content.duration).toBe(42)
-    // Los campos previos se mantienen.
+    // The previous fields are kept.
     expect(content.toolName).toBe('fs_write')
     expect(content.mcaId).toBe('mca.fs')
   })

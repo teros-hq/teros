@@ -10,12 +10,16 @@
  *   - JSON.stringify is called once per broadcast (not once per recipient)
  */
 
-import { beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 
 import type { UserId } from '@teros/shared'
 import type { Session, SessionManager } from '../../src/services/session-manager'
 import type { WorkspaceService } from '../../src/services/workspace-service'
 import { PubSubService } from '../../src/services/pubsub-service'
+
+afterEach(() => {
+  mock.restore()
+})
 
 // PubSubService.init() touches Mongo; we don't call it. Constructor only stores db ref.
 const fakeDb = {} as any

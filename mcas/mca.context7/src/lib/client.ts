@@ -4,6 +4,8 @@ import { Context7AuthError, Context7Error, Context7NotFoundError, Context7RateLi
 const BASE_URL = 'https://context7.com/api';
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+export const retryPolicy = { retries: 2, initialDelayMs: 500 };
+
 export interface FetchOptions {
   apiKey?: string;
   searchParams?: Record<string, string>;
@@ -47,8 +49,7 @@ export async function fetchContext7Raw(path: string, options: FetchOptions = {})
   };
 
   return withRetry(exec, {
-    retries: 2,
-    initialDelayMs: 500,
+    ...retryPolicy,
     backoff: 'exponential',
     shouldRetry: (err) => {
       if (err instanceof Context7AuthError) return false;

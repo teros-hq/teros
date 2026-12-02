@@ -1,24 +1,24 @@
 /**
  * ImagePipeline — SSRF adversarial (TER-458).
  *
- * Ejercita `isValidUrl` (privado, accedido vía `as any`) contra vectores
- * de exfiltración. Complementa ImagePipeline.test.ts (que cubre el
- * fail-closed sin allowlist y el happy path de dominios) con los ataques:
- * substring bypass de whitelist, schemes no-http (data:/file:/javascript:/
- * ftp:), e IPs internas/metadata cuando NO están en la allowlist.
+ * Exercises `isValidUrl` (private, reached via `as any`) against exfiltration
+ * vectors. Complements ImagePipeline.test.ts (which covers the
+ * fail-closed with no allowlist and the domains happy path) with the attacks:
+ * whitelist substring bypass, non-http schemes (data:/file:/javascript:/
+ * ftp:), and internal/metadata IPs when they are NOT in the allowlist.
  *
- * Los dos gaps SSRF de downloadImage (redirect sin revalidar + path
- * traversal en /workspace/) se ARREGLARON en este mismo PR (TER-458):
- *   1. downloadImage sigue redirects MANUALMENTE y revalida cada hop.
- *   2. isValidUrl + downloadImage normalizan /workspace/ y rechazan `..`.
- * Smoke con MCAs reales pendiente de validación de Antonio (TER-479 queda
- * como verificación de smoke, no como fix pendiente).
+ * The two SSRF gaps of downloadImage (redirect without revalidating + path
+ * traversal in /workspace/) were FIXED in this same PR (TER-458):
+ *   1. downloadImage follows redirects MANUALLY and revalidates every hop.
+ *   2. isValidUrl + downloadImage normalize /workspace/ and reject `..`.
+ * Smoke with real MCAs pending Antonio's validation (TER-479 stands
+ * as a smoke verification, not as a pending fix).
  */
 
 import { describe, expect, it, mock } from 'bun:test';
 import { ImagePipeline } from './ImagePipeline';
 
-/** Acceso directo al validador privado, con allowlist explícita. */
+/** Direct access to the private validator, with an explicit allowlist. */
 function validator(allowedDomains: string[] | null) {
   const pipeline = new ImagePipeline({ allowedDomains });
   return (url: string): boolean => (pipeline as any).isValidUrl(url);
@@ -140,7 +140,7 @@ describe('isValidUrl — /workspace/ local paths (DOCUMENTED current behavior)',
   });
 
   it('a path that merely contains "/workspace/" mid-string is treated as a URL (rejected)', () => {
-    // No empieza por /workspace/ → cae al parseo de URL → inválido.
+    // It does not start with /workspace/ → it falls to URL parsing → invalid.
     expect(isValid('https://attacker.com/workspace/x')).toBe(false);
     expect(isValid('/uploads/workspace/x')).toBe(false);
   });
@@ -149,9 +149,9 @@ describe('isValidUrl — /workspace/ local paths (DOCUMENTED current behavior)',
 // ─────────────────────────────────────────────────────────────────────────────
 // downloadImage — redirect revalidation (fixed in TER-458)
 //
-// fetch es el boundary; lo mockeamos con Responses REALES (status + Headers
-// nativo con Location) para reproducir el comportamiento de undici/bun:
-// redirect: 'manual' devuelve la respuesta 3xx con headers accesibles.
+// fetch is the boundary; we mock it with REAL Responses (status + native
+// Headers with Location) to reproduce the undici/bun behavior:
+// redirect: 'manual' returns the 3xx response with accessible headers.
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('downloadImage — manual redirect re-validation', () => {
@@ -188,7 +188,7 @@ describe('downloadImage — manual redirect re-validation', () => {
     try {
       const buffer = await (pipeline() as any).downloadImage('https://cdn.teros.ai/img.png');
       expect(buffer).toBeNull();
-      // NUNCA se llegó a pedir el endpoint interno.
+      // The internal endpoint was NEVER requested.
       expect(calls).toEqual(['https://cdn.teros.ai/img.png']);
     } finally {
       restore();
@@ -224,7 +224,7 @@ describe('downloadImage — manual redirect re-validation', () => {
   });
 
   it('aborts after exceeding the redirect cap (loop protection)', async () => {
-    // Cada hop apunta a un subdominio allowed distinto → siempre válido, nunca 200.
+    // Every hop points to a different allowed subdomain → always valid, never 200.
     let n = 0;
     const { restore } = withFetch(() => redirectTo(`https://h${n++}.cdn.teros.ai/x`));
     try {

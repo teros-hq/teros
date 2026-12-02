@@ -3,8 +3,8 @@
  *
  * The to-do list's equivalent of the board's subscribe-to-board /
  * unsubscribe-from-board / list-board-subscriptions: an agent subscribes its
- * conversation to the workspace's to-do events ("avísame cuando la tarea X
- * termine") and is woken when one fires. The same todo.* topics are published
+ * conversation to the workspace's to-do events ("let me know when task X
+ * finishes") and is woken when one fires. The same todo.* topics are published
  * on the MCA event bus, so Automate event triggers can use them too.
  *
  * Every handler forwards to the backend action of the same name through

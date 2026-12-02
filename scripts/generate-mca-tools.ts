@@ -380,7 +380,7 @@ const isMain =
   typeof import.meta.main === 'boolean'
     ? import.meta.main // Bun
     : process.argv[1]?.endsWith('generate-mca-tools.ts') || // tsx direct
-      process.argv[1]?.includes('generate-mca-tools'); // tsx via yarn
+      process.argv[1]?.includes('generate-mca-tools'); // tsx via pnpm
 
 if (isMain) {
   main().catch((error) => {

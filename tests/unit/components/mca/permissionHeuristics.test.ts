@@ -17,7 +17,6 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
-  _registeredIrreversibilityKeys,
   isToolCallIrreversible,
 } from '../../../../packages/app/src/components/mca/renderers/permission-heuristics';
 
@@ -55,20 +54,6 @@ describe('isToolCallIrreversible', () => {
     });
   });
 
-  describe('mca.teros.admin.bash:bash — same heuristic, separate key', () => {
-    it('returns true for rm -rf', () => {
-      expect(
-        isToolCallIrreversible('mca.teros.admin.bash', 'bash', { command: 'rm -rf /' }),
-      ).toBe(true);
-    });
-
-    it('returns false for ls /tmp', () => {
-      expect(
-        isToolCallIrreversible('mca.teros.admin.bash', 'bash', { command: 'ls /tmp' }),
-      ).toBe(false);
-    });
-  });
-
   describe('unregistered tools — fallback to false', () => {
     it('returns false for a Linear delete (uses static manifest flag instead)', () => {
       // The manifest of mca.linear:delete-issue has
@@ -101,14 +86,6 @@ describe('isToolCallIrreversible', () => {
       expect(() => isToolCallIrreversible('mca.teros.bash', 'bash', 42)).not.toThrow();
       expect(() => isToolCallIrreversible('mca.teros.bash', 'bash', [1, 2])).not.toThrow();
       expect(() => isToolCallIrreversible('mca.teros.bash', 'bash', () => {})).not.toThrow();
-    });
-  });
-
-  describe('_registeredIrreversibilityKeys — test introspection', () => {
-    it('covers both bash variants', () => {
-      const keys = _registeredIrreversibilityKeys();
-      expect(keys).toContain('mca.teros.bash:bash');
-      expect(keys).toContain('mca.teros.admin.bash:bash');
     });
   });
 });

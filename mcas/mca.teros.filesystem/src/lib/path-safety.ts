@@ -9,9 +9,11 @@
  *   params. `normalizeVolumePath` requires an initial `workspace` path segment
  *   (exact segment match — `/workspacefoo` does NOT pass), strips it, and
  *   returns the volume-relative path (`/workspace/docs/foo.md` → `/docs/foo.md`).
- *   Anything else — the old bare `/` style, relative paths without the prefix,
+ *   A relative path (no leading `/`) resolves against `/workspace`, like a
+ *   shell whose working directory is `/workspace` (mca.teros.bash starts
+ *   there). Any other absolute path — the old bare `/` style,
  *   `/workspace/../escape` — throws a Forbidden-style error so agents
- *   self-correct on the next call. One canonical form everywhere.
+ *   self-correct on the next call. Outputs keep the one canonical form.
  *
  * - `admin` (MCA_FS_ROLE=admin — retired with mca.teros.admin.filesystem on
  *   2026-10-19, kept until the role is removed): FULL host access.
@@ -53,9 +55,13 @@ export const FORBIDDEN_OUTSIDE_WORKSPACE =
 /**
  * Normalize a user-provided path.
  *
- * Workspace role: require the `/workspace` prefix (exact first segment), strip
- * it, and return the volume-relative path. Bare `/workspace` → volume root `/`.
+ * Workspace role: a relative path resolves against `/workspace`; an absolute
+ * path must carry the `/workspace` prefix (exact first segment). The prefix is
+ * stripped and the volume-relative path returned. Bare `/workspace` → volume
+ * root `/`. Paths that resolve outside `/workspace` are rejected.
  * Admin role: return the host path as-is — no jail, no prefix requirement.
+ *
+ * @spec TCR-REQ-11
  */
 export function normalizeVolumePath(requestedPath: string): string {
   if (!requestedPath || typeof requestedPath !== 'string') {
@@ -68,8 +74,11 @@ export function normalizeVolumePath(requestedPath: string): string {
     return requestedPath;
   }
 
-  // Make absolute relative to the path-space root
-  const absolute = requestedPath.startsWith('/') ? requestedPath : `/${requestedPath}`;
+  // A relative path is relative to /workspace, the same working directory
+  // bash uses. Rejecting it cost the agent a wasted call to learn a prefix it
+  // could not have known. The `..` checks below still apply, so
+  // `../etc/passwd` is rejected as an escape above the volume root.
+  const absolute = requestedPath.startsWith('/') ? requestedPath : `/workspace/${requestedPath}`;
 
   if (hasWindowsDeviceSegment(absolute)) {
     throw new Error(`Invalid path: reserved device name segment (${requestedPath})`);

@@ -35,9 +35,9 @@ export function createAgentsListHandler(db: Db) {
     await requireAdmin(db, ctx.userId)
     const data = (rawData ?? {}) as { workspaceId?: string; includeAll?: boolean }
 
-    // Default: solo agents activos (compat con UsersWindow / managed agents).
-    // includeAll: super admin tools (e.g. AgentUsageWindow) que necesitan
-    // ver agents legacy con `status:undefined` o archivados.
+    // Default: only active agents (compat with UsersWindow / managed agents).
+    // includeAll: super admin tools (e.g. AgentUsageWindow) that need
+    // to see legacy agents with `status:undefined` or archived ones.
     const filter: Record<string, unknown> = data.includeAll === true ? {} : { status: 'active' }
     if (data.workspaceId) filter.workspaceId = data.workspaceId
 

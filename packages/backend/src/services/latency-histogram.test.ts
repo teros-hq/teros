@@ -1,8 +1,8 @@
 /**
  * Tests for the additive latency histogram (TER-616 / F1).
  *
- * The acceptance criterion calls out "mutation-test del cómputo de percentiles
- * (merge de histogramas correcto)". Percentiles are derived by linear
+ * The acceptance criterion calls out a "mutation test of the percentile
+ * computation (correct histogram merge)". Percentiles are derived by linear
  * interpolation inside the bucket holding the target rank (Prometheus
  * histogram_quantile), so the values below are computed by hand and asserted
  * exactly — a mutated interpolation or bucket-boundary breaks them.

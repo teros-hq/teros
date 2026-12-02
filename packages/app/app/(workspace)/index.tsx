@@ -1,5 +1,5 @@
 /**
- * Workspace Root Resolver — ruta raíz (/)
+ * Workspace Root Resolver — root route (/)
  *
  * The root NEVER renders the shell: it resolves the session URL
  * (/workspace/[activeWorkspaceId]) and replaces to it. While resolving it

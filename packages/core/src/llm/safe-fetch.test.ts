@@ -1,9 +1,9 @@
 /**
- * safe-fetch — descarga SSRF-safe con revalidación de cada hop (TER-508/TER-458).
+ * safe-fetch — SSRF-safe download with revalidation of every hop (TER-508/TER-458).
  *
- * El test de regresión central reproduce el ataque real: un host de la allowlist
- * que responde 302 → 169.254.169.254 (metadata cloud). Sin la revalidación, el
- * `fetch` con redirect:'follow' seguiría el salto y filtraría credenciales IAM.
+ * The central regression test reproduces the real attack: a host in the allowlist
+ * that answers 302 → 169.254.169.254 (cloud metadata). Without the revalidation, the
+ * `fetch` with redirect:'follow' would follow the hop and leak IAM credentials.
  */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test';
@@ -18,7 +18,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-/** Allowlist de prueba: solo *.example.com. */
+/** Test allowlist: only *.example.com. */
 const isValidUrl = (u: string): boolean => {
   try {
     return new URL(u).hostname.endsWith('example.com');
@@ -27,13 +27,13 @@ const isValidUrl = (u: string): boolean => {
   }
 };
 
-/** Cola de respuestas que el fetch mock devuelve en orden, capturando las URLs. */
+/** Queue of responses that the mock fetch returns in order, capturing the URLs. */
 function queueFetch(responses: Response[]): { urls: string[] } {
   const urls: string[] = [];
   let i = 0;
   globalThis.fetch = mock(async (u: any, init: any) => {
     urls.push(String(u));
-    // El helper SIEMPRE debe pedir redirect:'manual' (si no, el SSRF se cuela).
+    // The helper must ALWAYS ask for redirect:'manual' (otherwise the SSRF slips through).
     expect(init?.redirect).toBe('manual');
     return responses[i++];
   }) as any;
@@ -68,7 +68,7 @@ describe('fetchFollowingRedirectsSafely', () => {
     await expect(
       fetchFollowingRedirectsSafely('https://files.example.com/a.pdf', { isValidUrl }),
     ).rejects.toBeInstanceOf(SsrfRedirectError);
-    // El endpoint de metadata NUNCA llegó a pedirse.
+    // The metadata endpoint was NEVER requested.
     expect(urls).toEqual(['https://files.example.com/a.pdf']);
     expect(urls).not.toContain('http://169.254.169.254/latest/meta-data/iam/security-credentials/');
   });
@@ -94,7 +94,7 @@ describe('fetchFollowingRedirectsSafely', () => {
     await expect(
       fetchFollowingRedirectsSafely('https://files.example.com/a.pdf', { isValidUrl }),
     ).rejects.toThrow(/Too many redirects/);
-    // Pide la original + MAX hops, luego corta.
+    // It requests the original + MAX hops, then cuts.
     expect(calls).toBe(MAX_DOWNLOAD_REDIRECTS + 1);
   });
 
@@ -106,7 +106,7 @@ describe('fetchFollowingRedirectsSafely', () => {
   });
 
   it('Location relativo se resuelve contra la URL actual y se revalida', async () => {
-    // Relativo a un host allowed → sigue siendo allowed.
+    // Relative to an allowed host → it is still allowed.
     const { urls } = queueFetch([redirectTo('/redirected/a.pdf'), okResponse('rel')]);
     const res = await fetchFollowingRedirectsSafely('https://files.example.com/a.pdf', { isValidUrl });
     expect(await res.text()).toBe('rel');

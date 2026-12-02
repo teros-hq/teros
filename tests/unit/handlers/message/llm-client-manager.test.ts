@@ -113,8 +113,4 @@ describe('LLMClientManager', () => {
       expect(client).toBeNull();
     });
   });
-
-  // bug tracker
-  // @todo alice - 2026-04-02: fix bug — audit all call sites of getClient and pass resolvedCredentials; consider making the param optional with a safe fallback to avoid hard crashes
-  it.todo('bug: getClient added resolvedCredentials as a required second parameter without updating existing call sites — callers that omit it will crash at resolvedCredentials.providerId');
 });

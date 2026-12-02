@@ -19,7 +19,7 @@
  * whole turn in session_messages (over-redaction = safe direction).
  *
  * Uses MONGODB_URI (default local :27017) with a unique db name that is dropped
- * afterwards. Skips silently if Mongo is down.
+ * afterwards. Throws instead of skipping when CI is set.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -77,8 +77,7 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
       db = mongoClient.db(DB_NAME)
       available = true
     } catch {
-      console.warn('[redaction integration test] Mongo unreachable — skipping')
-      return
+      throw new Error('MongoDB is unreachable: this suite needs it (MONGODB_URI)')
     }
 
     sessionStore = new MongoSessionStore(db)
@@ -216,30 +215,34 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
     })
   })
 
+  async function toggle(messageId: string, redacted: boolean) {
+    await channelManager.toggleMessageRedaction(channelId, messageId, redacted, ownerUserId)
+  }
+
   afterAll(async () => {
-    if (!available) return
-    await db.dropDatabase()
-    await mongoClient.close()
+    if (available) {
+      await db.dropDatabase()
+      await mongoClient.close()
+    }
   })
 
   // ── User message: matching IDs (legacy path) ──
 
   test('before redaction: non-owner sees user content in LLM context', async () => {
-    if (!available) return
+    await toggle(userChannelMsgId, false)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, nonOwnerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(SECRET_USER_CONTENT)
   })
 
   test('redact user message (matching IDs): flag propagates to session_messages', async () => {
-    if (!available) return
-    await channelManager.toggleMessageRedaction(channelId, userChannelMsgId, true, ownerUserId)
+    await toggle(userChannelMsgId, true)
     const sessionMsg = await db.collection('session_messages').findOne({ sessionId: channelId, 'info.id': userSessionMsgId })
     expect(sessionMsg?.info?.redacted).toBe(true)
   })
 
   test('after user redaction: non-owner LLM context does NOT contain user secret', async () => {
-    if (!available) return
+    await toggle(userChannelMsgId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, nonOwnerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).not.toContain(SECRET_USER_CONTENT)
@@ -247,14 +250,14 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
   })
 
   test('after user redaction: owner still sees user content', async () => {
-    if (!available) return
+    await toggle(userChannelMsgId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, ownerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(SECRET_USER_CONTENT)
   })
 
   test('after user redaction: no viewerId (internal callers) sees full content', async () => {
-    if (!available) return
+    await toggle(userChannelMsgId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(SECRET_USER_CONTENT)
@@ -263,21 +266,20 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
   // ── Single assistant message: mismatched IDs ──
 
   test('redact assistant message (mismatched IDs): flag propagates via channelMessageId', async () => {
-    if (!available) return
-    await channelManager.toggleMessageRedaction(channelId, assistantChannelMsgId, true, ownerUserId)
+    await toggle(assistantChannelMsgId, true)
     const sessionMsg = await db.collection('session_messages').findOne({ sessionId: channelId, 'info.id': assistantSessionMsgId })
     expect(sessionMsg?.info?.redacted).toBe(true)
   })
 
   test('after assistant redaction: non-owner LLM context does NOT contain assistant secret', async () => {
-    if (!available) return
+    await toggle(assistantChannelMsgId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, nonOwnerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).not.toContain(SECRET_ASSISTANT_CONTENT)
   })
 
   test('after assistant redaction: owner still sees assistant content', async () => {
-    if (!available) return
+    await toggle(assistantChannelMsgId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, ownerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(SECRET_ASSISTANT_CONTENT)
@@ -286,19 +288,16 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
   // ── Multi-bubble turn: redact the TOOL bubble (#2) — the critical case ──
 
   test('redact TOOL bubble (#2 of 3, fresh msg_* ID): flag propagates to turn session docs via turnId', async () => {
-    if (!available) return
-    // This is the test that would have caught the 3rd-review gap:
-    // - Tool bubble has messageId = msg_turn_tool_* (NOT the seed)
-    // - Session doc has channelMessageId = TURN_SEED_ID (the seed, not the tool bubble's ID)
-    // - Only linkage: channel_messages.turnId = TURN_SEED_ID → session_messages.info.channelMessageId === TURN_SEED_ID
-    await channelManager.toggleMessageRedaction(channelId, turnBubble2ChannelId, true, ownerUserId)
+    await toggle(turnBubble2ChannelId, true)
 
     const sessionMsg = await db.collection('session_messages').findOne({ sessionId: channelId, 'info.id': turnSessionMsgId })
     expect(sessionMsg?.info?.redacted).toBe(true)
   })
 
   test('after tool bubble redaction: non-owner LLM context does NOT contain turn secrets', async () => {
-    if (!available) return
+    await toggle(userChannelMsgId, true)
+    await toggle(assistantChannelMsgId, true)
+    await toggle(turnBubble2ChannelId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, nonOwnerUserId)
     const serialized = JSON.stringify(messages)
 
@@ -311,7 +310,7 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
   })
 
   test('after tool bubble redaction: owner still sees turn content', async () => {
-    if (!available) return
+    await toggle(turnBubble2ChannelId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId, ownerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(TURN_TEXT1_CONTENT)
@@ -320,7 +319,7 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
   })
 
   test('after tool bubble redaction: no viewerId (internal callers) sees full content', async () => {
-    if (!available) return
+    await toggle(turnBubble2ChannelId, true)
     const { messages } = await sessionStore.getMessagesForLLM(channelId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(TURN_TEXT1_CONTENT)
@@ -330,28 +329,31 @@ describe('MUW-F1 integration: toggleMessageRedaction → getMessagesForLLM', () 
   // ── Un-redact symmetry ──
 
   test('un-redact user message: flag cleared', async () => {
-    if (!available) return
-    await channelManager.toggleMessageRedaction(channelId, userChannelMsgId, false, ownerUserId)
+    await toggle(userChannelMsgId, true)
+    await toggle(userChannelMsgId, false)
     const sessionMsg = await db.collection('session_messages').findOne({ sessionId: channelId, 'info.id': userSessionMsgId })
     expect(sessionMsg?.info?.redacted).toBe(false)
   })
 
   test('un-redact assistant message: flag cleared', async () => {
-    if (!available) return
-    await channelManager.toggleMessageRedaction(channelId, assistantChannelMsgId, false, ownerUserId)
+    await toggle(assistantChannelMsgId, true)
+    await toggle(assistantChannelMsgId, false)
     const sessionMsg = await db.collection('session_messages').findOne({ sessionId: channelId, 'info.id': assistantSessionMsgId })
     expect(sessionMsg?.info?.redacted).toBe(false)
   })
 
   test('un-redact tool bubble: flag cleared via turnId', async () => {
-    if (!available) return
-    await channelManager.toggleMessageRedaction(channelId, turnBubble2ChannelId, false, ownerUserId)
+    await toggle(turnBubble2ChannelId, true)
+    await toggle(turnBubble2ChannelId, false)
     const sessionMsg = await db.collection('session_messages').findOne({ sessionId: channelId, 'info.id': turnSessionMsgId })
     expect(sessionMsg?.info?.redacted).toBe(false)
   })
 
   test('after un-redact all: non-owner sees all content again', async () => {
-    if (!available) return
+    for (const id of [userChannelMsgId, assistantChannelMsgId, turnBubble2ChannelId]) {
+      await toggle(id, true)
+      await toggle(id, false)
+    }
     const { messages } = await sessionStore.getMessagesForLLM(channelId, nonOwnerUserId)
     const serialized = JSON.stringify(messages)
     expect(serialized).toContain(SECRET_USER_CONTENT)

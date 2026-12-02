@@ -202,10 +202,14 @@ describe("tool-execution proxy — getTools() exposure", () => {
 
     expect(executeTool).toBeDefined()
     expect(executeTool!.description).toContain("Your installed apps:")
-    expect(executeTool!.description).toContain("- granola — Meeting notes (3 tools)")
-    // mca.teros.filesystem is a system-capability MCA: its tools are already flat
-    // in the tool list, so buildInstalledAppsSummary leaves it out (noise, not signal).
-    expect(executeTool!.description).not.toContain("- fs (")
+    // TCR-REQ-2: a proxied app lists its runnable tools (private ones excluded)
+    // with required parameters marked *.
+    expect(executeTool!.description).toContain(
+      "- granola — Meeting notes: delete-meeting(meetingId*), export-notes, list-meetings",
+    )
+    // TCR-REQ-12: system capability apps are listed too; fs is pinned direct, so
+    // it carries the marker instead of its tool names.
+    expect(executeTool!.description).toContain("- fs (1 tools) [tools listed directly]")
     // No volatile status in the summary — it would bust the prompt cache.
     expect(executeTool!.description).not.toContain("standby")
   })
@@ -441,14 +445,14 @@ describe("tool-execution proxy — execute-tool resolution", () => {
     expect((mcaManager.executeTool as any).mock.calls[0][0]).toBe("granola_list-meetings")
   })
 
-  it("unknown tool returns a discovery hint, not an MCA call", async () => {
+  it("unknown tool lists the app's tools (TCR-REQ-4), not an MCA call", async () => {
     const { exec, mcaManager } = await buildExecutor()
 
     const r = await exec.executeTool(PROXY_TOOL_EXECUTE, { app: "granola", tool: "nope" })
 
     expect(r.isError).toBe(true)
     expect(r.output).toContain("App 'granola' has no tool 'nope'")
-    expect(r.output).toContain(PROXY_TOOL_LIST_APP_TOOLS)
+    expect(r.output).toContain("Its tools: delete-meeting, export-notes, list-meetings.")
     expect((mcaManager.executeTool as any).mock.calls).toHaveLength(0)
   })
 
@@ -824,7 +828,8 @@ describe("tool-execution proxy — execute-tool pre-flight required-param valida
     expect(r.output).toContain("missing required parameter")
     expect(r.output).toContain("'meetingId'")
     expect(r.output).toContain("delete-meeting")
-    expect(r.output).toContain(PROXY_TOOL_LIST_APP_TOOLS)
+    // TCR-REQ-6: the schema travels in the error instead of a list-app-tools pointer.
+    expect(r.output).toContain("Schema: delete-meeting { meetingId: string* }")
     expect((mcaManager.executeTool as any).mock.calls).toHaveLength(0)
   })
 

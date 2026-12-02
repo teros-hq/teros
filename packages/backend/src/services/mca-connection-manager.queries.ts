@@ -5,7 +5,7 @@
  * board actions of the two retired board apps are gone (UTT-REQ-12).
  */
 
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import type { QueryHandlerContext, ActiveConnection } from './mca-connection-manager.types';
 import { handleConversationAction } from './mca-connection-manager.queries-conversations';
 
@@ -57,7 +57,7 @@ export async function handleQueryConversations(
     });
   } catch (error) {
     console.error(`[McaConnectionManager] Error in query_conversations (${action}):`, error);
-    captureException(error, { context: 'mca-query-conversations', appId, action });
+    reportError(error, { area: 'mca-query-conversations', extra: { appId, action } });
     ctx.send(appId, {
       type: 'query_conversations_result',
       requestId,

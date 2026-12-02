@@ -1,10 +1,10 @@
 /**
  * PDF Processor with intelligent chunking
  *
- * Estrategia en cascada:
- * 1. Extracción local de texto (unpdf) — PDFs digitales, sin LLM ni OCR.
- * 2. OCR local (@teros/ocr, tesseract.js WASM) — PDFs escaneados, sin API key.
- * 3. LLM vision (Claude) — último recurso si el OCR local falla y hay API key.
+ * Cascading strategy:
+ * 1. Local text extraction (unpdf) — digital PDFs, no LLM and no OCR.
+ * 2. Local OCR (@teros/ocr, tesseract.js WASM) — scanned PDFs, no API key.
+ * 3. LLM vision (Claude) — last resort if the local OCR fails and an API key is present.
  */
 
 import { readFileSync, statSync, writeFileSync } from 'fs';

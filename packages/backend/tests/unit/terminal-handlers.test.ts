@@ -1,13 +1,13 @@
 /**
- * WS terminal handlers — contract-boundary (TER-480, grupo archivos/io).
+ * WS terminal handlers — contract-boundary (TER-480, files/io group).
  *
- * Lo CRÍTICO de terminal: un PTY es shell interactivo dentro del contenedor
- * bash del workspace — terminal.input a un PTY ajeno es ejecución remota de
- * comandos en la máquina de otro. Regresión del fix de authz: create verifica
- * acceso al workspace de la app (getApp NO lo hacía pese a su comentario),
- * el reuse exige mismo workspace, e input/resize/destroy/subscribe verifican
- * el owner del PTY (fail-closed si la sesión no registró owner). Los handlers
- * son inline: se testean vía register() con un router fake.
+ * The CRITICAL part of terminal: a PTY is an interactive shell inside the workspace's
+ * bash container — terminal.input to someone else's PTY is remote command
+ * execution on another person's machine. Regression of the authz fix: create verifies
+ * access to the app's workspace (getApp did NOT, despite its comment),
+ * reuse requires the same workspace, and input/resize/destroy/subscribe verify
+ * the PTY owner (fail-closed if the session did not register an owner). The handlers
+ * are inline: they are tested via register() with a fake router.
  */
 
 import { describe, expect, it, mock } from "bun:test"
@@ -17,7 +17,7 @@ import { register } from "../../src/handlers/domains/terminal/index"
 const ctx = (userId: string): WsHandlerContext =>
   ({ userId, sessionId: "sess1", connectionId: "c1" }) as any
 
-/** ctx tal como lo construye el bridge MCA (admin_request): userId = owner del workspace, sessionId sintético. */
+/** ctx as the MCA bridge builds it (admin_request): userId = workspace owner, synthetic sessionId. */
 const bridgeCtx = (userId: string): WsHandlerContext =>
   ({ userId, sessionId: "mca:app_terminal", ip: "mca:mca.teros.terminal" }) as any
 
@@ -32,9 +32,9 @@ function makeRouter() {
   return { router, handlers }
 }
 
-/** Fake fiel a PtyManager: write/resize/destroy son no-op sin sesión; create no-op si existe;
- *  read devuelve notFound sin sesión; waitFor rechaza sin sesión y por timeout (mensaje real del manager);
- *  list/getStatus exponen los metadatos que el dominio usa para filtrar por workspace. */
+/** Fake faithful to PtyManager: write/resize/destroy are no-ops without a session; create no-op if it exists;
+ *  read returns notFound without a session; waitFor rejects without a session and on timeout (the manager's real message);
+ *  list/getStatus expose the metadata the domain uses to filter by workspace. */
 type PtySeed = {
   terminalId: string
   ownerWorkspaceId?: string
@@ -108,8 +108,8 @@ function makePtyManager(seed: PtySeed[] = []) {
       if (!sessions.has(id)) return undefined
       calls.write.push([id, data])
       const s = sessions.get(id)!
-      // Mismo contrato que PtyManager.write: cursor absoluto tras el final del
-      // buffer + 1 línea reservada para el eco del comando (T-004).
+      // Same contract as PtyManager.write: absolute cursor past the end of the
+      // buffer + 1 line reserved for the command echo (T-004).
       return (s.bufferStartLine ?? 0) + (s.buffer ?? []).length + 1
     },
     resize(id: string, cols: number, rows: number) {
@@ -210,8 +210,8 @@ function makePtyManager(seed: PtySeed[] = []) {
   } as any
 }
 
-/** Mock db fiel a canAccessWorkspace/canWriteWorkspace (workspaces.ownerId + workspace_members[.role])
- *  y a requireSystemAdmin (users.role). Un member sin role es lectura (como WorkspaceService.canWrite). */
+/** db mock faithful to canAccessWorkspace/canWriteWorkspace (workspaces.ownerId + workspace_members[.role])
+ *  and to requireSystemAdmin (users.role). A member without role is read-only (like WorkspaceService.canWrite). */
 function makeAuthDb(
   opts: {
     ownerByWorkspace?: Record<string, string>
@@ -376,7 +376,7 @@ describe("terminal.create — validación + authz", () => {
       // workspaceId: the warmup tool call is signed per workspace
       { appId: APP.appId, userId: "u1", workspaceId: "work_mine" },
     )
-    // suffix = últimos 8 chars del appId sin 'app_'
+    // suffix = last 8 chars of the appId without 'app_'
     expect(exec).toHaveBeenCalledWith(
       'docker ps --filter "name=mca-teros-bash-34567890" --format "{{.Names}}"',
     )
@@ -445,7 +445,7 @@ describe("terminal.create — reuse multi-tab", () => {
 })
 
 // ---------------------------------------------------------------------------
-// terminal.input / resize / destroy — ownership del PTY
+// terminal.input / resize / destroy — PTY ownership
 // ---------------------------------------------------------------------------
 
 describe("terminal.input — el gate que evita RCE cross-workspace", () => {
@@ -665,7 +665,7 @@ describe("terminal.unsubscribe — siempre permitido (solo quita la suscripción
 })
 
 // ---------------------------------------------------------------------------
-// terminal.write / read / waitFor / status — acciones programáticas (MCA)
+// terminal.write / read / waitFor / status — programmatic actions (MCA)
 // ---------------------------------------------------------------------------
 
 describe("terminal.write — input programático con sendEnter", () => {
@@ -715,7 +715,7 @@ describe("terminal.write — input programático con sendEnter", () => {
       terminalId: "t1",
       data: "echo hi",
     })
-    // cursor = índice absoluto tras el final del buffer en el momento del write (T-004)
+    // cursor = absolute index past the end of the buffer at write time (T-004)
     expect(res).toEqual({ ok: true, cursor: 1, pasted: false })
     expect(ptyManager.calls.write).toEqual([["t1", "echo hi"]])
   })
@@ -731,7 +731,7 @@ describe("terminal.write — input programático con sendEnter", () => {
       sendEnter: true,
     })
     expect(ptyManager.calls.write).toEqual([["t1", "echo hi\r"]])
-    // El cursor refleja las 2 líneas ya buffereadas + 1 reservada para el eco → since=3
+    // The cursor reflects the 2 already buffered lines + 1 reserved for the echo → since=3
     expect(res2).toEqual({ ok: true, cursor: 3, pasted: false })
   })
 })
@@ -938,8 +938,8 @@ describe("terminal.waitFor — esperar un patrón en el output", () => {
       db: makeAuthDb({ ownerByWorkspace: { work_mine: "u1" } }),
       exec: mock(() => ""),
     })
-    // El error crudo se propaga tal cual (el router lo normaliza a INTERNAL_ERROR):
-    // solo los timeouts del manager se convierten en WAIT_TIMEOUT.
+    // The raw error propagates as is (the router normalizes it to INTERNAL_ERROR):
+    // only the manager timeouts become WAIT_TIMEOUT.
     await expect(
       handlers.get("terminal.waitFor")!(ctx("u1"), {
         terminalId: "t1",
@@ -994,7 +994,7 @@ describe("terminal.status — estado detallado de una sesión", () => {
 })
 
 // ---------------------------------------------------------------------------
-// terminal.list — introspección filtrada por workspace
+// terminal.list — introspection filtered by workspace
 // ---------------------------------------------------------------------------
 
 describe("terminal.list — solo sesiones de workspaces accesibles", () => {
@@ -1143,8 +1143,8 @@ describe("host PTY existente — attach solo para system admins (no basta con se
 })
 
 // ---------------------------------------------------------------------------
-// Rol del workspace: abrir/escribir en un shell (aunque sea el contenedor) es
-// escritura — un miembro read no abre, no teclea ni destruye; sí puede mirar.
+// Workspace role: opening/writing in a shell (even the container one) is
+// write — a read member does not open, does not type and does not destroy; they can look.
 // ---------------------------------------------------------------------------
 
 describe("rol read del workspace — sin shell interactivo", () => {
@@ -1212,9 +1212,9 @@ describe("rol read del workspace — sin shell interactivo", () => {
     expect(ptyManager.calls.write).toEqual([])
   })
 
-  // Decisión D6 (terminal-gem): ver un terminal es tan privilegiado como
-  // teclear en él (la pantalla muestra secretos: env, claves, códigos OAuth).
-  // Un miembro read no lista, no lee, no mira y no redimensiona.
+  // Decision D6 (terminal-gem): seeing a terminal is as privileged as
+  // typing in it (the screen shows secrets: env, keys, OAuth codes).
+  // A read member does not list, does not read, does not look and does not resize.
   it("terminal.read / screen / status / subscribe / waitFor / resize / update → FORBIDDEN_WORKSPACE_ROLE para read", async () => {
     const { handlers, pubSubService, ptyManager } = setup({
       ...readerOpts,

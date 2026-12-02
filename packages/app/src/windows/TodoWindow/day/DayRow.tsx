@@ -101,8 +101,8 @@ export const DayRow = memo(function DayRow({
           {p > 0 && !done && !full ? (
             <View
               {...tdx(`pfill${full ? " full" : ""}`)}
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 left: 0,
                 top: 0,
@@ -187,8 +187,8 @@ export const DayRow = memo(function DayRow({
               flexDirection: "row",
               alignItems: "center",
               opacity: pill || hovered || selected || Platform.OS !== "web" ? 1 : 0,
+              pointerEvents: pill || hovered || selected || Platform.OS !== "web" ? "auto" : "none",
             }}
-            pointerEvents={pill || hovered || selected || Platform.OS !== "web" ? "auto" : "none"}
           >
             {pill ? (
               <Pressable

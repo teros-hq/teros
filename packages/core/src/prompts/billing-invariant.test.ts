@@ -1,5 +1,5 @@
 /**
- * Invariant (decisión #12, FASE 0.5c): the model's prompt must NEVER carry
+ * Invariant (decision #12, PHASE 0.5c): the model's prompt must NEVER carry
  * billing / usage / remaining-hours information. Exposing the remaining time
  * would alter the model's behavior. Today nothing under src/prompts/ references
  * billing; this lint-as-test fails the build if anyone wires it in.

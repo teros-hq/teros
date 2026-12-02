@@ -26,6 +26,7 @@ export const deleteContact: ToolConfig = {
     readOnlyHint: false,
     version: '1.0.0',
     stability: 'stable',
+    irreversible: true,
     destructiveHint: true,
     openWorldHint: true,
     idempotentHint: true,

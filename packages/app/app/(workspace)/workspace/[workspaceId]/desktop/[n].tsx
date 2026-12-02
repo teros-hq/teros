@@ -17,7 +17,7 @@ import { useEffect, useRef } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useTilingStore } from '../../../../../src/store/tilingStore';
 import { WorkspaceShellInit } from '../../../../../src/components/workspace/WorkspaceShellInit';
-import { useWorkspaceReady } from '../../../workspaceContext';
+import { useWorkspaceReady } from '../../../../../src/contexts/workspaceContext';
 
 export default function DesktopRoute() {
   const { workspaceId, n } = useLocalSearchParams<{ workspaceId: string; n: string }>();

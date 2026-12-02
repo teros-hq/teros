@@ -30,8 +30,11 @@ describe('shouldRedirectToOnboarding', () => {
     ).toBe(false)
   })
 
-  it('does NOT redirect without platform access or terms', () => {
+  it('does NOT redirect without platform access', () => {
     expect(shouldRedirectToOnboarding({ ...BASE, accessGranted: false })).toBe(false)
-    expect(shouldRedirectToOnboarding({ ...BASE, termsAcceptedAt: null })).toBe(false)
+  })
+
+  it('redirects a user who has not accepted the terms: they are accepted on the first onboarding step', () => {
+    expect(shouldRedirectToOnboarding({ ...BASE, termsAcceptedAt: null })).toBe(true)
   })
 })

@@ -3,17 +3,17 @@ import { YStack } from "tamagui"
 import { T } from "../../ui/ds/Text"
 
 interface EmptyProps {
-  /** Icon opcional encima del mensaje. */
+  /** Optional icon above the message. */
   icon?: React.ReactNode
-  /** Mensaje principal. */
+  /** Main message. */
   message: string
-  /** Texto adicional (hint, siguiente acción). */
+  /** Additional text (hint, next action). */
   hint?: string
 }
 
 /**
- * Estado vacío: icon + mensaje + hint opcional. Centrado con padding
- * generoso para no parecer "bug de data missing".
+ * Empty state: icon + message + optional hint. Centred with generous
+ * padding so it does not look like a "data missing bug".
  */
 export function Empty({ icon, message, hint }: EmptyProps): React.ReactNode {
   return (

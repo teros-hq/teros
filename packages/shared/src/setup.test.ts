@@ -5,6 +5,8 @@ import {
   parseAppNotConfigured,
   type Requirement,
   summarizeRequirements,
+  setupActionCount,
+  summarizeSections,
 } from './setup.js';
 
 function req(level: Requirement['level'], state: Requirement['state']): Requirement {
@@ -22,6 +24,31 @@ describe('summarizeRequirements', () => {
       req('optional', 'missing'),
     ]);
     expect(s).toEqual({ ready: 2, total: 4, pendingRecommended: 2 });
+  });
+});
+
+describe('summarizeSections', () => {
+  it('groups the Setup summary sections and names what is missing or broken', () => {
+    const row = (id: string, state: Requirement['state']): Requirement => ({ ...req('recommended', state), id });
+    const s = summarizeSections([
+      row('model.default', 'ready'),
+      row('memory', 'broken'),
+      row('voice.notes', 'missing'),
+      row('email', 'missing'),
+      row('apps.runtime', 'unavailable'),
+      row('signin.google', 'missing'),
+    ]);
+    expect(s.required).toEqual({ total: 1, ready: 1, missing: [], broken: [] });
+    expect(s.recommended).toEqual({ total: 2, ready: 0, missing: ['voice.notes'], broken: ['memory'] });
+    expect(s.team).toEqual({ total: 1, ready: 0, missing: ['email'], broken: [] });
+    expect(s.system).toEqual({ total: 0, ready: 0, missing: [], broken: [] });
+    expect(setupActionCount(s)).toBe(3);
+  });
+
+  it('counts what the three summary counters count, never the system section', () => {
+    const row = (id: string, state: Requirement['state']): Requirement => ({ ...req('recommended', state), id });
+    expect(setupActionCount(summarizeSections([row('model.default', 'missing'), row('apps.runtime', 'broken')]))).toBe(1);
+    expect(setupActionCount(summarizeSections([row('model.default', 'ready'), row('model.background', 'missing')]))).toBe(0);
   });
 });
 

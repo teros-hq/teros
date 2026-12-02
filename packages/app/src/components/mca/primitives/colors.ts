@@ -168,6 +168,8 @@ export interface SurfaceTokens {
   liftHover: string
   elevHover: string
   elevRaised: string
+  /** Backdrop behind a modal or sheet: Main/900 ink, 40 % light / 60 % dark. One value app-wide. */
+  scrim: string
   /** Status tints: g(reen) a(mber) r(ed) i(nfo/purple) m(int). */
   tint: Record<TintKey, TintColors>
 }
@@ -187,7 +189,9 @@ export interface TintColors {
 const surfaceDark: SurfaceTokens = {
   bgPage: "#201C27",
   bgSurface: "#17131E",
-  bgCard: "#17131E",
+  // DS v0.3.0 dark.bgCard: Main/900, one step up from the 950 sheet (a card
+  // that carries a glow uses bgBox, which stays the sheet colour).
+  bgCard: "#201C27",
   bgCardHover: "rgba(250,249,252,0.03)",
   bgInner: "rgba(0,0,0,0.22)",
   // ! off-ramp half step Main/800 → Main/700, from the OS prototypes — the
@@ -203,8 +207,9 @@ const surfaceDark: SurfaceTokens = {
   text3: "#968FA7",
   // Purple/200 — 4.74:1 on Main/900 (the deep 300 dies on a dark page)
   accent: "#9C6BFF",
-  shadowSm: "0 1px 4px rgba(0,0,0,0.40)",
-  shadow: "0 4px 24px rgba(0,0,0,0.50)",
+  // DS v0.3.0: Teros has ONE shadow per theme — Sm, base and Lg are the same.
+  shadowSm: "0 24px 60px -24px rgba(0,0,0,0.55)",
+  shadow: "0 24px 60px -24px rgba(0,0,0,0.55)",
   shadowLg: "0 24px 60px -24px rgba(0,0,0,0.55)",
 
   bgFrame: "#201C27",
@@ -230,6 +235,7 @@ const surfaceDark: SurfaceTokens = {
   liftHover: "0 28px 58px -28px rgba(111,39,255,0.58)",
   elevHover: "0 8px 22px -6px rgba(0,0,0,0.45)",
   elevRaised: "0 0 10px -7px rgba(0,0,0,0.4), 0 24px 56px -12px rgba(0,0,0,0.55)",
+  scrim: "rgba(32,28,39,0.60)",
   tint: {
     g: { bg: "rgba(28,162,77,0.12)", tx: "#DCFCE7", bd: "rgba(28,162,77,0.30)" },
     a: { bg: "rgba(245,158,11,0.10)", tx: "#FEF3C7", bd: "rgba(245,158,11,0.28)" },
@@ -240,7 +246,9 @@ const surfaceDark: SurfaceTokens = {
 }
 
 const surfaceLight: SurfaceTokens = {
-  bgPage: "#F2F0F7",
+  // The page is the frame around the sheet: DS v0.3.0 light.bgFrame, Main/250
+  // (the same colour as bgFrame and the boot loader in app/+html.tsx).
+  bgPage: "#EDEAF4",
   bgSurface: "#FAF9FC",
   bgCard: "#FFFFFF",
   bgCardHover: "#FAF9FC",
@@ -255,8 +263,9 @@ const surfaceLight: SurfaceTokens = {
   text3: "#968FA7",
   // Purple/300 — 6.16:1 on White (the light-theme accent)
   accent: "#6F27FF",
-  shadowSm: "0 2px 8px rgba(52,47,61,0.12)",
-  shadow: "0 4px 20px rgba(52,47,61,0.14)",
+  // DS v0.3.0: Teros has ONE shadow per theme — Sm, base and Lg are the same.
+  shadowSm: "0 24px 60px -24px rgba(52,47,61,0.28)",
+  shadow: "0 24px 60px -24px rgba(52,47,61,0.28)",
   shadowLg: "0 24px 60px -24px rgba(52,47,61,0.28)",
 
   bgFrame: "#EDEAF4",
@@ -284,6 +293,7 @@ const surfaceLight: SurfaceTokens = {
   liftHover: "0 26px 54px -28px rgba(111,39,255,0.42)",
   elevHover: "0 8px 22px -6px rgba(52,47,61,0.20)",
   elevRaised: "0 0 10px -7px rgba(52,47,61,0.16), 0 24px 56px -12px rgba(52,47,61,0.26)",
+  scrim: "rgba(32,28,39,0.40)",
   tint: {
     g: { bg: "#DCFCE7", tx: "#1CA24D", bd: "rgba(28,162,77,0.20)" },
     a: { bg: "#FEF3C7", tx: "#B87708", bd: "rgba(245,158,11,0.35)" },

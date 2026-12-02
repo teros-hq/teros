@@ -36,6 +36,9 @@ function createMockCollection(seed: Record<string, any>[] = []) {
       if (v && typeof v === "object" && "$in" in (v as any)) {
         return (v as any).$in.includes(doc[k])
       }
+      if (v && typeof v === "object" && "$ne" in (v as any)) {
+        return doc[k] !== (v as any).$ne
+      }
       return doc[k] === v
     })
 
@@ -85,9 +88,7 @@ const ORPHAN_PROVIDER_ID = "prov_deleted_000000"
 const pinnedProviderDoc = () => ({
   providerId: PINNED_PROVIDER_ID,
   userId: USER_ID,
-  // 'teros' is in PROVIDER_TYPES_WITHOUT_SECRETS — keeps the mock db free of a
-  // secrets collection while still exercising the pin path end-to-end.
-  providerType: "teros",
+  providerType: "openai-compatible",
   isDefault: false,
   status: "active",
   priority: 50,
@@ -105,7 +106,7 @@ const pinnedProviderDoc = () => ({
 const defaultProviderDoc = () => ({
   providerId: DEFAULT_PROVIDER_ID,
   userId: USER_ID,
-  providerType: "teros",
+  providerType: "openai-compatible",
   isDefault: true,
   status: "active",
   priority: 100,
@@ -190,7 +191,7 @@ describe("resolveProviderForAgent — 2-level model (pin → user default)", () 
     const resolved = await svc.resolveProviderForAgent(AGENT_ID)
 
     expect(resolved).not.toBeNull()
-    // The user default (teros) wins — NOT the first provider by priority.
+    // The user default wins — NOT the first provider by priority.
     expect(resolved!.provider.providerId).toBe(DEFAULT_PROVIDER_ID)
     expect(resolved!.model.modelId).toBe(DEFAULT_MODEL_ID)
   })
@@ -242,16 +243,17 @@ describe("resolveProviderForAgent — 2-level model (pin → user default)", () 
     const warnFn = mock(() => {})
     const originalWarn = console.warn
     console.warn = warnFn as any
+    const agentId = `agent_test_orphan_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 
     try {
       const docs = baseDocs({
-        agentId: "agent_test_orphan",
+        agentId,
         selectedProviderId: ORPHAN_PROVIDER_ID,
         selectedModelId: "some-model",
       })
 
       const svc = new ProviderService(createMockDb(docs))
-      const resolved = await svc.resolveProviderForAgent("agent_test_orphan")
+      const resolved = await svc.resolveProviderForAgent(agentId)
 
       // Falls back to System Default (existing behavior preserved)…
       expect(resolved).not.toBeNull()
@@ -261,7 +263,7 @@ describe("resolveProviderForAgent — 2-level model (pin → user default)", () 
       const warns = warnFn.mock.calls.map((c: any[]) => String(c[0]))
       const orphanWarn = warns.find((w) => w.includes(ORPHAN_PROVIDER_ID))
       expect(orphanWarn).toBeDefined()
-      expect(orphanWarn).toContain("agent_test_orphan")
+      expect(orphanWarn).toContain(agentId)
       expect(orphanWarn).toContain("does not exist")
     } finally {
       console.warn = originalWarn
@@ -272,18 +274,19 @@ describe("resolveProviderForAgent — 2-level model (pin → user default)", () 
     const warnFn = mock(() => {})
     const originalWarn = console.warn
     console.warn = warnFn as any
+    const agentId = `agent_test_dedup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 
     try {
       const docs = baseDocs({
-        agentId: "agent_test_dedup",
+        agentId,
         selectedProviderId: ORPHAN_PROVIDER_ID,
       })
       const svc = new ProviderService(createMockDb(docs))
-      await svc.resolveProviderForAgent("agent_test_dedup")
+      await svc.resolveProviderForAgent(agentId)
       const warnsAfterFirst = warnFn.mock.calls.length
       expect(warnsAfterFirst).toBeGreaterThan(0)
 
-      await svc.resolveProviderForAgent("agent_test_dedup")
+      await svc.resolveProviderForAgent(agentId)
       expect(warnFn.mock.calls.length).toBe(warnsAfterFirst) // no second WARN
     } finally {
       console.warn = originalWarn

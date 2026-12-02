@@ -9,7 +9,7 @@
  *     Grab the orb, drop it anywhere; the position persists (localStorage,
  *     teros_voice_orb_pos). A drag is a drag: a TAP (no movement, 5px slop)
  *     still opens the popover — the orb's existing control surface (mode ·
- *     mute · ¿qué has oído? · hang up). A completed drag swallows the
+ *     mute · "¿Qué has oído?" · hang up). A completed drag swallows the
  *     trailing click so the drop does not open the popover.
  *   - CLOSE: the popover's "Colgar" — the same clean stopSession the chat
  *     used. No new close grammar: the orb already knows how to say goodbye.
@@ -29,7 +29,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, View as RNView, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, View as RNView, useWindowDimensions } from 'react-native';
 import { useVoiceSession } from '../../contexts/VoiceSessionContext';
 import { useNavbarStore } from '../../store/navbarStore';
 import { useTilingStore } from '../../store/tilingStore';
@@ -212,9 +212,8 @@ export function VoiceOrbOverlay() {
   return (
     <RNView
       ref={wrapperRef as never}
-      style={style}
+      style={[style, styles.boxNone]}
       // The wrapper must not eat the tap — the orb's Pressable needs it.
-      pointerEvents="box-none"
       testID="voice-orb-overlay"
     >
       <PresenceOrb
@@ -236,3 +235,8 @@ export function VoiceOrbOverlay() {
     </RNView>
   );
 }
+
+// `box-none` must be a StyleSheet style: react-native-web only turns it into
+// real CSS when it compiles the style to a class. Inline it is an invalid
+// `pointer-events` value the browser drops, and the wrapper eats the tap.
+const styles = StyleSheet.create({ boxNone: { pointerEvents: 'box-none' } });

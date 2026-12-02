@@ -1,13 +1,13 @@
 /**
- * WS file-share handlers — contract-boundary (TER-480, grupo archivos/io).
+ * WS file-share handlers — contract-boundary (TER-480, files/io group).
  *
- * Lo CRÍTICO de file-share: crea enlaces PÚBLICOS a archivos del volumen de un
- * workspace, así que la authz manda — workspace-sovereign en share/get-share
- * (regresión del fix FORBIDDEN_WORKSPACE: antes bastaba conocer un channelId
- * ajeno para publicar archivos de otro workspace) y ownership en unshare
- * (mapping literal de los errores de ShareService). Las factories son
- * privadas: se testean vía register() con un router fake, lo que además fija
- * el set exacto de actions registradas.
+ * The CRITICAL part of file-share: it creates PUBLIC links to files in a
+ * workspace's volume, so authz rules — workspace-sovereign in share/get-share
+ * (regression of the FORBIDDEN_WORKSPACE fix: before, knowing someone else's
+ * channelId was enough to publish files from another workspace) and ownership in unshare
+ * (literal mapping of the ShareService errors). The factories are
+ * private: they are tested via register() with a fake router, which also pins
+ * the exact set of registered actions.
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -30,7 +30,7 @@ function makeRouter() {
 }
 
 /**
- * Mock db fiel a los dos consumidores reales:
+ * Mock db faithful to the two real consumers:
  *  - el handler lee `channels` (findOne por channelId)
  *  - canAccessWorkspace lee `workspaces` (ownerId) y `workspace_members`
  */

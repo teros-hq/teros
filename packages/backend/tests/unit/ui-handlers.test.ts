@@ -34,11 +34,11 @@ const OUTSIDER = "user_outsider"
 const ctx = (userId: string, sessionId = "sess1"): WsHandlerContext =>
   ({ userId, sessionId, ip: "127.0.0.1" }) as any
 
-/** ctx tal como lo construye el bridge MCA (admin_request): userId = owner del workspace, sessionId sintético. */
+/** ctx as the MCA bridge builds it (admin_request): userId = workspace owner, synthetic sessionId. */
 const bridgeCtx = (userId: string, appId = "app_ui"): WsHandlerContext =>
   ({ userId, sessionId: `mca:${appId}`, ip: "mca:mca.teros.ui" }) as any
 
-/** ctx del domain_request (actor explícito con workspace del MCA). */
+/** domain_request ctx (explicit actor with the MCA workspace). */
 const actorCtx = (userId: string, workspaceId: string, appId = "app_ui"): WsHandlerContext =>
   ({
     userId,
@@ -60,7 +60,7 @@ function makeRouter() {
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
 
-/** Mock db fiel a canAccessWorkspace/canWriteWorkspace + los $in del enricher. */
+/** db mock faithful to canAccessWorkspace/canWriteWorkspace + the enricher's $in. */
 function makeDb(
   opts: {
     ownerByWorkspace?: Record<string, string>
@@ -118,7 +118,7 @@ function makeDb(
   } as any
 }
 
-/** PubSub fake: topics + sesiones abiertas, para contar `delivered` de verdad. */
+/** PubSub fake: topics + open sessions, to count `delivered` for real. */
 function makePubSub() {
   const topics = new Map<string, Set<string>>()
   const sessions = new Map<string, { ws: { readyState: number; send?: (payload: string) => void } }>()
@@ -155,7 +155,7 @@ function makePubSub() {
         .map((sessionId) => ({ sessionId, s: sessions.get(sessionId) }))
         .filter((x): x is { sessionId: string; s: { ws: { readyState: number; send?: (payload: string) => void } } } => !!x.s)
         .map((x) => ({ sessionId: x.sessionId, ws: x.s.ws }) as any),
-    // Contar sesiones abiertas suscritas (lo que el dominio mide como delivered)
+    // Count subscribed open sessions (what the domain measures as delivered)
     deliveredOn: (topic: string) =>
       [...(topics.get(topic) ?? [])].filter((id) => sessions.get(id)?.ws.readyState === 1).length,
   } as any
@@ -238,7 +238,7 @@ function setup(
   return { handlers, pubSubService, uiStateManager, advance, newCommandId }
 }
 
-/** db con owner + writer + reader en WORKSPACE. */
+/** db with owner + writer + reader in WORKSPACE. */
 const authDb = () =>
   makeDb({
     ownerByWorkspace: { [WORKSPACE]: OWNER },
@@ -321,7 +321,7 @@ describe("ui.report", () => {
       code: "UI_BAD_REPORT",
     })
 
-    // El report aceptado sigue siendo el estado vigente.
+    // The accepted report is still the current state.
     const devices = uiStateManager.devices(OWNER, WORKSPACE)
     expect(devices).toHaveLength(1)
     expect(devices[0].report.focusedWindowId).toBe("w_chat")
@@ -333,9 +333,9 @@ describe("ui.report", () => {
 describe("ui.get-state — authz", () => {
   it("read-role: FORBIDDEN_WORKSPACE_ROLE, sin datos parciales", async () => {
     const { handlers } = setup({ db: authDb() })
-    // El reader reporta su propio estado (permitido)…
+    // The reader reports its own state (allowed)…
     await handlers.get("ui.report")!(ctx(READER, "sess_reader"), report({ deviceId: "dev_r" }))
-    // …pero leer el mirror exige write.
+    // …but reading the mirror requires write.
     await expect(
       handlers.get("ui.get-state")!(ctx(READER, "sess_reader"), { workspaceId: WORKSPACE }),
     ).rejects.toMatchObject({ code: "FORBIDDEN_WORKSPACE_ROLE" })
@@ -382,7 +382,7 @@ describe("ui.get-state — authz", () => {
   })
 })
 
-// ── ui.get-state — enriquecimiento (REQ-3, AC-1) ─────────────────────────────
+// ── ui.get-state — enrichment (REQ-3, AC-1) ─────────────────────────────
 
 describe("ui.get-state — enriquecimiento en read time", () => {
   it("chat → agentName + channelTitle; terminal → sessions con title/kind; board → projectName", async () => {
@@ -434,7 +434,7 @@ describe("ui.get-state — enriquecimiento en read time", () => {
   })
 })
 
-// ── ui.command — authz + validación ──────────────────────────────────────────
+// ── ui.command — authz + validation ──────────────────────────────────────────
 
 describe("ui.command — authz y validación", () => {
   it("read-role: FORBIDDEN_WORKSPACE_ROLE (no puede comandar)", async () => {
@@ -473,8 +473,8 @@ describe("ui.command — authz y validación", () => {
 
   it("el actor del domain_request aporta el workspaceId cuando el payload no lo lleva", async () => {
     const { handlers, pubSubService } = setup({ db: authDb() })
-    // La sesión que RECIBE el comando es la del frontend del owner (sess_owner,
-    // auto-suscripta por ui.report); el actor del bridge es el emisor.
+    // The session that RECEIVES the command is the owner's frontend session (sess_owner,
+    // auto-subscribed by ui.report); the bridge actor is the sender.
     pubSubService.openSession("sess_owner")
     await handlers.get("ui.report")!(ctx(OWNER, "sess_owner"), report())
 
@@ -486,7 +486,7 @@ describe("ui.command — authz y validación", () => {
   })
 })
 
-// ── ui.command — targets y delivery (REQ-4, AC-3/4/6) ───────────────────────
+// ── ui.command — targets and delivery (REQ-4, AC-3/4/6) ───────────────────────
 
 describe("ui.command — targets y delivery", () => {
   async function twoDevices(handlers: any, pubSubService: any) {
@@ -531,12 +531,12 @@ describe("ui.command — targets y delivery", () => {
     const res = await handlers.get("ui.command")!(ctx(OWNER, "sess_web"), {
       workspaceId: WORKSPACE,
       command: "set-active-desktop",
-      // d1: el fixture report() solo define d1 — pedir d2 aquí nació roto
-      // (UI_UNKNOWN_DESKTOP) desde 9cd11a390; el foco de este test es el
-      // target 'active', no la validación de desktop.
+      // d1: the report() fixture only defines d1 — asking for d2 here was born broken
+      // (UI_UNKNOWN_DESKTOP) since 9cd11a390; the focus of this test is the
+      // 'active' target, not desktop validation.
       desktopId: "d1",
     })
-    // dev_iphone reportó último → es el active.
+    // dev_iphone reported last → it is the active one.
     expect(res).toEqual({ delivered: 1, target: "dev_iphone" })
     const sent = pubSubService.broadcasts.find((b) => b.event.type === "ui_command")
     expect(sent?.topic).toBe(uiDeviceTopic(OWNER, WORKSPACE, "dev_iphone"))
@@ -625,7 +625,7 @@ describe("ui.command — rate limit", () => {
     expect(err.code).toBe("UI_RATE_LIMITED")
     expect(err.message).toMatch(/Retry in \d+s/)
 
-    // Tras la ventana, vuelve a funcionar.
+    // After the window, it works again.
     advance(60_001)
     await expect(call()).resolves.toBeTruthy()
   })
@@ -642,7 +642,7 @@ describe("ui.command — rate limit", () => {
       await open()
     }
     await expect(open()).rejects.toMatchObject({ code: "UI_RATE_LIMITED" })
-    // El límite de opens no consume el de comandos generales: un close sigue OK.
+    // The opens limit does not consume the general-commands one: a close still succeeds.
     await expect(
       handlers.get("ui.command")!(ctx(OWNER, "sess_web"), {
         workspaceId: WORKSPACE,
@@ -664,9 +664,9 @@ describe("ui.command — rate limit", () => {
     await expect(close(bridgeCtx(OWNER, "app_agent1"))).rejects.toMatchObject({
       code: "UI_RATE_LIMITED",
     })
-    // Otra app tiene su propio bucket…
+    // Another app has its own bucket…
     await expect(close(bridgeCtx(OWNER, "app_agent2"))).resolves.toBeTruthy()
-    // …y una sesión frontend tampoco consume el bucket de la app.
+    // …and a frontend session does not consume the app's bucket either.
     await expect(close(ctx(OWNER, "sess_front"))).resolves.toBeTruthy()
   })
 })
@@ -680,7 +680,7 @@ describe("ui.subscribe / ui.unsubscribe", () => {
       workspaceId: WORKSPACE,
     })
     expect(res.topic).toBe(uiCommandsTopic(OWNER, WORKSPACE))
-    expect(pubSubService.deliveredOn(uiCommandsTopic(OWNER, WORKSPACE))).toBe(0) // sin sesión abierta
+    expect(pubSubService.deliveredOn(uiCommandsTopic(OWNER, WORKSPACE))).toBe(0) // no open session
 
     await handlers.get("ui.unsubscribe")!(ctx(OWNER, "sess_x"), { workspaceId: WORKSPACE })
     expect(pubSubService.topics.get(uiCommandsTopic(OWNER, WORKSPACE))?.size ?? 0).toBe(0)
@@ -697,7 +697,7 @@ describe("ui.subscribe / ui.unsubscribe", () => {
 
 // ── ui.command browser.* — request-response (Teros Desktop F3) ───────────────
 
-/** Report con una tab browser (w_tab) abierta — el dispositivo desktop. */
+/** Report with a browser tab (w_tab) open — the desktop device. */
 function browserReport(overrides: Partial<UiStateReport> = {}): UiStateReport {
   return report({
     deviceId: "dev_desktop",
@@ -711,7 +711,7 @@ function browserReport(overrides: Partial<UiStateReport> = {}): UiStateReport {
   })
 }
 
-/** Setup con el desktop reportando desde sess_desktop (abierto y suscrito). */
+/** Setup with the desktop reporting from sess_desktop (open and subscribed). */
 function setupDesktop(opts: { timeoutMs?: number } = {}) {
   const t = setup({
     db: authDb(),
@@ -722,7 +722,7 @@ function setupDesktop(opts: { timeoutMs?: number } = {}) {
   return t
 }
 
-/** Deja que un handler async avance hasta su primer await. */
+/** Lets an async handler advance up to its first await. */
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 
 describe("ui.command browser.* — validación", () => {
@@ -837,8 +837,8 @@ describe("ui.command browser.* — request-response", () => {
       tabId: "w_tab",
     })
 
-    // El comando fue a UNA sesión (sess_desktop), con correlationId en el envelope.
-    await tick() // el handler es async: deja que llegue al ws.send antes de inspeccionar
+    // The command went to ONE session (sess_desktop), with correlationId in the envelope.
+    await tick() // the handler is async: let it reach ws.send before inspecting
     expect(pubSubService.directSends.length).toBe(1)
     const sent = pubSubService.directSends[0]
     expect(sent.sessionId).toBe("sess_desktop")
@@ -847,7 +847,7 @@ describe("ui.command browser.* — request-response", () => {
     expect(sent.payload.command.tabId).toBe("w_tab")
     expect(typeof sent.payload.command.correlationId).toBe("string")
 
-    // El cliente responde desde LA MISMA sesión → el agente recibe el resultado.
+    // The client answers from THE SAME session → the agent receives the result.
     const reply = await handlers.get("ui.command-result")!(ctx(OWNER, "sess_desktop"), {
       workspaceId: WORKSPACE,
       correlationId: sent.payload.command.correlationId,
@@ -869,8 +869,8 @@ describe("ui.command browser.* — request-response", () => {
 
   it("respuesta desde OTRA sesión: dropped (matched:false) — el pending espera a la suya", async () => {
     const { handlers, pubSubService } = setupDesktop()
-    // Otro device (p.ej. el iPhone) reportando desde su propia sesión — NO es
-    // sesión de dev_desktop, así que su respuesta no puede matchear el pending.
+    // Another device (e.g. the iPhone) reporting from its own session — it is NOT
+    // a dev_desktop session, so its answer cannot match the pending.
     pubSubService.openSession("sess_other")
     void handlers.get("ui.report")!(ctx(OWNER, "sess_other"), browserReport({ deviceId: "dev_other" }))
 
@@ -883,7 +883,7 @@ describe("ui.command browser.* — request-response", () => {
     await tick() // deja que el handler llegue al ws.send
     const sent = pubSubService.directSends.at(-1)!
 
-    // Respuesta desde la sesión equivocada → no matchea.
+    // Answer from the wrong session → no match.
     const reply = await handlers.get("ui.command-result")!(ctx(OWNER, "sess_other"), {
       workspaceId: WORKSPACE,
       correlationId: sent.payload.command.correlationId,
@@ -892,7 +892,7 @@ describe("ui.command browser.* — request-response", () => {
     })
     expect(reply).toEqual({ ok: true, matched: false })
 
-    // La sesión correcta responde → resuelve.
+    // The right session answers → it resolves.
     await handlers.get("ui.command-result")!(ctx(OWNER, sent.sessionId), {
       workspaceId: WORKSPACE,
       correlationId: sent.payload.command.correlationId,

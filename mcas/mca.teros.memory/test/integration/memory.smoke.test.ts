@@ -36,7 +36,7 @@ describe('Lifecycle', () => {
   it('lists all expected tools', async () => {
     const tools = await env.mcaClient.listTools();
     expectToolsExact(tools, [
-      'memory-health-check',
+      '-health-check',
       'memory-search-conversations',
       'memory-get-recent-conversations',
       'memory-save-conversation',
@@ -56,7 +56,7 @@ describe('Lifecycle', () => {
 describe('Event Emission', () => {
   it('health-check does not emit unexpected events', async () => {
     env.mockBackend.reset();
-    await env.mcaClient.callTool('memory-health-check', {});
+    await env.mcaClient.callTool('-health-check', {});
     const events = env.mockBackend.getReceivedEvents();
     expect(events).toEqual([]);
   });
@@ -68,7 +68,7 @@ describe('Health Check', () => {
   it('reports AUTH_REQUIRED when secrets are empty', async () => {
     env.mockBackend.setSystemSecrets({});
 
-    const result = await env.mcaClient.callTool('memory-health-check', {});
+    const result = await env.mcaClient.callTool('-health-check', {});
 
     expect(result.success).toBe(true);
     const data = result.result as { status: string; issues?: { code: string }[] };
@@ -80,7 +80,7 @@ describe('Health Check', () => {
   it('handles secrets callback failure gracefully', async () => {
     env.mockBackend.setSecretError(500, 'Backend unavailable');
 
-    const result = await env.mcaClient.callTool('memory-health-check', {});
+    const result = await env.mcaClient.callTool('-health-check', {});
 
     expect(result.success).toBe(true);
     const data = result.result as { status: string; issues?: { code: string }[] };

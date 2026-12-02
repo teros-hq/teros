@@ -1,6 +1,6 @@
 /**
  * Voice Mode v2 — F4 E2E suite: a full session lifecycle over the mock
- * STT/TTS providers (spec §Fase 4: "suite E2E de voz").
+ * STT/TTS providers (spec §Phase 4: "suite E2E de voz").
  *
  * One describe = ONE session walked end to end, in spec order:
  *   activate → speak → response → barge-in → mode change (voice + UI) →

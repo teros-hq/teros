@@ -12,6 +12,7 @@
 
 import { useState, useEffect, useRef } from "react"
 import type { Gate, Artifact } from "@teros/workflows"
+import { useTranslation } from "react-i18next"
 import { IconBtn, Ph } from "../../components/ui/ds"
 import { useFlowEditorTheme, useFlowEditorStyles } from "./useFlowEditorTheme"
 
@@ -44,6 +45,7 @@ export function GateEditor({
   onCreateArtifact,
 }: GateEditorProps) {
   const t = useFlowEditorTheme()
+  const { t: tr } = useTranslation()
   const ds = useFlowEditorStyles()
   const [artifactSearch, setArtifactSearch] = useState("")
   const [showArtifactDropdown, setShowArtifactDropdown] = useState(false)
@@ -110,33 +112,42 @@ export function GateEditor({
         >
           {direction === "input" ? (
             <>
-              <Ph name="arrow-left" size={11} color={dirIcon} /> Input
+              <Ph name="arrow-left" size={11} color={dirIcon} /> {tr("flowEditor.gate.input")}
             </>
           ) : (
             <>
-              Output <Ph name="arrow-right" size={11} color={dirIcon} />
+              {tr("flowEditor.gate.output")} <Ph name="arrow-right" size={11} color={dirIcon} />
             </>
           )}
         </span>
         <div style={{ flex: 1 }} />
-        {canRemove && <IconBtn icon="x" plain sm danger onPress={onRemove} title="Remove gate" />}
+        {canRemove && (
+          <IconBtn
+            icon="x"
+            plain
+            sm
+            danger
+            onPress={onRemove}
+            title={tr("flowEditor.gate.remove")}
+          />
+        )}
       </div>
 
       {/* Label */}
       <div>
-        <label style={labelStyle}>Label</label>
+        <label style={labelStyle}>{tr("flowEditor.gate.label")}</label>
         <input
           type="text"
           value={gate.label || ""}
           onChange={(e) => onChange({ ...gate, label: e.target.value })}
           style={inputStyle}
-          placeholder="Gate label"
+          placeholder={tr("flowEditor.gate.labelPlaceholder")}
         />
       </div>
 
       {/* Artifact selector (schemaId) */}
       <div ref={dropdownRef} style={{ position: "relative" }}>
-        <label style={labelStyle}>Artifact (Schema)</label>
+        <label style={labelStyle}>{tr("flowEditor.gate.artifact")}</label>
         {selectedArtifact ? (
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <div
@@ -176,18 +187,18 @@ export function GateEditor({
             <button
               onClick={() => handleSelectArtifact(null)}
               style={ds.btnSm}
-              title="Set to signal-only (no data)"
+              title={tr("flowEditor.gate.clearTitle")}
             >
-              Clear
+              {tr("common.clear")}
             </button>
             {onEditArtifact && selectedArtifact && (
               <button
                 onClick={() => onEditArtifact(selectedArtifact)}
                 style={{ ...ds.btnSm, background: t.navActive, color: t.accent }}
-                title="Edit artifact schema"
+                title={tr("flowEditor.gate.editTitle")}
               >
                 <Ph name="pencil-simple" size={11} color={t.accent} />
-                Edit
+                {tr("common.edit")}
               </button>
             )}
           </div>
@@ -214,8 +225,8 @@ export function GateEditor({
               }}
             >
               {artifactsLoading
-                ? "Loading artifacts…"
-                : "Signal-only — click to select an artifact"}
+                ? tr("flowEditor.gate.loadingArtifacts")
+                : tr("flowEditor.gate.selectArtifact")}
             </span>
             <Ph name="caret-down" size={12} color={t.text3} />
           </button>
@@ -255,7 +266,7 @@ export function GateEditor({
                 fontSize: 13,
                 outline: "none",
               }}
-              placeholder="Search artifacts…"
+              placeholder={tr("flowEditor.gate.searchPlaceholder")}
               autoFocus
             />
 
@@ -283,7 +294,7 @@ export function GateEditor({
                   e.currentTarget.style.background = "transparent"
                 }}
               >
-                <Ph name="plus" size={12} color={t.accent} /> Create new artifact…
+                <Ph name="plus" size={12} color={t.accent} /> {tr("flowEditor.gate.createNew")}
               </div>
             )}
 
@@ -305,7 +316,7 @@ export function GateEditor({
               }}
             >
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Ph name="lightning" size={12} color={t.text3} /> Signal-only (no data)
+                <Ph name="lightning" size={12} color={t.text3} /> {tr("flowEditor.gate.signalOnly")}
               </span>
             </div>
 
@@ -320,7 +331,7 @@ export function GateEditor({
                     textAlign: "center",
                   }}
                 >
-                  No artifacts found
+                  {tr("flowEditor.gate.noArtifacts")}
                 </div>
               )}
               {artifactsLoading && (
@@ -332,7 +343,7 @@ export function GateEditor({
                     textAlign: "center",
                   }}
                 >
-                  Loading…
+                  {tr("flowEditor.gate.loading")}
                 </div>
               )}
               {filteredArtifacts.map((artifact) => (
@@ -414,7 +425,7 @@ export function GateEditor({
             onChange={(e) => onChange({ ...gate, allowModifying: e.target.checked })}
             style={{ cursor: "pointer" }}
           />
-          Allow modifying input
+          {tr("flowEditor.gate.allowModifying")}
         </label>
       )}
 
@@ -428,8 +439,8 @@ export function GateEditor({
           }}
         >
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <Ph name="lightning" size={11} color={t.text3} /> Signal-only gate — carries control
-            flow, no data
+            <Ph name="lightning" size={11} color={t.text3} />{" "}
+            {tr("flowEditor.gate.signalOnlyHint")}
           </span>
         </div>
       )}

@@ -155,7 +155,7 @@ export function useFlowEditorTheme(): FlowEditorTheme {
   const c = useColors()
   return useMemo<FlowEditorTheme>(() => {
     const isDark = theme === "dark"
-    const overlay = isDark ? "rgba(0,0,0,0.55)" : "rgba(32,28,39,0.35)"
+    const overlay = isDark ? "rgba(32,28,39,0.60)" : "rgba(32,28,39,0.40)" // = c.scrim
     return {
       theme,
       isDark,

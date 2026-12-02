@@ -11,7 +11,8 @@ import { I18nextProvider } from "react-i18next"
 import { TamaguiProvider, Theme, YStack } from "tamagui"
 import { TerosToastProvider } from "../src/components/Toast"
 import i18n, { SUPPORTED_LOCALES } from "../src/i18n"
-import { initSentry, setUser as setSentryUser } from "../src/lib/sentry"
+import { installCloudObservability } from "../src/cloud/ObservabilityExtras"
+import { setUser as setReportUser } from "../src/lib/observability"
 import { RootErrorBoundary } from "../src/components/RootErrorBoundary"
 import { surface } from "../src/components/mca/primitives/colors"
 import { getTerosClient } from "../src/services/terosClientSingleton"
@@ -32,8 +33,8 @@ import { installOsEffects } from "../src/styles/osEffects"
 import { wsUrl } from "../src/config/runtime"
 import { subscribeFeatureFlags } from "../src/services/featureFlagsSync"
 
-// Initialize Sentry as early as possible
-initSentry()
+// Plug the cloud's error tracking in as early as possible (OBS-REQ-2); nothing on Community
+installCloudObservability()
 
 // Register window types on module load
 registerAllWindowTypes()
@@ -200,7 +201,7 @@ export default function RootLayout() {
         // (auth method "cookie"); HTTP calls send it with credentials.
         client.setCookieAuth(true)
       }
-      setSentryUser({ id: user.userId, email: user.email, username: user.name })
+      setReportUser({ id: user.userId, email: user.email, username: user.name })
 
       const serverUrl = wsUrl()
       if (!serverUrl) {
@@ -208,8 +209,13 @@ export default function RootLayout() {
         return
       }
 
-      console.log("🔌 Connecting to Teros:", serverUrl)
-      client.connect(serverUrl)
+      // A hot reload in development remounts this layout while the client is
+      // still connected; connecting again would drop that socket together with
+      // the requests the open windows just sent on it (DEVM-REQ-19).
+      if (!client.isConnectedOrConnecting()) {
+        console.log("🔌 Connecting to Teros:", serverUrl)
+        client.connect(serverUrl)
+      }
 
       // Hydrate workspace store BEFORE the RootResolver runs — otherwise the
       // resolver falls back to the private workspace on mobile (no URL).
@@ -295,7 +301,7 @@ export default function RootLayout() {
         useFeatureFlagsStore.getState().clear()
         await authLogout()
         client.setSessionToken("")
-        setSentryUser(null)
+        setReportUser(null)
         router.replace("/(auth)/login")
       }
       client.on("connected", onConnected)
@@ -337,7 +343,7 @@ export default function RootLayout() {
           const { user } = useAuthStore.getState()
           if (user) {
             client.setSessionToken(event.data.sessionToken)
-            setSentryUser({ id: user.userId, email: user.email, username: user.name })
+            setReportUser({ id: user.userId, email: user.email, username: user.name })
             const serverUrl = wsUrl()
             if (serverUrl) client.connect(serverUrl)
           }

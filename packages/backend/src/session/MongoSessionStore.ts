@@ -358,10 +358,10 @@ export class MongoSessionStore extends SessionStore {
     const embeddedMessages = session.messages || [];
     if (embeddedMessages.length === 0) return false;
 
-    // Guard de pérdida de datos (TER-462): la migración es IRREVERSIBLE
-    // ($unset borra los embedded). Si algún mensaje no pasa el shape mínimo,
-    // abortar esta sesión SIN tocar nada — antes, los malformados se
-    // descartaban en silencio y el $unset los perdía para siempre.
+    // Data-loss guard (TER-462): the migration is IRREVERSIBLE
+    // ($unset deletes the embedded ones). If any message fails the minimal shape,
+    // abort this session WITHOUT touching anything — before, malformed ones were
+    // silently dropped and the $unset lost them forever.
     const validMessages = embeddedMessages.filter(
       (msg: any) => msg && msg.info && msg.info.role,
     );
@@ -377,18 +377,18 @@ export class MongoSessionStore extends SessionStore {
     // Check if already migrated (messages exist in collection)
     const existingCount = await this.messages.countDocuments({ sessionId });
     if (existingCount > 0) {
-      // Resume tras un crash entre insertMany y $unset (TER-462): si la
-      // collection ya tiene EXACTAMENTE los mensajes de esta sesión, la
-      // pasada anterior murió a medias — completar la limpieza. Con counts
-      // distintos hay un conflicto real: no tocar nada.
+      // Resume after a crash between insertMany and $unset (TER-462): if the
+      // collection already has EXACTLY this session's messages, the
+      // previous pass died halfway — complete the cleanup. With different
+      // counts there is a real conflict: do not touch anything.
       if (existingCount === validMessages.length) {
-        // La pasada anterior insertó los mensajes pero murió antes del $unset.
-        // Pudo morir ANTES o DESPUÉS de migrar la compaction — completarla solo
-        // si está embedded y aún NO aterrizó en su colección. Sin esto, el
-        // $unset borraba la compaction embedded sin re-crearla → pérdida
-        // irreversible (la misma clase de bug que F1, desplazada al campo
-        // compaction). createCompaction es append-only, así que re-crear sin el
-        // guard de existencia la duplicaría.
+        // The previous pass inserted the messages but died before the $unset.
+        // It may have died BEFORE or AFTER migrating the compaction — complete it only
+        // if it is embedded and has NOT landed in its collection yet. Without this, the
+        // $unset deleted the embedded compaction without recreating it → irreversible
+        // loss (the same class of bug as F1, shifted to the
+        // compaction field). createCompaction is append-only, so recreating it without the
+        // existence guard would duplicate it.
         if (session.compaction?.summary) {
           const existingCompaction = await this.compactions.findOne({ sessionId });
           if (!existingCompaction) {

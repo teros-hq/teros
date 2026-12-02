@@ -157,7 +157,7 @@ export class UserService {
 
     await createDefaultSubscription(this.db, user.userId, { atSignup: true });
 
-    // MUW-14 Fase 2 (Pablo, 2026-10-27): invitations now require EXPLICIT
+    // MUW-14 Phase 2 (Pablo, 2026-10-27): invitations now require EXPLICIT
     // acceptance — signup no longer auto-activates pending memberships. The
     // pending entries stay keyed by email and surface in the app as
     // "You've been invited to X" (workspace.list_invitations), where the new
@@ -279,7 +279,7 @@ export class UserService {
    */
   async completeOnboarding(userId: string): Promise<User | null> {
     const result = await this.users.findOneAndUpdate(
-      { userId, deletedAt: { $exists: false } },
+      { userId, deletedAt: { $exists: false }, termsAcceptedAt: { $type: "date" } },
       { $set: { onboardingCompletedAt: new Date(), updatedAt: new Date() } },
       { returnDocument: 'after' },
     );

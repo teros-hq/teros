@@ -78,6 +78,11 @@ import { TerminalStreamServer } from '../services/terminal/stream-server'
 import { McaStreamRelay } from '../services/mca-stream-relay'
 import { RemoteOfflineNotifier } from '../services/remote-offline-notifier'
 import { createAuthManagerKeyResolver } from '../services/remote-device-key-resolver'
+import {
+  mongoDevmodeRemotePairings,
+  readDevmodeRemoteKey,
+  startDevmodeRemotePairing,
+} from '../services/devmode/remote-pairing'
 import { MongoRemoteDeviceRegistry } from '../models/remote-devices'
 import { ActionBridgeManager } from "../services/workflow-action-bridge"
 import { WorkflowToolExecutor } from "../services/workflow-tool-executor"
@@ -268,9 +273,9 @@ export async function bootstrapServer({
     const agent = await db.collection('agents').findOne({ agentId })
     return agent?.ownerId ?? null
   })
-  // Capa 4 — resolver del owner del channel para defense-in-depth (TER-358).
-  // Si un evento incluye userId en el payload, el subscription service lo
-  // compara con channel.userId antes de inyectar el wake-up.
+  // Layer 4 — channel owner resolver for defense-in-depth (TER-358).
+  // If an event includes userId in the payload, the subscription service
+  // compares it with channel.userId before injecting the wake-up.
   mcaEventSubscriptionService.setGetChannelOwnerUserIdFn(async (channelId) => {
     const channel = await channelManager.getChannel(channelId as any)
     return channel?.userId ?? null
@@ -296,7 +301,7 @@ export async function bootstrapServer({
   await featureFlagService.syncRegistry()
   featureFlagService.setPubSubService(pubSubService)
   featureFlagService.setSessionManager(sessionManager)
-  // Sin workspace context, los workspace overrides son invisibles en el push
+  // Without workspace context, the workspace overrides are invisible in the push
   // featureFlags.changed (TER-460)
   featureFlagService.setWorkspaceService(container.get(Tokens.WorkspaceService))
 
@@ -447,18 +452,18 @@ export async function bootstrapServer({
     userService,
     volumeService,
     provisioningService,
-    // Singleton del contenedor: WebSocketHandler le wirea setOnToolCacheInvalidate,
-    // así el auto-grant de install-app refresca las tools de conversaciones activas.
+    // Container singleton: WebSocketHandler wires setOnToolCacheInvalidate into it,
+    // so the install-app auto-grant refreshes the tools of active conversations.
     mcaService,
     mcaManager,
     pubSubService,
     mcaEventSubscriptionService,
     containerManager: mcaManager?.getContainerManager(),
-    // Refresh lazy del access_token OAuth al servir /secrets/user (TER-388):
-    // el backend es el único dueño del refresh_token (rotation-safe).
+    // Lazy refresh of the OAuth access_token when serving /secrets/user (TER-388):
+    // the backend is the only owner of the refresh_token (rotation-safe).
     mcaOAuth,
-    // Capa 2 (TER-358): resolver del owner del channel para validar
-    // cross-channel subscriptions desde MCAs.
+    // Layer 2 (TER-358): channel owner resolver to validate
+    // cross-channel subscriptions from MCAs.
     getChannelOwnerUserIdFn: async (channelId: string) => {
       const channel = await channelManager.getChannel(channelId as any)
       return channel?.userId ?? null
@@ -533,9 +538,9 @@ export async function bootstrapServer({
     },
     // Wire permission resolution to the in-memory PermissionManager so that
     // when the G2 Terminal user taps "Allow" or "Deny", the agent loop unblocks.
-    resolvePermission: (requestId: string, granted: boolean) => {
+    resolvePermission: (requestId: string, granted: boolean, userId: string) => {
       if (!wsHandlerRef) return Promise.resolve()
-      return wsHandlerRef.getMessageHandler().handlePermissionResponse(requestId, granted)
+      return wsHandlerRef.getMessageHandler().handlePermissionResponse(requestId, granted, userId)
     },
   })
 
@@ -850,7 +855,7 @@ export async function bootstrapServer({
   // 🛡️ Teros Guard (docs/specs/security/20261106_teros-guard.md): service +
   // cached global flag (`tools.teros-guard`, fail-safe OFF). The flag refreshes
   // on a 30 s cadence — a rollout flip takes effect on the next executor use,
-  // no restart. Guard OFF by default (Fase 1 = core only).
+  // no restart. Guard OFF by default (Phase 1 = core only).
   wsHandler
     .getMessageHandler()
     .setTerosGuard(
@@ -962,6 +967,17 @@ export async function bootstrapServer({
       gateway: remoteDeviceGateway,
     })
     remoteKeepaliveService.start()
+
+    // Developer Mode (DEVM-REQ-22): Teros Remote comes paired with the source copy
+    // for the admin the installer created; with Developer Mode off, that app and its
+    // pairing go away.
+    startDevmodeRemotePairing({
+      pairings: mongoDevmodeRemotePairings(db),
+      findUserByEmail: (email) => userService.getByEmail(email),
+      apps: mcaService,
+      credentials: authManager,
+      readKey: () => readDevmodeRemoteKey(),
+    })
     console.log('RemoteKeepaliveService started (daily keepalive, 72h inactivity TTL)')
 
     // T-REM-7: notify the user in-channel when a remote machine is unreachable
@@ -1275,8 +1291,8 @@ export async function bootstrapServer({
     if (secretsManager.hasSystem('admin')) {
       console.log(`  Admin: http://localhost:${config.server.port}/admin/*`)
     }
-    // Señala readiness a PM2 (wait_ready) ahora que el server acepta conexiones;
-    // sin esto PM2 agota listen_timeout (10s) en cada restart. (TER-418)
+    // Signal readiness to PM2 (wait_ready) now that the server accepts connections;
+    // without this PM2 burns listen_timeout (10s) on every restart. (TER-418)
     notifyProcessManagerReady()
   }
 

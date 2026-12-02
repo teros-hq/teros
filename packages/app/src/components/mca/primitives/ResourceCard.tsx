@@ -5,35 +5,35 @@ import { EntityCardHeader } from "./EntityCard"
 import { useColors } from "./useColors"
 
 interface ResourceCardProps {
-  /** Slot izquierdo (Avatar, IconTile). */
+  /** Left slot (Avatar, IconTile). */
   leading?: React.ReactNode
-  /** Título visible. String → estilo default; ReactNode → control total (strikethrough, highlights, etc.). */
+  /** Visible title. String → default style; ReactNode → full control (strikethrough, highlights, etc.). */
   title: string | React.ReactNode
-  /** Subtítulo opcional. Same semantics as title. */
+  /** Optional subtitle. Same semantics as title. */
   subtitle?: string | React.ReactNode
   /**
-   * Verbo de la acción. Si se define, se pinta un ActionBadge a la derecha del
-   * header. Si se omite, el card funciona como detail-view (get-*).
+   * Action verb. If set, an ActionBadge is painted to the right of the
+   * header. If omitted, the card works as a detail-view (get-*).
    */
   verb?: ActionVerb
-  /** Slot extra de metadatos a la derecha del header (chips, badges). */
+  /** Extra metadata slot to the right of the header (chips, badges). */
   meta?: React.ReactNode
-  /** Contenido del card (KeyValueGrid, PillList, texto). */
+  /** Card content (KeyValueGrid, PillList, text). */
   children?: React.ReactNode
 }
 
 /**
- * Card de recurso: header con leading + title + subtitle + `ActionBadge`
- * opcional + meta, body compacto con el contenido. Pensado para:
+ * Resource card: header with leading + title + subtitle + optional
+ * `ActionBadge` + meta, compact body with the content. Meant for:
  *
- *  - Mostrar el resultado de un `create-*` / `update-*` con el recurso
- *    resultante + badge verde/amber.
- *  - Mostrar un `get-*` como detail-view (sin `verb`, sin badge).
- *  - Mostrar un `delete-*` / `archive-*` con el recurso afectado + badge
- *    rojo/gris (leading opcional en compacto).
+ *  - Showing the result of a `create-*` / `update-*` with the resulting
+ *    resource + green/amber badge.
+ *  - Showing a `get-*` as a detail-view (no `verb`, no badge).
+ *  - Showing a `delete-*` / `archive-*` with the affected resource + red/gray
+ *    badge (optional leading in compact).
  *
- * Se apoya en `EntityCardHeader` (primitivo base) para mantener consistencia
- * visual con el resto del ecosistema de cards del MCA.
+ * It relies on `EntityCardHeader` (base primitive) to keep visual
+ * consistency with the rest of the MCA card ecosystem.
  */
 export function ResourceCard({
   leading,

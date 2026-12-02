@@ -1,7 +1,7 @@
 /**
  * Calendar Renderer — Calendars domain (`list-calendars`).
  *
- * Solo primitivos globales + helpers de props de `./shared`.
+ * Global primitives only + prop helpers from `./shared`.
  */
 
 import type React from "react"

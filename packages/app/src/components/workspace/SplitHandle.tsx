@@ -1,5 +1,5 @@
 /**
- * SplitHandle - Handle para redimensionar splits
+ * SplitHandle - Handle to resize splits
  *
  * Uses unified Pointer Events with `setPointerCapture`: once the drag starts,
  * ALL subsequent pointer events route to this element even when the cursor is
@@ -48,7 +48,7 @@ export function SplitHandle({ direction, onDrag }: Props) {
     }
   }, [isHorizontal])
 
-  // Handlers como refs para evitar recrearlos
+  // Handlers as refs to avoid recreating them
   const onMoveRef = useRef<(e: PointerEvent) => void>(() => {})
   const onEndRef = useRef<(e: PointerEvent) => void>(() => {})
   // The exact listener functions attached to document for the active drag.
@@ -197,7 +197,7 @@ export function SplitHandle({ direction, onDrag }: Props) {
           ? { width: isDragging ? 2 : 1, height: "100%" }
           : { width: "100%", height: isDragging ? 2 : 1 })}
         backgroundColor={isDragging ? semanticColors.purple300 : c.border}
-        pointerEvents="none"
+        style={{ pointerEvents: "none" }}
       />
     </Container>
   )

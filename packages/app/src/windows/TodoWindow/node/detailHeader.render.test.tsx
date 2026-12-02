@@ -115,6 +115,23 @@ describe("detail header", () => {
     expect(within(strip(r2.container)).queryByTestId("todo-detail-conversation")).toBeNull()
   })
 
+  it("[TODODH-AC-1] the menu layer drawn over the strip lets clicks through to the chips: its box-none is a compiled class, never an inline pointer-events value the browser drops", async () => {
+    h.state.nodes = { n1: task("n1") as unknown as Record<string, unknown> }
+    const r = await open("n1")
+    const layer = strip(r.container).nextElementSibling as HTMLElement
+    expect(layer).toBeTruthy()
+    expect(layer.getAttribute("style") ?? "").not.toContain("box-none")
+    expect(layer.className).toMatch(/r-pointerEvents-/)
+
+    // An open menu's wrapper spans the strip's height: same rule.
+    fireEvent.click(within(strip(r.container)).getByLabelText("State: In review"))
+    const menu = await waitFor(() => r.getByRole("menu"))
+    const wrapper = menu.parentElement as HTMLElement
+    expect(wrapper.parentElement).toBe(layer)
+    expect(wrapper.getAttribute("style") ?? "").not.toContain("box-none")
+    expect(wrapper.className).toMatch(/r-pointerEvents-/)
+  })
+
   describe("strip width", () => {
     let pane = 760
     const ROW = 520

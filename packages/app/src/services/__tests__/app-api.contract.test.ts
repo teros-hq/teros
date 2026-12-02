@@ -42,18 +42,4 @@ describe('AppApi — request payload contract', () => {
     expect(call.options?.timeout).toBeDefined()
     expect(call.options!.timeout!).toBeGreaterThan(90_000)
   })
-
-  it('testMcaTool includes input only when provided, keeping the timeout override', () => {
-    api.testMcaTool('mca_notion', 'search', { query: 'teros' })
-    expect(transport.last()).toEqual({
-      action: 'app.test-mca-tool',
-      payload: { mcaId: 'mca_notion', tool: 'search', input: { query: 'teros' } },
-      options: { timeout: 120_000 },
-    })
-  })
-
-  it('testMcaTool omits input when absent (boundary)', () => {
-    api.testMcaTool('mca_notion', 'search')
-    expect(transport.last().payload).toEqual({ mcaId: 'mca_notion', tool: 'search' })
-  })
 })

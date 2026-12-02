@@ -6,7 +6,7 @@
  * restored session, the sign-in forms and dev auto-login alike. It used to be
  * wired only on the restored-session path, so a session started on the
  * sign-in screen (a fresh browser) never ran `featureFlags.getAll` and every
- * flag stayed at its default — `navbar_v2` among them — until a reload.
+ * flag stayed at its default until a reload.
  *
  * @spec docs/specs/core/feature-flags.md REQ-4
  */

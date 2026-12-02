@@ -221,6 +221,7 @@ describe("install-gate invariant — closed set of createWorkspaceApp() callers"
     "handlers/domains/workspace/install-app.ts", // WS `workspace.install-app` (audited path #2, B-4)
     "handlers/websocket/workspace-commands.ts", // legacy WS command, delegates to the same gated sink
     "services/dev-seed.ts", // local dev seed: filesystem/bash for dev@teros.local, gated like any install
+    "services/devmode/remote-pairing.ts", // DEVM-REQ-22: Teros Remote for the TEROS_DEVMODE_ADMIN admin, in their own Private workspace, Developer Mode only, gated like any install
   ]
 
   it("exactly the known callers call createWorkspaceApp()", () => {

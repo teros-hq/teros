@@ -10,7 +10,7 @@
  *    `triggerIcon`, `automationMeta`.
  */
 
-import { AlarmClock, CalendarClock, Clock, Webhook, Workflow, Zap, MessageSquare, SquarePlus } from '@tamagui/lucide-icons';
+import { phIcon } from "../../../ui/ds/phIcon"
 import type React from 'react';
 import {
   Badge,
@@ -23,6 +23,16 @@ import {
 import type { McaStatusType } from '../../primitives';
 import type { ToolCallRendererProps } from '../../types';
 import { backendUrl } from '../../../../config/runtime';
+
+// Phosphor (DS icon family) in place of Lucide, same component shape.
+const AlarmClock = phIcon("alarm")
+const CalendarClock = phIcon("calendar")
+const Clock = phIcon("clock")
+const Webhook = phIcon("webhooks-logo")
+const Workflow = phIcon("flow-arrow")
+const Zap = phIcon("lightning")
+const MessageSquare = phIcon("chat-text")
+const SquarePlus = phIcon("plus-square")
 
 export const AUTOMATE_ICON = `${backendUrl()}/static/mcas/mca.teros.automate/icon.svg`;
 

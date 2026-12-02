@@ -7,8 +7,8 @@
     }
   ],
   "tools": {
-    "health-check": {
-      "name": "health-check",
+    "-health-check": {
+      "name": "-health-check",
       "description": "Verificación interna. Comprueba la conectividad MTProto y el estado de vinculación de la cuenta."
     },
     "auth-status": {

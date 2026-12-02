@@ -7,7 +7,7 @@
  * - Error resilience (continues resetting even if one store throws)
  */
 
-import { describe, expect, it, beforeEach, vi } from 'bun:test';
+import { describe, expect, it, vi } from 'bun:test';
 
 // ── Tested modules ─────────────────────────────────────────────────────────
 import {
@@ -19,14 +19,6 @@ import {
 // ── StoreRegistry Tests ─────────────────────────────────────────────────────
 
 describe('StoreRegistry', () => {
-  beforeEach(() => {
-    // Reset the singleton registry between tests by overwriting every
-    // registered store with a no-op.  There is no unregister API.
-    for (const name of storeRegistry.getRegisteredStores()) {
-      storeRegistry.register(name, { resetSession: () => {} });
-    }
-  });
-
   it('registers a store and lists it', () => {
     const store = { resetSession: () => {} };
     storeRegistry.register('test-store', store);
@@ -54,10 +46,13 @@ describe('StoreRegistry', () => {
     storeRegistry.register('store1', store1);
     storeRegistry.register('store2', store2);
 
-    await storeRegistry.resetAll();
+    try {
+      await storeRegistry.resetAll();
 
-    // store2 still gets reset even though store1 threw
-    expect(store2.resetSession).toHaveBeenCalledTimes(1);
+      expect(store2.resetSession).toHaveBeenCalledTimes(1);
+    } finally {
+      storeRegistry.register('store1', { resetSession: () => {} });
+    }
   });
 
   it('warns when replacing an already-registered store', () => {

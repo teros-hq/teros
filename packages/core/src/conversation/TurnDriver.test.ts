@@ -34,6 +34,23 @@ const SESSION = 'session_t1';
  * clock. See TurnDriver's wrapper-timing fallback (TER-615 follow-up). */
 const FIXED_NOW = 1_720_000_000_000;
 
+describe('TurnDriver.runTurn — the turn ends after its completion handlers', () => {
+  it('does not return until every turn-complete handler has finished', async () => {
+    const t = mkDeps();
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.llm.scripts = [{ onText: ['PONG'], response: r('end_turn', 10, 2) }];
+    let saved = false;
+    t.publisher.onMessageComplete(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      saved = true;
+    });
+
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+
+    expect(saved).toBe(true);
+  });
+});
+
 describe('TurnDriver.runTurn — happy path', () => {
   it('runs a 2-step turn (tool → text) and publishes the exact turn-complete payload', async () => {
     const t = mkDeps();
@@ -545,7 +562,7 @@ describe('TurnDriver — isPromptTooLongError matcher (each branch alone)', () =
 
 describe('TurnDriver — max steps', () => {
   it('blocks tool execution once maxSteps is reached and clears the flag on exit (board agent)', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('board-runner_add-progress-note')];
     t.executor.behave('search', async () => ({ output: 'ok', isError: false }));
@@ -596,7 +613,7 @@ describe('TurnDriver — max steps', () => {
   // ---- maxSteps + tool-execution proxy (bug fix) ----
 
   it('proxied progress note passes the maxSteps block (tool=execute-tool, input.tool=add-progress-note)', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     // The executor receives 'execute-tool' as the tool name (proxy mode).
     // It must still execute because input.tool is 'add-progress-note'.
@@ -626,7 +643,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('successful proxied progress note sets the step reset (stepResetRequested)', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.behave('execute-tool', async () => ({ output: 'note saved', isError: false }));
     // Also need a behavior for the tool that runs AFTER the reset
@@ -710,7 +727,7 @@ describe('TurnDriver — max steps', () => {
   // ---- To Do app: add-log-entry is a progress-note tool (TODOAP-REQ-19) ----
 
   it('[TODOAP-AC-24] with To Do tools the block message names set-state + add-log-entry; set-state passes WITHOUT reset; add-log-entry passes and resets', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('todo-list_set-state'), mkTool('todo-list_add-log-entry')];
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -757,7 +774,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[TODOAP-AC-24] a proxied add-log-entry (execute-tool, input.tool=add-log-entry) passes the block and resets the counter', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.behave('execute-tool', async () => ({ output: 'logged', isError: false }));
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -788,7 +805,7 @@ describe('TurnDriver — max steps', () => {
   // never learned about the reset valve. Both must now work.
 
   it('[FLAT-BUG-2026-10-30] a flat-format add_log_entry passes the maxSteps block, resets the counter, and the block message names it', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('todo_list_set_state'), mkTool('todo_list_add_log_entry')];
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -823,7 +840,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[FLAT-BUG-2026-10-30] a flat-format set_progress also passes the block and resets (set-progress decision)', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('todo_list_set_progress')];
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -851,7 +868,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[FLAT-BUG-2026-10-30] a flat-format board runner add_progress_note passes the block and resets (boards parity)', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('board_runner_move_task'), mkTool('board_runner_add_progress_note')];
     t.executor.behave('board_runner_move_task', async () => ({ output: 'ok:move', isError: false }));
@@ -919,7 +936,7 @@ describe('TurnDriver — max steps', () => {
   // report is actually persisted.
 
   it('[2026-11-02] a full To Do runner toolset gets a block message naming set-output + set-state + add-log-entry', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [
       mkTool('search'),
@@ -944,7 +961,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[2026-11-02] a proxied set-output (execute-tool, input.tool=set-output) passes the block WITHOUT resetting the counter', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.behave('execute-tool', async () => ({ output: 'output delivered', isError: false }));
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -981,7 +998,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[2026-11-02] proxy mode: getAllToolNames() supplies the inventory getTools() hides, so the block message names the runner tools', async () => {
-    const t = mkDeps({ maxSteps: 1 });
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     // Proxy mode: the LLM-facing toolset is ONLY the meta-tools — the runner's
     // real tools are executable behind execute-tool but hidden from getTools().
@@ -1011,8 +1028,86 @@ describe('TurnDriver — max steps', () => {
     );
   });
 
-  it('[2026-11-02] a board runner toolset gets a block message naming complete-my-task + block-my-task + add-progress-note', async () => {
+  // ---- An ordinary conversation is never a task run (TODOAP-REQ-19) ----
+
+  const CONVERSATIONAL_BLOCK =
+    'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit for this turn. Give the user a status update — what you accomplished, what remains — and wait for their instructions. Do not call any more tools.';
+
+  it('[TODOAP-AC-54] in an ordinary conversation an agent with add-log-entry, set-output and set-state gets the conversational block message; those tools are blocked and nothing resets the counter', async () => {
+    let lookups = 0;
+    const t = mkDeps({
+      maxSteps: 1,
+      isTaskRun: async () => {
+        lookups += 1;
+        return false;
+      },
+    });
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.executor.tools = [
+      mkTool('search'),
+      mkTool('todo-list_set-output'),
+      mkTool('todo-list_set-state'),
+      mkTool('todo-list_add-log-entry'),
+    ];
+    for (const name of ['search', 'todo-list_set-output', 'todo-list_set-state', 'todo-list_add-log-entry']) {
+      t.executor.behave(name, async () => ({ output: `ok:${name}`, isError: false }));
+    }
+    t.llm.scripts = [
+      { toolCalls: [tc('call_1', 'search', {})], response: r('tool_calls', 10, 1) },
+      // maxSteps reached: every tool below is blocked with the conversational message
+      { toolCalls: [tc('call_2', 'search', {})], response: r('tool_calls', 10, 1) },
+      { toolCalls: [tc('call_3', 'todo-list_add-log-entry', { text: 'half done' })], response: r('tool_calls', 10, 1) },
+      // no reset happened: search is still blocked right after the note
+      { toolCalls: [tc('call_4', 'search', {})], response: r('tool_calls', 10, 1) },
+      { toolCalls: [tc('call_5', 'todo-list_set-output', {})], response: r('tool_calls', 10, 1) },
+      { toolCalls: [tc('call_6', 'todo-list_set-state', {})], response: r('tool_calls', 10, 1) },
+      { onText: ['this is where I am'], response: r('end_turn', 10, 1) },
+    ];
+
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+
+    for (const callId of ['call_2', 'call_3', 'call_4', 'call_5', 'call_6']) {
+      const part = t.store.partByCallId(callId)!;
+      expect(part.state.status).toBe('error');
+      expect((part.state as { error?: string }).error).toBe(CONVERSATIONAL_BLOCK);
+    }
+    expect(t.executor.executions.map((e) => e.options.toolCallId)).toEqual(['call_1']);
+    // Resolved once for the turn, not per blocked tool call.
+    expect(lookups).toBe(1);
+  });
+
+  it('[TODOAP-AC-54] in an ordinary conversation a proxied add-log-entry or set-output (execute-tool) is blocked and does not reset the counter', async () => {
     const t = mkDeps({ maxSteps: 1 });
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.executor.tools = [mkTool('execute-tool')];
+    t.executor.allToolNames = ['todo-list_set-output', 'todo-list_set-state', 'todo-list_add-log-entry'];
+    t.executor.behave('execute-tool', async () => ({ output: 'ok', isError: false }));
+    t.llm.scripts = [
+      { toolCalls: [tc('call_1', 'execute-tool', { app: 'x', tool: 'search', input: {} })], response: r('tool_calls', 10, 1) },
+      {
+        toolCalls: [tc('call_2', 'execute-tool', { app: 'todo-list', tool: 'add-log-entry', input: { nodeId: 'n1', text: 'progress' } })],
+        response: r('tool_calls', 10, 1),
+      },
+      {
+        toolCalls: [tc('call_3', 'execute-tool', { app: 'todo-list', tool: 'set-output', input: { nodeId: 'n1' } })],
+        response: r('tool_calls', 10, 1),
+      },
+      { toolCalls: [tc('call_4', 'execute-tool', { app: 'x', tool: 'search', input: {} })], response: r('tool_calls', 10, 1) },
+      { onText: ['this is where I am'], response: r('end_turn', 10, 1) },
+    ];
+
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+
+    for (const callId of ['call_2', 'call_3', 'call_4']) {
+      const part = t.store.partByCallId(callId)!;
+      expect(part.state.status).toBe('error');
+      expect((part.state as { error?: string }).error).toBe(CONVERSATIONAL_BLOCK);
+    }
+    expect(t.executor.executions.map((e) => e.options.toolCallId)).toEqual(['call_1']);
+  });
+
+  it('[2026-11-02] a board runner toolset gets a block message naming complete-my-task + block-my-task + add-progress-note', async () => {
+    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [
       mkTool('search'),
@@ -2014,6 +2109,8 @@ function mkDeps(overrides: Partial<TurnDriverDeps> = {}) {
     maxSteps: 5,
     interruptStrategy: boundaryAware,
     maxStepsReached: new Map(),
+    // An ordinary conversation by default; the task-run cases override it.
+    isTaskRun: async () => false,
     stepResetRequested: new Map(),
     turnEndRequested: new Map(),
     sessionSummaries: new Map(),

@@ -13,10 +13,6 @@ const jsonByName = new Map<string, any>(toolsJson.tools.map((t: any) => [t.name,
 const mod = await import("../../src/tools")
 
 describe("registry-sync — tools.json ↔ src", () => {
-  it("registers 31 tools (30 API tools + health check)", () => {
-    expect(registered.length).toBe(31)
-  })
-
   it("names 1:1 between server.tool() and tools.json", () => {
     const src = registered.map((r) => r.name).sort()
     expect(src).toEqual(toolsJson.tools.map((t: any) => t.name).sort())

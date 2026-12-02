@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wr
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { GIT_TIMEOUTS_MS, LOCK_RETRY_DELAYS_MS, isLockContention, runGit } from '../../src/lib/git-local';
+import { GIT_TIMEOUTS_MS, LOCK_RETRY_DELAYS_MS, clock, isLockContention, runGit } from '../../src/lib/git-local';
 import { REPO_LOCK_FILE, renewRepoLease, repoLockPath, withLockFile, withRepoLock } from '../../src/lib/repo-lock';
 import { classifyGitError } from '../../src/tools/_git-error';
 import { gitAdd } from '../../src/tools/git-add';
@@ -195,10 +195,19 @@ describe('runGit retries git lockfile contention', () => {
     writeFileSync(indexLock(), '');
     const old = (Date.now() - 20 * 60_000) / 1000;
     utimesSync(indexLock(), old, old);
-    const started = Date.now();
-    const r = await runGit(repoPath, ['add', 'c.txt']);
-    const minimum = LOCK_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(minimum);
+    const sleeps: number[] = [];
+    const realSleep = clock.sleep;
+    clock.sleep = async (ms) => {
+      sleeps.push(ms);
+    };
+    const r = await runGit(repoPath, ['add', 'c.txt']).finally(() => {
+      clock.sleep = realSleep;
+    });
+    expect(sleeps).toHaveLength(LOCK_RETRY_DELAYS_MS.length);
+    sleeps.forEach((ms, i) => {
+      expect(ms).toBeGreaterThanOrEqual(LOCK_RETRY_DELAYS_MS[i]);
+      expect(ms).toBeLessThan(LOCK_RETRY_DELAYS_MS[i] * 1.5);
+    });
     expect(r.code).toBe(128);
     expect(r.lockAgeMs).toBeGreaterThan(19 * 60_000);
     const c = classifyGitError(r);
@@ -206,7 +215,7 @@ describe('runGit retries git lockfile contention', () => {
     expect(c.message).toContain('index.lock');
     expect(c.message).toContain('20 min old');
     expect(c.action.description).toMatch(/left over.*delete/);
-  }, 20_000);
+  });
 
   it('retries only lockfile contention, not ordinary failures or ref conflicts', () => {
     expect(isLockContention("fatal: Unable to create '/w/r/.git/index.lock': File exists.")).toBe(true);

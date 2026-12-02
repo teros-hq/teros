@@ -1,11 +1,11 @@
 /**
  * PCM Audio Worklet Processor
  *
- * Corre en un AudioWorkletGlobalScope dedicado (fuera del main thread).
- * Captura audio PCM 16-bit 16kHz mono y lo envía al main thread
- * para que sea transmitido por WebSocket a ElevenLabs.
+ * Runs in a dedicated AudioWorkletGlobalScope (outside the main thread).
+ * Captures PCM 16-bit 16kHz mono audio and sends it to the main thread
+ * so it is streamed over WebSocket to ElevenLabs.
  *
- * Formato de salida: Int16Array en little-endian (requerido por ElevenLabs).
+ * Output format: Int16Array in little-endian (required by ElevenLabs).
  */
 
 const BUFFER_SIZE = 4096; // muestras por chunk (~256ms a 16kHz)
@@ -20,7 +20,7 @@ class PcmProcessor extends AudioWorkletProcessor {
     this._isMuted = false;
     this._agentSpeaking = false;
 
-    // Recibir comandos del main thread
+    // Receive commands from the main thread
     this.port.onmessage = (event) => {
       const { type, value } = event.data;
       if (type === 'mute') this._isMuted = value;
@@ -51,7 +51,7 @@ class PcmProcessor extends AudioWorkletProcessor {
 
     const chunk = this._buffer.slice(0, this._bufferIndex || BUFFER_SIZE);
 
-    // Si el agente está hablando, solo enviar si el usuario intenta interrumpir
+    // If the agent is speaking, only send if the user tries to interrupt
     if (this._agentSpeaking) {
       let sum = 0;
       for (let i = 0; i < chunk.length; i++) sum += chunk[i] * chunk[i];
@@ -66,7 +66,7 @@ class PcmProcessor extends AudioWorkletProcessor {
       int16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
 
-    // Transferir el buffer al main thread (zero-copy con Transferable)
+    // Transfer the buffer to the main thread (zero-copy with Transferable)
     this.port.postMessage({ type: 'pcm', buffer: int16.buffer }, [int16.buffer]);
   }
 }

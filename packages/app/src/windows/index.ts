@@ -2,7 +2,7 @@
  * Window Types Registry
  *
  * Registers all available window types in the application.
- * Llamar a registerAllWindowTypes() al inicio de la app.
+ * Call registerAllWindowTypes() at application startup.
  */
 
 import { windowRegistry } from "../services/windowRegistry"
@@ -55,7 +55,7 @@ import { flowExecutionWindowDefinition } from "./FlowExecutionWindow"
 import { flowListWindowDefinition } from "./FlowListWindow"
 
 /**
- * Registra todos los tipos de ventana
+ * Registers all the window types
  */
 export function registerAllWindowTypes(): void {
   // Chat windows
@@ -173,7 +173,7 @@ export * from "./AppsWindow"
 export * from "./AppWindow"
 export * from "./ArchivedConversationsWindow"
 export * from "./CatalogWindow"
-// Re-exportar tipos y definiciones
+// Re-export types and definitions
 export * from "./ChatWindow"
 export * from "./ConsoleWindow"
 export * from "./ConversationsWindow"

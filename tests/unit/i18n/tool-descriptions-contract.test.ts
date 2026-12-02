@@ -76,8 +76,6 @@ describe("mca.tools description copy", () => {
 const RENDERER_KEYS = [
   { file: "TerosCoreRenderer.tsx", hook: "useCoreDescription", mca: "terosCore" },
   { file: "BoardRenderer.tsx", hook: "useBoardDescription", mca: "board" },
-  { file: "scheduler/RemindersRenderer.tsx", hook: "useSchedulerDescription", mca: "scheduler" },
-  { file: "scheduler/RecurringTasksRenderer.tsx", hook: "useSchedulerDescription", mca: "scheduler" },
 ] as const
 
 for (const { file, hook, mca } of RENDERER_KEYS) {

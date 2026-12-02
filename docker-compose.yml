@@ -131,7 +131,7 @@ services:
     labels:
       ai.teros.install: ${TEROS_INSTALL:-teros}
     restart: unless-stopped
-    # Override the backend image's default CMD (`yarn start` -> index.ts + sync);
+    # Override the backend image's default CMD (`pnpm start` -> index.ts + sync);
     # the agent must not run the DB sync, just its own entrypoint.
     command: ["tsx", "src/container-agent.ts"]
     volumes:

@@ -1,7 +1,7 @@
 /**
- * Handlers de las tools. MUERDEN: afirman el payload exacto (no "se llamó"),
- * cubren el path de error (topic inválido / ausente) y el shape del índice
- * (list NO debe filtrar el body — es lo que mantiene el índice barato).
+ * Tool handlers. They BITE: they assert the exact payload (not "it was called"),
+ * cover the error path (invalid / missing topic) and the index shape
+ * (list must NOT leak the body — that is what keeps the index cheap).
  */
 
 import { describe, expect, test } from 'bun:test';
@@ -10,14 +10,14 @@ import { getGuideSection } from '../../src/tools/get-section';
 import { healthCheck } from '../../src/tools/health-check';
 import { listGuideTopics } from '../../src/tools/list-topics';
 
-// Estas tools no usan el ToolContext (sin secrets/red). Un stub vacío basta.
-// biome-ignore lint/suspicious/noExplicitAny: context no usado por estos handlers
+// These tools do not use the ToolContext (no secrets/network). An empty stub is enough.
+// biome-ignore lint/suspicious/noExplicitAny: context not used by these handlers
 const CTX: any = {};
 
 describe('list-guide-topics', () => {
   test('devuelve el índice completo: id+title+summary, count correcto, SIN body', async () => {
-    // El handler devuelve los DATOS planos (lo que el backend serializa como
-    // output que ve el agente — NO un wrapper {content, structuredContent}).
+    // The handler returns the flat DATA (what the backend serializes as
+    // the output the agent sees — NOT a {content, structuredContent} wrapper).
     const sc = (await listGuideTopics.handler({}, CTX)) as {
       topics: Array<{ id: string; title: string; summary: string; body?: unknown }>;
       count: number;
@@ -28,10 +28,10 @@ describe('list-guide-topics', () => {
       expect(typeof entry.id).toBe('string');
       expect(entry.title.length).toBeGreaterThan(0);
       expect(entry.summary.length).toBeGreaterThan(0);
-      // el índice debe ser barato: NO arrastra el body
+      // the index must be cheap: it does NOT drag the body along
       expect(entry.body).toBeUndefined();
     }
-    // ids del índice == ids del contenido
+    // index ids == content ids
     expect(sc.topics.map((t) => t.id).sort()).toEqual(GUIDE_TOPICS.map((t) => t.id).sort());
   });
 });

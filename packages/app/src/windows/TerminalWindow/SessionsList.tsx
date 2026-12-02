@@ -26,6 +26,7 @@ import {
   type RowEnd,
   WindowPopover,
 } from "./WindowPopover"
+import { FONT_SANS } from "../../components/mca/primitives/fonts"
 
 interface Props {
   groups: SessionGroup[]
@@ -192,8 +193,8 @@ export function SessionsList({
       autoCorrect={false}
       style={[
         newFirst
-          ? { ...newTabInputStyle, flex: undefined, flexShrink: 0, fontFamily: "Saans" }
-          : { flex: 1, minWidth: 0, height: 40, color: c.text, fontFamily: "Saans", fontSize: 14 },
+          ? { ...newTabInputStyle, flex: undefined, flexShrink: 0, fontFamily: FONT_SANS }
+          : { flex: 1, minWidth: 0, height: 40, color: c.text, fontFamily: FONT_SANS, fontSize: 14 },
         { outlineStyle: "none" } as object,
       ]}
     />

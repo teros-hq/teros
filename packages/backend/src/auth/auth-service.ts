@@ -587,7 +587,7 @@ export class AuthService {
     const { challenge } = result;
     const meta = { userAgent: challenge.userAgent, ipAddress: challenge.ipAddress };
     await this.userService.markEmailVerified(challenge.userId);
-    // MUW-14 Fase 2: no auto-activation on email verification — the invitation
+    // MUW-14 Phase 2: no auto-activation on email verification — the invitation
     // stays pending and the user accepts/declines it in the app.
 
     const user = await this.userService.getByUserId(challenge.userId);
@@ -1147,7 +1147,7 @@ export class AuthService {
       }
       const sessions = await this.sessionService.revokeAllUserSessions(owner.userId, 'security');
       await this.userService.markEmailVerified(owner.userId);
-      // MUW-14 Fase 2: no auto-activation on email verification — the
+      // MUW-14 Phase 2: no auto-activation on email verification — the
       // invitation stays pending and the user accepts/declines it in the app.
 
       await auditLogger.log({

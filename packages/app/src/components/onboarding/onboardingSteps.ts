@@ -6,13 +6,14 @@
  */
 import type { Edition } from "../../config/edition"
 
-export type OnboardingStepId = "welcome" | "model" | "about" | "done"
+export type OnboardingStepId = "terms" | "welcome" | "model" | "about" | "done"
 
 /** Labels, agent quotes and setup-list copy per step (i18n keys). */
 export const STEP_COPY: Record<
   OnboardingStepId,
   { labelKey: string; quoteKey: string; setupLabelKey?: string; setupSubKey?: string }
 > = {
+  terms: { labelKey: "onboarding.stepTerms", quoteKey: "onboarding.quoteWelcome" },
   welcome: { labelKey: "onboarding.stepWelcome", quoteKey: "onboarding.quoteWelcome" },
   model: {
     labelKey: "onboarding.stepModel",
@@ -62,9 +63,10 @@ export function instanceModelMissing(params: { edition: Edition; providers: Prov
 }
 
 /** ONB-REQ-5: the steps of this run, in order. */
-export function buildOnboardingSteps(params: { edition: Edition; needsModel: boolean }): OnboardingStepId[] {
+export function buildOnboardingSteps(params: { edition: Edition; needsModel: boolean; needsTerms?: boolean }): OnboardingStepId[] {
   const withModel = params.edition === "self-hosted" && params.needsModel
-  return withModel ? ["welcome", "model", "about", "done"] : ["welcome", "about", "done"]
+  const steps: OnboardingStepId[] = withModel ? ["welcome", "model", "about", "done"] : ["welcome", "about", "done"]
+  return params.needsTerms ? ["terms", ...steps] : steps
 }
 
 /** ONB-REQ-9: the "What we'll set up" items, exactly the steps after Welcome. */

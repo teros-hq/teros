@@ -1,6 +1,6 @@
 /**
  * mca.hunter — domain-search sub-renderer
- * Lista de emails encontrados para un dominio (EntityRow + confidence badge).
+ * List of emails found for a domain (EntityRow + confidence badge).
  */
 
 import type React from 'react';

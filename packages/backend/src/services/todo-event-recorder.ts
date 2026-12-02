@@ -24,6 +24,7 @@
 import { generateId } from '@teros/core';
 import type { Collection, Db } from 'mongodb';
 import { COLLECTIONS, collection } from '../db';
+import { isMongoDuplicateKey } from '../lib/mongo-errors';
 // The capability registry before todo.ts (see todo-autoplay-service.ts).
 import '../mca-actions';
 import { projectOfNode, type TodoNode } from '../mca-actions/todo';
@@ -216,6 +217,14 @@ export function recordedEventOf(eventType: TodoEventType, payload: TodoEventPayl
   }
 }
 
+let lastRecordedMs = 0;
+
+function nextRecordedTimestamp(): string {
+  const now = Date.now();
+  lastRecordedMs = now > lastRecordedMs ? now : lastRecordedMs + 1;
+  return new Date(lastRecordedMs).toISOString();
+}
+
 /** @spec UTT-REQ-14 */
 export class TodoEventRecorder {
   private readonly events: Collection<TreeTaskEvent>;
@@ -236,7 +245,8 @@ export class TodoEventRecorder {
    * @spec UTT-REQ-14
    */
   record(workspaceId: string, eventType: TodoEventType, payload: TodoEventPayload): Promise<void> {
-    const work = this.write(workspaceId, eventType, payload).catch((err) => {
+    const timestamp = nextRecordedTimestamp();
+    const work = this.write(workspaceId, eventType, payload, timestamp).catch((err) => {
       console.error(`[TodoEventRecorder] recording todo.${eventType} failed:`, err);
     });
     this.pending.add(work);
@@ -249,7 +259,12 @@ export class TodoEventRecorder {
     while (this.pending.size > 0) await Promise.all([...this.pending]);
   }
 
-  private async write(workspaceId: string, eventType: TodoEventType, payload: TodoEventPayload): Promise<void> {
+  private async write(
+    workspaceId: string,
+    eventType: TodoEventType,
+    payload: TodoEventPayload,
+    timestamp: string,
+  ): Promise<void> {
     const recorded = recordedEventOf(eventType, payload);
     if (!recorded) return;
 
@@ -268,7 +283,6 @@ export class TodoEventRecorder {
       projectId = project ? project.nodeId : null;
     }
 
-    const timestamp = new Date().toISOString();
     const event: TreeTaskEvent = {
       eventId: generateId('bevt'),
       workspaceId,
@@ -305,16 +319,19 @@ export class TodoEventRecorder {
       if (!counters.includes(counter)) setOnInsert[counter] = 0;
     }
     if (!activeActor) setOnInsert.activeAgents = [];
-    await this.stats.updateOne(
-      { workspaceId: event.workspaceId, projectId: event.projectId, date },
-      {
-        $setOnInsert: setOnInsert,
-        $set: { updatedAt: event.timestamp },
-        $push: { recentEventIds: { $each: [event.eventId], $slice: -MAX_RECENT_EVENTS } },
-        ...(counters.length > 0 ? { $inc: Object.fromEntries(counters.map((c) => [c, 1])) } : {}),
-        ...(activeActor ? { $addToSet: { activeAgents: event.actor } } : {}),
-      },
-      { upsert: true },
-    );
+    const filter = { workspaceId: event.workspaceId, projectId: event.projectId, date };
+    const update = {
+      $setOnInsert: setOnInsert,
+      $set: { updatedAt: event.timestamp },
+      $push: { recentEventIds: { $each: [event.eventId], $slice: -MAX_RECENT_EVENTS } },
+      ...(counters.length > 0 ? { $inc: Object.fromEntries(counters.map((c) => [c, 1])) } : {}),
+      ...(activeActor ? { $addToSet: { activeAgents: event.actor } } : {}),
+    };
+    try {
+      await this.stats.updateOne(filter, update, { upsert: true });
+    } catch (err) {
+      if (!isMongoDuplicateKey(err)) throw err;
+      await this.stats.updateOne(filter, update, { upsert: true });
+    }
   }
 }

@@ -1,12 +1,12 @@
 /**
- * Unit — McaContainerManager: lifecycle del Map de contenedores (TER-471).
+ * Unit — McaContainerManager: container Map lifecycle (TER-471).
  *
- * El incidente recurrente del runtime es el Map STALE: un contenedor
- * eliminado/reiniciado por fuera deja una entry viva → "fetch failed" /
- * "Connection rejected: no pending connection". Estos tests fijan el contrato
- * del Map con un IContainerBackend fake inyectado (boundary real del manager):
- * spawn registra, teardown limpia, gone-externally restaura, y el error path
- * no deja residuos.
+ * The recurring runtime incident is the STALE Map: a container
+ * removed/restarted from outside leaves a live entry → "fetch failed" /
+ * "Connection rejected: no pending connection". These tests pin the
+ * Map contract with an injected fake IContainerBackend (the manager's real boundary):
+ * spawn registers, teardown cleans, gone-externally restores, and the error path
+ * leaves no residue.
  */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test'
@@ -51,12 +51,12 @@ function makeBackend(overrides: Partial<IContainerBackend> = {}): IContainerBack
     releasePort: mock(() => {}),
     shutdown: mock(async () => {}),
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fake del boundary para el test
+    // biome-ignore lint/suspicious/noExplicitAny: test fake of the boundary
   } as any
 }
 
-// El constructor arranca un setInterval(5min) — hay que cerrarlo SIEMPRE o el
-// proceso bun queda colgado por timers (gotcha del repo).
+// The constructor starts a setInterval(5min) — it must ALWAYS be closed or the
+// bun process hangs on timers (repo gotcha).
 const managers: McaContainerManager[] = []
 function makeManager(backend: IContainerBackend): McaContainerManager {
   const m = new McaContainerManager({ backend })
@@ -120,8 +120,8 @@ describe('getOrStart', () => {
   })
 
   it('gone-externally + re-arranque FALLIDO: la entry zombi NO queda en el Map (gap M3)', async () => {
-    // Sin el containers.delete del path gone, un start fallido dejaría la
-    // entry VIEJA viva → getInfo devolvería un contenedor muerto (Map stale).
+    // Without the containers.delete of the gone path, a failed start would leave the
+    // OLD entry alive → getInfo would return a dead container (stale Map).
     let calls = 0
     const backend = makeBackend({
       isActuallyRunning: mock(async () => false),
@@ -170,8 +170,8 @@ describe('getOrStart', () => {
     await expect(manager.getOrStart(MCA_ID)).rejects.toThrow('docker run failed')
 
     expect(manager.getInfo(MCA_ID)).toBeUndefined()
-    // El token EMITIDO para el intento fallido deja de valer (gap M5 del hunt:
-    // un assert con token aleatorio no distinguía si el real quedaba vivo)
+    // The token ISSUED for the failed attempt stops being valid (hunt gap M5:
+    // an assert with a random token did not distinguish whether the real one stayed alive)
     const issuedToken = backend.start.mock.calls[0][2] as string
     expect(manager.isValidCallbackToken(issuedToken)).toBe(false)
     expect(manager.verifyCallbackToken(MCA_ID, issuedToken)).toBe(false)
@@ -200,7 +200,7 @@ describe('claves y nombres de contenedor', () => {
 
     await manager.getOrStart(MCA_ID, { containerMode: 'per-app', appId: APP_ID })
 
-    // hash = appId sin no-alfanuméricos, últimos 8: 'app0123456789abcdef' → '89abcdef'
+    // hash = appId without non-alphanumerics, last 8: 'app0123456789abcdef' → '89abcdef'
     expect(backend.start.mock.calls[0][1]).toBe('mca-teros-bash-89abcdef')
     expect(manager.getInfo(APP_ID)).toBeDefined()
     expect(manager.getInfo(MCA_ID)).toBeUndefined()
@@ -260,7 +260,7 @@ describe('stop', () => {
 })
 
 // ===========================================================================
-// Callback tokens — verificación timing-safe
+// Callback tokens — timing-safe verification
 // ===========================================================================
 
 describe('callback tokens', () => {
@@ -316,13 +316,13 @@ describe('callback tokens', () => {
 })
 
 // ===========================================================================
-// Tokens de MCAs stdio (fix tormenta 401, 2026-09-20..24)
+// stdio MCA tokens (401 storm fix, 2026-09-20..24)
 //
-// Los MCAs stdio corren como procesos hijos del backend (no
-// contenedor). buildExecutionConfig registra su callback token aquí porque
-// authenticateCallback (SEC-5) exige token válido en TODAS las rutas
-// callback. Antes del fix, el MCA stdio no tenía token → 401 en cada
-// ctx.volume call durante 4 días.
+// stdio MCAs run as child processes of the backend (not a
+// container). buildExecutionConfig registers its callback token here because
+// authenticateCallback (SEC-5) requires a valid token in ALL
+// callback routes. Before the fix, the stdio MCA had no token → 401 on every
+// ctx.volume call for 4 days.
 // ===========================================================================
 
 describe('stdio callback tokens (registerCallbackToken)', () => {
@@ -334,9 +334,9 @@ describe('stdio callback tokens (registerCallbackToken)', () => {
 
     expect(manager.verifyCallbackToken(STIO_KEY, 'a'.repeat(64))).toBe(true)
     expect(manager.verifyCallbackToken(STIO_KEY, 'b'.repeat(64))).toBe(false)
-    // Identidad resuelta desde el registro (no hay ContainerInfo para stdio)
+    // Identity resolved from the registry (there is no ContainerInfo for stdio)
     expect(manager.getCallbackTokenMcaId(STIO_KEY)).toBe(MCA_ID)
-    // ...y sigue resolviendo para contenedores vía getInfo
+    // ...and it still resolves for containers via getInfo
     const backend = makeBackend()
     const m2 = makeManager(backend)
     await m2.getOrStart(MCA_ID)
@@ -351,7 +351,7 @@ describe('stdio callback tokens (registerCallbackToken)', () => {
 
     expect(manager.verifyCallbackToken(STIO_KEY, 'c'.repeat(64))).toBe(false)
     expect(manager.getCallbackTokenMcaId(STIO_KEY)).toBeUndefined()
-    // Idempotente: unregister de clave desconocida no lanza
+    // Idempotent: unregister of an unknown key does not throw
     expect(() => manager.unregisterCallbackToken(STIO_KEY)).not.toThrow()
   })
 
@@ -370,25 +370,25 @@ describe('stdio callback tokens (registerCallbackToken)', () => {
   })
 
   it('CICLO DE VIDA TRAS RESTART DEL BACKEND: token stdio nunca queda stale', async () => {
-    // Simula el escenario del incidente: backend session 1 registra el token
-    // del MCA stdio; el backend muere (PM2 restart) y arranca session 2 con
-    // los Maps vacíos. El proceso hijo stdio también muere con el backend
-    // (PM2 fork) — así que el token viejo NO debe validar en la session 2,
-    // y el nuevo spawn registra uno nuevo que SÍ valida.
+    // Simulates the incident scenario: backend session 1 registers the
+    // stdio MCA token; the backend dies (PM2 restart) and session 2 starts with
+    // empty Maps. The stdio child process also dies with the backend
+    // (PM2 fork) — so the old token must NOT validate in session 2,
+    // and the new spawn registers a new one that DOES validate.
     const backend1 = makeBackend()
     const manager1 = makeManager(backend1)
     const tokenSession1 = 'f'.repeat(64)
     manager1.registerCallbackToken(STIO_KEY, tokenSession1, MCA_ID)
     expect(manager1.verifyCallbackToken(STIO_KEY, tokenSession1)).toBe(true)
 
-    // ── "Restart" del backend: NUEVO manager (Maps en memoria vacíos) ──
+    // ── Backend "restart": NEW manager (empty in-memory Maps) ──
     const manager2 = makeManager(makeBackend())
-    // El token de la sesión anterior ya no vale (fail-closed, como en el
-    // incidente real — pero aquí el proceso hijo también murió, así que
-    // NADIE puede presentarlo de forma legítima).
+    // The previous session's token is no longer valid (fail-closed, as in the
+    // real incident — but here the child process also died, so
+    // NOBODY can present it legitimately).
     expect(manager2.verifyCallbackToken(STIO_KEY, tokenSession1)).toBe(false)
 
-    // El siguiente spawn del MCA stdio registra token fresco → autentica.
+    // The next stdio MCA spawn registers a fresh token → it authenticates.
     const tokenSession2 = '0'.repeat(64)
     manager2.registerCallbackToken(STIO_KEY, tokenSession2, MCA_ID)
     expect(manager2.verifyCallbackToken(STIO_KEY, tokenSession2)).toBe(true)
@@ -402,19 +402,19 @@ describe('stdio callback tokens (registerCallbackToken)', () => {
     const containerToken = backend.start.mock.calls[0][2] as string
     manager.registerCallbackToken(STIO_KEY, '9'.repeat(64), MCA_ID) // stdio: clave = appId
 
-    // Cada token valida SOLO para su clave
+    // Each token validates ONLY for its own key
     expect(manager.verifyCallbackToken(MCA_ID, containerToken)).toBe(true)
     expect(manager.verifyCallbackToken(STIO_KEY, containerToken)).toBe(false)
     expect(manager.verifyCallbackToken(STIO_KEY, '9'.repeat(64))).toBe(true)
     expect(manager.verifyCallbackToken(MCA_ID, '9'.repeat(64))).toBe(false)
-    // isValidCallbackToken (media upload) acepta cualquiera de los dos
+    // isValidCallbackToken (media upload) accepts either of the two
     expect(manager.isValidCallbackToken(containerToken)).toBe(true)
     expect(manager.isValidCallbackToken('9'.repeat(64))).toBe(true)
   })
 })
 
 // ===========================================================================
-// Inactividad y consultas
+// Idleness and queries
 // ===========================================================================
 
 describe('cleanupInactive', () => {
@@ -440,17 +440,17 @@ describe('cleanupInactive', () => {
     const now = Date.now()
     info.lastUsed = new Date(now - 30 * 60 * 1000)
 
-    // now - lastUsed == maxIdleMs → la condición es estrictamente mayor.
-    // Margen de unos ms entre el set y el check: comprobamos que NO se paró
-    // re-tocando justo antes.
+    // now - lastUsed == maxIdleMs → the condition is strictly greater.
+    // A margin of a few ms between the set and the check: we verify it did NOT stop
+    // by re-touching right before.
     manager.touch(MCA_ID)
     const stopped = await manager.cleanupInactive()
     expect(stopped).toEqual([])
   })
 
   it('NO para entries que no están running aunque estén idle (gap M9)', async () => {
-    // Parar una entry 'starting' a mitad de arranque sería una carrera real:
-    // el cleanup solo aplica a contenedores en estado running.
+    // Stopping a 'starting' entry mid-boot would be a real race:
+    // the cleanup only applies to containers in the running state.
     const backend = makeBackend()
     const manager = makeManager(backend)
     const info = await manager.getOrStart(MCA_ID)

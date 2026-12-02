@@ -1,14 +1,14 @@
 /**
- * MCA OAuth — contract-boundary del token endpoint (TER-464, follow-up de TER-443/#154).
+ * MCA OAuth — token endpoint contract-boundary (TER-464, follow-up of TER-443/#154).
  *
- * #154 cubrió `shouldRefreshOAuthToken`/`parseExpiryToMs` (CUÁNDO refrescar).
- * Aquí va el POST EXACTO al token endpoint: `exchangeCode` (authorization_code,
- * PKCE, Basic auth Notion/Figma) y `refreshToken` (refresh_token grant) — con
- * el bug del refresh arreglado en este PR.
+ * #154 covered `shouldRefreshOAuthToken`/`parseExpiryToMs` (WHEN to refresh).
+ * Here goes the EXACT POST to the token endpoint: `exchangeCode` (authorization_code,
+ * PKCE, Basic auth Notion/Figma) and `refreshToken` (refresh_token grant) — with
+ * the refresh bug fixed in this PR.
  *
- * Mock fiel del boundary: `globalThis.fetch` (que es lo que `oauthHttpClient.
- * fetchRaw` → `executeWithRetry` acaba llamando), capturando method/url/headers
- * (`new Headers()`) y body (`new URLSearchParams()`) — patrón del repo.
+ * Faithful boundary mock: `globalThis.fetch` (which is what `oauthHttpClient.
+ * fetchRaw` → `executeWithRetry` ends up calling), capturing method/url/headers
+ * (`new Headers()`) and body (`new URLSearchParams()`) — repo pattern.
  */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test';
@@ -40,7 +40,7 @@ function mockFetch(response?: { status?: number; json?: any }): { value: Capture
   return captured;
 }
 
-/** Instancia con dependencias mock mínimas (exchangeCode no usa `this`). */
+/** Instance with minimal mock dependencies (exchangeCode does not use `this`). */
 function makeOAuth(opts?: {
   refreshToken?: string;
   catalogAuth?: any;
@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// buildTokenRequest — el helper puro que evita la divergencia exchange↔refresh
+// buildTokenRequest — the pure helper that avoids the exchange↔refresh divergence
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('buildTokenRequest', () => {
@@ -122,7 +122,7 @@ describe('buildTokenRequest', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// exchangeCode (privado, vía `as any`) — POST del authorization_code grant
+// exchangeCode (private, via `as any`) — POST of the authorization_code grant
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('exchangeCode — token endpoint POST', () => {
@@ -238,10 +238,10 @@ describe('exchangeCode — token endpoint POST', () => {
   });
 
   it('rejects when the endpoint returns !ok (HttpClient throws before exchangeCode sees the body)', async () => {
-    // NOTA boundary: oauthHttpClient.fetchRaw LANZA HttpClientError en !ok, así
-    // que el `if (!response.ok) throw "Token exchange failed"` de exchangeCode
-    // es una rama MUERTA (inalcanzable). El error que sale es el del HttpClient
-    // — incluye status y body upstream. Anotado en el PR.
+    // BOUNDARY NOTE: oauthHttpClient.fetchRaw THROWS HttpClientError on !ok, so
+    // the `if (!response.ok) throw "Token exchange failed"` of exchangeCode
+    // is a DEAD branch (unreachable). The error that comes out is the HttpClient's
+    // — it includes status and upstream body. Noted in the PR.
     mockFetch({ status: 400, json: { error: 'invalid_grant' } });
     const { oauth } = makeOAuth();
     await expect(
@@ -256,7 +256,7 @@ describe('exchangeCode — token endpoint POST', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// refreshToken — regression del bug Basic-auth (TER-464)
+// refreshToken — regression of the Basic-auth bug (TER-464)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('refreshToken — client auth method matches the provider', () => {
@@ -278,7 +278,7 @@ describe('refreshToken — client auth method matches the provider', () => {
     expect(c.body.get('refresh_token')).toBe('old_rt');
     expect(c.body.get('client_id')).toBe('cid');
     expect(c.body.get('client_secret')).toBe('csecret');
-    // El merge persiste los tokens nuevos.
+    // The merge persists the new tokens.
     expect(merged.length).toBe(1);
   });
 
@@ -315,11 +315,11 @@ describe('refreshToken — client auth method matches the provider', () => {
   });
 
   it('REGRESSION (TER-464 gemelo): Canva (pkce, NOT basicAuth) refresh uses Basic header, NOT body creds', async () => {
-    // Canva es un confidential client PKCE: NO está marcado `basicAuth` en
-    // OAUTH_PROVIDERS, pero su token endpoint exige Basic igual que el exchange
-    // (que ya usa Basic por la rama pkce). Derivar useBasicAuth solo del flag
-    // basicAuth dejaba el refresh mandando creds en el body → Canva lo rechaza
-    // → status:"expired" → reconexión manual cada vez que expira el token.
+    // Canva is a PKCE confidential client: it is NOT marked `basicAuth` in
+    // OAUTH_PROVIDERS, but its token endpoint requires Basic just like the exchange
+    // (which already uses Basic through the pkce branch). Deriving useBasicAuth only from the
+    // basicAuth flag left the refresh sending creds in the body → Canva rejects it
+    // → status:"expired" → manual reconnection every time the token expires.
     const captured = mockFetch();
     const { oauth } = makeOAuth({
       refreshToken: 'old_rt',
@@ -370,9 +370,9 @@ describe('refreshToken — client auth method matches the provider', () => {
   });
 
   it('endpoint !ok → success:false (HttpClientError propagated through the catch)', async () => {
-    // Igual que arriba: fetchRaw lanza en !ok, así que el `if (!response.ok)
-    // return "Refresh failed"` es rama muerta; el HttpClientError cae al catch
-    // y su message (con status + body) sale como res.error.
+    // Same as above: fetchRaw throws on !ok, so the `if (!response.ok)
+    // return "Refresh failed"` is a dead branch; the HttpClientError falls to the catch
+    // and its message (with status + body) comes out as res.error.
     mockFetch({ status: 401, json: { error: 'invalid_grant' } });
     const { oauth } = makeOAuth({
       refreshToken: 'old_rt',

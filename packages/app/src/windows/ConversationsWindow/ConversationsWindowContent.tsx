@@ -1,8 +1,8 @@
 /**
- * ConversationsWindowContent - Lista de conversaciones como ventana del workspace
+ * ConversationsWindowContent - Conversation list as a workspace window
  *
  * Features:
- * - Lista de conversaciones activas del workspace actual
+ * - List of the current workspace's active conversations
  * - Create new conversation with agent selector
  * - Archive/restore conversations
  * - Mark as read
@@ -12,7 +12,7 @@
  *
  * Look: the OS prototype's "Todo lo que habéis hablado." page — eyebrow +
  * serif headline + lead, a violet "Nuevo chat" pill, search Field + PTabs
- * (Activas / Inactivas / Archivadas / Todas) + agent SelectField, and an
+ * ("Activas / Inactivas / Archivadas / Todas") + agent SelectField, and an
  * LGroup of rows (Avatar 36 · title · "Agente · preview" · time · pills).
  */
 
@@ -255,6 +255,10 @@ export function ConversationsWindowContent({
                 }),
                 ...(channel?.hasUnread !== undefined && {
                   unreadCount: channel.hasUnread ? (conv.unreadCount || 0) + 1 : 0,
+                }),
+                // The server's exact count wins when it sends one (CHAN-REQ-5).
+                ...(typeof channel?.unreadCount === "number" && {
+                  unreadCount: channel.unreadCount,
                 }),
                 ...(channel?.externalActionRequested !== undefined && {
                   externalActionRequested: channel.externalActionRequested,
@@ -1210,7 +1214,7 @@ export function ConversationItem({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           {isTyping && <TerosLoading size={14} color={c.accent} />}
           {!isTyping && externalActionRequested && (
-            <Badge tone="a" pill icon="shield">
+            <Badge tone="a" hi pill icon="shield">
               {t("conversations.waitingOnYou", { defaultValue: "Te espera" })}
             </Badge>
           )}

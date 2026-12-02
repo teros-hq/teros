@@ -31,9 +31,9 @@ import { MenuRow } from "./MenuRow"
 
 /** Phosphor glyph per mode (`<Ph name={MODE_ICONS[mode]} />`). */
 export const MODE_ICONS: Record<VoiceMode, string> = {
-  available: "circle-dashed", // disponible — ahí, sin guardar nada
-  passive: "moon", // luna — escucha, guarda el contexto
-  conversation: "chat-circle", // burbujas — responde a todo
+  available: "circle-dashed", // available — there, without saving anything
+  passive: "moon", // moon — listens, keeps the context
+  conversation: "chat-circle", // bubbles — replies to everything
 }
 
 export const MODE_COLORS: Record<VoiceMode, string> = {

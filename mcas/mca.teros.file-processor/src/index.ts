@@ -23,6 +23,7 @@ import { JobManager } from './job-manager.js';
 import { JobWorker } from './job-worker.js';
 import { createProcessor } from './processors/factory.js';
 import type { FileProcessorOptions } from './types.js';
+import { fileNotFoundMessage } from './utils/file-not-found.js';
 
 // =============================================================================
 // CONFIGURATION
@@ -153,7 +154,7 @@ server.tool('file-to-markdown', {
     }
 
     if (!existsSync(inputPath)) {
-      throw new Error(`File not found: ${inputPath}`);
+      throw new Error(fileNotFoundMessage(inputPath));
     }
 
     const anthropicKey = await getAnthropicKeyOptional(context);
@@ -226,7 +227,7 @@ server.tool('file-to-markdown-async', {
     }
 
     if (!existsSync(inputPath)) {
-      throw new Error(`File not found: ${inputPath}`);
+      throw new Error(fileNotFoundMessage(inputPath));
     }
 
     const anthropicKey = await getAnthropicKeyOptional(context);
@@ -595,7 +596,7 @@ server.tool('svg-to-png', {
     };
 
     if (!inputPath) throw new Error('inputPath is required');
-    if (!existsSync(inputPath)) throw new Error(`File not found: ${inputPath}`);
+    if (!existsSync(inputPath)) throw new Error(fileNotFoundMessage(inputPath));
 
     const finalOutputPath = outputPath || inputPath.replace(/\.svg$/i, '.png');
 
@@ -674,7 +675,7 @@ server.tool('ocr-extract', {
     };
 
     if (!inputPath) throw new Error('inputPath is required');
-    if (!existsSync(inputPath)) throw new Error(`File not found: ${inputPath}`);
+    if (!existsSync(inputPath)) throw new Error(fileNotFoundMessage(inputPath));
 
     const buffer = readFileSync(inputPath);
     const { extractText: ocrExtract, formatResult } = await import('./vendor/teros-ocr/index.js');
@@ -778,7 +779,7 @@ server.tool('pdf-to-images', {
       autoRotate?: boolean;
     };
     if (!inputPath) throw new Error('inputPath is required');
-    if (!existsSync(inputPath)) throw new Error(`File not found: ${inputPath}`);
+    if (!existsSync(inputPath)) throw new Error(fileNotFoundMessage(inputPath));
     if (!context.objects) {
       throw new Error('Object storage is not available, so images cannot be attached to the context.');
     }

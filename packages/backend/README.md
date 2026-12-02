@@ -44,16 +44,16 @@ Secrets live in `.secrets/` (see `.secrets/README.md`), not in the environment.
 
 ```bash
 # Install dependencies (from root)
-yarn install
+pnpm install
 
 # Build
-yarn build
+pnpm build
 
 # Run in development mode (with hot reload)
-yarn dev:backend
+pnpm dev:backend
 
 # Run in production mode
-yarn start:backend
+pnpm start:backend
 ```
 
 ## Protocol

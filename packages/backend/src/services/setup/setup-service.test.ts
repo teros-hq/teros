@@ -71,7 +71,9 @@ function fakeDb(activeProviders: number) {
   } as any;
 }
 
-async function service(opts: { providers?: number; edition?: 'cloud' | 'self-hosted'; runtimeOk?: boolean } = {}) {
+async function service(
+  opts: { providers?: number; edition?: 'cloud' | 'self-hosted'; runtimeOk?: boolean; background?: { ready: boolean; provider?: string; model?: string } } = {},
+) {
   const sm = new SecretsManager(base);
   await sm.load();
   return new SetupService({
@@ -80,7 +82,7 @@ async function service(opts: { providers?: number; edition?: 'cloud' | 'self-hos
     edition: () => opts.edition ?? 'self-hosted',
     probeRuntime: async () => ({ ok: opts.runtimeOk ?? true }),
     signInMethods: () => ({ password: true, google: false, github: true, microsoft: false }),
-    backgroundReady: async () => false,
+    backgroundReady: async () => opts.background ?? false,
     fetchImpl: memoryEndpoints(1536),
   });
 }
@@ -120,7 +122,13 @@ describe('setup.status on a fresh install', () => {
     expect(byId(r, 'email')).toMatchObject({ level: 'optional', state: 'missing' });
     expect(byId(r, 'signin.github')).toMatchObject({ level: 'optional', state: 'ready' });
     expect(byId(r, 'signin.google')).toMatchObject({ state: 'missing' });
-    expect(status.summary).toEqual({ ready: 1, total: 5, pendingRecommended: 3 });
+    expect(status.summary).toMatchObject({ ready: 1, total: 5, pendingRecommended: 3 });
+    expect(status.summary.sections).toEqual({
+      required: { total: 1, ready: 0, missing: ['model.default'], broken: [] },
+      recommended: { total: 2, ready: 0, missing: ['memory', 'voice.notes'], broken: [] },
+      team: { total: 1, ready: 0, missing: ['email'], broken: [] },
+      system: { total: 1, ready: 1, missing: [], broken: [] },
+    });
     expect(status.capabilities).toEqual({ voiceNotes: false, memory: false, email: false, backgroundModel: false });
   });
 
@@ -141,6 +149,12 @@ describe('setup.status on a fresh install', () => {
     expect(status.requirements.map((r) => r.id)).toEqual(['model.default']);
     expect(status.requirements[0].state).toBe('ready');
     expect(status.isAdmin).toBe(false);
+  });
+
+  test('the model row says which model and provider answer', async () => {
+    const s = await service({ providers: 1, background: { ready: true, provider: 'MiniMax', model: 'MiniMax-M3' } });
+    const r = (await s.status('u1', true)).requirements;
+    expect(byId(r, 'model.default')).toMatchObject({ state: 'ready', detail: 'MiniMax · MiniMax-M3' });
   });
 
   test('runtime unreachable is broken with its detail', async () => {

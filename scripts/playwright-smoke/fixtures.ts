@@ -74,7 +74,7 @@ export const test = base.extend<{
   user2Page: Page
   superPage: Page
 }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture sin dependencias
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture without dependencies
   seed: async ({}, use) => {
     await use(loadFixtures())
   },

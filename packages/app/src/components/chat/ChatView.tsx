@@ -46,10 +46,12 @@ import {
   PermissionGroupHeader,
 } from "../mca/primitives/GroupedPermissionPanel"
 import { TerosLoading } from "../TerosLoading"
+import { TerosThinking } from "../ui/ds/TerosThinking"
 import { useToast } from "../Toast"
 import { VoiceControlsBar } from "../voice/VoiceControlsBar"
 import { VoiceErrorBanner } from "../voice/VoiceErrorBanner"
 import { ChatHeader } from "./ChatHeader"
+import { SetupOrigin } from "../../windows/SetupWindow/askIria/SetupOrigin"
 import { LetterEmptyState } from "./LetterEmptyState"
 import { MoveToWorkspaceModal } from "../MoveToWorkspaceModal"
 import { PrePublishWarningDialog } from "./PrePublishWarningDialog"
@@ -64,7 +66,7 @@ const EMPTY_MESSAGE_IDS: string[] = []
 
 /** Sentinel id used in `threadIds` to render the typing indicator inline in
  * the thread (between the queued messages and the last message
- * que se está procesando). */
+ * being processed). */
 const TYPING_INDICATOR_ITEM_ID = "__typing_indicator__"
 
 // ============================================
@@ -139,11 +141,11 @@ export function ChatView({
     ),
   )
 
-  // Separa user messages `queued` del resto. Los queued se renderizan
-  // siempre en última posición visual del chat (sin importar el orden
-  // de inserción interno). Cuando pasan a `sent`, salen de esta lista.
-  // Dos selectores separados con `useShallow` para que cada array haga
-  // shallow-compare por elementos (no por referencia del objeto wrapper).
+  // Separates `queued` user messages from the rest. Queued ones are rendered
+  // always in the last visual position of the chat (regardless of the internal
+  // insertion order). When they move to `sent`, they leave this list.
+  // Two separate selectors with `useShallow` so each array does a
+  // shallow-compare by elements (not by the wrapper object reference).
   const restIds = useChatStore(
     useShallow((state) => {
       if (!channelId) return EMPTY_MESSAGE_IDS
@@ -273,8 +275,8 @@ export function ChatView({
   // Detect if there's an irreversible tool currently running or awaiting
   // permission — forwarded to InputComposer so StopButton shows the hard-cancel
   // warning with the tool name instead of a generic message.
-  // useShallow: el selector construye un objeto nuevo en cada evaluación;
-  // sin shallow-compare, zustand v5 (Object.is) entra en bucle de renders.
+  // useShallow: the selector builds a new object on every evaluation;
+  // without shallow-compare, zustand v5 (Object.is) enters a render loop.
   const irreversibleToolInFlight = useChatStore(
     useShallow((state) => {
       if (!channelId) return { active: false, toolName: undefined }
@@ -297,9 +299,9 @@ export function ChatView({
     }),
   )
 
-  // Visible mientras el tracker reporta canal activo (debounced), salvo durante
-  // `streaming_text` (el bubble ya revela texto y el indicator sería ruido) y
-  // salvo con una interacción pendiente (permiso/form) — see above.
+  // Visible while the tracker reports an active channel (debounced), except during
+  // `streaming_text` (the bubble already reveals text and the indicator would be noise) and
+  // except with a pending interaction (permission/form) — see above.
   const showTypingIndicator = agentPhase !== "streaming_text" && isTyping && !hasPendingInteraction
 
   // Zustand: channel scope — a missing scope counts as personal (MUW-NFR-3).
@@ -521,7 +523,7 @@ export function ChatView({
   const renderMessageId = useCallback(
     (messageId: string, index: number) => {
       if (messageId === TYPING_INDICATOR_ITEM_ID) {
-        // Indicator inline, debajo del último mensaje "no queued".
+        // Inline indicator, below the last "non-queued" message.
         // `.thinking` — the agent turn opening: story avatar + name, then
         // the loader with "is thinking…" in sans 13 text2.
         return (
@@ -552,7 +554,14 @@ export function ChatView({
                 {agentName || t("chatView.typing.label", { name: t("chatView.agentFallback") })}
               </T>
               <XStack alignItems="center" gap={8}>
-                <TerosLoading size={18} color={c.accent} />
+                {/* DS: thinking is the TerosThinking dot, never the mark. The canvas
+                    needs room to drift (DS ratio 18 in 64), so it bleeds past an
+                    18px slot without moving the text. */}
+                <View testID="teros-thinking" style={{ width: 18, height: 18, overflow: "visible" }}>
+                  <View style={{ position: "absolute", width: 52, height: 52, left: -17, top: -17 }}>
+                    <TerosThinking size={14} />
+                  </View>
+                </View>
                 <T step="sm" tone="text2">
                   {t("chatView.typing.thinking")}
                 </T>
@@ -917,6 +926,7 @@ export function ChatView({
                 headerExtra={headerExtra}
               />
             )}
+            <SetupOrigin channelId={channelId} />
 
             {/* Messages — wrapped in PermissionContext for inline permission UI. The box is the
                 scroller's positioning frame (the web list is absolutely inset). */}
@@ -999,8 +1009,8 @@ export function ChatView({
                     // The live voice section (opening divider, delegation and
                     // permission rows, closing receipt) is NOT rendered: the
                     // conversation thread already shows the voice turns and the
-                    // chat's own permission cards (Pablo, PoC 2026-10-31: "me
-                    // sobra completamente, toda esta sección").
+                    // chat's own permission cards (Pablo, PoC 2026-10-31:
+                    // "me sobra completamente, toda esta sección").
                   />
                 )}
 
@@ -1033,9 +1043,9 @@ export function ChatView({
                     />
                     {tail.unseen ? (
                       <View
-                        pointerEvents="none"
                         testID="jump-to-tail-pip"
                         style={{
+                          pointerEvents: "none",
                           position: "absolute",
                           top: 2,
                           right: 2,
@@ -1055,7 +1065,7 @@ export function ChatView({
               Voice Mode v2 F3b (§2.5.1): ELIMINATED. With the single channel
               (F0/REQ-2), voice transcripts are PERSISTED messages of the
               conversation — they render as bubbles in the thread (the voice
-              mark + the tenue overheard rows). The live-only frames
+              mark + the faint overheard rows). The live-only frames
               (delegation events) ride the thread's bottom via
               ListHeaderComponent (VoiceThreadSection). The 220px overlay was
               a patch for the dual-write era; its removal is literal. */}

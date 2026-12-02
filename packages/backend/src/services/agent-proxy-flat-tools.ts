@@ -1,40 +1,40 @@
 /**
- * Flat tool-call format — PRUEBA para evitar corrupción JSON-anidado.
+ * Flat tool-call format — TRIAL to avoid nested-JSON corruption.
  *
- * En vez de que el LLM llame execute-tool con input como objeto anidado:
+ * Instead of the LLM calling execute-tool with input as a nested object:
  *   execute-tool({ app: "remote-napoli", tool: "bash", input: { command: "ls" } })
  *
- * Generamos tools virtuales planas:
+ * We generate flat virtual tools:
  *   remote_napoli_bash({ command: "ls", description: "list files" })
  *
- * Ventajas:
- * - Sin JSON dentro de JSON → sin escapes triples
- * - Schema plano → GLM/LLMs rápidos no se lían
- * - Cada tool virtual tiene su propio schema específico
+ * Advantages:
+ * - No JSON inside JSON → no triple escaping
+ * - Flat schema → fast GLM/LLMs do not get confused
+ * - Each virtual tool has its own specific schema
  *
- * Esta es una PRUEBA — se puede revertir fácilmente.
+ * This is a TRIAL — it can be reverted easily.
  */
 
 import type { ToolDefinition } from "./mca-manager.types"
 
 /**
- * Sanitiza un nombre para usarlo como nombre de tool válido.
- * Reemplaza guiones por underscores y elimina caracteres no válidos.
+ * Sanitizes a name so it can be used as a valid tool name.
+ * Replaces dashes with underscores and removes invalid characters.
  */
 function sanitizeToolName(name: string): string {
   return name.replace(/-/g, "_").replace(/[^a-zA-Z0-9_]/g, "")
 }
 
 /**
- * Genera el nombre de la tool virtual plana.
- * Formato: {appName}_{toolName} (sanitizado)
+ * Generates the flat virtual tool name.
+ * Format: {appName}_{toolName} (sanitized)
  */
-// @fixme nira - 2026.10.22 : buildFlatToolName no detecta colisiones — si el flat
-// name colisiona con un nombre real (app 'bash' + tool 'bash' → 'bash_bash' ===
-// namespaced 'bash_bash'), hoy el guard de mca-tool-executor degrada la llamada al
-// path normal; lo robusto sería renombrar (p.ej. 'bash_bash_flat') o rechazar el
-// registro con log de aviso, para que el formato flat sea predecible.
-// Incidente: docs/incidents/20261022_bash-flat-toolcalls-recursion.md
+// @fixme nira - 2026.10.22 : buildFlatToolName does not detect collisions — if the flat
+// name collides with a real name (app 'bash' + tool 'bash' → 'bash_bash' ===
+// namespaced 'bash_bash'), today the mca-tool-executor guard degrades the call to the
+// normal path; the robust thing would be to rename (e.g. 'bash_bash_flat') or reject the
+// registration with a warning log, so the flat format is predictable.
+// Incident: docs/incidents/20261022_bash-flat-toolcalls-recursion.md
 export function buildFlatToolName(appName: string, toolName: string): string {
   const app = sanitizeToolName(appName)
   const tool = sanitizeToolName(toolName)
@@ -42,7 +42,7 @@ export function buildFlatToolName(appName: string, toolName: string): string {
 }
 
 /**
- * Información de una app para generar sus tools planas.
+ * Information about an app to generate its flat tools.
  */
 export interface FlatAppInfo {
   appId: string
@@ -56,12 +56,12 @@ export interface FlatAppInfo {
 }
 
 /**
- * Genera tools virtuales planas para una app.
+ * Generates flat virtual tools for an app.
  *
- * Cada tool de la app se convierte en una tool virtual con:
- * - Nombre: {appName}_{toolName}
- * - Schema: plano (los campos del input original se promueven al top level)
- * - Descripción: incluye referencia a la app original
+ * Each tool of the app becomes a virtual tool with:
+ * - Name: {appName}_{toolName}
+ * - Schema: flat (the original input fields are promoted to the top level)
+ * - Description: includes a reference to the original app
  */
 export function buildFlatToolDefinitions(appInfo: FlatAppInfo): ToolDefinition[] {
   const flatTools: ToolDefinition[] = []
@@ -69,7 +69,7 @@ export function buildFlatToolDefinitions(appInfo: FlatAppInfo): ToolDefinition[]
   for (const tool of appInfo.tools) {
     const flatName = buildFlatToolName(appInfo.appName, tool.name)
     
-    // Extraer propiedades del schema de input original
+    // Extract the properties of the original input schema
     const originalProps = tool.inputSchema?.properties || {}
     const originalRequired = tool.inputSchema?.required || []
     
@@ -77,13 +77,13 @@ export function buildFlatToolDefinitions(appInfo: FlatAppInfo): ToolDefinition[]
     const flatSchema: { type: "object"; properties: Record<string, any>; required?: string[] } = {
       type: "object",
       properties: {
-        // Copiar todas las propiedades originales al top level
+        // Copy all original properties to the top level
         ...originalProps,
       },
       required: [...originalRequired],
     }
     
-    // Añadir descripción con contexto de la app
+    // Add description with the app context
     const flatDescription = 
       `[${appInfo.appName}] ${tool.description}\n\n` +
       `Esta es una tool plana de la app '${appInfo.appName}'. ` +
@@ -101,27 +101,27 @@ export function buildFlatToolDefinitions(appInfo: FlatAppInfo): ToolDefinition[]
 }
 
 /**
- * Parsea el nombre de una tool plana para extraer app y tool original.
- * Formato esperado: {appName}_{toolName}
+ * Parses a flat tool name to extract the original app and tool.
+ * Expected format: {appName}_{toolName}
  *
- * Retorna null si no es una tool plana válida.
+ * Returns null if it is not a valid flat tool.
  */
 export function parseFlatToolName(flatName: string): { appName: string; toolName: string } | null {
-  // Buscar el primer underscore que separa app de tool
-  // Esto es ambiguo si appName contiene underscores, así que usamos
-  // una convención: el appName es todo hasta el ÚLTIMO segmento que
-  // coincide con un appName conocido. Para simplificar, asumimos que
-  // el formato es app_tool donde app no contiene underscores después
-  // de sanitización (los guiones se convierten en underscores).
+  // Find the first underscore separating app from tool
+  // This is ambiguous if appName contains underscores, so we use
+  // a convention: the appName is everything up to the LAST segment that
+  // matches a known appName. To simplify, we assume that
+  // the format is app_tool where app contains no underscores after
+  // sanitization (dashes become underscores).
   
-  // Mejor enfoque: mantener un registro de tools planas generadas
-  // Por ahora, retornamos null y usamos un registry externo
+  // Better approach: keep a registry of the generated flat tools
+  // For now, we return null and use an external registry
   return null
 }
 
 /**
- * Registry de tools planas para mapeo inverso.
- * Se construye al generar las tools y se usa al ejecutar.
+ * Registry of flat tools for the inverse mapping.
+ * It is built when the tools are generated and used on execution.
  */
 export class FlatToolRegistry {
   private flatToOriginal: Map<string, { appId: string; appName: string; toolName: string }> = new Map()

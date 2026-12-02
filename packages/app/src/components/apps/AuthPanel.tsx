@@ -41,9 +41,9 @@ export interface OAuthInfo {
   status: OAuthStatus
   email?: string
   /**
-   * Login/handle del proveedor (e.g. GitHub `login`). Cuando esté presente
-   * se prefiere mostrar `@${userLogin}` sobre el email — relevante para
-   * GitHub App con userOAuth donde el email puede no estar verificado.
+   * Provider login/handle (e.g. GitHub `login`). When present
+   * it is preferred to show `@${userLogin}` over the email — relevant for
+   * GitHub App with userOAuth where the email may not be verified.
    */
   userLogin?: string
   expiresAt?: string
@@ -302,7 +302,7 @@ function OAuthSection({
                   </Badge>
                 ) : null}
                 {inst.suspended ? (
-                  <Badge tone="r" sm>
+                  <Badge tone="r" hi sm>
                     {t("authPanel.github.suspended")}
                   </Badge>
                 ) : null}

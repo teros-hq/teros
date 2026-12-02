@@ -9,7 +9,7 @@ function makeHarness() {
   const completeToolMessage = mock(async () => {})
   const ctx: any = {
     broadcastToChannel,
-    channelManager: { getChannel: mock(async () => null) },
+    channelManager: { getChannel: mock(async () => null), getMessage: mock(async () => null) },
     maybeAutonameChannel: mock(async () => {}),
   }
   const streamHelpers: any = {

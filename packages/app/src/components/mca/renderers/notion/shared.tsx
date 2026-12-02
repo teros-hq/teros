@@ -448,7 +448,7 @@ export function WarningBlock({ message }: { message: string }) {
       gap={6}
     >
       <Text color={c.badges.warn.text} fontSize={10}>
-        ⚠️ {message}
+        {message}
       </Text>
     </XStack>
   );

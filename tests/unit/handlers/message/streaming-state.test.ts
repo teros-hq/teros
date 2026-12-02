@@ -251,9 +251,5 @@ describe('StreamingState', () => {
         expect(saveMessageMock).not.toHaveBeenCalled();
       });
     });
-
-    // bug tracker
-    // @todo alice - 2026-04-02: fix bug — audit all call sites of startToolMessage and add await; update type signatures to reflect the async return
-    it.todo('bug: startToolMessage changed from sync to async without updating call sites — any caller that does not await it will get a Promise instead of the messageId string');
   });
 });

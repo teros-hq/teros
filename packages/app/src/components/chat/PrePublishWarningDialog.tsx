@@ -45,7 +45,7 @@ export function PrePublishWarningDialog({
         <Dialog.Overlay
           key="overlay-warn"
           animation="card"
-          backgroundColor="rgba(32,28,39,0.45)"
+          backgroundColor={c.scrim}
           enterStyle={{ opacity: 0 }}
           exitStyle={{ opacity: 0 }}
         />

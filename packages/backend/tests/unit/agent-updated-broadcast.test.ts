@@ -1,18 +1,18 @@
 /**
- * Regression guard — TER-644: cambiar el avatar de un agente debe refrescar el
- * panel de agentes SIN recargar.
+ * Regression guard — TER-644: changing an agent's avatar must refresh the
+ * agents panel WITHOUT a reload.
  *
- * El avatar se sube por REST (`POST /api/upload/avatar/:agentId` →
- * `handleAvatarUpload`), un path DISTINTO al handler WS `agent.update`. El WS
- * emite `agent.updated` y el cliente (`useNavbarRealtimeSync`) lo consume para
- * hacer `updateAgent()`; el path REST NO emitía nada → el panel se quedaba con
- * el avatar viejo (mismo patrón que TER-611: mutación sin broadcast).
+ * The avatar is uploaded via REST (`POST /api/upload/avatar/:agentId` →
+ * `handleAvatarUpload`), a DIFFERENT path from the `agent.update` WS handler. The WS
+ * emits `agent.updated` and the client (`useNavbarRealtimeSync`) consumes it to
+ * call `updateAgent()`; the REST path emitted NOTHING → the panel kept
+ * the old avatar (same pattern as TER-611: mutation without broadcast).
  *
- * El fix comparte la construcción del payload + el broadcast entre AMBOS paths
- * (`lib/agent-payload.ts`) para que no puedan divergir. Este test fija el scope
- * (workspace → broadcastToWorkspace, global → broadcastToUser) y la resolución
- * del avatarUrl. Borrar el broadcast, cambiar el scope o devolver el filename
- * crudo lo pone en rojo.
+ * The fix shares the payload construction + the broadcast between BOTH paths
+ * (`lib/agent-payload.ts`) so they cannot diverge. This test pins the scope
+ * (workspace → broadcastToWorkspace, global → broadcastToUser) and the
+ * avatarUrl resolution. Deleting the broadcast, changing the scope or returning the raw
+ * filename turns it red.
  */
 
 import { describe, expect, it } from 'bun:test'

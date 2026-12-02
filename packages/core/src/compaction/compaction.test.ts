@@ -1,10 +1,10 @@
 /**
- * CompactionService — unit + invariante INV-1 (TER-454).
+ * CompactionService — unit + INV-1 invariant (TER-454).
  *
- * Corrupción silenciosa de contexto de alto blast-radius: un prune que mutara
- * los originales corrompería la DB; un split que dejara orphan tool parts
- * rompería el siguiente LLM call (los adapters lanzan sobre tool_use sin
- * result). Mock del LLM fiel a ILLMClient.streamMessage (callbacks.onText).
+ * Silent context corruption with a high blast radius: a prune that mutated
+ * the originals would corrupt the DB; a split that left orphan tool parts
+ * would break the next LLM call (the adapters throw on tool_use without
+ * result). LLM mock faithful to ILLMClient.streamMessage (callbacks.onText).
  */
 
 import { describe, expect, it } from "bun:test"
@@ -58,7 +58,7 @@ function toolMsg(
           metadata: {},
           time: { start: 1, end: 2 },
         }
-  // El prune lee state.output también en error parts (campo no tipado ahí):
+  // Prune reads state.output in error parts too (field is untyped there):
   const finalState = status === "error" ? ({ ...state, output } as any) : state
   return {
     info: { id, sessionID: "session_test", role: "assistant", time: { created: seq } } as any,
@@ -76,7 +76,7 @@ function toolMsg(
   }
 }
 
-/** Mock fiel al boundary ILLMClient.streamMessage: emite chunks por onText. */
+/** Mock faithful to the ILLMClient.streamMessage boundary: emits chunks through onText. */
 function mockLLM(chunks: string[] = ["resumen ", "generado"]) {
   const calls: Array<{ systemPrompt?: string; promptText: string }> = []
   const client = {
@@ -150,7 +150,7 @@ describe("estimateMessageTokens", () => {
 })
 
 // ============================================================================
-// estimateStaticPromptTokens — coste fijo del turno (CTX-001)
+// estimateStaticPromptTokens — fixed turn cost (CTX-001)
 // ============================================================================
 
 describe("estimateStaticPromptTokens (CTX-001)", () => {
@@ -183,7 +183,7 @@ describe("estimateStaticPromptTokens (CTX-001)", () => {
 })
 
 // ============================================================================
-// Estimador provider-aware — enruta al tokenizer BPE real (CTX-003)
+// Provider-aware estimator — routes to the real BPE tokenizer (CTX-003)
 // ============================================================================
 
 describe("estimateTokens provider-aware (CTX-003)", () => {
@@ -196,7 +196,7 @@ describe("estimateTokens provider-aware (CTX-003)", () => {
     const bpe = estimateTokens(text, "anthropic")
     expect(bpe).toBe(countTokensForProvider(text, "anthropic"))
     expect(bpe).toBeGreaterThan(0)
-    // BPE de prosa (~4-5 char/token) cuenta MENOS que el heuristic 2.5 char/token
+    // BPE on prose (~4-5 chars/token) counts LESS than the 2.5 chars/token heuristic
     expect(bpe).toBeLessThan(estimateTokens(text))
   })
 
@@ -255,14 +255,14 @@ describe("checkNeedsCompaction", () => {
     expect(check.shouldCompact).toBe(false)
   })
 
-  // ── CTX-001: el trigger debe contar el coste fijo del turno (system+tools+memory)
+  // ── CTX-001: the trigger must count the fixed turn cost (system+tools+memory)
   it("CTX-001: el coste estático dispara aunque los mensajes solos NO alcancen el threshold", () => {
     const msgs = [textMsg("user", "x".repeat(25))] // 20 tokens
     const { client } = mockLLM()
-    const staticComponents = { system: "s".repeat(50) } // ceil(50/2.5)=20 tokens estáticos
-    // Sin estático: 20 < 35 → NO dispara (el bug viejo: trigger ciego a system+tools)
+    const staticComponents = { system: "s".repeat(50) } // ceil(50/2.5)=20 static tokens
+    // Without static: 20 < 35 → does NOT fire (the old bug: trigger blind to system+tools)
     expect(service(client, { triggerAt: 35 }).checkNeedsCompaction(msgs).shouldCompact).toBe(false)
-    // Con estático: 20 + 20 = 40 >= 35 → dispara
+    // With static: 20 + 20 = 40 >= 35 → fires
     const check = service(client, { triggerAt: 35 }).checkNeedsCompaction(msgs, staticComponents)
     expect(check.currentTokens).toBe(40)
     expect(check.shouldCompact).toBe(true)
@@ -312,7 +312,7 @@ describe("checkNeedsCompaction", () => {
 })
 
 // ============================================================================
-// prune — protección, placeholder exacto, inmutabilidad, idempotencia
+// prune — protection, exact placeholder, immutability, idempotency
 // ============================================================================
 
 describe("prune", () => {
@@ -331,7 +331,7 @@ describe("prune", () => {
   it("savings < minSavings → no-op con la misma referencia", () => {
     const msgs = [toolMsg("A".repeat(BIG)), toolMsg("B".repeat(BIG))]
     const { client } = mockLLM()
-    // backwards: B se protege (0<10), A podable = 400 tokens < minSavings 401
+    // backwards: B is protected (0<10), A prunable = 400 tokens < minSavings 401
     const svc = service(client, { prune: { enabled: true, minSavings: 401, protectRecent: 10 } })
     const { messages, result } = svc.prune(msgs)
     expect(messages).toBe(msgs)
@@ -360,7 +360,7 @@ describe("prune", () => {
   })
 
   it('output ≤200 chars podado NO lleva sufijo "..."', () => {
-    // backwards: el reciente (300 chars=120 tokens) se protege; el viejo (150) se poda
+    // backwards: the recent one (300 chars=120 tokens) is protected; the old one (150) is pruned
     const msgs = [toolMsg("C".repeat(150)), toolMsg("D".repeat(300))]
     const { client } = mockLLM()
     const svc = service(client, { prune: { enabled: true, minSavings: 1, protectRecent: 10 } })
@@ -391,8 +391,8 @@ describe("prune", () => {
   })
 
   it("el output que CRUZA protectRecent también se protege (check antes de sumar)", () => {
-    // backwards: out3 (400tk, 0<500 → protege), out2 (400tk, 400<500 → protege),
-    // out1 (800>=500 → poda). Solo el más viejo cae.
+    // backwards: out3 (400tk, 0<500 → protects), out2 (400tk, 400<500 → protects),
+    // out1 (800>=500 → prunes). Only the oldest one falls.
     const msgs = [toolMsg("A".repeat(BIG)), toolMsg("B".repeat(BIG)), toolMsg("C".repeat(BIG))]
     const { client } = mockLLM()
     const svc = service(client, { prune: { enabled: true, minSavings: 1, protectRecent: 500 } })
@@ -409,12 +409,12 @@ describe("prune", () => {
     const { client } = mockLLM()
     const svc = service(client, { prune: { enabled: true, minSavings: 100, protectRecent: 10 } })
     const { messages, result } = svc.prune(msgs)
-    expect(result.partsPruned).toBe(1) // solo el del medio
+    expect(result.partsPruned).toBe(1) // only the middle one
     expect((messages[0].parts[0] as any).state.output).toBe("")
   })
 
   it("BOUNDARY: prunable EXACTAMENTE == minSavings NO poda (el gate es <, no <=) — caza < mutado a <=", () => {
-    // viejo: 1000 chars = 400 tokens prunable; minSavings = 400 → 400 < 400 falso → poda
+    // old one: 1000 chars = 400 prunable tokens; minSavings = 400 → 400 < 400 false → no prune
     const msgs = [toolMsg("A".repeat(1000)), toolMsg("B".repeat(1000))]
     const { client } = mockLLM()
     const svc = service(client, { prune: { enabled: true, minSavings: 400, protectRecent: 10 } })
@@ -434,24 +434,24 @@ describe("prune", () => {
   })
 
   it("es idempotente con el minSavings DEFAULT (20K): la 2ª pasada no llega al umbral", () => {
-    // outputs de 110K chars = 44K tokens: el reciente llena protectRecent
-    // (40K default) y el viejo queda podable (44K > 20K minSavings default)
+    // outputs of 110K chars = 44K tokens: the recent one fills protectRecent
+    // (40K default) and the old one stays prunable (44K > 20K minSavings default)
     const msgs = [toolMsg("A".repeat(110_000)), toolMsg("B".repeat(110_000))]
     const { client } = mockLLM()
     const svc = service(client, {}) // prune por DEFAULT_PRUNE_CONFIG
     const first = svc.prune(msgs)
     expect(first.result.pruned).toBe(true)
-    // el placeholder (~231 chars ≈ 93 tokens) queda MUY por debajo de 20K
+    // the placeholder (~231 chars ≈ 93 tokens) stays WAY below 20K
     const second = svc.prune(first.messages)
     expect(second.result.pruned).toBe(false)
     expect(second.messages).toBe(first.messages)
   })
 
   it("CHARACTERIZATION: con minSavings bajo NO es idempotente — re-poda placeholders anidando prefijos", () => {
-    // No alcanzable en producción: nadie encadena prune→prune (cada turno
-    // parte de los originales de la DB) y el default 20K exige >215
-    // placeholders para re-disparar. Si algún día se encadena, el fix es
-    // saltar outputs que ya empiezan por '[Output pruned'.
+    // Not reachable in production: nobody chains prune→prune (every turn
+    // starts from the DB originals) and the 20K default needs >215
+    // placeholders to fire again. If it is ever chained, the fix is to
+    // skip outputs that already start with '[Output pruned'.
     const msgs = [toolMsg("A".repeat(BIG)), toolMsg("B".repeat(BIG)), toolMsg("C".repeat(BIG))]
     const { client } = mockLLM()
     const svc = service(client, { prune: { enabled: true, minSavings: 100, protectRecent: 10 } })
@@ -466,7 +466,7 @@ describe("prune", () => {
 })
 
 // ============================================================================
-// compact — dos fases, summary exacto, error del LLM, INV-1
+// compact — two phases, exact summary, LLM error, INV-1
 // ============================================================================
 
 describe("compact", () => {
@@ -486,13 +486,13 @@ describe("compact", () => {
   })
 
   it("genera el summary EXACTO (chunks de onText concatenados) y cuenta compactados", async () => {
-    // 10 mensajes de 20 tokens; protectRecent 50 → protege los 2 últimos
+    // 10 messages of 20 tokens; protectRecent 50 → protects the last 2
     const msgs = Array.from({ length: 10 }, (_, i) =>
       textMsg(i % 2 ? "assistant" : "user", "x".repeat(25)),
     )
     const { client, calls } = mockLLM(["parte1 ", "parte2"])
     const svc = service(client, {
-      targetSize: 1, // prune nunca basta
+      targetSize: 1, // prune is never enough
       protectRecent: 50,
       prune: { enabled: false, minSavings: 1, protectRecent: 0 },
     })
@@ -527,7 +527,7 @@ describe("compact", () => {
     // the full args to self-correct) — but that exemption must NOT apply
     // here: the summarizer's one-shot prompt has no auto-correction concept,
     // and an unbound error input can overflow the emergency-compaction
-    // backstop itself (the exact fallo duro review-2 flagged).
+    // backstop itself (the exact hard failure review-2 flagged).
     const bigInput = { cmd: "x".repeat(50_000) }
     // The big tool part must NOT be the last message: splitMessages always
     // protects at least the trailing message from summarization, regardless
@@ -576,7 +576,7 @@ describe("compact", () => {
     const { client, calls } = mockLLM()
     const svc = service(client, {
       targetSize: 1,
-      protectRecent: 1, // cada mensaje cruza → protectFromIndex = len-1 = 1 ≤ 2
+      protectRecent: 1, // every message crosses → protectFromIndex = len-1 = 1 ≤ 2
       prune: { enabled: false, minSavings: 1, protectRecent: 0 },
     })
     const result = await svc.compact(msgs)
@@ -600,8 +600,8 @@ describe("compact", () => {
   })
 
   it("BOUNDARY del split: el mensaje que SUMA exacto protectRecent se protege (cruce estricto >)", async () => {
-    // 10 × 20 tokens; protectRecent=40: backwards 20, 40 (== no cruza), 60 cruza
-    // → protege 2, compacta 8. Mutar > a >= protegería solo 1 (compactaría 9).
+    // 10 × 20 tokens; protectRecent=40: backwards 20, 40 (== no crossing), 60 crosses
+    // → protects 2, compacts 8. Mutating > to >= would protect only 1 (would compact 9).
     const msgs = Array.from({ length: 10 }, () => textMsg("user", "x".repeat(25)))
     const { client } = mockLLM(["s"])
     const svc = service(client, {
@@ -614,8 +614,8 @@ describe("compact", () => {
   })
 
   it("BOUNDARY: protectFromIndex EXACTO == 2 tampoco compacta (el gate es <=, no <)", async () => {
-    // 5 × 20 tokens; protectRecent=65: backwards 20,40,60 (≤65), 80 cruza en
-    // i=1 → protectFromIndex=2 → ≤2 → no compacta ni llama al LLM.
+    // 5 × 20 tokens; protectRecent=65: backwards 20,40,60 (≤65), 80 crosses at
+    // i=1 → protectFromIndex=2 → ≤2 → it neither compacts nor calls the LLM.
     const msgs = Array.from({ length: 5 }, () => textMsg("user", "x".repeat(25)))
     const { client, calls } = mockLLM(["s"])
     const svc = service(client, {
@@ -629,11 +629,11 @@ describe("compact", () => {
   })
 
   it("CHARACTERIZATION: conversación que cabe ENTERA en protectRecent igualmente compacta todo menos el último", async () => {
-    // splitMessages: si el loop nunca cruza protectRecent, protectFromIndex
-    // queda en messages.length y el ajuste lo fuerza a len-1 → compacta len-1
-    // mensajes aunque cupieran. Solo alcanzable vía emergency compaction
-    // (TurnDriver llama compact() sin check de threshold) — comportamiento
-    // agresivo defendible tras un 'prompt too long' del provider.
+    // splitMessages: if the loop never crosses protectRecent, protectFromIndex
+    // stays at messages.length and the adjustment forces it to len-1 → compacts len-1
+    // messages even if they would fit. Only reachable through emergency compaction
+    // (TurnDriver calls compact() with no threshold check) — aggressive
+    // behaviour that is defensible after a provider 'prompt too long'.
     const msgs = Array.from({ length: 5 }, () => textMsg("user", "x".repeat(25)))
     const { client, calls } = mockLLM(["s"])
     const svc = service(client, {
@@ -647,9 +647,9 @@ describe("compact", () => {
   })
 
   it("INV-1: la ventana protegida tras el corte (slice del TurnDriver) queda sin orphans", async () => {
-    // Conversación válida: tool parts completed + texto. Tras compact, el
-    // TurnDriver hace messages.slice(-(len - messagesCompacted)); esa ventana
-    // debe pasar assertInvariantINV1 (los adapters lanzan sobre orphans).
+    // Valid conversation: completed tool parts + text. After compact, the
+    // TurnDriver does messages.slice(-(len - messagesCompacted)); that window
+    // must pass assertInvariantINV1 (the adapters throw on orphans).
     const msgs = [
       textMsg("user", "x".repeat(250)),
       toolMsg("A".repeat(250)),
@@ -662,7 +662,7 @@ describe("compact", () => {
     const { client } = mockLLM(["resumen"])
     const svc = service(client, {
       targetSize: 1,
-      protectRecent: 250, // protege los 2 últimos (110+125 < 250; +125 cruza)
+      protectRecent: 250, // protects the last 2 (110+125 < 250; +125 crosses)
       prune: { enabled: false, minSavings: 1, protectRecent: 0 },
     })
     const result = await svc.compact(msgs)
@@ -676,7 +676,7 @@ describe("compact", () => {
     const orphan = toolMsg("ignored")
     ;(orphan.parts[0] as any).state = { status: "running", input: {}, time: { start: 1 } }
     const msgs = [
-      orphan, // viejo, orphan
+      orphan, // old, orphan
       ...Array.from({ length: 6 }, () => textMsg("user", "x".repeat(250))),
     ]
     expect(assertInvariantINV1(msgs).ok).toBe(false)
@@ -816,7 +816,7 @@ describe("CompactionConfig cooldown defaults", () => {
 // ============================================================================
 
 describe("CTX-020: summaryModel override", () => {
-  /** Mock que captura el `model` per-request de streamMessage. */
+  /** Mock that captures the per-request `model` of streamMessage. */
   function modelCapturingLLM() {
     const calls: Array<{ model?: string; systemPrompt?: string }> = []
     const client = {
@@ -832,7 +832,7 @@ describe("CTX-020: summaryModel override", () => {
   it("sin summaryModel → NO se envía model (comportamiento previo)", async () => {
     const { client, calls } = modelCapturingLLM()
     const svc = service(client, { targetSize: 100, protectRecent: 10 })
-    // 10 mensajes de ~10 tokens; protectRecent 10 → compacta los 9 primeros
+    // 10 messages of ~10 tokens; protectRecent 10 → compacts the first 9
     const msgs = Array.from({ length: 10 }, (_, i) =>
       textMsg(i % 2 ? "assistant" : "user", "x".repeat(25)),
     )

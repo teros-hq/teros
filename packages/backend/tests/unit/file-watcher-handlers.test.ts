@@ -1,12 +1,12 @@
 /**
- * WS file-watcher handlers — contract-boundary (TER-480, grupo archivos/io).
+ * WS file-watcher handlers — contract-boundary (TER-480, files/io group).
  *
- * Boundary REAL: archivos y fs.watch sobre un directorio temporal — sin mocks
- * de fs. Cubre el payload exacto del broadcast file_changed, el ciclo de vida
- * del registry per-connection (re-watch cierra el anterior, unwatch limpia,
- * cleanup masivo), el fail-closed de la suscripción cuando el archivo nunca
- * aparece, y la REGRESIÓN del fix del resolver: un path absoluto del host
- * existente (p.ej. /etc/hosts) ya no se vigila ni se emite su contenido.
+ * REAL boundary: files and fs.watch over a temporary directory — no fs
+ * mocks. Covers the exact file_changed broadcast payload, the
+ * per-connection registry lifecycle (re-watch closes the previous one, unwatch cleans,
+ * mass cleanup), the fail-closed of the subscription when the file never
+ * appears, and the REGRESSION of the resolver fix: an existing absolute host
+ * path (e.g. /etc/hosts) is no longer watched nor its content emitted.
  */
 
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
@@ -34,7 +34,7 @@ const topicOf = (name: string) => fileWatchTopic(join(VOL, name), `/workspace/${
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** ctx con ws fake — el handler usa ctx.ws solo como clave para sessionId/registry */
+/** ctx with a fake ws — the handler uses ctx.ws only as a key for sessionId/registry */
 const WS = {} as any;
 const ctx = (userId: string): WsHandlerContext => ({ userId, sessionId: 'sess1', connectionId: 'c1', ws: WS }) as any;
 
@@ -70,7 +70,7 @@ function makeDeps(registry: WatcherRegistry, over: Record<string, unknown> = {})
     pubSubService,
     getSessionId: () => 'sess1',
     getRegistry: () => registry,
-    // En tests el polling de waitForFile se acorta (producción: 10 × 500 ms)
+    // In tests the waitForFile polling is shortened (production: 10 × 500 ms)
     waitForFileRetries: 3,
     waitForFileDelayMs: 20,
     ...over,
@@ -86,7 +86,7 @@ beforeEach(() => {
 afterAll(() => cleanupWatcherRegistry(registry));
 
 // ---------------------------------------------------------------------------
-// file.watch — validación
+// file.watch — validation
 // ---------------------------------------------------------------------------
 
 describe('file.watch — validación de params', () => {
@@ -158,7 +158,7 @@ describe('file.watch — contenido inicial + watcher real', () => {
     await h(ctx('u1'), { filePath: '/workspace/live.md', workspaceId: 'work_1' });
 
     writeFileSync(join(VOL, 'live.md'), 'v2');
-    // debounce 300 ms + margen para el evento de fs.watch
+    // 300 ms debounce + margin for the fs.watch event
     await sleep(600);
 
     const last = broadcasts[broadcasts.length - 1];
@@ -173,9 +173,9 @@ describe('file.watch — contenido inicial + watcher real', () => {
 
     await h(ctx('u1'), { filePath: '/workspace/twice.html', workspaceId: 'work_1' });
     const first = registry.get('/workspace/twice.html')!.watcher;
-    // Espía el close del watcher previo: el re-watch DEBE cerrarlo, no solo
-    // sobreescribir la entrada del registry (de lo contrario el FSWatcher viejo
-    // queda huérfano vigilando — resource leak).
+    // Spies the close of the previous watcher: the re-watch MUST close it, not just
+    // overwrite the registry entry (otherwise the old FSWatcher
+    // is left orphaned watching — resource leak).
     let firstClosed = false;
     const origClose = first.close.bind(first);
     first.close = () => { firstClosed = true; origClose(); };
@@ -188,9 +188,9 @@ describe('file.watch — contenido inicial + watcher real', () => {
   });
 
   it('con channelId Y workspaceId provistos, workspaceId tiene precedencia (Ordering)', async () => {
-    // El contrato dice que son mutuamente exclusivos; si un caller manda ambos,
-    // el handler resuelve por workspaceId. Se observa por qué vía resolvió el
-    // path: workspaceId → workspaceService.getWorkspace; channelId → db.channels.
+    // The contract says they are mutually exclusive; if a caller sends both,
+    // the handler resolves by workspaceId. We observe which way the
+    // path resolved: workspaceId → workspaceService.getWorkspace; channelId → db.channels.
     writeFileSync(join(VOL, 'both.html'), 'x');
     const channelLookup = mock(async () => ({ channelId: 'ch_X', workspaceId: 'work_other' }));
     const { deps } = makeDeps(registry, {
@@ -202,7 +202,7 @@ describe('file.watch — contenido inicial + watcher real', () => {
       channelId: 'ch_X',
     });
 
-    // Resolvió por workspaceId → nunca consultó la colección channels
+    // It resolved by workspaceId → it never queried the channels collection
     expect(deps.workspaceService!.getWorkspace).toHaveBeenCalledWith('work_1');
     expect(channelLookup).not.toHaveBeenCalled();
   });
@@ -220,7 +220,7 @@ describe('file.watch — contenido inicial + watcher real', () => {
 });
 
 // ---------------------------------------------------------------------------
-// REGRESIÓN del fix del resolver (host-read vía fallback literal)
+// REGRESSION of the resolver fix (host read via literal fallback)
 // ---------------------------------------------------------------------------
 
 describe('file.watch — un path del host existente NO se vigila (regresión fallback literal)', () => {
@@ -228,9 +228,9 @@ describe('file.watch — un path del host existente NO se vigila (regresión fal
     const { deps, broadcasts } = makeDeps(registry);
     const h = createWatchFileHandler(deps);
 
-    // Antes del fix: el resolver devolvía '/etc/hosts' literal (existe) y el
-    // handler emitía su CONTENIDO al topic. Ahora el resolver devuelve el path
-    // del volumen (inexistente) y waitForFile falla.
+    // Before the fix: the resolver returned the literal '/etc/hosts' (it exists) and the
+    // handler emitted its CONTENT to the topic. Now the resolver returns the
+    // volume path (nonexistent) and waitForFile fails.
     await expect(h(ctx('u1'), { filePath: '/etc/hosts', workspaceId: 'work_1' })).rejects.toMatchObject({
       code: 'FILE_WATCHER_ERROR',
     });

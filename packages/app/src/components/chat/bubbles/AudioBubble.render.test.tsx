@@ -3,9 +3,9 @@ import { renderWithTamagui } from '../../../test/renderWithTamagui'
 import { AudioBubble } from './AudioBubble'
 
 /**
- * TER-461 — AudioBubble: caption, frontera de la duración mostrada y estado de error.
- * Sin i18n (los textos de estado son literales). `formatDuration` se cubre en
- * VoiceBubble.render.test.tsx; aquí afirmamos solo lo propio de AudioBubble.
+ * TER-461 — AudioBubble: caption, boundary of the displayed duration and error state.
+ * No i18n (the state texts are literals). `formatDuration` is covered in
+ * VoiceBubble.render.test.tsx; here we only assert what is specific to AudioBubble.
  */
 describe('AudioBubble — render', () => {
   it('muestra el caption del audio', () => {

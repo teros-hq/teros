@@ -16,6 +16,7 @@ import { Btn } from "../ui/ds"
 export interface StepFooterConfig {
   continueLabel?: string
   continueDisabled?: boolean
+  continueDisabledReason?: string
   showBack?: boolean
   showSkip?: boolean
   skipDisabled?: boolean
@@ -23,6 +24,11 @@ export interface StepFooterConfig {
   specialCta?: {
     label: string
     onPress: () => void
+    secondary?: {
+      label: string
+      icon?: string
+      onPress: () => void
+    }
   }
 }
 
@@ -38,6 +44,7 @@ export function StepFooter({ config, onBack, onSkip, onContinue }: StepFooterPro
   const {
     continueLabel = t("onboarding.continueButton"),
     continueDisabled = false,
+    continueDisabledReason,
     showBack = false,
     showSkip = false,
     skipDisabled = false,
@@ -46,7 +53,7 @@ export function StepFooter({ config, onBack, onSkip, onContinue }: StepFooterPro
 
   // Special CTA mode (used by DoneStep) — THE CTA, unconditional.
   if (specialCta) {
-    return (
+    const cta = (
       <Btn
         testID="step-footer-cta"
         variant="primary"
@@ -57,6 +64,21 @@ export function StepFooter({ config, onBack, onSkip, onContinue }: StepFooterPro
       >
         {specialCta.label}
       </Btn>
+    )
+    if (!specialCta.secondary) return cta
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Btn
+          testID="step-footer-secondary"
+          variant="sec"
+          size="lg"
+          icon={specialCta.secondary.icon as any}
+          onPress={specialCta.secondary.onPress}
+        >
+          {specialCta.secondary.label}
+        </Btn>
+        <View style={{ flex: 1 }}>{cta}</View>
+      </View>
     )
   }
 
@@ -85,6 +107,7 @@ export function StepFooter({ config, onBack, onSkip, onContinue }: StepFooterPro
         size="lg"
         iconRight="arrow-right"
         disabled={continueDisabled}
+        disabledReason={continueDisabled ? continueDisabledReason : undefined}
         onPress={onContinue}
         style={{ minWidth: 160 }}
       >

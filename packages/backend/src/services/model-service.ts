@@ -60,7 +60,8 @@ export interface EffectiveLLMConfig {
     | 'cloudflare'
     | 'fireworks'
     | 'together'
-    | 'helmcode';
+    | 'helmcode'
+    | 'nan-builders';
   modelString: string;
   temperature: number;
   /**
@@ -334,7 +335,7 @@ export class ModelService {
     },
     loadedSkillsContent?: Array<{ name: string; content: string }>,
     /**
-     * Pre-built <environment> contribution (Fase 1/2, flag
+     * Pre-built <environment> contribution (Phase 1/2, flag
      * `prompt.environment-context`). Built by the caller (message-handler)
      * via environment-context-service — model-service only owns the SLOT,
      * keeping flag resolution and tool execution out of this hot path.
@@ -551,7 +552,7 @@ export class ModelService {
       console.error('[ModelService] Failed to inject app instructions:', err);
     }
 
-    // Fase 2 — app context prehooks (STABLE, cacheable): apps that declare a
+    // Phase 2 — app context prehooks (STABLE, cacheable): apps that declare a
     // static `contextPrehook` contribute a computed <app_context> block next
     // to their <app_instructions>. Everything above stays the cached prefix.
     if (environmentContext?.stable) {
@@ -574,7 +575,7 @@ export class ModelService {
       volatile += `\n</loaded_skills>`;
     }
 
-    // Fase 1/2 — environment context (VOLATILE): harness snapshot (cwd,
+    // Phase 1/2 — environment context (VOLATILE): harness snapshot (cwd,
     // platform, git, capped project tree) + tool-type app prehooks. Recomputed
     // per request so it never invalidates the cached prefix above.
     if (environmentContext?.volatile) {

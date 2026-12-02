@@ -17,7 +17,7 @@
  * IS their grant. "Terminal" is bash + terminal unified as ONE entry
  * (capability group — see mca-service SYSTEM_CAPABILITY_GROUPS).
  *
- * Out of scope here (Fase 2): availability.class field, approval tiers,
+ * Out of scope here (Phase 2): availability.class field, approval tiers,
  * mca.teros.core, datetime→Context rename.
  */
 

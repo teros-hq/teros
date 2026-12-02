@@ -1,14 +1,15 @@
 /**
- * The rows of navbar v1's live sections — Agents, Projects and Conversations —
- * with their press actions. Navbar (v1) renders them in its sections and the
- * rail widgets of the `agents`, `conversations` and Tasks windows render them
- * in navbar v2, so both navbars draw and act with the same code.
+ * The rows of the old navbar's live sections — Agents, Projects and
+ * Conversations — with their press actions. The rail widgets of the `agents`,
+ * `conversations` and Tasks windows render them, so the navbar and the widgets
+ * draw and act with the same code.
  *
- * `SideItem` and `ConversationAvatar` moved here from Navbar.tsx unchanged; the
- * row styles are the navbar's (`navbarV2/primitives` holds the same sheet,
- * lifted verbatim from Navbar.tsx).
+ * `SideItem` and `ConversationAvatar` moved here from the old Navbar.tsx
+ * unchanged; the row styles are the navbar's (`./primitives` holds the same
+ * sheet, lifted verbatim from the old Navbar.tsx).
  *
  * @spec NAV-REQ-22
+ * @spec ATTN-REQ-1
  */
 import type React from "react"
 import { useCallback, useMemo, useState } from "react"
@@ -21,14 +22,18 @@ import { useWorkspaceStore } from "../../store/workspaceStore"
 import { getResolvedFlag, useFeatureFlagsStore } from "../../store/featureFlagsStore"
 import { useVoiceSession } from "../../contexts/VoiceSessionContext"
 import { useClickModifiers } from "../../hooks/useClickModifiers"
+import { agentStateKey, useAgentStateColor, useAgentStates } from "../../hooks/useAgentStates"
 import type { RecentConversation, ConversationTotals } from "../../hooks/navbar/useRecentConversations"
 import { openTasks } from "../../windows/TodoWindow/scope/openTasks"
 import { Avatar } from "../Avatar"
 import { PresenceDot } from "../voice/PresenceDot"
-import { useColors } from "../mca/primitives/useColors"
+import { useColors, useMcaTheme } from "../mca/primitives/useColors"
+import { colors as semanticColors } from "../mca/primitives/colors"
+import { FONT_SANS } from "../mca/primitives/fonts"
+import { palette } from "../ui/teros-tokens"
 import { fx } from "../../styles/fx"
-import { EmptyHint, IconBtn, Ph } from "../ui/ds"
-import { findActiveWindowId, relTime, useNavbarStyles } from "../navbarV2/primitives"
+import { CountPill, EmptyHint, IconBtn, Ph } from "../ui/ds"
+import { findActiveWindowId, relTime, useNavbarStyles } from "./primitives"
 
 // ========================================
 // SIDEBAR ITEM (`.item`)
@@ -37,6 +42,8 @@ import { findActiveWindowId, relTime, useNavbarStyles } from "../navbarV2/primit
 export interface SideItemProps {
   label: string
   sub?: string
+  /** Ink for `sub` — a live state word ("Te necesita") is written in its colour. */
+  subColor?: string
   icon?: string
   leading?: React.ReactNode
   trailing?: React.ReactNode
@@ -47,6 +54,11 @@ export interface SideItemProps {
   grp?: boolean
   /** Avatar rows hug the left edge (`.item.ag`). */
   tight?: boolean
+  /** A second line under the label, in `noteColor` ("Te necesita"). @spec ATTN-REQ-1 */
+  note?: string
+  noteColor?: string
+  /** The row's tone wash (and, in dark, its inset edge): what waits on you. @spec ATTN-REQ-1 */
+  wash?: { bg: string; edge?: string }
   onPress?: (e?: any) => void
   testID?: string
 }
@@ -54,6 +66,10 @@ export interface SideItemProps {
 export function SideItem({
   label,
   sub,
+  subColor,
+  note,
+  noteColor,
+  wash,
   icon,
   leading,
   trailing,
@@ -80,8 +96,20 @@ export function SideItem({
         styles.item,
         grp && styles.itemGrp,
         tight && styles.itemTight,
-        (hover || pressed) && !on && styles.itemHover,
+        (hover || pressed) && !on && !wash && styles.itemHover,
         on && styles.itemOn,
+        // What waits on you keeps its wash even when hovered or open: the pip and
+        // the accent title still say it is the focused one.
+        wash && {
+          backgroundColor: wash.bg,
+          paddingVertical: 6,
+          marginBottom: 4,
+          ...(wash.edge
+            ? Platform.OS === "web"
+              ? ({ boxShadow: `inset 0 0 0 1px ${wash.edge}` } as object)
+              : { borderWidth: 1, borderColor: wash.edge }
+            : null),
+        },
         pressed && { transform: [{ scale: 0.985 }] },
       ]}
     >
@@ -90,26 +118,41 @@ export function SideItem({
         (icon ? (
           <Ph name={icon} size={grp ? 12 : 16} color={on ? c.accent : grp ? c.text3 : c.text2} />
         ) : null)}
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-        <Text
-          style={[
-            styles.itemText,
-            grp && styles.itemGrpText,
-            (hover || on) && { color: on ? c.accent : c.text },
-            // With a role beside it the name never gives way: the role is what
-            // truncates. (Alone, a long label still ellipsizes.)
-            sub ? { flexShrink: 0, maxWidth: "100%" } : null,
-          ]}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-        {sub ? (
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 4 }}>
           <Text
-            style={[styles.itemSub, { minWidth: 0 }, on && { color: c.accent, opacity: 0.8 }]}
+            style={[
+              styles.itemText,
+              grp && styles.itemGrpText,
+              (hover || on || wash) && { color: on ? c.accent : c.text },
+              // With a role beside it the name never gives way: the role is what
+              // truncates. (Alone, a long label still ellipsizes.)
+              sub ? { flexShrink: 0, maxWidth: "100%" } : null,
+            ]}
             numberOfLines={1}
           >
-            · {sub}
+            {label}
+          </Text>
+          {sub ? (
+            <Text
+              style={[
+                styles.itemSub,
+                { minWidth: 0 },
+                subColor ? { color: subColor } : null,
+                on && { color: c.accent, opacity: 0.8 },
+              ]}
+              numberOfLines={1}
+            >
+              · {sub}
+            </Text>
+          ) : null}
+        </View>
+        {note ? (
+          <Text
+            style={[styles.itemSub, { fontSize: 12, lineHeight: 16 }, noteColor ? { color: noteColor } : null]}
+            numberOfLines={1}
+          >
+            {note}
           </Text>
         ) : null}
       </View>
@@ -120,8 +163,47 @@ export function SideItem({
 }
 
 /**
- * The agent's avatar in a sidebar conversation row: it shows the working
- * state (the thinking glow) while that agent is working in THAT channel.
+ * What a sidebar conversation row shows in the time's place: its unread count,
+ * else the time of the last message. (A waiting row shows the Review pill.)
+ */
+function ConversationSignal({ unread, time }: { unread: number; time?: string }) {
+  const styles = useNavbarStyles()
+  if (unread > 0) return <CountPill n={unread} tone="mint" />
+  return time ? <Text style={styles.itemMeta}>{time}</Text> : null
+}
+
+/**
+ * The waiting row's call to act (DS rule 19, high importance): the amber
+ * tone's own fill, ink Main/900. Not a pressable of its own — the row is.
+ * @spec ATTN-REQ-1
+ */
+function ReviewPill({ channelId }: { channelId: string }) {
+  const { t } = useTranslation()
+  return (
+    <View
+      testID={`nav-review-${channelId}`}
+      style={{
+        height: 22,
+        paddingHorizontal: 10,
+        borderRadius: 100,
+        backgroundColor: semanticColors.amber,
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      <Text style={{ fontFamily: FONT_SANS, fontSize: 12, lineHeight: 16, color: palette.main["900"] }}>
+        {t("attention.review")}
+      </Text>
+    </View>
+  )
+}
+
+/**
+ * The agent's avatar in a sidebar conversation row: the waiting badge while
+ * THAT channel waits for you (@spec ATTN-REQ-1), else the working state (the
+ * thinking glow) while the agent is working in it. Waiting wins: it is the one
+ * that asks for action.
  */
 export function ConversationAvatar({
   channelId,
@@ -133,9 +215,39 @@ export function ConversationAvatar({
   imageUrl?: string | null
 }) {
   const working = useChatStore((state) => state.channels[channelId]?.isTyping ?? false)
+  const waiting = useChatStore((state) => state.channels[channelId]?.externalActionRequested ?? false)
   return (
-    <Avatar name={name} imageUrl={imageUrl} size={28} isAgent status={working ? "busy" : "live"} />
+    <Avatar
+      name={name}
+      imageUrl={imageUrl}
+      size={28}
+      isAgent
+      status={waiting ? "waiting" : working ? "busy" : "live"}
+    />
   )
+}
+
+/**
+ * The waiting conversations among `conversations`, live from the chat store.
+ * @spec ATTN-REQ-2
+ */
+function useWaitingChannelIds(conversations: RecentConversation[]): Set<string> {
+  const key = useChatStore((state) =>
+    conversations
+      .filter((conv) => state.channels[conv.channelId]?.externalActionRequested)
+      .map((conv) => conv.channelId)
+      .join("\n"),
+  )
+  return useMemo(() => new Set(key ? key.split("\n") : []), [key])
+}
+
+/**
+ * The rows in urgency order: the waiting conversations first, each group in the
+ * order it was given.
+ * @spec ATTN-REQ-2
+ */
+export function waitingFirst<T extends { channelId: string }>(rows: T[], waiting: Set<string>): T[] {
+  return [...rows.filter((r) => waiting.has(r.channelId)), ...rows.filter((r) => !waiting.has(r.channelId))]
 }
 
 // ========================================
@@ -170,9 +282,15 @@ function useRowOpen() {
 // AGENTS
 // ========================================
 
-/** The agents section's rows: avatar (with the voice presence dot), first name · role, chat on hover. */
+/**
+ * The agents section's rows: avatar (with the voice presence dot), first name ·
+ * role, chat on hover. While the agent is not idle its live state takes the
+ * role's place, in the state's colour ("Iria · Te necesita").
+ */
 export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
   const { t } = useTranslation()
+  const states = useAgentStates()
+  const stateColor = useAgentStateColor()
   const isOn = useIsWindowOn()
   const { openWindow, setMobileMenuOpen, shouldOpenInNewTab } = useRowOpen()
 
@@ -215,6 +333,8 @@ export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
     <>
       {agents.map((agent) => {
         const firstName = agent.name.split(" ")[0]
+        const state = states.get(agent.agentId) ?? "idle"
+        const stateKey = agentStateKey(state)
         return (
           <SideItem
             key={agent.agentId}
@@ -223,7 +343,13 @@ export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
             onPress={(e) => handleOpenAgent(agent.agentId, e)}
             leading={
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Avatar name={agent.name} imageUrl={agent.avatarUrl} size={28} isAgent />
+                <Avatar
+                  name={agent.name}
+                  imageUrl={agent.avatarUrl}
+                  size={28}
+                  isAgent
+                  status={state === "working" ? "busy" : "live"}
+                />
                 {voiceActiveAgentId === agent.agentId && (
                   <PresenceDot
                     presence={voiceSession.presence}
@@ -234,7 +360,8 @@ export function AgentRows({ agents }: { agents: NavbarAgent[] }) {
               </View>
             }
             label={firstName}
-            sub={agent.role}
+            sub={stateKey ? t(stateKey) : agent.role}
+            subColor={stateColor(state)}
             action={
               <IconBtn
                 icon="chat-circle"
@@ -305,7 +432,13 @@ export function ProjectRows({
 // CONVERSATIONS
 // ========================================
 
-/** The conversations section's rows: the recent ten, then "N more" / Inactive and Archived. */
+/**
+ * The conversations section's rows: the recent ten, then "N more" / Inactive and
+ * Archived. A conversation that waits for you comes first, tinted amber, with
+ * "Te necesita" under its title and the Review pill in the time's place.
+ * @spec ATTN-REQ-1
+ * @spec ATTN-REQ-2
+ */
 export function ConversationRows({
   conversations,
   totals,
@@ -318,7 +451,15 @@ export function ConversationRows({
   const { openWindow, setMobileMenuOpen, shouldOpenInNewTab } = useRowOpen()
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
   const { active: totalActiveConvs, inactive: totalInactiveConvs, archived: totalArchivedConvs } = totals
-
+  // ATTN-REQ-1/2: what waits on you sorts first and wears the amber wash —
+  // light the amber 100, dark the 300 veiled with its inset edge.
+  const waiting = useWaitingChannelIds(conversations)
+  const stateColor = useAgentStateColor()
+  const c = useColors()
+  const theme = useMcaTheme()
+  const waitingWash = { bg: c.tint.a.bg, edge: theme === "dark" ? c.tint.a.bd : undefined }
+  // What was read comes from the server: a conversation shown in the focused
+  // window is marked read there (CHAN-REQ-5), so the count after a reload is right.
   const handleOpenConversation = (channelId: string, e?: any) => {
     setMobileMenuOpen(false)
     const inNewTab = e && shouldOpenInNewTab(e)
@@ -327,24 +468,42 @@ export function ConversationRows({
 
   return (
     <>
-      {conversations.map((conv) => (
-        <SideItem
-          key={conv.channelId}
-          testID={`nav-conversation-${conv.channelId}`}
-          on={isOn("chat", (p) => p.channelId === conv.channelId)}
-          onPress={(e) => handleOpenConversation(conv.channelId, e)}
-          leading={
-            <ConversationAvatar
-              channelId={conv.channelId}
-              name={conv.agentName || conv.title || "C"}
-              imageUrl={conv.agentAvatarUrl}
-            />
-          }
-          label={conv.title || t("nav.newConversation")}
-          meta={relTime(conv.lastMessageAt)}
-          tight
-        />
-      ))}
+      {conversations.length === 0 && totalArchivedConvs === 0 ? (
+        <EmptyHint>{t("nav.noConversations")}</EmptyHint>
+      ) : null}
+      {waitingFirst(conversations, waiting).map((conv) => {
+        const isWaiting = waiting.has(conv.channelId)
+        return (
+          <SideItem
+            key={conv.channelId}
+            testID={`nav-conversation-${conv.channelId}`}
+            on={isOn("chat", (p) => p.channelId === conv.channelId)}
+            onPress={(e) => handleOpenConversation(conv.channelId, e)}
+            leading={
+              <ConversationAvatar
+                channelId={conv.channelId}
+                name={conv.agentName || conv.title || "C"}
+                imageUrl={conv.agentAvatarUrl}
+              />
+            }
+            label={conv.title || t("nav.newConversation")}
+            note={isWaiting ? t("agentState.needsYou") : undefined}
+            noteColor={isWaiting ? stateColor("needs") : undefined}
+            wash={isWaiting ? waitingWash : undefined}
+            trailing={
+              isWaiting ? (
+                <ReviewPill channelId={conv.channelId} />
+              ) : (
+                <ConversationSignal
+                  time={relTime(conv.lastMessageAt)}
+                  unread={isOn("chat", (p) => p.channelId === conv.channelId) ? 0 : (conv.unreadCount ?? 0)}
+                />
+              )
+            }
+            tight
+          />
+        )
+      })}
       {(totalActiveConvs > 10 || totalInactiveConvs > 0) && (
         <SideItem
           grp

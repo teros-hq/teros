@@ -43,11 +43,11 @@ function getTokenizer(name: EncodingName): Tokenizer {
  *
  * Justification by family:
  *   - claude:        Anthropic ships its own tokenizer ai-tokenizer mirrors.
- *   - o200k_base:    GPT-4o / GPT-5 / o-series (and a good aprox para Gemini).
- *   - cl100k_base:   GPT-3.5/4, default fallback (cubre OpenRouter / Ollama
- *                    para modelos modernos sin info específica).
- *   - p50k_base:     Solo Codex original; no lo asignamos por defecto a
- *                    nada — el codex-oauth de Teros usa modelos nuevos.
+ *   - o200k_base:    GPT-4o / GPT-5 / o-series (and a good approx for Gemini).
+ *   - cl100k_base:   GPT-3.5/4, default fallback (covers OpenRouter / Ollama
+ *                    for modern models with no specific info).
+ *   - p50k_base:     Only the original Codex; we do not assign it by default to
+ *                    anything — the Teros codex-oauth uses newer models.
  */
 export function encodingForProvider(provider: string | undefined): EncodingName {
   switch (provider) {
@@ -55,17 +55,17 @@ export function encodingForProvider(provider: string | undefined): EncodingName 
     case "anthropic-oauth":
       return "claude"
     case "openai":
-    // `codex-oauth` es alias legacy; el id canónico que persiste
-    // `agentConfig.llm.provider` es `openai-codex-oauth` (LLMClientFactory).
+    // `codex-oauth` is a legacy alias; the canonical id that
+    // `agentConfig.llm.provider` persists is `openai-codex-oauth` (LLMClientFactory).
     case "codex-oauth":
     case "openai-codex-oauth":
-    // `gemini` es alias legacy; el id canónico es `google` (models.ts / registro).
+    // `gemini` is a legacy alias; the canonical id is `google` (models.ts / registry).
     case "gemini":
     case "google":
       return "o200k_base"
     default:
       // openrouter / ollama / zhipu / zhipu-coding / fireworks / teros / helmcode /
-      // cloudflare / desconocidos → BPE OpenAI clásico
+      // cloudflare / unknown → classic OpenAI BPE
       return "cl100k_base"
   }
 }
@@ -89,26 +89,26 @@ export function countTokensForProvider(text: string | undefined, provider?: stri
 // ============================================================================
 
 /**
- * Map un provider id de Teros → el vendor namespace de la pricing table de
- * ai-tokenizer (`<vendor>/<model>`). El provider id es el nombre lógico/adapter
- * de Teros; los aliases importan:
- *  - el id canónico es `google` (NO `gemini`) y `openai-codex-oauth` (NO
- *    `codex-oauth`) — la inferencia vieja chequeaba los strings equivocados, así
- *    que Gemini/codex nunca resolvían precio pese a tener entries (GAP 3a).
- *  - `minimax` añadido: `minimax/minimax-m2` existe en el registry; resuelve si
- *    el modelo servido casa, null si no.
+ * Map a Teros provider id → the vendor namespace of the ai-tokenizer
+ * pricing table (`<vendor>/<model>`). The provider id is the Teros logical/adapter
+ * name; the aliases matter:
+ *  - the canonical id is `google` (NOT `gemini`) and `openai-codex-oauth` (NOT
+ *    `codex-oauth`) — the old inference checked the wrong strings, so
+ *    Gemini/codex never resolved a price despite having entries (GAP 3a).
+ *  - `minimax` added: `minimax/minimax-m2` exists in the registry; it resolves if
+ *    the served model matches, null if not.
  *
- * NO se mapean los upstreams OpenAI-compatible multi-modelo (teros / fireworks /
- * together / cloudflare / zhipu-coding): sirven modelos hosted (kimi-k2.6, glm-5.2)
- * MÁS NUEVOS que el registry, así que un mapeo por-provider daría precio de un
- * modelo distinto (bug de cambio-de-significado). Se precian en `model-pricing.ts`
- * (owned) con figura verificada; sin verificar quedan `null` → UI "—".
+ * The multi-model OpenAI-compatible upstreams are NOT mapped (teros / fireworks /
+ * together / cloudflare / zhipu-coding): they serve hosted models (kimi-k2.6, glm-5.2)
+ * NEWER than the registry, so a per-provider mapping would give the price of a
+ * different model (meaning-change bug). They are priced in `model-pricing.ts`
+ * (owned) with a verified figure; unverified ones stay `null` → UI "—".
  *
- * EXCEPCIÓN: `openrouter` tiene un `case` explícito en el switch que retorna
- * `null` — NO se mapea a ningún vendor de ai-tokenizer porque OpenRouter sirve
- * 400+ modelos de múltiples vendors, y un mapeo por-provider daría precio de un
- * modelo distinto. El pricing de OpenRouter se resuelve exclusivamente vía las
- * reglas owned en `model-pricing.ts` (bug fix 2026-09-15).
+ * EXCEPTION: `openrouter` has an explicit `case` in the switch that returns
+ * `null` — it is NOT mapped to any ai-tokenizer vendor because OpenRouter serves
+ * 400+ models from multiple vendors, and a per-provider mapping would give the price of a
+ * different model. OpenRouter pricing is resolved exclusively via the
+ * owned rules in `model-pricing.ts` (bug fix 2026-09-15).
  */
 function inferVendor(provider: string | undefined): string | null {
   switch (provider) {
@@ -136,13 +136,13 @@ function inferVendor(provider: string | undefined): string | null {
 }
 
 /**
- * Resolver `provider/modelId` → entry en `models` registry de ai-tokenizer.
- * Las claves de la librería son `<vendor>/<model>` (e.g.
- * `anthropic/claude-sonnet-4.5`, `openai/gpt-5`). Teros usa nombres distintos
- * según el adapter — este helper hace un best-effort match.
+ * Resolve `provider/modelId` → entry in ai-tokenizer's `models` registry.
+ * The library keys are `<vendor>/<model>` (e.g.
+ * `anthropic/claude-sonnet-4.5`, `openai/gpt-5`). Teros uses different names
+ * per adapter — this helper does a best-effort match.
  *
- * Returns null si no hay match — el caller debe tratarlo como "unknown
- * cost" (UI muestra "—") en lugar de mentir con "$0".
+ * Returns null if there is no match — the caller must treat it as "unknown
+ * cost" (UI shows "—") instead of lying with "$0".
  */
 function resolveModelEntry(provider: string | undefined, modelId: string | undefined) {
   if (!provider || !modelId) return null
@@ -259,9 +259,9 @@ export function estimateCostBreakdownUsd(input: CostBreakdownInput): CostBreakdo
 }
 
 /**
- * Estimate total USD cost from token counts + provider+model lookup. Devuelve
- * `null` si no hay pricing para el par dado o si es subscription (el caller debe
- * propagar como "—"/"Subscription", NO como `0`).
+ * Estimate total USD cost from token counts + provider+model lookup. Returns
+ * `null` if there is no pricing for the given pair or if it is a subscription (the caller must
+ * propagate it as "—"/"Subscription", NOT as `0`).
  */
 export function estimateCostUsd(input: CostBreakdownInput): number | null {
   return estimateCostBreakdownUsd(input)?.total ?? null

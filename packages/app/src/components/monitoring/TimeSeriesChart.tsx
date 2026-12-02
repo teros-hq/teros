@@ -225,8 +225,8 @@ function Tooltip({
     .reverse()
   return (
     <View
-      pointerEvents="none"
       style={[
+        { pointerEvents: "none" },
         {
           position: "absolute",
           top: 4,

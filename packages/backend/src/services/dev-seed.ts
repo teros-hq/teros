@@ -15,7 +15,7 @@
  * deletes the dev user and everything it owns first (DeletionService), and
  * nothing else.
  *
- * Two entry points: `yarn dev:seed` (src/scripts/dev-seed.ts) and the boot hook
+ * Two entry points: `pnpm dev:seed` (src/scripts/dev-seed.ts) and the boot hook
  * maybeAutoSeedDevUser, reachable only when dev auto-login passed its prod
  * guards (src/auth/dev-autologin.ts).
  *

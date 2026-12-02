@@ -1,5 +1,5 @@
 /**
- * One-time subscriptions (VOICE-NOTIFY-1 / P1 del spec voice-events).
+ * One-time subscriptions (VOICE-NOTIFY-1 / P1 of the voice-events spec).
  *
  * Spec: docs/specs/20261018_voice-events.md §3.4. A subscription with
  * oneTime: true delivers ONCE and is atomically deleted (claim-and-delete
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'bun:test';
 import { MCAEventSubscriptionService } from '../../src/services/mca-event-subscription-service';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Fixture de servicio con Db en memoria (misma forma que mca-event-subscription.test.ts)
+// Service fixture with an in-memory Db (same shape as mca-event-subscription.test.ts)
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface SubFixture {

@@ -40,7 +40,7 @@ config.resolver.blockList = [
   // Agent worktrees (whole repo copies with their own node_modules and builds)
   // and the local dev stack's data dir (mongod files, logs): constant writes,
   // nothing importable from this checkout.
-  /[\\/]\.claude[\\/]worktrees[\\/]/,
+  new RegExp(`^${path.join(monorepoRoot, '.claude', 'worktrees').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/]`),
   /[\\/]\.preview-voice[\\/]/,
 ];
 
@@ -56,14 +56,26 @@ config.resolver.blockList = [
 // We alias each affected subpath to its CJS counterpart, which is
 // functionally identical (drops the import.meta prod-detection code path).
 //
-// zustand@5 (top-level): middleware
-// zustand@4 (nested under @xyflow/react): traditional, shallow, vanilla,
+// zustand@5 (the app's own): middleware
+// zustand@4 (the one @xyflow/react depends on): traditional, shallow, vanilla,
 //   context, index, middleware
-const ZUSTAND_V5_ROOT = path.resolve(monorepoRoot, 'node_modules/zustand');
-const ZUSTAND_V4_ROOT = path.resolve(
-  monorepoRoot,
-  'node_modules/@xyflow/react/node_modules/zustand'
-);
+//
+// Each copy is looked up from the package that asks for it, not hard-coded:
+// where the package manager puts the two majors (root or nested) depends on
+// the layout it computes, and the frontend image installs only some workspaces.
+// Node's lookup: the nearest node_modules/<name> walking up from fromDir. Done by
+// hand because some packages (@qdrant/js-client-rest) keep package.json out of
+// their `exports`, which require.resolve('<name>/package.json') would honour.
+const packageRoot = (name, fromDir) => {
+  const fs = require('fs');
+  for (let dir = fromDir; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, 'node_modules', name);
+    if (fs.existsSync(path.join(candidate, 'package.json'))) return candidate;
+    if (dir === path.dirname(dir)) throw new Error(`metro.config.js: ${name} not found from ${fromDir}`);
+  }
+};
+const ZUSTAND_V5_ROOT = packageRoot('zustand', projectRoot);
+const ZUSTAND_V4_ROOT = packageRoot('zustand', packageRoot('@xyflow/react', projectRoot));
 
 // Map of zustand subpath → CJS file (relative to the zustand package root).
 // The empty string key represents the package root import ('zustand').
@@ -81,9 +93,9 @@ const ZUSTAND_CJS_MAP = {
 // Metro picks the Node build, which drags in `undici` → `node:buffer` and
 // fails to bundle. The browser build relies on `fetch`, which React Native
 // provides. Web already resolved to it via the package's `browser` field.
-const QDRANT_BROWSER_BUILD = path.resolve(
-  monorepoRoot,
-  'node_modules/@qdrant/js-client-rest/dist/browser/index.js',
+const QDRANT_BROWSER_BUILD = path.join(
+  packageRoot('@qdrant/js-client-rest', path.resolve(monorepoRoot, 'packages/shared')),
+  'dist/browser/index.js',
 );
 
 // 5. Force `uuid` to its CJS entry point.
@@ -102,7 +114,7 @@ const QDRANT_BROWSER_BUILD = path.resolve(
 // This only manifests during `expo export --platform web` (static rendering),
 // not during dev. Pointing directly to the CJS entry avoids the wrapper.
 //
-// The entry is looked up, not hard-coded: where yarn puts `uuid` depends on
+// The entry is looked up, not hard-coded: where pnpm puts `uuid` depends on
 // which workspaces are installed (the frontend image installs only some), and
 // the CJS file moved from `dist/index.js` (v9) to `dist/cjs-browser/index.js`
 // (v11). `@teros/shared` is the package that asks for it, so its copy wins.

@@ -37,6 +37,7 @@ import {
   Stats,
   T,
   Tile,
+  Note,
 } from "../../components/ui/ds"
 import { backendUrl } from "../../config/runtime"
 
@@ -449,25 +450,9 @@ export function ProfileWindowContent({ windowId, onLogout, initialMode }: Props)
 
         {/* Error message */}
         {error && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              padding: 12,
-              paddingHorizontal: 14,
-              borderRadius: 10,
-              backgroundColor: c.tint.r.bg,
-              borderWidth: 1,
-              borderColor: c.tint.r.bd,
-              marginBottom: 16,
-            }}
-          >
-            <Ph name="warning-circle" size={16} color={c.tint.r.tx} />
-            <T step="sm" color={c.tint.r.tx} style={{ flex: 1 }}>
-              {error}
-            </T>
-          </View>
+          <Note tone="red" icon="warning-circle" style={{ marginBottom: 16 }}>
+            {error}
+          </Note>
         )}
 
         <Card pad>

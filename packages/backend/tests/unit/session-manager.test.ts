@@ -1,14 +1,14 @@
 /**
  * SessionManager tests (TER-456).
  *
- * Red del registro de sesiones WS: createSession/removeSession (la limpieza
- * de userSessions es la base de broadcastToUser — un Set fantasma = broadcast
- * a sockets muertos), multi-sesión por usuario, y la delegación a
- * PubSubService (register/unregister). 0 tests previos.
+ * Net over the WS session registry: createSession/removeSession (the cleanup
+ * of userSessions is the base of broadcastToUser — a phantom Set = broadcast
+ * to dead sockets), multi-session per user, and the delegation to
+ * PubSubService (register/unregister). 0 previous tests.
  *
- * El fanout de broadcastToUser en sí ya está cubierto en
- * pubsub-broadcast.test.ts (con SessionManager mockeado) — aquí va el
- * SessionManager REAL.
+ * The broadcastToUser fanout itself is already covered in
+ * pubsub-broadcast.test.ts (with SessionManager mocked) — here goes the
+ * REAL SessionManager.
  */
 
 import { describe, expect, it, mock } from 'bun:test';
@@ -19,7 +19,7 @@ function makeWs(): WebSocket {
   return { readyState: 1, send: mock(() => {}) } as unknown as WebSocket;
 }
 
-/** Mock fiel del contrato que SessionManager usa de PubSubService. */
+/** Faithful mock of the contract SessionManager uses from PubSubService. */
 function makePubSub() {
   const calls: Array<{ op: 'register' | 'unregister'; args: unknown[] }> = [];
   return {
@@ -157,8 +157,8 @@ describe('SessionManager.removeSession', () => {
     const s1 = sm.createSession('user_1' as any, makeWs());
     sm.removeSession(s1.sessionId);
 
-    // Re-crear una sesión tras el delete del Set: si la entrada no se borró,
-    // el Set viejo se reutilizaría — verificamos estado consistente.
+    // Re-creating a session after the Set delete: if the entry was not removed,
+    // the old Set would be reused — we verify consistent state.
     const s2 = sm.createSession('user_1' as any, makeWs());
     expect(sm.getUserSessions('user_1' as any).map((s) => s.sessionId)).toEqual([s2.sessionId]);
   });
@@ -173,9 +173,9 @@ describe('SessionManager.removeSession', () => {
   });
 
   it('structural invariant: no ghost sessionIds accumulate in the userSessions index', () => {
-    // El leak de "sesiones fantasma" no es observable vía la API pública
-    // porque getUserSessions filtra undefineds (defensa en capas) — este
-    // test fija el invariante INTERNO que evita el crecimiento sin límite.
+    // The "phantom sessions" leak is not observable via the public API
+    // because getUserSessions filters undefineds (defense in layers) — this
+    // test pins the INTERNAL invariant that avoids unbounded growth.
     const sm = new SessionManager();
     const s1 = sm.createSession('user_1' as any, makeWs());
     const s2 = sm.createSession('user_1' as any, makeWs());

@@ -17,7 +17,7 @@ export class TypedStorage {
     await this.driver.removeItem(key)
   }
 
-  // Acceso al driver subyacente para operaciones específicas (ej. PersistedDriver.load)
+  // Access to the underlying driver for specific operations (e.g. PersistedDriver.load)
   getDriver(): IStorageDriver {
     return this.driver
   }

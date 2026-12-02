@@ -224,7 +224,7 @@ describe('GAP-11 — restorePendingApprovals validates tool existence', () => {
     expect(broadcast.restored).toBe(true)
   })
 
-  // TER-340: un broadcast que falla NO debe romper la cadena.
+  // TER-340: a broadcast that fails must NOT break the chain.
   it('continues restoring siguientes pendings cuando el broadcast del 1ro lanza', async () => {
     const broadcasts: any[] = []
     let callCount = 0
@@ -232,7 +232,7 @@ describe('GAP-11 — restorePendingApprovals validates tool existence', () => {
     const pm = createPermissionManager({
       broadcastToChannel: (channelId: string, msg: any) => {
         callCount++
-        // El 1er intento de broadcast lanza; los siguientes ok
+        // The 1st broadcast attempt throws; the following ones are ok
         if (callCount === 1) throw new Error('WS write failed for first pending')
         broadcasts.push({ channelId, ...msg })
       },
@@ -247,7 +247,7 @@ describe('GAP-11 — restorePendingApprovals validates tool existence', () => {
     ]
 
     const restored = await pm.restorePendingApprovals('ch_chain')
-    // 1ro fallido (excepción capturada), 2do y 3ro restored OK
+    // 1st failed (exception captured), 2nd and 3rd restored OK
     expect(restored).toBe(2)
     const permIds = broadcasts.filter((b) => b.type === 'tool_permission_request').map((b) => b.requestId)
     expect(permIds).toContain('perm_2')
@@ -279,7 +279,7 @@ describe('GAP-15 — getToolCallContext exception is caught', () => {
 })
 
 // ---------------------------------------------------------------------------
-// TER-338 — Dual-broadcast al observer (originChannelId)
+// TER-338 — Dual broadcast to the observer (originChannelId)
 // ---------------------------------------------------------------------------
 
 describe('TER-338 — tool_permission_request dual-broadcast a observer channel', () => {
@@ -311,12 +311,12 @@ describe('TER-338 — tool_permission_request dual-broadcast a observer channel'
     const permBroadcasts = broadcasts.filter((b) => b.event.type === 'tool_permission_request')
     expect(permBroadcasts.length).toBe(2)
 
-    // Broadcast al canal del ejecutor SIN observedChannelId
+    // Broadcast to the executor channel WITHOUT observedChannelId
     const sub = permBroadcasts.find((b) => b.channelId === 'ch_subchannel')
     expect(sub).toBeDefined()
     expect(sub!.event.observedChannelId).toBeUndefined()
 
-    // Broadcast al observer CON observedChannelId = sub-canal original
+    // Broadcast to the observer WITH observedChannelId = original sub-channel
     const observer = permBroadcasts.find((b) => b.channelId === 'ch_parent')
     expect(observer).toBeDefined()
     expect(observer!.event.observedChannelId).toBe('ch_subchannel')
@@ -389,9 +389,9 @@ describe('TER-338 — tool_permission_request dual-broadcast a observer channel'
 })
 
 // ---------------------------------------------------------------------------
-// GAP-A — channelId siempre presente en el payload de cada broadcast
-// (sin esto el PendingApprovalsWindow hace early return y useChatPermissions
-//  cae a fallback impreciso por toolCallId)
+// GAP-A — channelId always present in each broadcast payload
+// (without this PendingApprovalsWindow early-returns and useChatPermissions
+//  falls back to an imprecise per-toolCallId fallback)
 // ---------------------------------------------------------------------------
 
 describe('GAP-A — channelId presente en payload de cada broadcast', () => {
@@ -450,7 +450,7 @@ describe('GAP-A — channelId presente en payload de cada broadcast', () => {
 })
 
 // ---------------------------------------------------------------------------
-// GAP-F — multi-hop observer chain con anti-loop (Set<seen>) y hard limit
+// GAP-F — multi-hop observer chain with anti-loop (Set<seen>) and hard limit
 // ---------------------------------------------------------------------------
 
 describe('GAP-F — multi-hop observer chain', () => {
@@ -466,7 +466,7 @@ describe('GAP-F — multi-hop observer chain', () => {
   }
 
   it('emite a TODOS los ancestors en cadena C → B → A', async () => {
-    // C (ejecutor) → B (observer hop1) → A (observer hop2, root)
+    // C (executor) → B (observer hop1) → A (observer hop2, root)
     const { broadcasts, pm } = makeManagerWithChain({
       'ch_C': 'ch_B',
       'ch_B': 'ch_A',
@@ -486,9 +486,9 @@ describe('GAP-F — multi-hop observer chain', () => {
     const channelIds = perms.map((b) => b.channelId).sort()
     expect(channelIds).toEqual(['ch_A', 'ch_B', 'ch_C'])
 
-    // observedChannelId apunta al EJECUTOR RAÍZ (ch_C) en todos los hops.
-    // Es deliberado: los observers (B y A) quieren navegar al canal donde está la
-    // tool call card original. El hop intermedio no es útil para esa navegación.
+    // observedChannelId points to the ROOT EXECUTOR (ch_C) on all hops.
+    // It is deliberate: the observers (B and A) want to navigate to the channel where the
+    // original tool call card is. The intermediate hop is not useful for that navigation.
     const obsB = perms.find((b) => b.channelId === 'ch_B')!
     const obsA = perms.find((b) => b.channelId === 'ch_A')!
     expect(obsB.event.observedChannelId).toBe('ch_C')
@@ -496,7 +496,7 @@ describe('GAP-F — multi-hop observer chain', () => {
   })
 
   it('detecta y rompe ciclo A ↔ B sin stack overflow', async () => {
-    // Bug hipotético: ch_A.origin = ch_B, ch_B.origin = ch_A (referencia circular)
+    // Hypothetical bug: ch_A.origin = ch_B, ch_B.origin = ch_A (circular reference)
     const { broadcasts, pm } = makeManagerWithChain({
       'ch_A': 'ch_B',
       'ch_B': 'ch_A',
@@ -512,14 +512,14 @@ describe('GAP-F — multi-hop observer chain', () => {
     await new Promise((r) => setTimeout(r, 30))
 
     const perms = broadcasts.filter((b) => b.event.type === 'tool_permission_request')
-    // El ejecutor (ch_A) + el observer hop 1 (ch_B), pero NO loop infinito.
-    // El segundo intento de resolver desde ch_B → ch_A → ya visto → corta.
+    // The executor (ch_A) + the observer hop 1 (ch_B), but NO infinite loop.
+    // The second attempt to resolve from ch_B → ch_A → already seen → it cuts.
     const channelIds = perms.map((b) => b.channelId).sort()
     expect(channelIds).toEqual(['ch_A', 'ch_B'])
   })
 
   it('clampa la cadena a MAX_OBSERVER_HOPS (5) si la cadena es absurdamente larga', async () => {
-    // Cadena de 10 hops — debería cortarse en 5
+    // 10-hop chain — it should be cut at 5
     const chain: Record<string, string | null> = {}
     for (let i = 0; i < 10; i++) {
       chain[`ch_${i}`] = `ch_${i + 1}`
@@ -537,7 +537,7 @@ describe('GAP-F — multi-hop observer chain', () => {
     await new Promise((r) => setTimeout(r, 30))
 
     const perms = broadcasts.filter((b) => b.event.type === 'tool_permission_request')
-    // ejecutor (ch_0) + 5 hops máx = 6 broadcasts
+    // executor (ch_0) + 5 hops max = 6 broadcasts
     expect(perms.length).toBeLessThanOrEqual(6)
     expect(perms.length).toBeGreaterThan(1)
   })
@@ -572,6 +572,7 @@ describe('PERMB-REQ-2 — findPendingApprovals sees a request settled with the m
       channelId: 'ch_permb',
       agentId: 'agent_1',
       broadcastToChannel: () => {},
+      announceUnread: async () => {},
     })
     await helpers.updateToolStatus('pending_permission', {
       toolCallId: 'tc_1',

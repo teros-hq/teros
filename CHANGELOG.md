@@ -8,6 +8,130 @@ All notable changes to Teros are documented in this file.
 
 ---
 
+## v1.6.0 - Developer Mode, Setup pages, one navbar, AGPL and pnpm
+
+> Window 2026-11-30 → 2026-12-02. Tag `v1.6.0`. Five release candidates (`v1.6.0-rc.1` to `rc.5`) were published as tags to the public repository; the final was published there before reaching production.
+
+### Before you update
+
+- [x] **Teros is now open source under the GNU AGPL v3** (`AGPL-3.0-only`), with additional terms in
+  `NOTICE.md`: products built on Teros keep the "Based on Teros by Teros AI, S.L." attribution, and the
+  Teros name, logos and agent avatars are covered by `TRADEMARKS.md`. The license applies to every
+  version, earlier ones included. The MCA kit (`mca-sdk`, `mca-testing`, `shared`) and the MCAs for
+  third-party services are Apache-2.0.
+- [x] **pnpm replaces Yarn 1** across the repository and the images. To build from source you need pnpm 12
+  (`packageManager` in `package.json`); the installer and the images need nothing from you.
+- [x] **One navbar.** The rail with a workspace zone and a personal zone is now the only navbar; the
+  earlier one and its switch are gone.
+- [x] **Granola, Holded and 1Password change their app id** (the `teros.` prefix is dropped). A data
+  migration moves installed apps and their settings at the first start; nothing to do by hand.
+- [x] **Automate and forms inside the conversation are on by default.**
+- [x] **Read state is per person.** A migration at the first start keeps each conversation's read time as
+  its owner's.
+
+### Developer Mode
+
+- [x] **A Community install can modify itself.** Chosen in the installer, Developer Mode runs Teros from a
+  writable copy of its own source, at the release it was installed from. The agents of the admin can
+  change that code and reload Teros.
+- [x] **Automatic way back**: if a reload does not start, Teros goes back to the last version that
+  started, keeps the failed change in a branch, and the conversation that asked for the reload resumes
+  with a notice.
+- [x] **The web app runs live from the source copy**, and restarts when the dependencies change.
+- [x] **Teros Remote comes paired**: the published Teros Remote program runs in its own container and is
+  installed in the admin's Private workspace once the admin has signed in, so agents can work on the
+  source copy. The agents know it runs in a container and not on your computer. It is removed when
+  Developer Mode is turned off.
+- [x] **The installer says what Developer Mode is**, installs the dependencies as its own step (about two
+  minutes with pnpm) and compiles the web app's first page before it opens the browser.
+- [x] **Updates stop before changing anything** when the source copy has local work.
+- [x] `CODEBASE.md` maps where each part of Teros lives, and a short `AGENTS.md` tells coding agents how to
+  work on the tree.
+
+### Setup and onboarding
+
+- [x] **Setup is a set of pages.** A summary with what is on and what is missing, and one page each for
+  memory, voice notes, mail, privacy and the app environment, inside the window with back and forward.
+  Sign-in providers move to Agent Apps > Login, one page per provider.
+- [x] **Iria helps you set Teros up.** Asked "help me set up Teros", she reads the real state, says which
+  areas are still off, and turns memory or voice notes on after a Yes in the chat. Memory shows the
+  Ollama model download with its progress; voice notes are tested with a real sample.
+- [x] **Onboarding starts with the terms.** The terms and the license are step 1 of the wizard and the
+  welcome is step 2; onboarding cannot be completed before the terms are accepted. Back on the model
+  step keeps the provider you connected, and adding the same provider again (same type, address and
+  key) reuses it instead of creating another.
+
+### Teros Admin (Community edition)
+
+- [x] **A new app for admins of a Community install**, already installed for their agents: status (version
+  and commit served), reload, app catalogue sync (with a report of added, changed, removed and rejected
+  apps; a broken app folder is skipped instead of stopping the sync) and the Setup rows.
+- [x] **Secrets never go through the chat**: a Setup row opens as a form in the conversation and is saved
+  from the person's own client.
+- [x] An app manifest can limit an app to some editions; on the others it is stored disabled.
+
+### Agents and tools
+
+- [x] **An agent knows its apps before the first call.** The summary it gets lists every app it can use
+  with its tools and their required parameters, and leaves out an app with no tool it can run.
+- [x] **A tool error says how to fix it.** A wrong app or tool name lists the ones that exist, a missing
+  parameter comes with the tool's schema, a missing file says how to bring a chat upload into the
+  workspace, and a missing connection is explained with what to do. An app that cannot run here (not
+  connected or not configured) is not called again in the same turn.
+- [x] **Quoted numbers and booleans** are converted to the type the tool declares; filesystem paths that
+  are relative resolve against `/workspace`.
+- [x] **Health checks are private**: those of filesystem, memory, Telegram and WhatsApp are no longer
+  offered to the agent as tools.
+- [x] **The step limit of a turn** tells a task runner to log its progress only in a conversation that
+  runs or reviews a task; in any other conversation the agent reports to you and waits.
+- [x] **New app and provider**: Postiz (17 tools, with views in the chat) and the NaN Builders provider;
+  the vision catalogue is keyed by provider and model.
+
+### Look and feel
+
+- [x] **Design system v0.3.0**: open fonts (Geist, Goudy Bookletter, Geist Mono) replace the licensed ones,
+  new card, frame and shadow values, Badge and Avatar follow the new contract, one modal scrim, Phosphor
+  icons everywhere instead of emoji and Lucide, and status colours used only for status.
+- [x] **The navbar**: the workspace selector is the header of the workspace zone and holds its "+"; the
+  personal zone is headed "Just for you"; the avatar shows what needs action in the user menu.
+- [x] **One amber "needs you" signal**: a conversation waiting for your permission or a form is tinted in
+  the sidebar with a Review pill and sorted first, its window tab dot is amber, and the browser tab
+  says how many wait. It shows right after a page load.
+- [x] **Live agent state**: the sidebar, the Agents window and Home show which agent needs you and which is
+  working, most urgent first.
+- [x] **New voice recording pill** in the composer, with a live wave, the time and who it is for.
+- [x] **About Teros** shows the license and the legal notices, from the sign-in footer and the account menus.
+- [x] **Translations**: the flow editor, Monitoring, the catalogue, tabs and every app string now follow the
+  user's language (Spanish and English; Korean in the flow editor).
+- [x] Leaving or archiving a workspace asks first.
+
+### Conversations and tasks
+
+- [x] **Unread counts are the server's**: a conversation shown in the focused window is marked read, per
+  person, and stays read after a page reload; the count counts text replies only and grows live.
+- [x] **The window layout survives a reload** made right after a change: it is saved at most one second
+  after the first change and when the page is left.
+- [x] **Tasks**: giving a reviewer to a task that is already in review starts their review round, and
+  taking the reviewer away withdraws a round still waiting; the task detail uses the design system's
+  tabs.
+
+### Community edition
+
+- [x] **No error-reporting or tracing vendor in the Community tree**: Teros writes to its own log only.
+
+### Fixes
+
+- [x] Only someone who can open a conversation can answer its forms and tool permissions.
+- [x] Redacted messages stay redacted for non-owners everywhere: lists, agent tools, live updates and tool
+  output.
+- [x] A turn is done only after its reply is saved.
+- [x] Logging out clears every store with account data.
+- [x] Opening a window from an agent into a pane works again, and never reuses the preview tab.
+- [x] Shift+Enter in the composer keeps the caret after the new line.
+- [x] Brevo send and delete-contact, and Linear delete-project, ask for permission again as irreversible
+  actions.
+- [x] Every cascade delete is recorded in the deletion log.
+
 ## v1.5.0 - Edición community, un único árbol de tareas con proyectos y Node 26
 
 > Ventana 2026-11-26 → 2026-11-30. Tag `v1.5.0`. Publicada en el repositorio público antes de desplegarse en producción.

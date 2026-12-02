@@ -36,6 +36,7 @@ export function availabilityBadges(a: AvailabilityLike | undefined | null): Avai
   const out: AvailabilityBadge[] = [];
   if (a.system) out.push({ key: "system", label: "System", tint: "gray" });
   if (a.multi) out.push({ key: "multi", label: "Multi-instance", tint: "info" });
-  if (a.role && a.role !== "user") out.push({ key: "admin", label: "Admin only", tint: "warn" });
+  // A role gate is information, not a warning: grey, like "System".
+  if (a.role && a.role !== "user") out.push({ key: "admin", label: "Admin only", tint: "gray" });
   return out;
 }

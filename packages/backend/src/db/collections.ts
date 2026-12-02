@@ -59,6 +59,8 @@ export const COLLECTIONS = {
   boardEvents: 'board_events',
   boardSubscriptions: 'board_subscriptions',
   channelMessages: 'channel_messages',
+  /** Read state per person and conversation (CHAN-REQ-5). */
+  channelReads: 'channel_reads',
   channelSubscriptions: 'channel_subscriptions',
   channels: 'channels',
   /** Costs API (/api/costs/*) access audit — one row per request (task_6de67c22b163387a). */
@@ -105,6 +107,8 @@ export const COLLECTIONS = {
   passwordResets: 'password_resets',
   pendingForms: 'pending_forms',
   rateLimitCounters: 'rate_limit_counters',
+  /** Developer Mode's Teros Remote app installs (DEVM-REQ-22); install-wide, not workspace data. */
+  devmodeRemotePairings: 'devmode_remote_pairings',
   remoteDevices: 'remote_devices',
   remoteDeviceBindings: 'remote_device_bindings',
   schedulerExecutions: 'scheduler_executions',

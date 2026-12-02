@@ -78,18 +78,18 @@ export interface McaCallbackRoutesConfig {
   /** Single creation path for agents (POST /resources/agents). */
   provisioningService: AgentProvisioningService;
   /**
-   * Instalación de apps vía agente (`install-app` → POST /resources/apps).
-   * Debe ser el singleton del contenedor (el que recibe setOnToolCacheInvalidate
-   * del WebSocketHandler) para que el auto-grant a superagentes refresque las
-   * tools de las conversaciones activas sin reiniciar.
+   * App installation via agent (`install-app` → POST /resources/apps).
+   * Must be the container singleton (the one that receives setOnToolCacheInvalidate
+   * from the WebSocketHandler) so the auto-grant to superagents refreshes the
+   * tools of active conversations without a restart.
    */
   mcaService: McaService;
   /** MCA manager — used to load tool annotations for permissions views. */
   mcaManager?: McaManager | null;
   /**
-   * PubSub usado para emitir `agent.created` cuando un agente crea otro agente
-   * vía la herramienta `agent-create` (POST /resources/agents). Sin esto el
-   * navbar de los clientes conectados no se entera (la ruta del UI sí emite).
+   * PubSub used to emit `agent.created` when an agent creates another agent
+   * via the `agent-create` tool (POST /resources/agents). Without it the
+   * navbar of connected clients never finds out (the UI route does emit).
    */
   pubSubService: PubSubService;
   mcaEventSubscriptionService?: MCAEventSubscriptionService;
@@ -99,18 +99,18 @@ export interface McaCallbackRoutesConfig {
    */
   containerManager?: McaContainerManager;
   /**
-   * Cliente OAuth de MCAs — usado para refrescar lazy el access_token al servir
-   * `/secrets/user` cuando está vencido (TER-388). El backend es el ÚNICO dueño
-   * del refresh_token (rotation-safe); los contenedores nunca refrescan por su
-   * cuenta. Si no se pasa, el refresh lazy se omite (comportamiento legacy).
+   * MCA OAuth client — used to lazily refresh the access_token when serving
+   * `/secrets/user` when it is expired (TER-388). The backend is the ONLY owner
+   * of the refresh_token (rotation-safe); containers never refresh on their
+   * own. If it is not passed, the lazy refresh is skipped (legacy behavior).
    */
   mcaOAuth?: McaOAuth;
   /**
-   * Resolver del owner del channel — usado para Capa 2 de aislamiento
-   * (TER-358). Cuando un MCA hace `createChannelSubscription` con un
-   * `body.channelId` distinto al `ctx.channelId` del callback token, verificamos
-   * que `channel.userId === ctx.userId`. Si no se pasa el callback, el check
-   * queda desactivado (warn). En producción este callback es REQUIRED.
+   * Channel owner resolver — used for Layer 2 of the isolation
+   * (TER-358). When an MCA calls `createChannelSubscription` with a
+   * `body.channelId` different from the callback token's `ctx.channelId`, we verify
+   * that `channel.userId === ctx.userId`. If the callback is not passed, the check
+   * stays disabled (warn). In production this callback is REQUIRED.
    */
   getChannelOwnerUserIdFn?: (channelId: string) => Promise<string | null>;
   /**
@@ -365,10 +365,10 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
       sendJson(res, 401, { error: 'Invalid or missing MCA callback token' });
       return true;
     }
-    // Marca actividad: una llamada autenticada cuenta como "en uso". Los
-    // contenedores con trabajo de fondo (p.ej. el watcher de Gmail) hacían polls
-    // periódicos sin ejecutar tools vía el manager → morían por idle a los 30 min.
-    // touch() los mantiene vivos mientras sigan llamando (TER-389).
+    // Marks activity: an authenticated call counts as "in use". The
+    // containers with background work (e.g. the Gmail watcher) made periodic
+    // polls without executing tools via the manager → they died of idle at 30 min.
+    // touch() keeps them alive as long as they keep calling (TER-389).
     containerManager.touch(auth.verifiedKey);
     ctx.mcaId = auth.mcaId; // trusted: resolved from the verified container key
 
@@ -1109,13 +1109,13 @@ async function handleChannelSubscription(
   log.info({ appId: ctx.appId, action: body.action, topic: body.topic, channelId: body.channelId ?? ctx.channelId, mode: body.mode }, 'Subscription action');
 
   /**
-   * Capa 2 (TER-358): si el MCA pide operar sobre un `body.channelId` que NO
-   * es el `ctx.channelId` del callback token, verificar que ese channel
-   * pertenece al user del token. Sin esta verificación, un MCA atacante
-   * podría crear subscriptions en channels ajenos (vector C-1 del audit).
+   * Layer 2 (TER-358): if the MCA asks to operate on a `body.channelId` that is NOT
+   * the `ctx.channelId` of the callback token, verify that this channel
+   * belongs to the token's user. Without this verification, an attacking MCA
+   * could create subscriptions in other people's channels (audit vector C-1).
    *
-   * Cuando `body.channelId` coincide con `ctx.channelId`, el callback token
-   * ya garantiza la pertenencia (firma del token + channelId en la URL).
+   * When `body.channelId` matches `ctx.channelId`, the callback token
+   * already guarantees ownership (token signature + channelId in the URL).
    */
   async function assertChannelOwnership(targetChannelId: string): Promise<true | { error: string }> {
     if (targetChannelId === ctx.channelId) return true;
@@ -1243,9 +1243,9 @@ async function handleGetSystemSecrets(
 }
 
 /**
- * Resuelve el mcaId real a partir del contexto del callback. En per-app mode
- * `ctx.mcaId` es el appId (`app_…`); lo resolvemos vía el container manager para
- * obtener el mcaId del catálogo. Compartido por `/secrets/system` y `/secrets/user`.
+ * Resolves the real mcaId from the callback context. In per-app mode
+ * `ctx.mcaId` is the appId (`app_…`); we resolve it via the container manager to
+ * obtain the catalog mcaId. Shared by `/secrets/system` and `/secrets/user`.
  */
 function resolveMcaIdForCallback(
   ctx: McaCallbackContext,
@@ -1259,13 +1259,13 @@ function resolveMcaIdForCallback(
   return resolvedMcaId;
 }
 
-/** Margen para refrescar antes de que el access_token expire (5 min). */
+/** Margin to refresh before the access_token expires (5 min). */
 const OAUTH_REFRESH_SKEW_MS = 5 * 60 * 1000;
 
 /**
- * Parsea `EXPIRY_DATE` a epoch ms. El backend lo persiste como ISO string
- * (`mca-oauth.ts`), pero toleramos epoch ms numérico por robustez frente a
- * credenciales legacy. Devuelve null si no se puede determinar.
+ * Parses `EXPIRY_DATE` to epoch ms. The backend persists it as an ISO string
+ * (`mca-oauth.ts`), but we tolerate a numeric epoch ms for robustness against
+ * legacy credentials. Returns null if it cannot be determined.
  */
 export function parseExpiryToMs(raw: unknown): number | null {
   if (raw == null) return null;
@@ -1279,9 +1279,9 @@ export function parseExpiryToMs(raw: unknown): number | null {
 }
 
 /**
- * ¿Procede refrescar el access_token OAuth? Solo si hay refresh_token y el
- * expiry conocido está vencido o a <5 min. Sin EXPIRY_DATE parseable no
- * forzamos refresh (no es un MCA OAuth, o no sabemos cuándo expira).
+ * Should the OAuth access_token be refreshed? Only if there is a refresh_token and the
+ * known expiry is past or at <5 min. Without a parseable EXPIRY_DATE we do not
+ * force a refresh (it is not an OAuth MCA, or we do not know when it expires).
  */
 export function shouldRefreshOAuthToken(credentials: Record<string, unknown>): boolean {
   if (!credentials.REFRESH_TOKEN) return false;
@@ -1445,12 +1445,12 @@ async function handleGetUserSecrets(
       return true;
     }
 
-    // Refresh lazy del access_token OAuth (TER-388). El backend es el único
-    // dueño del refresh_token: si el token está vencido (o a <5 min) y hay
-    // refresh_token, lo refrescamos y persistimos aquí, de forma rotation-safe,
-    // antes de servirlo. Así los contenedores siempre reciben un token fresco y
-    // nunca refrescan por su cuenta (evita el antipatrón de doble dueño que
-    // invalida el refresh_token de Google). Beneficia a todos los MCA OAuth.
+    // Lazy refresh of the OAuth access_token (TER-388). The backend is the only
+    // owner of the refresh_token: if the token is expired (or at <5 min) and there is a
+    // refresh_token, we refresh and persist it here, in a rotation-safe way,
+    // before serving it. That way containers always receive a fresh token and
+    // never refresh on their own (avoiding the double-owner antipattern that
+    // invalidates Google's refresh_token). Benefits all OAuth MCAs.
     if (mcaOAuth && shouldRefreshOAuthToken(credentials)) {
       const resolvedMcaId = resolveMcaIdForCallback(ctx, containerManager);
       if (resolvedMcaId) {
@@ -1459,8 +1459,8 @@ async function handleGetUserSecrets(
           log.info({ appId: ctx.appId, mcaId: resolvedMcaId }, 'Refreshed OAuth token');
           credentials = (await authManager.get(ctx.userId, ctx.appId)) ?? credentials;
         } else {
-          // No rompemos el endpoint: servimos el token viejo. El MCA verá el 401
-          // del provider y el usuario reconectará. Log loud para diagnóstico.
+          // We do not break the endpoint: we serve the old token. The MCA will see the 401
+          // from the provider and the user will reconnect. Log loud for diagnosis.
           console.warn(
             `[MCA Callback] OAuth refresh failed for ${ctx.appId} (mcaId: ${resolvedMcaId}): ${result.error}`,
           );

@@ -32,7 +32,7 @@ const USER_B = CONFIG.users.user2;
 const FIXTURES = JSON.parse(fs.readFileSync('/tmp/ter304-fixtures.json', 'utf8'));
 console.log('Fixtures:', FIXTURES);
 
-// Helpers (login, sidebar nav, snapshot) viven en ./lib — compartidos con smoke.js.
+// Helpers (login, sidebar nav, snapshot) live in ./lib — shared with smoke.js.
 
 // ============================================================================
 // Sub-tests

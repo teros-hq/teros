@@ -5,38 +5,38 @@
  */
 
 /**
- * Estado de configuracion de credenciales de una app
+ * App credential configuration status
  */
 export type AppCredentialStatus =
-  | 'ready' // Todas las credenciales configuradas y validas
-  | 'needs_system_setup' // Falta configurar systemSecrets (requiere admin)
-  | 'needs_user_auth' // Falta autenticacion del usuario
-  | 'expired' // Token OAuth expirado
-  | 'error' // Error al validar credenciales
-  | 'not_required'; // MCA no requiere credenciales
+  | 'ready' // All credentials configured and valid
+  | 'needs_system_setup' // systemSecrets are not configured yet (requires admin)
+  | 'needs_user_auth' // The user authentication is missing
+  | 'expired' // Expired OAuth token
+  | 'error' // Error while validating credentials
+  | 'not_required'; // The MCA requires no credentials
 
 /**
- * Tipo de autenticacion que requiere la MCA
+ * Authentication type the MCA requires
  */
 export type McaAuthType = 'oauth2' | 'apikey' | 'none' | 'github-app' | 'agent';
 
 /**
- * Información para auth `github-app` (server-to-server). El user instala
- * la Teros App en sus repos y GitHub redirige al Setup URL con
- * `installation_id`. Identidad: `Teros[bot]`.
+ * Info for `github-app` auth (server-to-server). The user installs
+ * the Teros App in their repos and GitHub redirects to the Setup URL with
+ * `installation_id`. Identity: `Teros[bot]`.
  */
 export interface GitHubAppInfo {
-  /** Si hay una installation activa para este user+app. */
+  /** Whether there is an active installation for this user+app. */
   installed: boolean;
-  /** Slug público de la App (`https://github.com/apps/<slug>`). */
+  /** Public slug of the App (`https://github.com/apps/<slug>`). */
   appSlug: string;
-  /** ID de la installation (cuando connected). */
+  /** Installation ID (when connected). */
   installationId?: string;
-  /** Cuenta donde está instalada (user/org login). */
+  /** Account where it is installed (user/org login). */
   account?: string;
-  /** Número de repos accesibles via la installation. */
+  /** Number of repos reachable through the installation. */
   repositoryCount?: number;
-  /** URL de gestión en github.com (revoke / change repos / change permissions). */
+  /** Management URL on github.com (revoke / change repos / change permissions). */
   manageUrl?: string;
   installUrl?: string;
   installations?: GitHubInstallationSummary[];
@@ -60,27 +60,27 @@ export interface GitHubInstallationSummary {
 }
 
 /**
- * Campo de configuracion para API key
+ * Configuration field for an API key
  */
 export interface ApiKeyField {
-  /** Nombre interno del campo (e.g., "APIKEY") */
+  /** Internal field name (e.g., "APIKEY") */
   name: string;
-  /** Label para mostrar en UI (e.g., "API Key") */
+  /** Label to show in the UI (e.g., "API Key") */
   label: string;
-  /** Tipo de input */
+  /** Input type */
   type: 'text' | 'password';
-  /** Si es requerido */
+  /** Whether it is required */
   required: boolean;
-  /** Placeholder opcional */
+  /** Optional placeholder */
   placeholder?: string;
   /** Hint/ayuda opcional */
   hint?: string;
-  /** Valor actual del campo (solo en extraFields de OAuth, poblado desde credenciales) */
+  /** Current value of the field (only in OAuth extraFields, populated from credentials) */
   value?: string;
   /**
-   * Si el user ya tiene este secret seteado (solo apikey fields). Nunca
-   * expone el valor — solo presencia — para que la UI (widget in-chat,
-   * panel de config) muestre "seteada / vacía" por variable.
+   * Whether the user already has this secret set (apikey fields only). Never
+   * exposes the value — presence only — so that the UI (in-chat widget,
+   * config panel) shows "seteada / vacía" per variable.
    */
   isSet?: boolean;
 }
@@ -91,98 +91,98 @@ export interface ApiKeyField {
 export interface OAuthInfo {
   /** Proveedor OAuth (e.g., 'google', 'github') */
   provider: string;
-  /** Si hay una cuenta conectada */
+  /** Whether there is a connected account */
   connected: boolean;
   /** Email/cuenta conectada (si connected) */
   email?: string;
   /**
-   * Login/handle del proveedor cuando aplica (e.g. GitHub `login`,
-   * Notion `name`). Para `github-app` con userOAuth, se prefiere mostrar
-   * `@${userLogin}` en la UI sobre el email.
+   * Provider login/handle when applicable (e.g. GitHub `login`,
+   * Notion `name`). For `github-app` with userOAuth, showing
+   * `@${userLogin}` in the UI is preferred over the email.
    */
   userLogin?: string;
-  /** Fecha de expiracion del token (ISO string) */
+  /** Token expiry date (ISO string) */
   expiresAt?: string;
-  /** Scopes autorizados */
+  /** Authorized scopes */
   scopes?: string[];
   /**
-   * Campos extra configurables por el usuario en apps OAuth.
-   * Permiten añadir configuracion adicional (e.g., TEAM_ID en Figma)
-   * sin romper el flujo OAuth.
+   * Extra fields the user can configure in OAuth apps.
+   * They allow adding extra configuration (e.g., TEAM_ID in Figma)
+   * without breaking the OAuth flow.
    */
   extraFields?: ApiKeyField[];
 }
 
 /**
- * Informacion de autenticacion por API key
+ * API key authentication info
  */
 export interface ApiKeyInfo {
-  /** Si hay credenciales configuradas */
+  /** Whether credentials are configured */
   configured: boolean;
-  /** Campos requeridos para configurar */
+  /** Fields required to configure it */
   fields: ApiKeyField[];
 }
 
 /**
- * Informacion completa de autenticacion de una app instalada
+ * Complete authentication info of an installed app
  */
 export interface AppAuthInfo {
-  /** Estado actual de las credenciales */
+  /** Current credential status */
   status: AppCredentialStatus;
-  /** Tipo de autenticacion requerida */
+  /** Required authentication type */
   authType: McaAuthType;
-  /** Info especifica para OAuth */
+  /** OAuth-specific info */
   oauth?: OAuthInfo;
-  /** Info especifica para API key */
+  /** API-key-specific info */
   apikey?: ApiKeyInfo;
-  /** Info especifica para GitHub App (server-to-server install). */
+  /** GitHub App-specific info (server-to-server install). */
   githubApp?: GitHubAppInfo;
-  /** Mensaje legible para UI */
+  /** Human-readable message for the UI */
   message?: string;
-  /** Detalles del error (si status es 'error') */
+  /** Error details (if status is 'error') */
   error?: string;
 }
 
 /**
- * Configuracion OAuth en el manifest de una MCA
+ * OAuth configuration in the manifest of an MCA
  */
 export interface McaOAuthConfig {
-  /** Tipo de auth (siempre 'oauth2' para OAuth) */
+  /** Auth type (always 'oauth2' for OAuth) */
   type: 'oauth2';
-  /** Proveedor conocido (simplifica config) */
+  /** Known provider (simplifies config) */
   provider?: string;
-  /** URL de autorizacion */
+  /** Authorization URL */
   authorizeUrl: string;
-  /** URL para intercambiar code por tokens */
+  /** URL to exchange the code for tokens */
   tokenUrl: string;
-  /** Scopes requeridos */
+  /** Required scopes */
   scopes: string[];
-  /** Si usa PKCE */
+  /** Whether it uses PKCE */
   pkce: boolean;
 }
 
 /**
- * Estado OAuth almacenado durante el flujo
+ * OAuth state stored during the flow
  */
 export interface McaOAuthState {
-  /** ID de la app */
+  /** App ID */
   appId: string;
-  /** ID del usuario */
+  /** User ID */
   userId: string;
-  /** ID de la MCA */
+  /** MCA ID */
   mcaId: string;
-  /** Proveedor OAuth */
+  /** OAuth provider */
   provider: string;
   /** Token CSRF */
   state: string;
   /** Fecha de expiracion */
   expiresAt: Date;
-  /** Fecha de creacion */
+  /** Creation date */
   createdAt: Date;
 }
 
 /**
- * Respuesta de intercambio de tokens OAuth
+ * OAuth token exchange response
  */
 export interface OAuthTokenResponse {
   access_token: string;
@@ -193,7 +193,7 @@ export interface OAuthTokenResponse {
 }
 
 /**
- * Credenciales de usuario almacenadas (post-OAuth o API key)
+ * Stored user credentials (post-OAuth or API key)
  */
 export interface UserCredentials {
   /** Token de acceso (OAuth) */
@@ -202,10 +202,10 @@ export interface UserCredentials {
   REFRESH_TOKEN?: string;
   /** Email de la cuenta (OAuth) */
   EMAIL?: string;
-  /** Fecha de expiracion (ISO string) */
+  /** Expiry date (ISO string) */
   EXPIRY_DATE?: string;
-  /** API key (para auth tipo apikey) */
+  /** API key (for apikey-type auth) */
   APIKEY?: string;
-  /** Campos adicionales dinamicos */
+  /** Additional dynamic fields */
   [key: string]: string | undefined;
 }

@@ -24,6 +24,7 @@ export const sendEmailCampaign: ToolConfig = {
     readOnlyHint: false,
     version: '1.0.0',
     stability: 'stable',
+    irreversible: true,
     destructiveHint: true,
     openWorldHint: true,
     idempotentHint: false,

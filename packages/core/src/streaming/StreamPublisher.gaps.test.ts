@@ -1,12 +1,12 @@
 /**
- * StreamPublisher — gaps TER-469.
+ * StreamPublisher — TER-469 gaps.
  *
- * Complementa StreamPublisher.test.ts (textChunk/queueState/agentPhase/
- * cleanupSession) con los paths sin red: publishTextComplete,
+ * Complements StreamPublisher.test.ts (textChunk/queueState/agentPhase/
+ * cleanupSession) with the network-free paths: publishTextComplete,
  * publishToolStart/Progress/Complete, publishThinkingChunk,
- * publishMessageComplete (payload exacto a callbacks), flushCallbacks,
- * clearCallbacks, enabled=false en todos los paths y aislamiento de
- * callbacks que lanzan.
+ * publishMessageComplete (exact payload to callbacks), flushCallbacks,
+ * clearCallbacks, enabled=false on every path and isolation of
+ * callbacks that throw.
  */
 
 import { describe, expect, it } from 'bun:test';
@@ -37,7 +37,7 @@ describe('publishTextComplete', () => {
     p.publishTextChunk(SESSION, CHANNEL, USER, THREAD, 'buffered');
     p.publishTextComplete(SESSION, CHANNEL, USER, THREAD, 'full text', 'part_9');
 
-    // El buffer pendiente sale como text_chunk ANTES del text_complete.
+    // The pending buffer comes out as a text_chunk BEFORE the text_complete.
     const types = events.map((e) => e.message.type);
     expect(types.indexOf('text_chunk')).toBeGreaterThanOrEqual(0);
     expect(types.indexOf('text_chunk')).toBeLessThan(types.indexOf('text_complete'));
@@ -65,9 +65,9 @@ describe('text buffer mechanics', () => {
 
     p.publishTextChunk(SESSION, CHANNEL, USER, THREAD, 'Hello'); // flush inmediato
     const after = ofType(events, 'text_chunk').length;
-    p.flushTextBuffer(SESSION, CHANNEL, USER, THREAD); // buffer existe pero text=''
+    p.flushTextBuffer(SESSION, CHANNEL, USER, THREAD); // buffer exists but text=''
 
-    expect(ofType(events, 'text_chunk').length).toBe(after); // sin chunk vacío espurio
+    expect(ofType(events, 'text_chunk').length).toBe(after); // no spurious empty chunk
   });
 
   it('each flush emits only the text accumulated since the previous flush', () => {
@@ -78,7 +78,7 @@ describe('text buffer mechanics', () => {
     p.publishTextChunk(SESSION, CHANNEL, USER, THREAD, 'B');
 
     const texts = ofType(events, 'text_chunk').map((e) => (e.message as any).text);
-    expect(texts).toEqual(['A', 'B']); // con buffer sin limpiar sería ['A', 'AB']
+    expect(texts).toEqual(['A', 'B']); // with an uncleared buffer it would be ['A', 'AB']
   });
 
   it('a chunk of EXACTLY maxChunkSize flushes immediately (>= boundary)', () => {
@@ -89,7 +89,7 @@ describe('text buffer mechanics', () => {
 
     const texts = ofType(events, 'text_chunk').map((e) => (e.message as any).text);
     expect(texts).toEqual(['12345']);
-    p.cleanupSession(SESSION); // no dejar timers colgando
+    p.cleanupSession(SESSION); // do not leave timers hanging
   });
 });
 
@@ -315,13 +315,13 @@ describe('publishMessageComplete', () => {
     expect(received[0].text).toBe('');
   });
 
-  it('publishes idle phase and cleans the session (phase map + buffer)', () => {
+  it('publishes idle phase and cleans the session (phase map + buffer)', async () => {
     const p = new StreamPublisher('agent_1', { throttleMs: 1_000, maxChunkSize: 999 });
     p.publishAgentPhase(CHANNEL, USER, 'thinking', THREAD);
     expect(p.getAgentPhase(CHANNEL)).toBe('thinking');
 
-    p.publishMessageComplete(CHANNEL, CHANNEL, USER, THREAD, 'msg_1');
-    // Phase pasó a idle y después cleanupSession la borró del Map.
+    await p.publishMessageComplete(CHANNEL, CHANNEL, USER, THREAD, 'msg_1');
+    // Phase went to idle and then cleanupSession removed it from the Map.
     expect(p.getAgentPhase(CHANNEL)).toBeUndefined();
   });
 
@@ -385,7 +385,7 @@ describe('callback infrastructure', () => {
     await p.flushCallbacks();
     expect(resolved).toBe(true);
 
-    // Segunda llamada: lista ya drenada → no-op inmediato.
+    // Second call: the list is already drained → immediate no-op.
     await p.flushCallbacks();
   });
 
@@ -393,7 +393,7 @@ describe('callback infrastructure', () => {
     const p = new StreamPublisher('agent_1');
     p.onStream(() => Promise.reject(new Error('async boom')));
     p.publishToolProgress(SESSION, CHANNEL, USER, THREAD, 't1', 'running');
-    // No debe lanzar:
+    // It must not throw:
     await p.flushCallbacks();
   });
 

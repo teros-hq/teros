@@ -1,22 +1,22 @@
 /**
  * mca.teros.core — Tool Call Renderer
  *
- * Cobertura 100%: cada uno de los 43 tools del MCA Core tiene un renderer
- * dedicado que pinta los datos devueltos usando primitivos semánticos
+ * 100% coverage: each of the MCA Core's 43 tools has a dedicated renderer
+ * that paints the returned data using semantic primitives
  * (ResourceCard, DualEntity, EntityRow, KeyValueGrid, …).
  *
- * Organización del archivo:
- *   1. Tipos compartidos por dominio (Agent, Workspace, App, Skill, Provider).
- *   2. Labels y helpers (StatusBadge, formatDate, unwrap, diff, …).
- *   3. Renderers por dominio (Agents, Workspaces, Apps, Skills).
- *   4. FallbackRenderer (señal de bug: tool sin renderer).
+ * File organization:
+ *   1. Types shared per domain (Agent, Workspace, App, Skill, Provider).
+ *   2. Labels and helpers (StatusBadge, formatDate, unwrap, diff, …).
+ *   3. Renderers per domain (Agents, Workspaces, Apps, Skills).
+ *   4. FallbackRenderer (bug signal: tool without renderer).
  *   5. Registry + entry point.
  *
- * Principios:
- *   - Backend devuelve datos puros — la frase visible se compone aquí.
- *   - Un renderer por tool, sin mega-switches ni lógica inferida.
- *   - Primitivos antes que layout ad-hoc (ver primitives/ para el catálogo).
- *   - JsonPreview queda restringido a `includeRaw=true` o al fallback dev.
+ * Principles:
+ *   - Backend returns pure data — the visible sentence is composed here.
+ *   - One renderer per tool, no mega-switches or inferred logic.
+ *   - Primitives before ad-hoc layout (see primitives/ for the catalog).
+ *   - JsonPreview stays restricted to `includeRaw=true` or the dev fallback.
  */
 
 import type React from 'react';
@@ -66,7 +66,7 @@ import { backendUrl } from '../../../config/runtime';
 import { localizeAuthMessage } from '../../../lib/authMessage';
 
 // ============================================================================
-// 1. SHARED TYPES (shape del output de las tools del MCA Core)
+// 1. SHARED TYPES (output shape of the MCA Core tools)
 // ============================================================================
 
 interface Agent {
@@ -236,7 +236,7 @@ function shortId(id: string | undefined | null, head = 10, tail = 4): string {
   return `${id.slice(0, head)}…${id.slice(-tail)}`;
 }
 
-/** Extrae un objeto de shape tolerante: acepta `{ <key>: {...} }` o el objeto directo. */
+/** Extracts an object with a tolerant shape: accepts `{ <key>: {...} }` or the object directly. */
 function unwrap<T extends object>(
   parsed: unknown,
   wrapperKey: string,
@@ -265,9 +265,9 @@ function unwrapList<T extends object>(
 }
 
 /**
- * Deriva una lista de pares {key, value} con los campos del input que el
- * usuario quiso cambiar. Útil para renderers de `update-*` que muestran
- * diff-like sin tener el "before" disponible.
+ * Derives a list of {key, value} pairs with the input fields the user
+ * meant to change. Useful for `update-*` renderers that show a
+ * diff-like view without having the "before" available.
  */
 function diffFields(input: Record<string, unknown> | undefined, keys: string[]): KeyValueRow[] {
   if (!input) return [];
@@ -378,15 +378,15 @@ function Cell({ text, muted = false }: { text: string; muted?: boolean }) {
 }
 
 /**
- * Card-shell estándar para todos los renderers TerosCore. Guide §2: el
- * dot ya comunica el status (running/completed/failed/pending_permission),
- * no se añade `badge` con el mismo texto (anti-pattern §7 DON'T
- * "Show a badge that duplicates what the dot already says"). Cada
- * renderer compone su `description` con `useCoreDescription`.
+ * Standard card-shell for all TerosCore renderers. Guide §2: the
+ * dot already communicates the status (running/completed/failed/pending_permission),
+ * no `badge` with the same text is added (anti-pattern §7 DON'T
+ * "Show a badge that duplicates what the dot already says"). Each
+ * renderer composes its `description` with `useCoreDescription`.
  *
- * `irreversible` se propaga desde el dispatch para que las tools
- * destructivas (delete/uninstall/revoke/archive/remove) muestren el
- * Irreversibility Indicator en el header (guide §8 — binary).
+ * `irreversible` is propagated from the dispatch so that destructive
+ * tools (delete/uninstall/revoke/archive/remove) show the
+ * Irreversibility Indicator in the header (guide §8 — binary).
  */
 function ToolShell({
   toolName,
@@ -2736,21 +2736,21 @@ function SkillSetEnabledRenderer(props: ToolCallRendererProps) {
 
 function AgentSkillsRenderer(props: ToolCallRendererProps) {
   const c = useColors();
-  // Reutiliza SkillListRenderer: mismo output shape { skills: [...] }.
+// Reuses SkillListRenderer: same output shape { skills: [...] }.
   return <SkillListRenderer {...props} />;
 }
 
 // ============================================================================
-// 4. FALLBACK (solo para tools sin renderer dedicado — idealmente nunca)
+// 4. FALLBACK (only for tools without a dedicated renderer — ideally never)
 // ============================================================================
 
 /**
- * Se activa cuando un tool del MCA Core cae aquí por no estar en el
- * registry. **Es una señal de bug**: todo tool debería tener renderer
- * dedicado. Por eso:
- *   - Pinta un warning visible (el dev lo ve en UI).
- *   - Muestra el output crudo con JsonPreview para debugging.
- *   - En producción queda como último recurso sin romper el chat.
+ * Fires when an MCA Core tool lands here because it is not in the
+ * registry. **It is a bug signal**: every tool should have a dedicated
+ * renderer. That is why:
+ *   - It paints a visible warning (the dev sees it in the UI).
+ *   - It shows the raw output with JsonPreview for debugging.
+ *   - In production it remains a last resort without breaking the chat.
  */
 function FallbackRenderer(props: ToolCallRendererProps) {
   const c = useColors();
@@ -2859,5 +2859,5 @@ function TerosCoreRendererBase(props: ToolCallRendererProps) {
 export const TerosCoreToolCallRenderer = withPermissionSupport(TerosCoreRendererBase);
 export default TerosCoreToolCallRenderer;
 
-// Re-export para tests internos: permite verificar cobertura del registry.
+// Re-export for internal tests: lets us verify registry coverage.
 export const __TEST_RENDERERS = RENDERERS;

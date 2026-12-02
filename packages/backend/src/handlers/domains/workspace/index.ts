@@ -81,7 +81,7 @@ export function register(router: WsRouter, deps: WorkspaceDomainDeps): void {
     router.register('workspace.leave', createLeaveWorkspaceHandler(workspaceService))
     router.register('workspace.resend_invitation', createResendInvitationHandler(workspaceService, userService, db))
 
-    // MUW-14 Fase 2: explicit acceptance — the invitee accepts or declines
+    // MUW-14 Phase 2: explicit acceptance — the invitee accepts or declines
     router.register('workspace.accept_invitation', createAcceptInvitationHandler(workspaceService, userService))
     router.register('workspace.decline_invitation', createDeclineInvitationHandler(workspaceService, userService))
     router.register('workspace.list_invitations', createListInvitationsHandler(workspaceService, userService))

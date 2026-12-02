@@ -1,6 +1,6 @@
 /**
  * mca.hunter — email-verifier sub-renderer
- * Estado de entregabilidad de un email con color semántico + checks técnicos.
+ * Deliverability status of an email with semantic color + technical checks.
  */
 
 import type React from 'react';

@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { fetchContext7Json, fetchContext7Raw } from '../../src/lib/client';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { fetchContext7Json, fetchContext7Raw, retryPolicy } from '../../src/lib/client';
 import {
   Context7AuthError,
   Context7Error,
@@ -8,6 +8,14 @@ import {
 } from '../../src/lib/errors';
 
 const originalFetch = globalThis.fetch;
+const originalDelay = retryPolicy.initialDelayMs;
+
+beforeAll(() => {
+  retryPolicy.initialDelayMs = 0;
+});
+afterAll(() => {
+  retryPolicy.initialDelayMs = originalDelay;
+});
 
 describe('fetchContext7Raw', () => {
   let calls: { url: string; init?: RequestInit }[];
@@ -98,6 +106,6 @@ describe('Context7RateLimitError', () => {
       return new Response('rate limited', { status: 429 });
     }) as typeof fetch;
     await expect(fetchContext7Raw('/v2/libs/search')).rejects.toBeInstanceOf(Context7RateLimitError);
-    expect(calls).toBeGreaterThan(1);
+    expect(calls).toBe(retryPolicy.retries + 1);
   });
 });

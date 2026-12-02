@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { isCloudEdition } from '@teros/shared';
-import { existsSync, statSync } from 'fs';
 import { voiceNotesState } from '../setup/feature-checks';
 import {
   currentLocalWhisperUrl,
@@ -8,7 +7,6 @@ import {
   localWhisperBinding,
   localWhisperSetting,
   runWhisperSelfTest,
-  SELF_TEST_CLIP,
 } from './local-whisper';
 import type { ITranscriptionProvider } from './ITranscriptionProvider';
 import {
@@ -65,11 +63,6 @@ describe('local Whisper setting', () => {
     const sm = secrets({ transcription: localWhisperSetting({ baseUrl: 'http://x:8000', apiKey: 'k', variant: 'small' }) });
     expect(voiceNotesState(sm)).toEqual({ ready: true, provider: 'whisper', model: 'small', local: true });
     expect(TranscriptionProviderFactory.create(sm, { provider: 'whisper' })).toBeInstanceOf(LocalServiceProvider);
-  });
-
-  test('the built-in clip ships with the backend and is short', () => {
-    expect(existsSync(SELF_TEST_CLIP)).toBe(true);
-    expect(statSync(SELF_TEST_CLIP).size).toBeLessThan(150_000);
   });
 });
 

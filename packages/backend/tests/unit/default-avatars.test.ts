@@ -6,7 +6,7 @@
  * portraits — never the core's — and the one least used by the agents its
  * creator already sees.
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import { type Db, MongoClient } from "mongodb"
 import { DEFAULT_AVATARS, pickDefaultAvatar } from "../../src/lib/default-avatars"
 import { AgentProvisioningService } from "../../src/services/agent-provisioning-service"
@@ -97,6 +97,10 @@ afterAll(async () => {
 describe("createAgentFromCore avatars", () => {
   const profile = { name: "Ava", fullName: "Ava Test", role: "r", intro: "i" }
 
+  beforeEach(async () => {
+    await db.collection("agents").deleteMany({})
+  })
+
   it("a chosen avatar is kept as given", async () => {
     const a = await service.createAgentFromCore({
       ownerId: "u1",
@@ -116,12 +120,11 @@ describe("createAgentFromCore avatars", () => {
 
   it("the next agents of the same owner/workspace get portraits not used yet", async () => {
     const seen = new Set<string>()
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 19; i++) {
       const a = await service.createAgentFromCore({ ownerId: "u1", workspaceId: "ws_1", profile })
       seen.add(a.avatarUrl as string)
     }
-    // 1 default from the test above + 18 here = 19 distinct portraits.
-    expect(seen.size).toBe(18)
+    expect(seen.size).toBe(19)
     const all = await db.collection("agents").find({ workspaceId: "ws_1" }).toArray()
     const defaults = all
       .map((a) => a.avatarUrl)

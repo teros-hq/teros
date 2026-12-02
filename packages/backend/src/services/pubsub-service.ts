@@ -190,9 +190,17 @@ export class PubSubService {
    * Broadcast a JSON event to all WebSocket sessions subscribed to a topic.
    * Also notifies virtual listeners for "channel:{channelId}" topics.
    */
-  broadcastToTopic(topic: string, event: Record<string, unknown>): void {
+  broadcastToTopic(
+    topic: string,
+    event: Record<string, unknown>,
+    owner?: { userId: UserId; event: Record<string, unknown> },
+  ): void {
     const sessionIds = this.topicSessions.get(topic);
     const payload = JSON.stringify(event);
+    const ownerPayload = owner && JSON.stringify(owner.event);
+    const ownerSessionIds = new Set(
+      owner ? this.sessionManager?.getUserSessions(owner.userId).map((s) => s.sessionId) : [],
+    );
     let sentCount = 0;
     let closedCount = 0;
 
@@ -201,7 +209,7 @@ export class PubSubService {
         const session = this.sessionMap.get(sessionId);
         if (!session) continue;
         if (session.ws.readyState === 1) { // OPEN
-          session.ws.send(payload);
+          session.ws.send(ownerPayload && ownerSessionIds.has(sessionId) ? ownerPayload : payload);
           sentCount++;
         } else {
           closedCount++;

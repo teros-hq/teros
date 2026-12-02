@@ -86,6 +86,11 @@ async function lastLog(nodeId: string): Promise<string | undefined> {
   return n.log.at(-1)?.text;
 }
 
+/** Let fire-and-forget scheduling (notifyReviewer) settle — same harness as todo-review-conversation.test.ts. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+}
+
 /** Insert a node straight into Mongo (states the actions would need several steps to reach). */
 async function seed(doc: Record<string, unknown>): Promise<void> {
   const now = Date.now();
@@ -1486,5 +1491,88 @@ describe('todo — set-reviewer (TODORV)', () => {
     expect(filtered[0].children.map((n: Any) => n.text)).toEqual(['Watched']);
     // A reviewer filter with no matches returns an empty tree.
     expect((await call('get-tree', { reviewer: { kind: 'agent', id: 'agent_ws' } })).tree).toEqual([]);
+  });
+
+  // TODORV-REQ-3 (Pablo, 1-dic-2026): the review round belongs to "task in
+  // review + current reviewer", not to the moment of entry. Assigning a
+  // reviewer to a task ALREADY in review starts the round; clearing the
+  // reviewer while in review withdraws a round still waiting. The autoplay
+  // end-to-end lives in todo-review-conversation.test.ts.
+  describe('review pickup when the task is already in review (TODORV-REQ-3)', () => {
+    /** A task seeded straight into review, with or without a reviewer. */
+    async function reviewTask(nodeId: string, reviewer: Any = null, extra: Record<string, unknown> = {}): Promise<Any> {
+      await seed({
+        nodeId,
+        kind: 'task',
+        state: 'review',
+        completed: false,
+        reviewChannelId: null,
+        reviewPending: false,
+        reviewer,
+        ...(reviewer ? { reviewedAt: 1 } : {}),
+        ...extra,
+      });
+      return raw(nodeId);
+    }
+
+    it('a review task WITHOUT a reviewer that gets one becomes reviewPending (the round starts)', async () => {
+      await reviewTask('tn_rv1');
+      const res = await call('set-reviewer', { nodeId: 'tn_rv1', reviewer: { kind: 'agent', id: 'agent_ws' } });
+      expect(res.node.reviewer).toEqual({ kind: 'agent', id: 'agent_ws' });
+      expect(await lastLog('tn_rv1')).toBe('Reviewer set to Nira');
+      await settle(); // notifyReviewer is fire-and-forget
+      const stored = await raw('tn_rv1');
+      expect(stored.reviewPending).toBe(true);
+      expect(stored.reviewChannelId).toBeNull(); // no conversation yet: the reviewer's autoplay starts it
+    });
+
+    it('a review task whose reviewer CHANGES swaps the round to the new reviewer', async () => {
+      await reviewTask('tn_rv2', { kind: 'agent', id: 'agent_ws' }, { reviewPending: true });
+      await call('set-reviewer', { nodeId: 'tn_rv2', reviewer: { kind: 'agent', id: 'agent_super' } });
+      const stored = await raw('tn_rv2');
+      expect(stored.reviewer).toEqual({ kind: 'agent', id: 'agent_super' });
+      // The round waits for the NEW reviewer now (notifyReviewer's guard on
+      // reviewer.id rewrote it); the old one's claim is gone with the reviewer.
+      expect(stored.reviewPending).toBe(true);
+    });
+
+    it('a HUMAN reviewer in review stays manual: no reviewPending', async () => {
+      await reviewTask('tn_rv3');
+      await call('set-reviewer', { nodeId: 'tn_rv3', reviewer: { kind: 'user', id: 'user_owner' } });
+      expect(await raw('tn_rv3')).toMatchObject({ reviewer: { kind: 'user', id: 'user_owner' }, reviewPending: false });
+    });
+
+    it('removing the reviewer while in review withdraws a round still waiting (no orphan)', async () => {
+      await reviewTask('tn_rv4', { kind: 'agent', id: 'agent_ws' }, { reviewPending: true });
+      await call('set-reviewer', { nodeId: 'tn_rv4', reviewer: null });
+      // The withdrawal is its own system log entry AFTER the removal (both in
+      // the same action, written synchronously).
+      expect((await raw('tn_rv4')).log.slice(-2).map((l: Any) => l.text)).toEqual([
+        'Reviewer removed',
+        'Auto: review round withdrawn with the reviewer',
+      ]);
+      const stored = await raw('tn_rv4');
+      expect(stored.reviewer).toBeNull();
+      expect(stored.reviewPending).toBe(false);
+    });
+
+    it('removing the reviewer while in review with NO round waiting adds no withdrawal log', async () => {
+      await reviewTask('tn_rv5', { kind: 'user', id: 'user_owner' });
+      await call('set-reviewer', { nodeId: 'tn_rv5', reviewer: null });
+      expect(await lastLog('tn_rv5')).toBe('Reviewer removed');
+      expect((await raw('tn_rv5')).reviewPending).toBe(false);
+    });
+
+    it('a task NOT in review is untouched: no reviewPending on assignment', async () => {
+      const t = await add('Pendiente');
+      await call('set-reviewer', { nodeId: t.nodeId, reviewer: { kind: 'agent', id: 'agent_ws' } });
+      expect(await raw(t.nodeId)).toMatchObject({ state: 'pending', reviewPending: false });
+      // Entering review later is the normal path (set-state → notifyReviewer):
+      // pending → working (the agent starts it) → review (the work is done).
+      await call('set-state', { nodeId: t.nodeId, state: 'working' });
+      await call('set-state', { nodeId: t.nodeId, state: 'review' });
+      await settle(); // notifyReviewer is fire-and-forget
+      expect(await raw(t.nodeId)).toMatchObject({ state: 'review', reviewPending: true });
+    });
   });
 });

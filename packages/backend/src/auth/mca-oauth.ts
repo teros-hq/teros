@@ -219,10 +219,10 @@ export const OAUTH_PROVIDERS: Record<string, OAuthProviderConfig> = {
       const scopes = params.get("scope")
       if (!scopes) return
       // Slack scope buckets (verified against docs.slack.dev/reference/scopes
-      // "Supported token types" + observed against la app "Teros Dev" del workspace).
+      // "Supported token types" + observed against the "Teros Dev" app of the workspace).
       //
-      // BOT_ONLY: scope que la app declara en Bot Token Scopes pero NO en User.
-      // Se manda solo en `scope=`.
+      // BOT_ONLY: scope the app declares in Bot Token Scopes but NOT in User.
+      // Sent only in `scope=`.
       const SLACK_BOT_ONLY = new Set([
         "app_mentions:read",
         "assistant:write",
@@ -241,14 +241,14 @@ export const OAUTH_PROVIDERS: Record<string, OAuthProviderConfig> = {
         "conversations.connect:write",
         "remote_files:write",
       ])
-      // BOTH: scope que la app declara EN AMBOS bot + user (Slack lo expone
-      // como "Supported token types: Bot, User, Legacy Bot"). Si solo lo
-      // mandamos en uno de los dos buckets y la app lo exige obligatorio en
-      // ambos, Slack rechaza el OAuth con "permisos no válidos".
+      // BOTH: scope the app declares in BOTH bot + user (Slack exposes it
+      // as "Supported token types: Bot, User, Legacy Bot"). If we only
+      // send it in one of the two buckets and the app requires it as mandatory in
+      // both, Slack rejects the OAuth with "permisos no válidos".
       //
-      // Lista verificada contra:
+      // List verified against:
       //   - docs.slack.dev/reference/scopes/<name> "Supported token types".
-      //   - Estado actual de "Teros Dev" app (scopes obligatorios).
+      //   - Current state of the "Teros Dev" app (mandatory scopes).
       const SLACK_BOTH = new Set([
         "chat:write",
         "remote_files:read",
@@ -1016,9 +1016,9 @@ export class McaOAuth {
       return { status: "not_required", authType: "none" }
     }
 
-    // Agent-managed auth (e.g. WhatsApp pairing code): Teros no almacena
-    // credenciales — la sesión la vincula el agente con sus propias tools.
-    // El `message` (instructions del manifest) se muestra en la UI.
+    // Agent-managed auth (e.g. WhatsApp pairing code): Teros does not store
+    // credentials — the agent links the session with its own tools.
+    // The `message` (manifest instructions) is shown in the UI.
     if (authType === "agent") {
       return {
         status: "not_required",
@@ -1136,8 +1136,8 @@ export class McaOAuth {
         }
       }
 
-      // GitHub App in user-OAuth mode: re-auth obligatoria si el user solo
-      // tiene INSTALLATION_ID (legacy) pero no USER_ACCESS_TOKEN.
+      // GitHub App in user-OAuth mode: re-auth is mandatory if the user only
+      // has INSTALLATION_ID (legacy) but no USER_ACCESS_TOKEN.
       const isGhAppUserOAuth =
         authType === "github-app" && (mca.auth as { userOAuth?: boolean })?.userOAuth === true
       if (isGhAppUserOAuth && !userAuth.USER_ACCESS_TOKEN) {
@@ -1578,10 +1578,10 @@ export class McaOAuth {
   }
 
   /**
-   * Campos del formulario de user secrets. `userAuth` (credenciales del user,
-   * cuando están a mano) solo alimenta `isSet` — presencia por variable, sin
-   * exponer valores — para que la UI (widget in-chat, panel de config) pueda
-   * listar las variables del manifest con su estado seteada/vacía.
+   * User secrets form fields. `userAuth` (the user's credentials,
+   * when they are at hand) only feeds `isSet` — presence per variable, without
+   * exposing values — so that the UI (in-chat widget, config panel) can
+   * list the manifest variables with their set/empty state.
    */
   private buildApiKeyFields(mca: McpCatalogEntry, userAuth?: Record<string, any>): ApiKeyField[] {
     const userSecrets = this.getRequiredUserSecrets(mca)

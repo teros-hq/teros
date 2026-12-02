@@ -1,5 +1,5 @@
 /**
- * Console Window - Muestra logs de console en tiempo real
+ * Console Window - Shows console logs in real time
  *
  * OS prototype chrome: a `PHead` strip (tile + serif title + level filter
  * chips + copy/clear) over a `Card` log list of mono lines on the sheet.
@@ -66,10 +66,10 @@ export function ConsoleWindowContent({ windowId }: Props) {
     // Install capture if not already installed
     consoleCapture.install()
 
-    // Cargar logs existentes
+    // Load existing logs
     setLogs(consoleCapture.getLogs())
 
-    // Suscribirse a nuevos logs
+    // Subscribe to new logs
     const unsubscribe = consoleCapture.subscribe((entry) => {
       setLogs((prev) => [...prev, entry])
     })
@@ -78,7 +78,7 @@ export function ConsoleWindowContent({ windowId }: Props) {
   }, [])
 
   useEffect(() => {
-    // Auto-scroll al final cuando hay nuevos logs
+    // Auto-scroll to the bottom when there are new logs
     if (autoScrollRef.current && scrollRef.current) {
       setTimeout(() => {
         scrollRef.current?.scrollToEnd({ animated: false })

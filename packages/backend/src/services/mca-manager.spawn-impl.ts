@@ -14,7 +14,7 @@ import { createInterface } from 'readline';
 import { fileURLToPath } from 'url';
 import type { Readable } from 'stream';
 import type { App, McpCatalogEntry } from '../types/database';
-import { captureException } from '../lib/sentry';
+import { reportError } from '../lib/observability';
 import { createLogger } from '../lib/logger';
 import { McaHttpClient } from './mca-http-client';
 import type { ManagedMca, ToolDefinition, ExecutionConfig } from './mca-manager.types';
@@ -423,7 +423,7 @@ export async function spawnContainer(
     return managed;
   } catch (error: any) {
     log.error({ err: error, appId }, 'Failed to spawn container');
-    captureException(error, { context: 'spawnContainer', appId, mcaId: app.mcaId });
+    reportError(error, { area: 'spawnContainer', extra: { appId, mcaId: app.mcaId } });
     managed.status = 'error';
     managed.lastError = error.message;
     managed.errorAt = new Date();
@@ -573,7 +573,7 @@ export async function spawnStdio(
   } catch (error: any) {
     log.error({ err: error, appId }, 'Failed to spawn MCA');
     log.error({ err: error }, 'Full spawn error');
-    captureException(error, { context: 'spawnStdio', appId, mcaId: app.mcaId });
+    reportError(error, { area: 'spawnStdio', extra: { appId, mcaId: app.mcaId } });
     managed.status = 'error';
     managed.lastError = error.message;
     managed.errorAt = new Date();
@@ -642,7 +642,7 @@ export async function buildExecutionConfig(
   }
 
   // Catalog commands are bare names (`tsx`) resolved via PATH. Runners like
-  // `bun run`/`yarn` prepend node_modules/.bin automatically, but a directly
+  // `bun run`/`pnpm` prepend node_modules/.bin automatically, but a directly
   // launched backend (pm2 → tsx) does not — prepend the backend and repo-root
   // .bin dirs so stdio MCAs spawn regardless of how the backend was started.
   const binDirs = [

@@ -1,10 +1,10 @@
 /**
  * Contract — UsageService.updateUsage + usage windows (TER-473).
  *
- * El write de presupuesto por canal: $inc exactos de tokens/cost/callCount,
- * inferencia de billingType (provider *oauth* → subscription → cost 0 +
- * ventana rolling), defaults ante modelo desconocido, y el breakdown por
- * categorías. Contra MongoDB real (:27019).
+ * The per-channel budget write: exact $inc of tokens/cost/callCount,
+ * billingType inference (provider *oauth* → subscription → cost 0 +
+ * rolling window), defaults on an unknown model, and the breakdown by
+ * categories. Against a real MongoDB (:27019).
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -30,9 +30,9 @@ const SUBSCRIPTION_MODEL = {
   modelId: 'model_claude_max',
   provider: 'anthropic-oauth',
   context: { maxTokens: 200_000 },
-  // SIN billingType explícito → inferido 'subscription' por el provider oauth.
-  // CON cost informativo en el catálogo (gap S2 del hunt): si el gate de
-  // billingType desapareciera, la suscripción FACTURARÍA por token.
+  // WITHOUT an explicit billingType → inferred 'subscription' by the oauth provider.
+  // WITH an informational cost in the catalog (hunt gap S2): if the
+  // billingType gate disappeared, the subscription WOULD BILL per token.
   cost: { input: 3, output: 15 },
   quota: { tokensPerWindow: 1_000_000, windowHours: 5 },
 }
@@ -74,11 +74,11 @@ describe('updateUsage — billing por uso', () => {
     expect(result.provider).toBe('anthropic')
     expect(result.contextLimit).toBe(200_000)
     expect(result.lastContextTokens).toBe(1_000_000)
-    // biome-ignore lint/suspicious/noExplicitAny: campos denormalizados
+    // biome-ignore lint/suspicious/noExplicitAny: denormalized fields
     expect((result as any).userId).toBe('user_1')
-    // biome-ignore lint/suspicious/noExplicitAny: campos denormalizados
+    // biome-ignore lint/suspicious/noExplicitAny: denormalized fields
     expect((result as any).agentId).toBe('agent_1')
-    // biome-ignore lint/suspicious/noExplicitAny: campos denormalizados
+    // biome-ignore lint/suspicious/noExplicitAny: denormalized fields
     expect((result as any).workspaceId).toBe('work_1')
   })
 
@@ -134,7 +134,7 @@ describe('updateUsage — billing por suscripción (provider oauth)', () => {
     expect(window?.percentUsed).toBeCloseTo(120, 5)
     expect(window?.byUser.user_1).toBe(1_200_000)
     expect(window?.byAgent.agent_1).toBe(1_200_000)
-    // Ventana alineada a límites de 5h: start múltiplo exacto del windowMs
+    // Window aligned to 5h boundaries: start an exact multiple of windowMs
     const windowMs = 5 * 60 * 60 * 1000
     expect(new Date(window?.windowStart).getTime() % windowMs).toBe(0)
     expect(new Date(window?.windowEnd).getTime() - new Date(window?.windowStart).getTime()).toBe(windowMs)

@@ -1,6 +1,6 @@
 /**
  * mca.hunter — email-finder sub-renderer
- * Email más probable de una persona + score de confianza (ResourceCard-style).
+ * Most likely email of a person + confidence score (ResourceCard-style).
  */
 
 import type React from 'react';

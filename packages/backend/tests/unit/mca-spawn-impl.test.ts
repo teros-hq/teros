@@ -1,10 +1,10 @@
 /**
  * Unit — mca-manager.spawn-impl: buildExecutionConfig + spawnContainer (TER-471).
  *
- * Boundary mockeado: `McaHttpClient` (vía mock.module — el discovery HTTP) y
- * el SpawnContext fake con containerManager/volumeService/secretsManager
- * controlables. El resto (interpolación de env, kebab-case de tools, replace
- * de MONGODB_URI, derivación de MCA_BACKEND_URL) es el código real.
+ * Mocked boundary: `McaHttpClient` (via mock.module — the HTTP discovery) and
+ * the fake SpawnContext with controllable containerManager/volumeService/
+ * secretsManager. The rest (env interpolation, tool kebab-case, MONGODB_URI
+ * replace, derivation of MCA_BACKEND_URL) is the real code.
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
@@ -15,9 +15,9 @@ const listToolsMock = mock(async () => ({
 }))
 const httpClientInstances: Array<{ baseUrl: string }> = []
 
-// Capturar el módulo REAL antes de mockear: `bun test tests/` corre todos los
-// archivos en el mismo proceso y mock.module persiste — sin el restore del
-// afterAll, el test real de McaHttpClient (signal propagation) recibe el fake.
+// Capture the REAL module before mocking: `bun test tests/` runs all
+// files in the same process and mock.module persists — without the afterAll
+// restore, the real McaHttpClient test (signal propagation) receives the fake.
 const realMcaHttpClientModule = { ...(await import('../../src/services/mca-http-client')) }
 
 mock.module('../../src/services/mca-http-client', () => ({
@@ -53,7 +53,7 @@ function makeApp(overrides: Partial<App> = {}): App {
     ownerId: WORKSPACE_ID,
     ownerType: 'workspace',
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fixture parcial del tipo DB
+    // biome-ignore lint/suspicious/noExplicitAny: partial DB type fixture
   } as any
 }
 
@@ -62,7 +62,7 @@ function makeMca(overrides: Record<string, unknown> = {}): McpCatalogEntry {
     mcaId: 'mca.teros.bash',
     execution: { command: 'bun', args: ['index.ts'], cwd: 'mca.teros.bash' },
     ...overrides,
-    // biome-ignore lint/suspicious/noExplicitAny: fixture parcial del catálogo
+    // biome-ignore lint/suspicious/noExplicitAny: partial catalog fixture
   } as any
 }
 
@@ -112,11 +112,11 @@ function makeCtx(opts: CtxOptions = {}): {
 
   const ctx: SpawnContext = {
     mcas: new Map(),
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo del service
+    // biome-ignore lint/suspicious/noExplicitAny: minimal service fake
     mcaService: { workspaceService: {
       getWorkspace: async (id: string) => (id === WORKSPACE_ID ? { workspaceId: WORKSPACE_ID, volumeId: 'vol_work_1' } : null),
     }, authManager } as any,
-    // biome-ignore lint/suspicious/noExplicitAny: fake mínimo del manager.
+    // biome-ignore lint/suspicious/noExplicitAny: minimal manager fake.
     // getCallbackToken/stop: required since f7a53c0e0 (stale callback tokens,
     // incident-2026-08-14 Layer B) — spawn-impl signs HTTP requests with the
     // per-container callback token and may stop+restart to get a fresh one.
@@ -132,7 +132,7 @@ function makeCtx(opts: CtxOptions = {}): {
     httpClients: new Map(),
     connectionManager: opts.withConnectionManager === false
       ? undefined
-      // biome-ignore lint/suspicious/noExplicitAny: fake mínimo
+      // biome-ignore lint/suspicious/noExplicitAny: minimal fake
       : ({ registerPendingConnection: mock(() => 'ws-token-123') } as any),
     isShuttingDown: false,
     containerBackendHost: 'host.docker.internal',
@@ -140,7 +140,7 @@ function makeCtx(opts: CtxOptions = {}): {
     // the host, so internal MCAs reach it via the compose service DNS `mongodb`, not
     // via the bridge gateway (host.docker.internal). See mca-manager.ts.
     containerMongoHost: 'mongodb',
-    // biome-ignore lint/suspicious/noExplicitAny: config parcial requerida
+    // biome-ignore lint/suspicious/noExplicitAny: required partial config
     config: {
       mcaBasePath: '/srv/teros/mcas',
       serverPort: 10001,
@@ -159,7 +159,7 @@ function makeCtx(opts: CtxOptions = {}): {
   return { ctx, getOrStartMock }
 }
 
-// process.env que el SUT lee — fijado por test y restaurado siempre.
+// process.env that the SUT reads — set per test and always restored.
 const ENV_KEYS = [
   'MONGODB_URI',
   'MCA_MONGODB_URI',
@@ -284,14 +284,14 @@ describe('buildExecutionConfig', () => {
   it('antepone node_modules/.bin al PATH heredado (bare `tsx` resoluble bajo pm2 → tsx)', async () => {
     const { ctx } = makeCtx()
     const { environment } = await buildExecutionConfig(ctx, makeApp(), makeMca())
-    // El PATH heredado de process.env sigue presente al final...
+    // The PATH inherited from process.env is still present at the end...
     expect(environment.PATH).toContain(process.env.PATH as string)
-    // ...pero con los .bin del backend y del repo antepuestos, para que un backend
-    // lanzado directamente (pm2 → tsx) resuelva comandos de catálogo bare como `tsx`.
+    // ...but with the backend and repo .bin prepended, so that a backend
+    // launched directly (pm2 → tsx) resolves bare catalog commands like `tsx`.
     const segments = (environment.PATH as string).split(delimiter)
     expect(segments[0].endsWith(join('node_modules', '.bin'))).toBe(true)
     expect(segments[1].endsWith(join('node_modules', '.bin'))).toBe(true)
-    // El PATH heredado arranca justo después de los dos .bin antepuestos.
+    // The inherited PATH starts right after the two prepended .bin entries.
     expect(environment.PATH).toBe(
       `${segments[0]}${delimiter}${segments[1]}${delimiter}${process.env.PATH}`,
     )
@@ -308,7 +308,7 @@ describe('buildExecutionConfig', () => {
     expect(environment.MCA_CALLBACK_TOKEN).toMatch(/^[0-9a-f]{64}$/)
     // Registered under the appId — the key authenticateCallback tries first
     // (mirrors per-app container mode), with the mcaId for identity resolution.
-    // biome-ignore lint/suspicious/noExplicitAny: fake del boundary
+    // biome-ignore lint/suspicious/noExplicitAny: boundary fake
     const cm = ctx.containerManager as any
     expect(cm.registerCallbackToken).toHaveBeenCalledTimes(1)
     expect(cm.registerCallbackToken).toHaveBeenCalledWith(
@@ -331,17 +331,17 @@ describe('buildExecutionConfig', () => {
     const { ctx } = makeCtx()
     const { environment } = await buildExecutionConfig(ctx, makeApp(), makeMca())
     // stdio-server.ts: workspaceId = MCA_WORKSPACE_ID || MCA_USER_ID || 'unknown'
-    // — sin esta var los callbacks de volumen resolvían 'unknown' → ENOENT.
+    // — without this var the volume callbacks resolved 'unknown' → ENOENT.
     expect(environment.MCA_WORKSPACE_ID).toBe(WORKSPACE_ID)
   })
 
   it('spawn sin registerCallbackToken disponible NO rompe (degrada con warn, token igualmente inyectado)', async () => {
     const { ctx } = makeCtx()
-    // biome-ignore lint/suspicious/noExplicitAny: fake sin el método nuevo
+    // biome-ignore lint/suspicious/noExplicitAny: fake without the new method
     ;(ctx.containerManager as any).registerCallbackToken = undefined
     const { environment } = await buildExecutionConfig(ctx, makeApp(), makeMca())
-    // El token se inyecta igual — el MCA lo enviará; si el manager no registra,
-    // los callbacks 401 (modo de fallo previo, nunca peor) pero el spawn vive.
+    // The token is injected either way — the MCA will send it; if the manager does not register,
+    // the callbacks 401 (previous failure mode, never worse) but the spawn lives.
     expect(environment.MCA_CALLBACK_TOKEN).toMatch(/^[0-9a-f]{64}$/)
   })
 })
@@ -355,8 +355,8 @@ describe('spawnContainer', () => {
     const { ctx } = makeCtx()
     listToolsMock.mockImplementation(async () => ({ tools: [] }))
 
-    // Llega con restartCount=2 (2 reintentos previos); al arrancar OK debe limpiarse.
-    // Si no, un futuro fallo lo llevaría al tope (maxRestarts) antes de tiempo.
+    // It arrives with restartCount=2 (2 previous retries); on a successful start it must be cleared.
+    // Otherwise a future failure would take it to the cap (maxRestarts) too early.
     const managed = await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 2)
 
     expect(managed.status).toBe('ready')
@@ -380,7 +380,7 @@ describe('spawnContainer', () => {
     expect(ctx.httpClients.has(APP_ID)).toBe(true)
     expect(httpClientInstances).toEqual([{ baseUrl: 'http://localhost:4000' }])
 
-    // Discovery: kebab + prefijo del app name; interna _ fuera de tools pero en mapping
+    // Discovery: kebab + app name prefix; internal _ kept out of tools but in the mapping
     expect(managed.tools.map((t) => t.name)).toEqual(['bash_read-email'])
     expect(managed.tools[0].input_schema).toEqual({
       type: 'object',
@@ -392,7 +392,7 @@ describe('spawnContainer', () => {
 
     const [mcaIdArg, optionsArg] = getOrStartMock.mock.calls[0]
     expect(mcaIdArg).toBe('mca.teros.bash')
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (optionsArg as any).environment
     expect(env.MCA_APP_NAME).toBe('bash')
     expect(env.MCA_MCP_ID).toBe('mca.teros.bash')
@@ -409,25 +409,25 @@ describe('spawnContainer', () => {
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
-    // containerMongoHost === 'mongodb' en el harness (makeCtx): el host de Mongo es el
-    // service DNS de compose, NO el backend host (host.docker.internal), porque Mongo
-    // está publicado en el loopback del host y rechaza el gateway del bridge.
+    // containerMongoHost === 'mongodb' in the harness (makeCtx): the Mongo host is the
+    // compose service DNS, NOT the backend host (host.docker.internal), because Mongo
+    // is published on the host loopback and rejects the bridge gateway.
     expect(env.MONGODB_URI).toBe('mongodb://mongodb:27017')
     expect(env.MONGODB_DATABASE).toBe('teros')
-    // El nombre de DB se inyecta bajo AMBOS nombres de env que leen los MCAs.
+    // The DB name is injected under BOTH env names the MCAs read.
     expect(env.MONGODB_DB_NAME).toBe('teros')
   })
 
   it('inyecta un MONGODB_URI alcanzable por defecto aunque el backend no tenga MONGODB_URI', async () => {
     const { ctx, getOrStartMock } = makeCtx()
-    // process.env.MONGODB_URI está sin definir (borrado en beforeEach): antes el
-    // contenedor caía a su propio localhost:27017 → ECONNREFUSED ::1/127.0.0.1.
+    // process.env.MONGODB_URI is undefined (deleted in beforeEach): before, the
+    // container fell back to its own localhost:27017 → ECONNREFUSED ::1/127.0.0.1.
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
     expect(env.MONGODB_URI).toBe('mongodb://mongodb:27017')
     expect(env.MONGODB_DATABASE).toBe('teros')
@@ -436,15 +436,15 @@ describe('spawnContainer', () => {
 
   it('la reescritura toca SOLO el host del authority — credenciales, path y authSource intactos', async () => {
     const { ctx, getOrStartMock } = makeCtx()
-    // 'localhost' aparece en password, db-name y authSource: un replace global
-    // sobre toda la URI los corrompería (auth rota / DB distinta).
+    // 'localhost' appears in the password, db-name and authSource: a global replace
+    // over the whole URI would corrupt them (broken auth / different DB).
     process.env.MONGODB_URI =
       'mongodb://svc:localhost-pw@localhost:27017,127.0.0.1:27018/localhost_meta?authSource=localhost'
     process.env.MONGODB_DATABASE = 'teros'
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
     expect(env.MONGODB_URI).toBe(
       'mongodb://svc:localhost-pw@mongodb:27017,mongodb:27018/localhost_meta?authSource=localhost',
@@ -458,23 +458,23 @@ describe('spawnContainer', () => {
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
-    // Sin 'localhost' que reescribir → se inyecta tal cual.
+    // No 'localhost' to rewrite → it is injected as is.
     expect(env.MONGODB_URI).toBe('mongodb://mongodb:27017')
   })
 
   it('MCA_MONGODB_URI (override de ejecución remota) se usa VERBATIM, sin reescritura', async () => {
     const { ctx, getOrStartMock } = makeCtx()
-    // El backend apunta a localhost, pero la máquina de ejecución remota alcanza
-    // Mongo por su red privada — el override debe pasarse tal cual, sin tocar el host.
+    // The backend points to localhost, but the remote execution machine reaches
+    // Mongo over its private network — the override must be passed as is, without touching the host.
     process.env.MONGODB_URI = 'mongodb://localhost:27017'
     process.env.MCA_MONGODB_URI = 'mongodb://mongo.private.svc:27017/teros'
     process.env.MONGODB_DATABASE = 'teros'
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
     expect(env.MONGODB_URI).toBe('mongodb://mongo.private.svc:27017/teros')
   })
@@ -486,9 +486,9 @@ describe('spawnContainer', () => {
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
-    // [::1] resuelve al loopback del propio contenedor → debe reescribirse al host alcanzable.
+    // [::1] resolves to the container's own loopback → it must be rewritten to the reachable host.
     expect(env.MONGODB_URI).toBe('mongodb://mongodb:27017/teros')
   })
 
@@ -500,7 +500,7 @@ describe('spawnContainer', () => {
 
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
     expect(env.MONGODB_URI).toBe('mongodb://localhost.corp.net:27017/teros')
   })
@@ -527,7 +527,7 @@ describe('spawnContainer', () => {
       0,
     )
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
     expect(env.WAHA_API_KEY).toBe('SECRETO')
     expect(env.BASE).toBe('https://be.teros.ai/static')
@@ -538,14 +538,14 @@ describe('spawnContainer', () => {
   // mca.whatsapp is private-only (publish.allowlist): the public tree has no manifest to read.
   const whatsappManifestPath = resolve(__dirname, '../../../../mcas/mca.whatsapp/manifest.json')
   it.skipIf(!existsSync(whatsappManifestPath))('mca.whatsapp/manifest.json (real, post-WS2-saneo) resuelve WAHA_API_KEY + proxy Bright Data desde .secrets/mcas/mca.whatsapp/credentials.json — regression WS2/TER-719', async () => {
-    // Lee el manifest REAL del árbol, no un fixture sintético: si alguien renombra
-    // una key de systemEnvironment sin tocar el .example.json a juego, esto rompe.
+    // Reads the REAL manifest from the tree, not a synthetic fixture: if someone renames
+    // a systemEnvironment key without touching the matching .example.json, this breaks.
     const realManifest = JSON.parse(readFileSync(whatsappManifestPath, 'utf-8'))
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: afirma el placeholder LITERAL del manifest, no una interpolación
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: asserts the manifest's LITERAL placeholder, not an interpolation
     expect(realManifest.runtime.systemEnvironment.WAHA_API_KEY).toBe('${SECRET_MCA_WAHA_API_KEY}')
 
-    // realManifest.runtime.appDataMount === true → spawnContainer hace mkdirSync
-    // real bajo el volumen del workspace; necesita un hostPath escribible de verdad.
+    // realManifest.runtime.appDataMount === true → spawnContainer does mkdirSync
+    // for real under the workspace volume; it needs a truly writable hostPath.
     const tmp = mkdtempSync(join(tmpdir(), 'ws2-whatsapp-'))
     try {
       const { ctx, getOrStartMock } = makeCtx({
@@ -565,14 +565,14 @@ describe('spawnContainer', () => {
         0,
       )
 
-      // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+      // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
       const env = (getOrStartMock.mock.calls[0][1] as any).environment
       expect(env.WAHA_API_KEY).toBe('fake-waha-key')
       expect(env.WHATSAPP_PROXY_SERVER_PASSWORD).toBe('fake-proxy-pw')
-      // Sin sufijo -session-${MCA_APP_ID}: la zona Bright Data es res_static y rechaza
-      // el username con sufijo (407) — commit 15e4b48c9. El username pasa tal cual.
+      // Without the -session-${MCA_APP_ID} suffix: the Bright Data zone is res_static and rejects
+      // the username with a suffix (407) — commit 15e4b48c9. The username passes as is.
       expect(env.WHATSAPP_PROXY_SERVER_USERNAME).toBe('brd-customer-fake-zone-fake')
-      // Config no-secreta del manifest intacta.
+      // Non-secret manifest config intact.
       expect(env.WHATSAPP_DEFAULT_ENGINE).toBe('GOWS')
       expect(env.WAHA_LOCAL_STORE_BASE_DIR).toBe('/app-data')
     } finally {
@@ -583,23 +583,23 @@ describe('spawnContainer', () => {
   it('dockerNetworks por tier de acceso: MCA interno → workspace+internal, egress → workspace+egress, no listado → solo workspace', async () => {
     const { ctx, getOrStartMock } = makeCtx()
     await spawnContainer(ctx, APP_ID, makeApp({ mcaId: 'mca.teros.feedback' }), makeMca({ mcaId: 'mca.teros.feedback' }), 0)
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const opts1 = (getOrStartMock.mock.calls[0][1] as any)
     expect(opts1.dockerNetworks).toEqual(expect.arrayContaining(['teros_teros-network']))
     expect(opts1.dockerNetworks[0]).toMatch(/^teros_ws_/) // workspace network is first
 
-    // mca.teros.bash (mcaId por defecto en makeApp) está en MCAS_WITH_EGRESS → red de egress dedicada.
+    // mca.teros.bash (default mcaId in makeApp) is in MCAS_WITH_EGRESS → dedicated egress network.
     const { ctx: ctx2, getOrStartMock: g2 } = makeCtx()
     await spawnContainer(ctx2, APP_ID, makeApp(), makeMca(), 0)
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const opts2 = (g2.mock.calls[0][1] as any)
     expect(opts2.dockerNetworks).toEqual(expect.arrayContaining(['teros_egress']))
     expect(opts2.dockerNetworks[0]).toMatch(/^teros_ws_/) // workspace network is first
 
-    // Un MCA que no está en ninguna lista → solo red de workspace.
+    // An MCA that is in no list → workspace network only.
     const { ctx: ctx3, getOrStartMock: g3 } = makeCtx()
     await spawnContainer(ctx3, APP_ID, makeApp({ mcaId: 'mca.slack' }), makeMca({ mcaId: 'mca.slack' }), 0)
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const opts3 = (g3.mock.calls[0][1] as any)
     expect(opts3.dockerNetworks).toHaveLength(1)
     expect(opts3.dockerNetworks[0]).toMatch(/^teros_ws_/)
@@ -611,20 +611,20 @@ describe('spawnContainer', () => {
       ctx, APP_ID, makeApp(), makeMca({ runtime: { transport: 'http', containerMode: 'per-app' } }), 0,
     )
     expect(managed.containerKey).toBe(APP_ID)
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     expect((getOrStartMock.mock.calls[0][1] as any).containerMode).toBe('per-app')
   })
 
   it('montaje workspace persistido se pasa solo si el manifest lo declara', async () => {
     const { ctx, getOrStartMock } = makeCtx()
-    // biome-ignore lint/suspicious/noExplicitAny: fixture con volumes
+    // biome-ignore lint/suspicious/noExplicitAny: fixture with volumes
     const app = makeApp({ volumes: [{ volumeId: 'vol_work_1', mountPath: '/workspace' }] as any })
 
     await spawnContainer(
       ctx, APP_ID, app, makeMca({ runtime: { transport: 'http', workspaceMount: true } }), 0,
     )
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     expect((getOrStartMock.mock.calls[0][1] as any).volumes).toEqual([
       { hostPath: '/srv/volumes/vol_work_1', containerPath: '/workspace', readOnly: false },
     ])
@@ -632,12 +632,12 @@ describe('spawnContainer', () => {
 
   it('ignora mounts workspace heredados cuando el manifest no requiere acceso local', async () => {
     const { ctx, getOrStartMock } = makeCtx()
-    // biome-ignore lint/suspicious/noExplicitAny: fixture con volumes legacy
+    // biome-ignore lint/suspicious/noExplicitAny: fixture with legacy volumes
     const app = makeApp({ volumes: [{ volumeId: 'vol_work_1', mountPath: '/workspace' }] as any })
 
     await spawnContainer(ctx, APP_ID, app, makeMca(), 0)
 
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     expect((getOrStartMock.mock.calls[0][1] as any).volumes).toEqual([])
   })
 
@@ -663,7 +663,7 @@ describe('spawnContainer', () => {
         ctx, APP_ID, makeApp({ name: 'whatsapp' }),
         makeMca({ runtime: { transport: 'http', appDataMount: true } }), 0,
       )
-      // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+      // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
       const volumes = (getOrStartMock.mock.calls[0][1] as any).volumes
       expect(volumes).toContainEqual({
         hostPath: `${tmp}/.apps/whatsapp`,
@@ -687,7 +687,7 @@ describe('spawnContainer', () => {
       }),
       0,
     )
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     expect((getOrStartMock.mock.calls[0][1] as any).volumes).toContainEqual({
       hostPath: '/var/run/docker.sock',
       containerPath: '/var/run/docker.sock',
@@ -707,7 +707,7 @@ describe('spawnContainer', () => {
       }),
       0,
     )
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     expect((getOrStartMock.mock.calls[0][1] as any).volumes).toContainEqual({
       hostPath: '/srv/shared',
       containerPath: '/shared',
@@ -726,7 +726,7 @@ describe('spawnContainer', () => {
       makeMca({ mcaId: 'mca.teros.feedback' }),
       0,
     )
-    // biome-ignore lint/suspicious/noExplicitAny: shape verificado por asserts
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
     expect(env.SECRET_MCA_API_KEY).toBe('K1')
     expect(env.SECRET_MCA_FEEDBACK_API_TOKEN).toBe('FB_TOK')

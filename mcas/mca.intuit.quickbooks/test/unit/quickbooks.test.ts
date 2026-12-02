@@ -1235,13 +1235,13 @@ describe('update-vendor tool', () => {
 // =============================================================================
 
 describe('list-invoices tool', () => {
-  it('sends query to Invoice entity with ORDERBY TxnDate DESCENDING', async () => {
+  it('sends query to Invoice entity with ORDERBY TxnDate DESC', async () => {
     const ctx = buildContext();
     setupResponses({ status: 200, body: { QueryResponse: { Invoice: [] } } });
     await listInvoices.handler!({}, ctx);
     const decoded = decodeURIComponent(lastLog().url.split('query=')[1]);
     expect(decoded).toContain('SELECT * FROM Invoice');
-    expect(decoded).toContain('ORDERBY TxnDate DESCENDING');
+    expect(decoded).toContain('ORDERBY TxnDate DESC STARTPOSITION');
   });
 
   it('filters by customerId', async () => {
@@ -1465,7 +1465,7 @@ describe('list-payments tool', () => {
     await listPayments.handler!({}, ctx);
     const decoded = decodeURIComponent(lastLog().url.split('query=')[1]);
     expect(decoded).toContain('SELECT * FROM Payment');
-    expect(decoded).toContain('ORDERBY TxnDate DESCENDING');
+    expect(decoded).toContain('ORDERBY TxnDate DESC STARTPOSITION');
   });
 
   it('filters by customerId and date range', async () => {
@@ -1569,7 +1569,7 @@ describe('list-bills tool', () => {
     await listBills.handler!({}, ctx);
     const decoded = decodeURIComponent(lastLog().url.split('query=')[1]);
     expect(decoded).toContain('SELECT * FROM Bill');
-    expect(decoded).toContain('ORDERBY TxnDate DESCENDING');
+    expect(decoded).toContain('ORDERBY TxnDate DESC STARTPOSITION');
   });
 
   it('filters by vendorId and status', async () => {
@@ -1818,21 +1818,21 @@ describe('report-profit-loss tool', () => {
     expect(lastLog().url).toContain('reports/ProfitAndLoss');
     expect(lastLog().url).toContain('start_date=2026-01-01');
     expect(lastLog().url).toContain('end_date=2026-09-30');
-    expect(lastLog().url).toContain('accounting_method=accrual');
+    expect(lastLog().url).toContain('accounting_method=Accrual');
   });
 
   it('defaults to accrual accounting method', async () => {
     const ctx = buildContext();
     setupResponses({ status: 200, body: { Header: {}, Columns: {}, Rows: {} } });
     await reportProfitLoss.handler!({ startDate: '2026-01-01', endDate: '2026-09-30' }, ctx);
-    expect(lastLog().url).toContain('accounting_method=accrual');
+    expect(lastLog().url).toContain('accounting_method=Accrual');
   });
 
   it('uses cash accounting method when specified', async () => {
     const ctx = buildContext();
     setupResponses({ status: 200, body: { Header: {}, Columns: {}, Rows: {} } });
     await reportProfitLoss.handler!({ startDate: '2026-01-01', endDate: '2026-09-30', accountingMethod: 'cash' }, ctx);
-    expect(lastLog().url).toContain('accounting_method=cash');
+    expect(lastLog().url).toContain('accounting_method=Cash');
   });
 
   it('returns formatted report with summary', async () => {
@@ -1870,7 +1870,7 @@ describe('report-balance-sheet tool', () => {
     const ctx = buildContext();
     setupResponses({ status: 200, body: { Header: {}, Columns: {}, Rows: {} } });
     await reportBalanceSheet.handler!({ date: '2026-09-30', accountingMethod: 'cash' }, ctx);
-    expect(lastLog().url).toContain('accounting_method=cash');
+    expect(lastLog().url).toContain('accounting_method=Cash');
   });
 });
 
@@ -1943,11 +1943,11 @@ describe('report-customer-balance tool', () => {
 });
 
 describe('report-sales-by-customer tool', () => {
-  it('sends GET to reports/SalesByCustomer with date range', async () => {
+  it('sends GET to reports/CustomerSales with date range', async () => {
     const ctx = buildContext();
     setupResponses({ status: 200, body: { Header: {}, Columns: {}, Rows: {} } });
     await reportSalesByCustomer.handler!({ startDate: '2026-01-01', endDate: '2026-09-30' }, ctx);
-    expect(lastLog().url).toContain('reports/SalesByCustomer');
+    expect(lastLog().url).toContain('reports/CustomerSales?');
   });
 });
 

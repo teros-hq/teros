@@ -1,11 +1,11 @@
 /**
- * AppWebhookHandler — flatten del payload post_call (VOICE-NOTIFY-1 / P2).
+ * AppWebhookHandler — post_call payload flatten (VOICE-NOTIFY-1 / P2).
  *
- * El handler debe proyectar los campos anidados data.* a aliases top-level
- * ANTES del dispatch al bus, para que las suscripciones (rulesMatch) y los
- * filtros Automate puedan filtrar por conversationId. El shape anidado se
- * preserva (compat con plantillas {{data.*}}). Los 6 tests de firma del
- * archivo hermano (app-webhook-handler-elevenlabs.test.ts) siguen verdes.
+ * The handler must project the nested data.* fields to top-level aliases
+ * BEFORE the dispatch to the bus, so that subscriptions (rulesMatch) and the
+ * Automate filters can filter by conversationId. The nested shape is
+ * preserved (compat with {{data.*}} templates). The 6 signature tests of the
+ * sibling file (app-webhook-handler-elevenlabs.test.ts) stay green.
  */
 
 import { createHmac } from 'node:crypto';

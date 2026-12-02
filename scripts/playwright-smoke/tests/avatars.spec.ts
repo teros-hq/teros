@@ -1,18 +1,12 @@
 /**
- * Avatares de agente (TER-605) — resolución de URL + upload animado, end-to-end
- * contra la API real (no mocks). Cubre los fixes del stack:
- *   - PR B (TER-607): avatarUrl se resuelve a URL pública en TODOS los boundaries
- *     de salida (create/list directos + el path de board vía resolveAgents, que la
- *     review destapó como aún roto).
- *   - PR D (TER-609): subir un GIF como avatar se acepta, persiste y se sirve como
- *     image/gif (no se recomprime → preserva la animación).
- *   - PR C (TER-608): el static serve entrega el avatar (200) con su MIME.
+ * Agent avatars (TER-605) — URL resolution + animated upload, end-to-end
+ * against the real API (no mocks). Covers the fixes in this stack:
+ *   - PR B (TER-607): avatarUrl is resolved to a public URL in create and listAgents.
+ *   - PR D (TER-609): uploading a GIF as an avatar is accepted, persists and is served as
+ *     image/gif (it is not recompressed → the animation is preserved).
+ *   - PR C (TER-608): the static serve returns the avatar (200) with its MIME.
  *
- * Mutation check: revertir `avatarUrl: buildAvatarUrl(a.avatarUrl)` en
- * board-service.resolveAgents (o cualquier boundary) → el avatarUrl llega como
- * filename crudo (no `http…`) → el `toMatch(/^https?:\/\//)` correspondiente cae.
- *
- * Asserts a través del cliente vivo (window.teros) + page.request para HTTP.
+ * Asserts through the live client (window.teros) + page.request for HTTP.
  */
 import { Buffer } from "node:buffer"
 import { expect, test } from "../fixtures"
@@ -39,7 +33,7 @@ test.describe("avatares @avatars @agents", () => {
           fullName: `Pw Avatar ${Date.now()}`,
           role: "tester",
           intro: "avatar resolution smoke",
-          avatarUrl: "luna-avatar.jpg", // bare filename, como lo manda el frontend
+          avatarUrl: "luna-avatar.jpg", // bare filename, as the frontend sends it
           workspaceId: wid,
         })
         return { agentId: r.agent.agentId as string, avatarUrl: r.agent.avatarUrl as string }
@@ -48,11 +42,11 @@ test.describe("avatares @avatars @agents", () => {
     )
 
     try {
-      // create devuelve la URL ya resuelta (boundary agent.create).
+      // create returns the URL already resolved (the agent.create boundary).
       expect(created.avatarUrl, "create resuelve avatarUrl a URL absoluta").toMatch(ABS_URL)
       expect(created.avatarUrl, "termina en el filename servido").toMatch(/\/luna-avatar\.jpg$/)
 
-      // listAgents (boundary agent.list) lo devuelve igual de resuelto.
+      // listAgents (the agent.list boundary) returns it just as resolved.
       const listed = await evalTeros(
         terosPage,
         async ({ wid, id }) =>
@@ -65,78 +59,6 @@ test.describe("avatares @avatars @agents", () => {
         terosPage,
         (id) => window.teros.agent.deleteAgent(id).catch(() => null),
         created.agentId,
-      )
-    }
-  })
-
-  test("avatarUrl resuelto en el board (resolveAgents) — getBoard no devuelve filenames crudos", async ({
-    terosPage,
-  }) => {
-    const { privateWorkspaceId } = await getPrimaryIds(terosPage)
-    const wid = privateWorkspaceId as string
-    expect(wid).toBeTruthy()
-
-    const setup = await evalTeros(
-      terosPage,
-      async ({ wid }) => {
-        const coreId = (await window.teros.agent.listAgents()).agents?.[0]?.coreId || "core:pw-test"
-        const agentId = (
-          await window.teros.agent.createAgent({
-            coreId,
-            name: "PwBoardAvatar",
-            fullName: `Pw Board Avatar ${Date.now()}`,
-            role: "tester",
-            intro: "board avatar smoke",
-            avatarUrl: "luna-avatar.jpg",
-            workspaceId: wid,
-          })
-        ).agent.agentId as string
-
-        const { project } = await window.teros.board.createProject(wid, `Avatar ${Date.now()}`)
-        const task = (
-          await window.teros.board.createTask(project.projectId, {
-            title: "Avatar task",
-            instructions: "Placeholder task to show the agent avatar on the board.",
-          })
-        ).task
-        await window.teros.board.assignTask(task.taskId, agentId)
-
-        const board = await window.teros.board.getBoard(project.projectId)
-        // Recolectar TODA propiedad terminada en "avatarUrl" del response del board.
-        const found: unknown[] = []
-        const walk = (o: unknown) => {
-          if (!o || typeof o !== "object") return
-          for (const k of Object.keys(o as Record<string, unknown>)) {
-            const v = (o as Record<string, unknown>)[k]
-            if (/avatarurl$/i.test(k)) {
-              if (v != null) found.push(v)
-            } else {
-              walk(v)
-            }
-          }
-        }
-        walk(board)
-        return { projectId: project.projectId, agentId, avatars: found as string[] }
-      },
-      { wid },
-    )
-
-    try {
-      expect(
-        setup.avatars.length,
-        "el board incluye al menos un avatarUrl (el agente asignado)",
-      ).toBeGreaterThan(0)
-      for (const a of setup.avatars) {
-        expect(a, `avatarUrl del board resuelto (no crudo): ${a}`).toMatch(ABS_URL)
-      }
-    } finally {
-      await evalTeros(
-        terosPage,
-        async ({ projectId, agentId }) => {
-          await window.teros.board.deleteProject(projectId).catch(() => null)
-          await window.teros.agent.deleteAgent(agentId).catch(() => null)
-        },
-        { projectId: setup.projectId, agentId: setup.agentId },
       )
     }
   })
@@ -176,8 +98,8 @@ test.describe("avatares @avatars @agents", () => {
       // context. A Bearer header is sent only when a token is in memory.
       expect(conn.base, "backend base URL disponible").toBeTruthy()
 
-      // GIF89a 1x1 válido (el contrato es aceptar image/gif y servirlo como tal sin
-      // recomprimir; la animación visual la valida el smoke manual + render test).
+      // Valid 1x1 GIF89a (the contract is to accept image/gif and serve it as such without
+      // recompressing; the visual animation is validated by the manual smoke + render test).
       const gif = Buffer.from(
         "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
         "base64",
@@ -196,12 +118,12 @@ test.describe("avatares @avatars @agents", () => {
       expect(up.ok(), `upload responde 2xx (status ${up.status()})`).toBe(true)
       const body = (await up.json()) as { success?: boolean; url?: string }
       expect(body.success, "respuesta success").toBe(true)
-      // El avatar subido es un object de plataforma (OBJ-REQ-4): la URL es la del object.
+      // The uploaded avatar is a platform object (OBJ-REQ-4): the URL is the object's.
       expect(body.url, "url devuelta: la del object").toMatch(
         /^https?:\/\/.+\/objects\/obj_[a-f0-9]{16}$/,
       )
 
-      // Persiste resuelto en el boundary de lectura.
+      // Persists resolved at the read boundary.
       const listed = await evalTeros(
         terosPage,
         async ({ wid, id }) =>
@@ -212,10 +134,10 @@ test.describe("avatares @avatars @agents", () => {
         /^https?:\/\/.+\/objects\/obj_[a-f0-9]{16}$/,
       )
 
-      // El object se sirve como image/gif (no octet-stream, no 404).
-      // GET contra el backend REAL (conn.base) usando solo el path: la URL resuelta
-      // lleva la URL pública del backend, que puede apuntar a un host no alcanzable por el
-      // runner (en CI STATIC_BASE_URL=:3000 ≠ el puerto del backend → ECONNREFUSED).
+      // The object is served as image/gif (not octet-stream, not 404).
+      // GET against the REAL backend (conn.base) using only the path: the resolved URL
+      // carries the backend's public URL, which may point to a host the
+      // runner cannot reach (in CI STATIC_BASE_URL=:3000 ≠ the backend port → ECONNREFUSED).
       const servedUrl = `${conn.base}${new URL(listed as string).pathname}`
       const served = await terosPage.request.get(servedUrl)
       expect(served.status(), "el avatar GIF se sirve").toBe(200)

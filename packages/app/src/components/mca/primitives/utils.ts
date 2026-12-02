@@ -45,9 +45,9 @@ export function isSuccessMessage(parsed: unknown): boolean {
 }
 
 /**
- * Convierte identificadores técnicos (camelCase, snake_case, kebab-case) a
- * etiquetas legibles en Title Case. Útil para renderizar campos de objetos
- * donde las keys son técnicas pero el UI las muestra a humanos.
+ * Converts technical identifiers (camelCase, snake_case, kebab-case) to
+ * human-readable Title Case labels. Useful for rendering object fields
+ * where the keys are technical but the UI shows them to humans.
  *
  *   humanizeLabel('createdAt')  // → 'Created At'
  *   humanizeLabel('mca_id')     // → 'Mca Id'
@@ -63,9 +63,9 @@ export function humanizeLabel(raw: string): string {
 }
 
 /**
- * Detecta valores que no aportan información al usuario (strings vacíos o
- * serializaciones triviales de null/undefined/estructuras vacías). Útil
- * para filtrar campos vacíos antes de pintarlos en un KeyValueGrid.
+ * Detects values that add no information for the user (empty strings or
+ * trivial serializations of null/undefined/empty structures). Useful
+ * for filtering empty fields before painting them in a KeyValueGrid.
  */
 export function isEmptyValue(value: string): boolean {
   const v = value.trim();

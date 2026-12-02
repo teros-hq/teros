@@ -100,11 +100,11 @@ async function createGmailClient(secrets: GmailSecrets) {
 
   const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
 
-  // El backend es el único dueño del refresh_token y sirve siempre un
-  // access_token fresco (refresh lazy en /secrets/user, rotation-safe — TER-388).
-  // El watcher NO refresca por su cuenta: pasamos solo el access_token para que
-  // googleapis no auto-refresque (evita el doble dueño que invalidaba el
-  // refresh_token de Google al rotar). Cada poll trae un token fresco vía getSecrets.
+  // The backend is the only owner of the refresh_token and always serves a
+  // fresh access_token (lazy refresh in /secrets/user, rotation-safe — TER-388).
+  // The watcher does NOT refresh on its own: we pass only the access_token so that
+  // googleapis does not auto-refresh (it avoids the double owner that invalidated
+  // Google's refresh_token on rotation). Every poll brings a fresh token via getSecrets.
   const accessToken = secrets.ACCESS_TOKEN;
   if (!accessToken) {
     throw new Error('Gmail account not connected. Please connect your Google account.');
@@ -156,10 +156,10 @@ export async function startEmailWatcher(
 
   state.intervalId = setInterval(() => {
     performCheck(/* isInitial= */ false).catch((err) => {
-      // Un 401 de callback token (CALLBACK_TOKEN_INVALID) es fatal: el token del
-      // contenedor ya no vale para el backend y no se recupera sin respawn.
-      // Seguir poleando solo martillea el endpoint con 401 → paramos limpiamente
-      // (el contenedor será reemplazado y el watcher re-arrancará fresh) (TER-389).
+      // A 401 from the callback token (CALLBACK_TOKEN_INVALID) is fatal: the container's
+      // token is no longer valid for the backend and does not recover without a respawn.
+      // Continuing to poll only hammers the endpoint with 401s → we stop cleanly
+      // (the container will be replaced and the watcher will start fresh) (TER-389).
       if (err?.code === 'CALLBACK_TOKEN_INVALID' || err?.statusCode === 401) {
         console.error(
           '[EmailWatcher] Callback token inválido (401) — deteniendo watcher. El contenedor será reemplazado.',

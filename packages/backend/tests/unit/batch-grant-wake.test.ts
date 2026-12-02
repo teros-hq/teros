@@ -423,7 +423,7 @@ describe('MessageHandler — grant and deny rewrite the history, never wake (PER
       executeRestoredTool: async (...args: any[]) => {
         restored.push(args)
       },
-      handlePermissionResponse: (MessageHandler.prototype as any).handlePermissionResponse,
+      resolvePermissionRequest: (MessageHandler.prototype as any).resolvePermissionRequest,
     }
 
     const resolved = await (MessageHandler.prototype as any).applyToolPermissionToPendingRequests.call(

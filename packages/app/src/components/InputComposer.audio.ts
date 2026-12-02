@@ -1,24 +1,24 @@
 /**
- * Utilidades puras de audio/waveform de InputComposer.web — extraídas del
- * componente (1791 LOC, acoplado a Web Audio API / recordrtc) para testear la
- * lógica DSP en aislamiento, sin arrastrar el grafo de UI. TER-461.
+ * Pure audio/waveform utilities from InputComposer.web — extracted from the
+ * component (1791 LOC, coupled to the Web Audio API / recordrtc) to test the
+ * DSP logic in isolation, without dragging in the UI graph. TER-461.
  *
- * Sin imports: funciones puras (Blob/AnalyserNode/Math son globales del runtime).
+ * No imports: pure functions (Blob/AnalyserNode/Math are runtime globals).
  */
 
 /**
- * Cap del búfer rodante de muestras del waveform. Cualquier ancho renderizable
- * (≈140 barras en 700 px) queda cubierto; quien dibuja toma las últimas N.
+ * Cap of the rolling buffer of waveform samples. Any renderable width
+ * (≈140 bars at 700 px) is covered; whoever draws takes the last N.
  */
 export const MAX_WAVEFORM_SAMPLES = 240;
 
-/** Ensambla los chunks de grabación en un único Blob; null si no hay chunks. */
+/** Assembles the recording chunks into a single Blob; null if there are no chunks. */
 export function assembleBlob(chunks: Blob[]): Blob | null {
   if (!chunks.length) return null;
   return new Blob(chunks, { type: chunks[0].type || 'audio/mp4' });
 }
 
-/** Metering (dB, RMS) desde un AnalyserNode, recortado a [-60, 0]. */
+/** Metering (dB, RMS) from an AnalyserNode, clipped to [-60, 0]. */
 export function calculateMetering(analyser: AnalyserNode): number {
   const dataArray = new Uint8Array(analyser.fftSize);
   analyser.getByteTimeDomainData(dataArray);
@@ -31,12 +31,12 @@ export function calculateMetering(analyser: AnalyserNode): number {
   }
   const rms = Math.sqrt(sum / dataArray.length);
 
-  // dB (rango típico -60 a 0)
+  // dB (typical range -60 to 0)
   const db = 20 * Math.log10(Math.max(rms, 0.0001));
   return Math.max(-60, Math.min(0, db));
 }
 
-/** Normaliza el metering [-50, 0] dB → [0.1, 1] (con clamp en ambos extremos). */
+/** Normalizes the metering [-50, 0] dB → [0.1, 1] (with clamp at both ends). */
 export function normalizeMetering(value: number): number {
   const METERING_MIN = -50;
   const METERING_MAX = 0;
@@ -44,14 +44,14 @@ export function normalizeMetering(value: number): number {
   return Math.max(0.1, Math.min(1, normalized));
 }
 
-/** Formatea una duración en segundos como m:ss. */
+/** Formats a duration in seconds as m:ss. */
 export function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-/** Expande un array de muestras a `targetLength` por interpolación lineal. */
+/** Expands an array of samples to `targetLength` by linear interpolation. */
 export function expandSamples(samples: number[], targetLength: number): number[] {
   if (samples.length === 0) return Array(targetLength).fill(0.3);
   if (samples.length >= targetLength) return samples.slice(0, targetLength);
@@ -71,7 +71,7 @@ export function expandSamples(samples: number[], targetLength: number): number[]
   return expanded;
 }
 
-/** Convierte un Blob de audio a base64 (para persistir en audioStore/localStorage). */
+/** Converts an audio Blob to base64 (to persist it in audioStore/localStorage). */
 export async function blobToBase64(blob: Blob): Promise<string> {
   const buf = await blob.arrayBuffer();
   const bytes = new Uint8Array(buf);
@@ -83,9 +83,9 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Decide si la página debe bloquear el unload (beforeunload) porque hay audio
- * en riesgo: grabando, pausado con blob en mano, o envío en vuelo.
- * `state` es el WebRecordingState del composer; `isSending` cubre el upload.
+ * Decides whether the page should block unload (beforeunload) because there is audio
+ * at risk: recording, paused with a blob in hand, or a send in flight.
+ * `state` is the composer's WebRecordingState; `isSending` covers the upload.
  */
 export function shouldBlockUnload(
   state: 'idle' | 'recording' | 'paused',

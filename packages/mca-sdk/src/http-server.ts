@@ -27,6 +27,7 @@ import type { Server as HttpServer } from 'http';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { McaBackendClient } from './backend-client';
 import type { VolumeStorage, ShareAccess, VolumeEntry, VolumeStat, ShareResult, DocumentStorage, ObjectStorage } from './types';
+import { systemSecretsMissingError, userSecretsMissingError } from './secrets-errors';
 
 // ============================================================================
 // TYPES
@@ -439,14 +440,14 @@ function buildResourceMethods(
     getSystemSecrets: async () => {
       const response = await requireClient().getSystemSecrets();
       if (!response.secrets) {
-        throw new Error(response.error || 'No system secrets available');
+        throw systemSecretsMissingError(response.error);
       }
       return response.secrets;
     },
     getUserSecrets: async () => {
       const response = await requireClient().getUserSecrets();
       if (!response.secrets) {
-        throw new Error(response.error || 'No user secrets available');
+        throw userSecretsMissingError(response.error);
       }
       return response.secrets;
     },

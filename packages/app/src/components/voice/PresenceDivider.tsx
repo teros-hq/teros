@@ -1,14 +1,14 @@
 /**
- * PresenceDivider — el recibo de presencia (ui-evolution.md §3.5) ⭐
+ * PresenceDivider — the presence receipt (ui-evolution.md §3.5) ⭐
  *
- * Divisor de tramo de voz en el hilo:
- *   - Al activar presencia:  "Alice conectada · 13:25 · modo conversation"
- *     (UC-11 — el ritual de encendido deja marca en el hilo).
- *   - Al colgar: el divider se CIERRA con la duración real —
- *     "Alice conectada 9:12–14:03 · 4h 51m" (UX §5.5, el recibo de
- *     presencia). Apagar no es perder la llamada: es despedir a alguien
- *     que estuvo ahí — el recibo lo hace tangible.
- *   - Si murió por error: "· interrumpida" en lugar de la duración.
+ * Voice segment divider in the thread:
+ *   - On activating presence:  "Alice conectada · 13:25 · modo conversation"
+ *     (UC-11 — the power-on ritual leaves a mark in the thread).
+ *   - On hanging up: the divider CLOSES with the real duration —
+ *     "Alice conectada 9:12–14:03 · 4h 51m" (UX §5.5, the presence
+ *     receipt). Turning off is not losing the call: it is saying goodbye to someone
+ *     who was there — the receipt makes it tangible.
+ *   - If it died on error: "· interrumpida" instead of the duration.
  *
  * Look (OS prototype): the section-label grammar — dot · UPPERCASE · hairline.
  * Mint while the session LIVES ("you are here"), text3 once it is a receipt.

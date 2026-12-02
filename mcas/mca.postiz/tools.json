@@ -1,0 +1,473 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-tools.json",
+  "mcaId": "mca.postiz",
+  "tools": [
+    {
+      "name": "-health-check",
+      "description": "Internal health check. Verifies the Postiz API key presence and connectivity.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list-channels",
+      "description": "List the connected social channels (integrations) of the Postiz organization, optionally filtered by customer group. Returns { total, channels: [{ id, name, identifier, picture, disabled, profile, group }] }. Call this first to discover channel ids for posting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "Optional customer group id to filter by (from list-groups)."
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list-groups",
+      "description": "List the customer groups of the Postiz organization (used to organize channels). Returns { total, groups: [{ id, name }] }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list-media",
+      "description": "List the media library of the Postiz organization (images/videos already uploaded), one page at a time. Returns { pages, total, media: [{ id, name, originalName, path, createdAt }] }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "number",
+            "description": "Page number, 1-based (default 1)."
+          },
+          "search": {
+            "type": "string",
+            "description": "Optional name search."
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "upload-media",
+      "description": "Upload a file from the workspace volume to the Postiz media library (multipart POST /public/v1/upload). Returns the created media entry ({ id, name, path, ... }) — pass id+path to create-post as media. Poll media-status until the media is ready before posting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path of the file on the workspace volume (e.g. \"/workspace/banner.png\" or a relative path from /workspace)."
+          },
+          "adjust": {
+            "type": "boolean",
+            "description": "Let Postiz adjust/normalize the media (default false)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "upload-media-from-url",
+      "description": "Upload media to the Postiz library from a public URL — Postiz fetches the file server-side (no local download needed). Returns the created media entry ({ id, name, path, ... }). Poll media-status until the media is ready before posting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Public URL of the image/video to upload (https, public — Postiz fetches it)."
+          },
+          "adjust": {
+            "type": "boolean",
+            "description": "Let Postiz adjust/normalize the media (default false)."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "media-status",
+      "description": "Get the processing status of an uploaded media item (\"uploaded\" → \"processing\" → \"ready\"/\"error\"). Returns the raw status object.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Media id (from upload-media / upload-media-from-url / list-media)."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "create-post",
+      "description": "Create a Postiz post for one or more connected channels: save it as a draft, schedule it at a date, or publish it now. The same content (and optional media) goes to every channel. Returns { created, post } with the post id. Media must be uploaded first (upload-media or upload-media-from-url) and referenced with both id and path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "schedule",
+              "now"
+            ],
+            "description": "\"draft\" saves it without a date; \"schedule\" queues it at \"date\"; \"now\" publishes immediately (date = now)."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Channel ids to publish to (from list-channels), e.g. [\"cm8x...\"]."
+          },
+          "content": {
+            "type": "string",
+            "description": "Post text. Required unless media is provided (image-only posts are allowed)."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Media id (from upload-media / list-media)."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Media path (from upload-media / list-media)."
+                }
+              },
+              "required": [
+                "id",
+                "path"
+              ]
+            },
+            "description": "Optional media to attach (same media to every channel)."
+          },
+          "date": {
+            "type": "string",
+            "description": "Publish date (ISO 8601). Required for \"schedule\"; for \"now\"/\"draft\" it is filled automatically."
+          },
+          "shortLink": {
+            "type": "boolean",
+            "description": "Shorten the links of the content (default false)."
+          },
+          "group": {
+            "type": "string",
+            "description": "Optional group id to link the per-channel posts (from list-groups)."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "description": "Tag value."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Tag label."
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            },
+            "description": "Optional tags for the dashboard."
+          }
+        },
+        "required": [
+          "type",
+          "channels"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list-posts",
+      "description": "List posts of the Postiz organization between two dates (inclusive, full ISO datetimes). Returns { posts: [...] } — each post carries id, content, date, state and integration info.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "description": "Start of the range (ISO 8601, e.g. \"2026-12-01T00:00:00.000Z\")."
+          },
+          "endDate": {
+            "type": "string",
+            "description": "End of the range (ISO 8601, e.g. \"2026-12-31T23:59:59.999Z\")."
+          },
+          "customer": {
+            "type": "string",
+            "description": "Optional customer group id to filter by (from list-groups)."
+          }
+        },
+        "required": [
+          "startDate",
+          "endDate"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get-post",
+      "description": "Get one Postiz post with its full chain (the per-channel copies of a multi-channel post). Returns { post } or a NOT_FOUND error.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Post id (from list-posts or create-post)."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "delete-post",
+      "description": "Delete a Postiz post — pass either id (the whole group of a multi-channel post is removed) or group (delete every post of a group). Returns the deleted rows.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Post id to delete (its whole group goes with it)."
+          },
+          "group": {
+            "type": "string",
+            "description": "Group id to delete every post of."
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "find-slot",
+      "description": "Get the next free publishing slot for one channel (honoring the daily posting limits and slot spacing). Returns { date } — an ISO datetime, or null when nothing is queued.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "integrationId": {
+            "type": "string",
+            "description": "Channel id to find the slot for (from list-channels). Required."
+          }
+        },
+        "required": [
+          "integrationId"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "change-post-status",
+      "description": "Move a Postiz post between draft and schedule (\"schedule\" makes a draft go live at its date). Returns { ok, result }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Post id (from list-posts)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "schedule"
+            ],
+            "description": "Target state: \"draft\" takes it off the calendar, \"schedule\" queues it."
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get-notifications",
+      "description": "List the notifications of the Postiz organization (failed posts, channel issues, …), one page at a time. Returns { notifications: [...] }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "number",
+            "description": "Page number, 0-based (default 0)."
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get-analytics",
+      "description": "Get analytics for a channel (integration) or a single post: followers, likes, comments, clicks… Pass exactly one of integrationId or postId. Returns { analytics }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "integrationId": {
+            "type": "string",
+            "description": "Channel id (from list-channels) — channel analytics."
+          },
+          "postId": {
+            "type": "string",
+            "description": "Post id (from list-posts) — post analytics."
+          },
+          "date": {
+            "type": "string",
+            "description": "Day to query as YYYYMMDD (default: today)."
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get-integration-settings",
+      "description": "Get the posting rules of a channel's provider: content rules, max length, the settings schema and the provider tools available. Use it before create-post to respect the platform limits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "integrationId": {
+            "type": "string",
+            "description": "Channel id (from list-channels)."
+          }
+        },
+        "required": [
+          "integrationId"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "trigger-integration-tool",
+      "description": "Call a provider tool on a connected channel (the tools listed by get-integration-settings), e.g. a Reddit upvote or a YouTube function. Returns { output }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "integrationId": {
+            "type": "string",
+            "description": "Channel id (from list-channels)."
+          },
+          "methodName": {
+            "type": "string",
+            "description": "Tool methodName exactly as listed by get-integration-settings."
+          },
+          "data": {
+            "type": "object",
+            "description": "Arguments the tool expects (see its definition)."
+          }
+        },
+        "required": [
+          "integrationId",
+          "methodName"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    }
+  ]
+}

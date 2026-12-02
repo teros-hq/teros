@@ -193,11 +193,13 @@ describe.if(cloud)("cloud: exactly as on dev", () => {
     expect(await records()).toHaveLength(1)
   })
 
-  it("Custom, answers with no models, twice: one record per try, as on dev", async () => {
+  it("Custom, answers with no models, twice: the second try reuses the record of the first", async () => {
+    // Adding the same provider again (same type, address and key) reuses it on both
+    // editions (Pablo, 2026-12-02): a retry no longer leaves a second record.
     const { add, records } = setup()
     expect(await failure(add(custom(`${base}/nomodels/v1`)))).not.toBeNull()
     expect(await failure(add(custom(`${base}/nomodels/v1`)))).not.toBeNull()
-    expect(await records()).toHaveLength(2)
+    expect(await records()).toHaveLength(1)
   })
 
   it("Custom that answers: one record, as before", async () => {
@@ -284,7 +286,8 @@ describe.if(!cloud)("self-hosted: the provider an admin adds becomes the default
   it("a second provider added later does not take the default away", async () => {
     const { add, records } = setup()
     await add({ ...custom(`${base}/good/v1`), displayName: "First" })
-    await add({ ...custom(`${base}/good/v1`), displayName: "Second" })
+    // Another key makes it another provider: the same address and key would reuse the first.
+    await add({ ...custom(`${base}/good/v1`, "second-key"), displayName: "Second" })
     expect(await defaults(records)).toEqual(["First"])
     expect(await records()).toHaveLength(2)
   })

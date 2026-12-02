@@ -2,8 +2,8 @@
  * Flag a workspace agent as a Claude Code runner (CCR-REQ-1) — PoC tooling
  * until the agent UI offers it.
  *
- *   yarn tsx src/scripts/mark-claude-code-runner.ts <agentId>          # set
- *   yarn tsx src/scripts/mark-claude-code-runner.ts <agentId> --unset  # clear
+ *   pnpm tsx src/scripts/mark-claude-code-runner.ts <agentId>          # set
+ *   pnpm tsx src/scripts/mark-claude-code-runner.ts <agentId> --unset  # clear
  *
  * Uses the backend's MongoDB (config.ts / .secrets), like the other scripts.
  * @spec CCR-REQ-1

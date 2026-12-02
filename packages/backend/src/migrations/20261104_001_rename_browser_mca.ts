@@ -31,7 +31,8 @@ export async function applyMcaIdRenames(db: Db): Promise<void> {
   for (const { from, to } of MCA_ID_RENAMES) await renameIn(db, from, to)
 }
 
-async function renameIn(db: Db, from: string, to: string): Promise<void> {
+/** Rename one MCA id in the collections listed above. Reused by MPR (20261130_001). */
+export async function renameIn(db: Db, from: string, to: string): Promise<void> {
   await db.collection('apps').updateMany({ mcaId: from }, { $set: { mcaId: to } })
   for (const field of ['enabledSystemApps', 'disabledSystemApps']) {
     // Agents that already list `to` just lose `from`; the rest get `from` replaced.

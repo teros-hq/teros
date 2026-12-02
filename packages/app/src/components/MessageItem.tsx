@@ -117,8 +117,8 @@ export const MessageItem = React.memo(
       return null
     }
 
-    // Voice Mode v2 (F3b, REQ-9 — decisión de Pablo #5): an overheard voice
-    // transcript (heard-but-not-addressed) renders as the tenue row IN the
+    // Voice Mode v2 (F3b, REQ-9 — Pablo's decision #5): an overheard voice
+    // transcript (heard-but-not-addressed) renders as the faint row IN the
     // thread — left-aligned, opacity ~0.55, "Voz · escuchado" — regardless of
     // who spoke it. Routed here, before the user/agent bubble dispatch, so
     // it never lands on the user's right side. Flag-gated: off = the bubble
@@ -190,8 +190,8 @@ export const MessageItem = React.memo(
     // user) always opens with the turn gap, even after a row of the same
     // sender — an overheard line before the user's bubble, or the channel
     // agent's prose before another agent's bubble, otherwise fell into the
-    // 8px "consecutive" rhythm (Pablo, PoC 2026-10-31: "debería tener un
-    // margin top").
+    // 8px "consecutive" rhythm (Pablo, PoC 2026-10-31:
+    // "debería tener un margin top").
     const isOtherAgent =
       message.sender === "agent" &&
       !!message.senderInfo &&

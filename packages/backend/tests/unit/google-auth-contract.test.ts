@@ -1,9 +1,9 @@
 /**
  * Google OAuth — contract-boundary (TER-464).
  *
- * exchangeCode (authorization_code grant, POST exacto a oauth2.googleapis.com)
- * y validateState (anti-replay: findOneAndDelete atómico + rechazo de states
- * expirados). El store fake modela el BORRADO real para ejercitar el replay.
+ * exchangeCode (authorization_code grant, EXACT POST to oauth2.googleapis.com)
+ * and validateState (anti-replay: atomic findOneAndDelete + rejection of expired
+ * states). The fake store models the real DELETE to exercise the replay.
  */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test';
@@ -46,8 +46,8 @@ function mockFetch(response?: { status?: number; json?: any }): { value: Capture
 }
 
 /**
- * Store fake que modela findOneAndDelete: devuelve+borra atómicamente si el
- * state existe y no está expirado (`expiresAt > now`). Replays y expirados → null.
+ * Fake store modeling findOneAndDelete: returns+deletes atomically if the
+ * state exists and is not expired (`expiresAt > now`). Replays and expired → null.
  */
 function makeAuth(seedStates: Array<{ state: string; expiresAt: Date; userId?: string }> = []) {
   const states = new Map(seedStates.map((s) => [s.state, s]));
@@ -61,7 +61,7 @@ function makeAuth(seedStates: Array<{ state: string; expiresAt: Date; userId?: s
     findOneAndDelete: async (filter: any) => {
       calls.push(filter);
       const found = states.get(filter.state);
-      // Modela `expiresAt: { $gt: <date> }`: solo válido si no ha expirado.
+      // Models `expiresAt: { $gt: <date> }`: only valid if it has not expired.
       const gt = filter.expiresAt?.$gt as Date | undefined;
       if (!found) return null;
       if (gt && !(found.expiresAt > gt)) return null;
@@ -118,7 +118,7 @@ describe('GoogleAuth.validateState — anti-replay', () => {
 
     expect(result).not.toBeNull();
     expect((result as any).userId).toBe('u1');
-    // La query exige no-expirado (expiresAt > now).
+    // The query requires not-expired (expiresAt > now).
     expect(calls[0].state).toBe('st_1');
     expect(calls[0].expiresAt.$gt).toBeInstanceOf(Date);
   });

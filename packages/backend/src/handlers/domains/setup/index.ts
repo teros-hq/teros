@@ -7,6 +7,7 @@ import { CreateAccountError, createAccountWithPassword } from '../../../services
 import { SetupError, type SetupService } from '../../../services/setup/setup-service'
 import { type CommunityTelemetryService, TelemetryLockedError } from '../../../services/telemetry/telemetry-service'
 import { HandlerError, type WsRouter } from '../../../ws-framework/WsRouter'
+import { MEMORY_SETUP_ACTIONS, registerMemoryActions } from './memory'
 
 export interface SetupDomainDeps {
   db: Db
@@ -30,6 +31,7 @@ export const SETUP_ACTIONS = [
   'setup.local-remove',
   'setup.telemetry',
   'setup.telemetry-set',
+  ...MEMORY_SETUP_ACTIONS,
 ] as const
 
 interface SettingInput {
@@ -126,6 +128,11 @@ export function register(router: Pick<WsRouter, 'register'>, deps: SetupDomainDe
     const freed = await setup.localServiceRemove(parseLocal(data).id).catch(asHandlerError)
     return { ...freed, status: await setup.status(ctx.userId, true) }
   }))
+
+  registerMemoryActions((action, handler) => router.register(action, selfHostedOnly(action, handler)), requireAdmin, {
+    db: deps.db,
+    setupService: setup,
+  })
 
   const telemetryOrThrow = () => {
     const telemetry = deps.telemetry?.() ?? null

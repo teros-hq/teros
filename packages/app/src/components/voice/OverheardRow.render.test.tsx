@@ -11,7 +11,7 @@ describe('OverheardRow (§3.4 — la transparencia hecha fila)', () => {
     )
     // The phrase, verbatim — nothing enters context in secret (UX §6.2)
     expect(container.textContent).toContain('¿Le digo a Jordan que pare?')
-    // The meta marks it as heard-but-not-addressed (decisión de Pablo #5)
+    // The meta marks it as heard-but-not-addressed (Pablo's decision #5)
     expect(container.textContent).toContain('Voice · overheard')
     // en-US renders 12-hour clock: 13:26 → "1:26 PM"
     expect(container.textContent).toContain('1:26')

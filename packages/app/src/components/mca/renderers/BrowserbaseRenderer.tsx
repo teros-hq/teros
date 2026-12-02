@@ -25,6 +25,7 @@ import {
 } from '../primitives';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing } from 'react-native';
+import { nativeDriver } from '../../../lib/nativeDriver';
 import { Text, XStack, YStack } from 'tamagui';
 import { useTilingStore } from '../../../store/tilingStore';
 import { Badge, colors, ErrorBlock, useColors } from '../primitives';
@@ -171,7 +172,7 @@ function SessionCreateCard({
   useEffect(() => {
     Animated.timing(rotateAnim, {
       toValue: expanded ? 1 : 0,
-      duration: 150, easing: Easing.inOut(Easing.ease), useNativeDriver: true,
+      duration: 150, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver,
     }).start();
   }, [expanded]);
   const rotation = rotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
@@ -307,7 +308,7 @@ function GenericRow({
   useEffect(() => {
     Animated.timing(rotateAnim, {
       toValue: expanded ? 1 : 0,
-      duration: 150, easing: Easing.inOut(Easing.ease), useNativeDriver: true,
+      duration: 150, easing: Easing.inOut(Easing.ease), useNativeDriver: nativeDriver,
     }).start();
   }, [expanded]);
   const rotation = rotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });

@@ -3,7 +3,7 @@ import React, { useEffect } from "react"
 import { Pressable, View, type ViewStyle } from "react-native"
 import { Ph } from "../../../components/ui/ds"
 import { Tx } from "./kit"
-import { web } from "./todoFx"
+import { boxNone, web } from "./todoFx"
 import { useTd } from "./tokens"
 
 export function ErrorToast({ message, onClose }: { message: string; onClose: () => void }) {
@@ -13,7 +13,7 @@ export function ErrorToast({ message, onClose }: { message: string; onClose: () 
     return () => clearTimeout(timer)
   }, [message, onClose])
   return (
-    <View style={{ position: "absolute", left: 12, right: 12, bottom: 12, alignItems: "center", zIndex: 90 }} pointerEvents="box-none">
+    <View style={[{ position: "absolute", left: 12, right: 12, bottom: 12, alignItems: "center", zIndex: 90 }, boxNone]}>
       <View
         accessibilityRole="alert"
         style={[

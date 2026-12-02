@@ -195,7 +195,7 @@ export class ConversationManager {
   // How tool calls within a turn are dispatched (TER-386). Default 'sequential'.
   private toolExecutionMode: 'sequential' | 'parallel';
 
-  /** Mid-turn billing enforcement (FASE 0.5). Undefined for non-metered turns. */
+  /** Mid-turn billing enforcement (PHASE 0.5). Undefined for non-metered turns. */
   private billingGate?: (userId: string) => Promise<void>;
 
   private turnDriver: TurnDriver;
@@ -217,7 +217,13 @@ export class ConversationManager {
     private agentId: string | undefined,
     private toolExecutor: IToolExecutor | undefined,
     workerRegistry: ChannelWorkerRegistry,
-    config?: {
+    config: {
+      /**
+       * Whether a conversation runs or reviews a task: decides what the
+       * max-steps block exempts and says (see `TurnDriverDeps.isTaskRun`).
+       * @spec TODOAP-REQ-19
+       */
+      isTaskRun: (sessionID: string) => Promise<boolean>;
       maxSteps?: number;
       enableStreaming?: boolean;
       memoryHooks?: IMemoryHooks;
@@ -229,9 +235,9 @@ export class ConversationManager {
       interruptStrategy?: TurnInterruptStrategy;
       /** 'sequential' (default) runs tool calls one-by-one; 'parallel' is legacy concurrent. TER-386. */
       toolExecutionMode?: 'sequential' | 'parallel';
-      /** Reloj inyectable para el timestamp del `[Current Context]` (determinista en test). TER-563. */
+      /** Injectable clock for the `[Current Context]` timestamp (deterministic in test). TER-563. */
       clock?: Clock;
-      /** Mid-turn billing gate: re-checked before each LLM call after the first (FASE 0.5). */
+      /** Mid-turn billing gate: re-checked before each LLM call after the first (PHASE 0.5). */
       billingGate?: (userId: string) => Promise<void>;
       /**
        * In-turn operation timeouts (ms). Injected by the backend from env vars so
@@ -326,6 +332,7 @@ export class ConversationManager {
       maxSteps: this.maxSteps,
       interruptStrategy: this.interruptStrategy,
       maxStepsReached: this.maxStepsReached,
+      isTaskRun: config.isTaskRun,
       stepResetRequested: this.stepResetRequested,
       turnEndRequested: this.turnEndRequested,
       sessionSummaries: this.sessionSummaries,

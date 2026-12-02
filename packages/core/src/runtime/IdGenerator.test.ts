@@ -1,10 +1,10 @@
 /**
  * Unit — IdGenerator (TER-563).
  *
- * `SeededIdGenerator` estabiliza el `channelId` del `[Current Context]` en
- * replay/record para que el hash del input del LLM coincida. El aislamiento por
- * namespace evita que el n-ésimo channelId dependa de cuántos ids de otros
- * prefijos se pidieron antes.
+ * `SeededIdGenerator` stabilizes the `channelId` of the `[Current Context]` in
+ * replay/record so that the LLM input hash matches. The per-namespace
+ * isolation prevents the n-th channelId from depending on how many ids of other
+ * prefixes were requested before.
  */
 
 import { describe, expect, it } from "bun:test"
@@ -32,9 +32,9 @@ describe("SeededIdGenerator", () => {
     const gen1 = new SeededIdGenerator("s1")
     const msg = gen1.fork("msg")
     const ch = gen1.fork("ch")
-    msg.hex16() // gastar la secuencia de 'msg'…
+    msg.hex16() // spend the 'msg' sequence…
     msg.hex16()
-    const chFirst = ch.hex16() // …no afecta al 1er 'ch'
+    const chFirst = ch.hex16() // …does not affect the 1st 'ch'
 
     const chFresh = new SeededIdGenerator("s1").fork("ch").hex16()
     expect(chFirst).toBe(chFresh)

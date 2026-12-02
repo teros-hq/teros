@@ -43,6 +43,10 @@ export interface NavbarRealtimeConversation {
   agentName?: string
   agentAvatarUrl?: string
   lastMessageAt?: string
+  /** A new unread message arrived (true) or the channel was read (false); absent when unchanged. */
+  hasUnread?: boolean
+  /** The exact unread count, when the server sends it (CHAN-REQ-5). */
+  unreadCount?: number
   /** Where the channel belongs (CHAN-REQ-11); absent on `deleted`. */
   workspaceId?: string | null
   headless?: boolean
@@ -121,6 +125,8 @@ function toConversationChange(
       agentName: ch.agentName,
       agentAvatarUrl: ch.agentAvatarUrl,
       lastMessageAt: ch.lastMessageAt ?? ch.updatedAt,
+      hasUnread: ch.hasUnread,
+      unreadCount: typeof ch.unreadCount === 'number' ? ch.unreadCount : undefined,
       workspaceId: ch.workspaceId,
       headless: ch.headless,
       originChannelId: ch.originChannelId,

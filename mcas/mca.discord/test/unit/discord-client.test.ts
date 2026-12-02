@@ -1,6 +1,6 @@
 /**
- * Contract del client de Discord (TER-488 batch A): precedencia bot>user,
- * cache por token, clasificación de errores y buildEmbed.
+ * Contract of the Discord client (TER-488 batch A): bot>user precedence,
+ * cache per token, error classification and buildEmbed.
  */
 
 import { beforeEach, describe, expect, it } from "bun:test"
@@ -47,9 +47,9 @@ describe("getDiscordSession", () => {
   })
 
   it("con AMBOS tokens, el token efectivo es el del BOT (misma sesión cacheada que bot-solo)", async () => {
-    // isBot no distingue qué token se usó; la identidad del cache sí: si el
-    // efectivo fuera el ACCESS_TOKEN, la segunda llamada (bot-solo) crearía
-    // una sesión nueva.
+    // isBot does not tell which token was used; the cache's identity does: if the
+    // effective one were the ACCESS_TOKEN, the second call (bot-only) would create
+    // a new session.
     const both = await getDiscordSession(
       ctx({ BOT_TOKEN: `mix_${seq}`, ACCESS_TOKEN: `user_${seq}` }),
     )

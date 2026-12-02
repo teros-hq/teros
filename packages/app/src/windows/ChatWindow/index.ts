@@ -1,5 +1,5 @@
 /**
- * ChatWindow - Exportaciones del tipo de ventana Chat
+ * ChatWindow - Chat window type exports
  */
 
 export type { ChatWindowProps } from './definition';

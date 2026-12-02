@@ -248,12 +248,8 @@ export function applyUiCommand(
           const desktopWasEmpty = state.desktops[desktopIndex]?.layout == null
           if (desktopIndex !== state.activeDesktopIndex) store.switchToDesktop(desktopIndex)
           const focus = cmd.focus !== false
-          // Preview routing (preview-tabs.md, one model for user and agent
-          // opens): the open lands in the desktop's preview tab when there is
-          // one; a split is only created when a genuinely NEW window appears.
-          const existed = store.openWindow(windowType, props)
-          const newId_ = existed ?? store.openWindow(windowType, props, true)
-          if (newId_ && !existed && pane && !desktopWasEmpty && store.moveWindowToNewSplit) {
+          const newId_ = store.openWindow(windowType, props, pane ? true : undefined)
+          if (newId_ && !state.windows[newId_] && pane && !desktopWasEmpty && store.moveWindowToNewSplit) {
             const target = paneTargetContainer(store.getState().desktops[desktopIndex])
             if (target) {
               const geo = PANE_GEOMETRY[pane]
@@ -270,12 +266,9 @@ export function applyUiCommand(
           const activeIndex = stateNow.activeDesktopIndex ?? 0
           const desktopWasEmpty = stateNow.desktops[activeIndex]?.layout == null
           const focus = cmd.focus !== false
-          // Same preview routing: split only when a genuinely NEW window
-          // appears — a reuse lands in the existing preview tab as-is.
-          const existed = store.openWindow(windowType, props)
-          const newId = existed ?? store.openWindow(windowType, props, true)
+          const newId = store.openWindow(windowType, props, true)
           if (newId) {
-            if (!existed && !desktopWasEmpty) {
+            if (!stateNow.windows[newId] && !desktopWasEmpty) {
               const target = paneTargetContainer(store.getState().desktops[activeIndex])
               if (target) {
                 const geo = PANE_GEOMETRY[pane]

@@ -103,24 +103,90 @@ describe('redactMessagesForViewer', () => {
     expect(serialized).not.toContain(SECRET_TEXT)
   })
 
-  // AC-6 extended: verify content text is fully stripped even with metadata
-  test('AC-6: non-owner payload does not contain content text from redacted messages with metadata', () => {
-    const complexMessage = makeRedactedMessage({
-      metadata: { toolResult: 'sensitive_tool_output' },
+  test('NFR-2: non-owner gets only the envelope of a redacted message, no metadata or links', () => {
+    const msg = makeRedactedMessage({
+      sender: { type: 'user', id: 'user_owner', name: 'Owner' },
+      turnId: 'turn_1',
+      replyToId: 'msg_reply_target_77',
+      respondsTo: 'form_secret_form_88',
+      metadata: {
+        toolResult: 'sensitive_tool_output',
+        nested: { deep: { secret: 'nested-secret-xyz' } },
+        suggestedPrompts: ['ask about the merger with CompanyX'],
+      },
     })
 
-    const result = redactMessagesForViewer([complexMessage], false)
+    const result = redactMessagesForViewer([msg], false)
     const serialized = JSON.stringify(result)
 
-    // Content is obfuscated (not null — structure preserved)
-    expect(result[0].content).not.toBeNull()
-    expect(result[0].content!.type).toBe('text')
-    expect(result[0].content!.text).not.toMatch(/[\p{L}\p{N}]/u)
+    for (const leaked of [
+      'sensitive_tool_output',
+      'nested-secret-xyz',
+      'CompanyX',
+      'msg_reply_target_77',
+      'form_secret_form_88',
+      SECRET_TEXT,
+    ]) {
+      expect(serialized).not.toContain(leaked)
+    }
+    expect(result[0].metadata).toBeUndefined()
+    expect(result[0]).toEqual({
+      messageId: 'msg_001',
+      channelId: 'ch_test',
+      role: 'user',
+      sender: { type: 'user', id: 'user_owner', name: 'Owner' },
+      timestamp: '2026-09-14T20:00:00.000Z',
+      turnId: 'turn_1',
+      redacted: true,
+      redactedBy: 'user_owner',
+      redactedAt: '2026-09-14T20:30:00.000Z',
+      content: { type: 'text', text: obfuscateText(SECRET_TEXT) },
+      redactedPlaceholder: {
+        type: 'redacted',
+        reason: 'protected_by_owner',
+        originalAuthor: 'user',
+        originalTimestamp: '2026-09-14T20:00:00.000Z',
+      },
+    })
 
-    // The original secret text must not appear anywhere in the serialized payload
-    expect(serialized).not.toContain('sk-abc123def456')
-    expect(serialized).not.toContain('hunter2')
-    expect(serialized).not.toContain(SECRET_TEXT)
+    expect(redactMessagesForViewer([msg], true)[0]).toBe(msg)
+  })
+
+  test('NFR-2: redacted tool_execution reaches non-owners as empty text, tool name and output gone', () => {
+    const msg = makeRedactedMessage({
+      role: 'assistant',
+      content: {
+        type: 'tool_execution',
+        tool: 'gmail_search',
+        appId: 'app_gmail',
+        output: '{"inbox": "quarterly numbers attached"}',
+      } as any,
+    })
+
+    const result = redactMessagesForViewer([msg], false)
+    const serialized = JSON.stringify(result)
+
+    expect(result[0].content).toEqual({ type: 'text', text: '' })
+    for (const leaked of ['gmail_search', 'app_gmail', 'inbox', 'quarterly numbers']) {
+      expect(serialized).not.toContain(leaked)
+    }
+  })
+
+  test('NFR-2: non-ASCII redacted text leaves no letter of any script in the payload', () => {
+    const msg = makeRedactedMessage({
+      content: { type: 'text', text: 'La contraseña es ski123 — 日本語 текст' },
+    })
+
+    const serialized = JSON.stringify(redactMessagesForViewer([msg], false))
+
+    for (const leaked of ['contraseña', 'ski123', '日本語', 'текст']) {
+      expect(serialized).not.toContain(leaked)
+    }
+  })
+
+  test('non-redacted message reaches non-owners as the same object', () => {
+    const msg = makeMessage({ metadata: { suggestedPrompts: ['keep me'] }, replyToId: 'msg_x' as any })
+    expect(redactMessagesForViewer([msg], false)[0]).toBe(msg)
   })
 
   // AC-7: Un-redact restores visibility for non-owners

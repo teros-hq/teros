@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { AgentProvisioningService } from '../../../packages/backend/src/services/agent-provisioning-service';
+import { InMemoryDb } from '../../../packages/backend/tests/unit/_in-memory-db';
 
 function makeService(): AgentProvisioningService {
   const db: any = { collection: () => ({}) };
@@ -35,42 +36,33 @@ describe('AgentProvisioningService.createAgentFromCore (canonical shape)', () =>
     'avatarUrl',
     'status',
     'ownerId',
-    'availableProviders',
     'selectedProviderId',
     'selectedModelId',
     'createdAt',
     'updatedAt',
   ];
 
-  function makeService(): { svc: AgentProvisioningService; inserted: () => any } {
-    let captured: any = null;
-    const db: any = {
-      collection: (name: string) => {
-        if (name === 'agents') return { insertOne: async (doc: any) => { captured = doc; } };
-        if (name === 'agent_cores') {
-          return { findOne: async () => ({ coreId: 'agent', avatarUrl: 'core.jpg', status: 'active' }) };
-        }
-        if (name === 'users') return { findOne: async () => null };
-        return {};
-      },
-    };
+  function makeService() {
+    const db = new InMemoryDb();
+    db.seed('agent_cores', [{ coreId: 'agent', avatarUrl: 'core.jpg', status: 'active' }]);
     const mcaService: any = { ensureProvisionedApps: async () => {} };
-    return { svc: new AgentProvisioningService(db, mcaService), inserted: () => captured };
+    return { svc: new AgentProvisioningService(db as any, mcaService), agents: () => db.collection('agents').docs };
   }
 
   it('produces a doc with every required field and the canonical defaults', async () => {
-    const { svc, inserted } = makeService();
+    const { svc, agents } = makeService();
     await svc.createAgentFromCore({
       ownerId: 'u1',
       workspaceId: 'work_1',
       profile: { name: 'A', fullName: 'A B', role: 'r', intro: 'i' },
     });
-    const doc = inserted();
+    expect(agents()).toHaveLength(1);
+    const doc = agents()[0];
     for (const key of REQUIRED_KEYS) {
       expect(doc).toHaveProperty(key);
     }
     expect(doc.status).toBe('active');
-    expect(doc.availableProviders).toEqual([]);
+    expect(doc).not.toHaveProperty('availableProviders');
     expect(doc.selectedProviderId).toBeNull();
     expect(doc.selectedModelId).toBeNull();
     expect(doc.coreId).toBe('agent'); // workspace scope → agent core
@@ -78,36 +70,17 @@ describe('AgentProvisioningService.createAgentFromCore (canonical shape)', () =>
 });
 
 describe('AgentProvisioningService.createAgentFromCore (provisioning rollback)', () => {
-  function makeService(): { svc: AgentProvisioningService; inserted: () => any; deleted: () => any } {
-    let insertedDoc: any = null;
-    let deletedFilter: any = null;
-    const db: any = {
-      collection: (name: string) => {
-        if (name === 'agents') {
-          return {
-            insertOne: async (doc: any) => { insertedDoc = doc; },
-            deleteOne: async (filter: any) => { deletedFilter = filter; },
-          };
-        }
-        if (name === 'agent_cores') {
-          return { findOne: async () => ({ coreId: 'agent', avatarUrl: 'core.jpg', status: 'active' }) };
-        }
-        if (name === 'users') return { findOne: async () => null };
-        return {};
-      },
-    };
+  function makeService() {
+    const db = new InMemoryDb();
+    db.seed('agent_cores', [{ coreId: 'agent', avatarUrl: 'core.jpg', status: 'active' }]);
     const mcaService: any = {
       ensureProvisionedApps: async () => { throw new Error('provisioning boom'); },
     };
-    return {
-      svc: new AgentProvisioningService(db, mcaService),
-      inserted: () => insertedDoc,
-      deleted: () => deletedFilter,
-    };
+    return { svc: new AgentProvisioningService(db as any, mcaService), agents: () => db.collection('agents').docs };
   }
 
   it('rolls back the inserted agent and rethrows when provisioning fails', async () => {
-    const { svc, inserted, deleted } = makeService();
+    const { svc, agents } = makeService();
     let thrown: unknown = null;
     try {
       await svc.createAgentFromCore({
@@ -120,8 +93,7 @@ describe('AgentProvisioningService.createAgentFromCore (provisioning rollback)',
     }
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toBe('provisioning boom');
-    // The half-created agent must be deleted by the exact id that was inserted.
-    expect(deleted()).toEqual({ agentId: inserted().agentId });
+    expect(agents()).toEqual([]);
   });
 });
 

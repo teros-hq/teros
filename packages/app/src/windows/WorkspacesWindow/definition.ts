@@ -2,7 +2,7 @@
  * Workspace Window Type Definition (singular)
  *
  * Detail view of a specific workspace.
- * Muestra el volumen, apps instaladas y miembros.
+ * Shows the volume, installed apps and members.
  */
 
 import { Folder } from "@tamagui/lucide-icons"
@@ -14,7 +14,7 @@ const WorkspaceWindowContent = lazyWithRetry(() =>
 )
 
 export interface WorkspaceWindowProps {
-  /** ID del workspace a mostrar */
+  /** ID of the workspace to show */
   workspaceId: string
 }
 
