@@ -18,7 +18,7 @@ Ordered by number of contributions.
 - Antonio Romero
 - Jairo San Miguel Sang
 - Rubén Zafra Traver
-- María Rosado
+- María Rosado García ([@mariarosadog](https://github.com/mariarosadog))
 - Pablo Borja Hernández
 - Félix García
 
