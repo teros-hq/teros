@@ -43,5 +43,5 @@ like, your GitHub handle) at the end of the list; maintainers reorder it by numb
 Use the same format as the maintainer entry, linking your GitHub profile:
 
 ```markdown
-- Your Name ([@your-handle](https://github.com/your-handle))
+- María Rosado García ([@mariarosadog](https://github.com/mariarosadog))
 ```
