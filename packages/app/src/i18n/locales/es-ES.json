@@ -7237,5 +7237,82 @@
       "split": "División",
       "join": "Unión"
     }
+  },
+  "updates": {
+    "security": "Actualización de seguridad",
+    "updateNow": "Actualizar ahora",
+    "whatsNew": "Novedades",
+    "scheduleLater": "Programar para más tarde",
+    "cancelSchedule": "Cancelar programación",
+    "log": "Registro: {{path}}",
+    "banner": {
+      "available": "Teros v{{version}} está disponible",
+      "runInstaller": "Vuelve a ejecutar el instalador para actualizar.",
+      "confirm": "Actualizar a v{{version}} reinicia Teros para todos en esta instalación y los turnos de los agentes en curso se paran. Tarda unos minutos.",
+      "confirmYes": "Actualizar y reiniciar",
+      "confirmNo": "Cancelar",
+      "updating": "Actualizando Teros a v{{version}}…",
+      "done": "Teros se ha actualizado a v{{version}}",
+      "failed": "La actualización a v{{version}} ha fallado; Teros sigue con la versión que tenía"
+    },
+    "step": {
+      "preparing": "Preparando",
+      "downloading": "Descargando",
+      "restarting": "Reiniciando",
+      "done": "Hecho",
+      "failed": "Fallo"
+    },
+    "state": {
+      "upToDate": "Al día",
+      "available": "Hay una versión nueva",
+      "security": "Actualización de seguridad",
+      "checkOff": "Comprobación apagada",
+      "updating": "Actualizando",
+      "notChecked": "Sin comprobar"
+    },
+    "summary": {
+      "section": "Actualizaciones",
+      "title": "Actualizaciones",
+      "description": "Teros busca versiones nuevas y las instala, sola o cuando tú digas.",
+      "nowAvailable": "v{{version}} está disponible.",
+      "nowUpToDate": "Con la v{{version}}.",
+      "nowUnknown": "No se sabe qué versión hay.",
+      "nowNotChecked": "Con la v{{version}}; aún no se ha comprobado."
+    },
+    "page": {
+      "back": "Configuración",
+      "title": "Actualizaciones",
+      "loadFailed": "No se ha podido leer el estado de las actualizaciones.",
+      "running": "Instalada",
+      "available": "Disponible",
+      "unknownVersion": "Desconocida",
+      "none": "Ninguna más nueva",
+      "lastCheck": "Última comprobación: {{when}}.",
+      "neverChecked": "Aún no se ha comprobado.",
+      "checkFailed": "La comprobación de {{when}} falló: {{error}}",
+      "checkOff": "La comprobación está apagada (TEROS_UPDATE_CHECK): esta instalación nunca lee el manifest.",
+      "cannotUpdate": "Esta instalación no puede actualizarse desde aquí: vuelve a ejecutar el instalador.",
+      "localWork": "Developer Mode tiene trabajo local que la actualización sobrescribiría, así que la actualización automática no ha empezado. Guárdalo en una rama propia; el instalador explica cómo.",
+      "checkNow": "Buscar ahora",
+      "auto": "Actualizaciones automáticas",
+      "lockedOn": "Activadas por TEROS_AUTOUPDATE en el .env de la instalación.",
+      "lockedOff": "Desactivadas por TEROS_AUTOUPDATE en el .env de la instalación.",
+      "failedAuto": "La actualización automática a v{{version}} falló y no se volverá a intentar sola.",
+      "lastUpdate": "Última actualización"
+    },
+    "desktop": {
+      "available": "Hay una versión nueva de la app de escritorio: v{{version}}",
+      "downloading": "Descargando la app de escritorio v{{version}}… {{percent}} %",
+      "ready": "La app de escritorio v{{version}} está lista",
+      "download": "Descargar e instalar",
+      "getPackage": "Descargar el paquete nuevo",
+      "restart": "Reiniciar para actualizar",
+      "later": "Más tarde",
+      "switch": "Actualizaciones automáticas de la app de escritorio",
+      "autoOn": "Activadas: las versiones nuevas se descargan solas; reinicia cuando te venga bien o se instala al cerrar.",
+      "autoOff": "Desactivadas: te avisamos cuando salga una versión nueva.",
+      "noSelfUpdate": "Esta instalación (.deb) no puede actualizarse sola: te avisamos cuando haya un paquete nuevo.",
+      "section": "App de escritorio"
+    }
   }
 }

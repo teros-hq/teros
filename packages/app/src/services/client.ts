@@ -20,6 +20,7 @@ import { ChannelApi } from './ChannelApi'
 import { DesktopStateApi } from './DesktopStateApi'
 import { FeatureFlagApi } from './FeatureFlagApi'
 import { SetupApi } from './SetupApi'
+import { UpdatesApi } from './UpdatesApi'
 import { FeedbackApi } from './FeedbackApi'
 import { FeedbackAdminApi } from './FeedbackAdminApi'
 import { FileBrowserApi } from './FileBrowserApi'
@@ -55,6 +56,8 @@ export class TerosClient {
   readonly desktopState: DesktopStateApi
   readonly featureFlags: FeatureFlagApi
   readonly setup: SetupApi
+  /** Community updates (spec UPD). */
+  readonly updates: UpdatesApi
   readonly feedback: FeedbackApi
   readonly feedbackAdmin: FeedbackAdminApi
   readonly user: UserApi
@@ -87,6 +90,7 @@ export class TerosClient {
     this.desktopState = new DesktopStateApi(transport)
     this.featureFlags = new FeatureFlagApi(transport)
     this.setup = new SetupApi(transport)
+    this.updates = new UpdatesApi(transport)
     this.feedback     = new FeedbackApi(transport)
     this.feedbackAdmin = new FeedbackAdminApi(transport)
     installCloudApis(this, transport)

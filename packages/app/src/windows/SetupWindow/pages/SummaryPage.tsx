@@ -7,6 +7,9 @@ import { colors as semantic } from "../../../components/mca/primitives/colors"
 import { useColors } from "../../../components/mca/primitives/useColors"
 import { requirementReason, requirementTitle } from "../../../components/setup/requirementText"
 import { Btn, Card, LGroup, Page, PageHead, Ph, SectionLabel, Stats, T, usePagePadding } from "../../../components/ui/ds"
+import { DesktopUpdateSwitch } from "../../../components/updates/DesktopUpdateBanner"
+import { updatesBadge, useUpdatesStore } from "../../../components/updates/updatesStore"
+import { getDesktopUpdates } from "../../../services/desktopBridge"
 import type { TelemetryStatus } from "../../../services/SetupApi"
 import { getTerosClient } from "../../../services/terosClientSingleton"
 import { useNavbarStore } from "../../../store/navbarStore"
@@ -61,6 +64,25 @@ export default function SummaryPage({ status, focus, onNavigate, onRefresh }: Su
   const c = useColors()
   const openWindow = useTilingStore((s) => s.openWindow)
   const telemetry = useTelemetry()
+  const updates = useUpdatesStore((s) => s.status)
+  useEffect(() => {
+    if (status.isAdmin && status.edition !== "cloud") void useUpdatesStore.getState().refresh()
+  }, [status.isAdmin, status.edition])
+  const updatesState = updatesBadge(updates)
+  const updatesWord: SetupStatusWord = !updatesState
+    ? "off"
+    : updatesState.key === "checkOff"
+      ? "off"
+      : updatesState.key === "upToDate" || updatesState.key === "notChecked"
+        ? "working"
+        : "active"
+  const updatesNow = updates?.available
+    ? t("updates.summary.nowAvailable", { version: updates.available.version })
+    : updates?.runningVersion && !updates.lastCheckAt
+      ? t("updates.summary.nowNotChecked", { version: updates.runningVersion })
+      : updates?.runningVersion
+        ? t("updates.summary.nowUpToDate", { version: updates.runningVersion })
+      : t("updates.summary.nowUnknown")
   const iriaFace = useIriaFace()
   const scrollRef = useRef<ScrollView>(null)
   const compact = usePagePadding().h <= 16
@@ -265,6 +287,34 @@ export default function SummaryPage({ status, focus, onNavigate, onRefresh }: Su
           </T>
           <LGroup>{SECTIONS.team.map(row)}</LGroup>
         </View>
+
+        {getDesktopUpdates() ? (
+          <View testID="setup-section-desktop">
+            <SectionLabel label={t("updates.desktop.section")} />
+            <LGroup>
+              <View style={{ padding: 16 }}>
+                <DesktopUpdateSwitch />
+              </View>
+            </LGroup>
+          </View>
+        ) : null}
+
+        {status.isAdmin && status.edition !== "cloud" ? (
+          <View testID="setup-section-updates">
+            <SectionLabel label={t("updates.summary.section")} />
+            <SetupRow
+              quiet
+              testID="setup-row-updates"
+              icon="arrow-circle-up"
+              title={t("updates.summary.title")}
+              status={updatesWord}
+              description={t("updates.summary.description")}
+              now={updatesNow}
+              action={{ label: t("setup.summary.actions.details"), variant: "sec", onPress: () => onNavigate("updates") }}
+              onPress={() => onNavigate("updates")}
+            />
+          </View>
+        ) : null}
 
         {status.isAdmin && status.edition !== "cloud" ? (
           <View testID="setup-section-privacy">

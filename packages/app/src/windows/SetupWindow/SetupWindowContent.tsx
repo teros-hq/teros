@@ -20,6 +20,7 @@ const PAGES: Record<DetailPageId, React.ComponentType<SetupPageProps>> = {
   mail: lazyWithRetry(() => import("./pages/MailPage")),
   privacy: lazyWithRetry(() => import("./pages/PrivacyPage")),
   runtime: lazyWithRetry(() => import("./pages/RuntimePage")),
+  updates: lazyWithRetry(() => import("./pages/UpdatesPage")),
 }
 
 const FOCUS_PAGE: Record<string, DetailPageId> = {
@@ -30,6 +31,7 @@ const FOCUS_PAGE: Record<string, DetailPageId> = {
   mail: "mail",
   privacy: "privacy",
   telemetry: "privacy",
+  updates: "updates",
 }
 
 function shownIn(node: LayoutNode | null, windowId: string): boolean {

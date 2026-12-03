@@ -22,6 +22,8 @@ import { type SecretsManager, secrets as defaultSecrets } from "../secrets/secre
 import { bootSetupService } from "../services/setup/boot"
 import { bootCommunityTelemetry, getCommunityTelemetry } from "../services/telemetry/boot"
 import { register as registerSetupDomain } from "./domains/setup"
+import { register as registerUpdatesDomain } from "./domains/updates"
+import { bootUpdates, getUpdateService } from "../services/updates/boot"
 import { register as registerAdminCommunityDomain } from "./domains/admin-community"
 import type { DesktopStateService } from "../services/desktop-state-service"
 import type { SkillService } from "../services/skill-service"
@@ -318,6 +320,13 @@ export class WebSocketHandler {
       setupService,
       userService: options?.userService ?? null,
       telemetry: getCommunityTelemetry,
+    })
+    // Community updates (UPD): the manifest check, the notice and Setup > Updates.
+    bootUpdates(db)
+    registerUpdatesDomain(this.wsRouter, {
+      db,
+      userService: options?.userService ?? null,
+      updates: getUpdateService,
     })
     // Community Admin App (CADM): reload, catalogue, status and Setup from a conversation.
     registerAdminCommunityDomain(this.wsRouter, {

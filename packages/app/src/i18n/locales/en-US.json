@@ -7232,5 +7232,82 @@
       "split": "Split",
       "join": "Join"
     }
+  },
+  "updates": {
+    "security": "Security update",
+    "updateNow": "Update now",
+    "whatsNew": "What's new",
+    "scheduleLater": "Schedule for later",
+    "cancelSchedule": "Cancel schedule",
+    "log": "Log: {{path}}",
+    "banner": {
+      "available": "Teros v{{version}} is available",
+      "runInstaller": "Run the installer again to update.",
+      "confirm": "Updating to v{{version}} restarts Teros for everyone on this install, and running agent turns stop. It takes a few minutes.",
+      "confirmYes": "Update and restart",
+      "confirmNo": "Cancel",
+      "updating": "Updating Teros to v{{version}}…",
+      "done": "Teros was updated to v{{version}}",
+      "failed": "The update to v{{version}} failed; Teros keeps running the version it had"
+    },
+    "step": {
+      "preparing": "Preparing",
+      "downloading": "Downloading",
+      "restarting": "Restarting",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "state": {
+      "upToDate": "Up to date",
+      "available": "Update available",
+      "security": "Security update",
+      "checkOff": "Check off",
+      "updating": "Updating",
+      "notChecked": "Not checked yet"
+    },
+    "summary": {
+      "section": "Updates",
+      "title": "Updates",
+      "description": "Teros checks for new versions and installs them, automatically or when you say.",
+      "nowAvailable": "v{{version}} is available.",
+      "nowUpToDate": "Running v{{version}}.",
+      "nowUnknown": "The running version is unknown.",
+      "nowNotChecked": "Running v{{version}}; not checked yet."
+    },
+    "page": {
+      "back": "Setup",
+      "title": "Updates",
+      "loadFailed": "Could not read the update state.",
+      "running": "Running",
+      "available": "Available",
+      "unknownVersion": "Unknown",
+      "none": "None newer",
+      "lastCheck": "Last checked {{when}}.",
+      "neverChecked": "Not checked yet.",
+      "checkFailed": "The check of {{when}} failed: {{error}}",
+      "checkOff": "The check is off (TEROS_UPDATE_CHECK): this install never reads the manifest.",
+      "cannotUpdate": "This install cannot update itself from here: run the installer again to update.",
+      "localWork": "Developer Mode has local work an update would overwrite, so the automatic update did not start. Commit it to a branch of your own; the installer says how.",
+      "checkNow": "Check now",
+      "auto": "Automatic updates",
+      "lockedOn": "On, set by TEROS_AUTOUPDATE in the install's .env.",
+      "lockedOff": "Off, set by TEROS_AUTOUPDATE in the install's .env.",
+      "failedAuto": "The automatic update to v{{version}} failed and will not be tried again automatically.",
+      "lastUpdate": "Last update"
+    },
+    "desktop": {
+      "available": "A new version of the desktop app is available: v{{version}}",
+      "downloading": "Downloading desktop app v{{version}}… {{percent}}%",
+      "ready": "Desktop app v{{version}} is ready",
+      "download": "Download and install",
+      "getPackage": "Download the new package",
+      "restart": "Restart to update",
+      "later": "Later",
+      "switch": "Automatic updates of the desktop app",
+      "autoOn": "On: new versions download on their own; restart when it suits you, or it installs when you quit.",
+      "autoOff": "Off: you are told when a new version is out.",
+      "noSelfUpdate": "This install (.deb) cannot update itself: you are told when a new package is out.",
+      "section": "Desktop app"
+    }
   }
 }

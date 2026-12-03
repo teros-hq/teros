@@ -66,6 +66,12 @@ services:
       # the container and on the host or the mount is denied. ${PWD} = the repo dir.
       - ${PWD}/mcas:${PWD}/mcas
       - ${PWD}/data/volumes:${PWD}/data/volumes
+      # Updates from inside Teros (spec UPD): the updater container writes its status here,
+      # and the backend reads it when it starts again (UPD-REQ-19). The folder comes with the
+      # source copy (data/update/.gitkeep), so it is the installing person's and not one Docker
+      # makes as root on Linux, where the updater, running as that person, could not write
+      # (UPD-REQ-41).
+      - ${PWD}/data/update:${PWD}/data/update
       - ./data/backend/static-uploads:/app/packages/backend/static/uploads
       - ./data/backend/uploads:/app/packages/backend/uploads
       - ./data/backend/objects:/data/agent-apps-objects
@@ -101,8 +107,18 @@ services:
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
       TEROS_TELEMETRY_URL: ${TEROS_TELEMETRY_URL:-https://telemetry.teros.ai}
       TEROS_IMAGE_TAG: ${TEROS_IMAGE_TAG:-latest}
+      # Updates (README > Updates): the install folder on the host, so the backend can start
+      # the updater container on it through its Docker socket; TEROS_UPDATE_CHECK=false stops
+      # reading get.teros.ai/manifest.json; TEROS_AUTOUPDATE=true|false fixes the Setup switch.
+      TEROS_INSTALL_DIR: ${PWD}
+      TEROS_UPDATE_CHECK: ${TEROS_UPDATE_CHECK:-}
+      TEROS_AUTOUPDATE: ${TEROS_AUTOUPDATE:-}
+      # Test addresses (UPD-REQ-29); empty means get.teros.ai.
+      TEROS_UPDATE_URL: ${TEROS_UPDATE_URL:-}
+      TEROS_INSTALL_URL: ${TEROS_INSTALL_URL:-}
       # All container operations go to the container-agent over HTTP (the backend
-      # keeps its own docker.sock only for the terminal window's docker exec).
+      # keeps its own docker.sock only for the terminal window's docker exec and to
+      # start the updater container, which must outlive the backend: spec UPD).
       CONTAINER_AGENT_URL: http://container-agent:10011
       CONTAINER_AGENT_TOKEN: ${CONTAINER_AGENT_TOKEN:?CONTAINER_AGENT_TOKEN is required (openssl rand -hex 32; shared with the container-agent)}
     depends_on:

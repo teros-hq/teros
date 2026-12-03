@@ -34,8 +34,8 @@ curl -fsSL https://get.teros.ai | bash
 ---
 
 <div align="center">
-  <img src="./docs/assets/screenshot-chat.png" alt="Teros: an agent at work in the 1.5.0 desktop" width="700" />
-  <p><em>An agent at work in Teros: chat, tools and apps in one window</em></p>
+  <img src="./docs/assets/demo-chat.gif" alt="Teros: a user asks the agent Iria how to prepare for a job interview tomorrow and gets a step-by-step plan" width="760" />
+  <p><em>Ask an agent anything in plain language and get an answer in seconds</em></p>
 </div>
 
 ---
@@ -300,6 +300,25 @@ Names are sent only for things that ship with Teros (provider types, catalogue m
 - `DO_NOT_TRACK=1`. It is also off when `CI=true`.
 
 A report that cannot be sent is dropped: nothing is retried and nothing else in Teros depends on it.
+
+## Updates
+
+A Teros you install yourself checks for new versions and can install them from inside Teros. Teros cloud does not use this.
+
+**How it checks.** The backend reads `https://get.teros.ai/manifest.json` a few minutes after it starts and then every 72 hours (the manifest can set another interval). Its stable channel names the version we offer once a release has been tested; other channels, such as beta, are never installed. The request is a plain `GET` with no body and no cookie; its `User-Agent` is `Teros/<your version>` and it carries nothing else: no install id, no user, no hostname, no setting. Like any web request, get.teros.ai sees the IP address it comes from. A check that fails changes nothing and is tried again at the next interval.
+
+**Who sees it.** Only system admins (the person who installed, and anyone with the `admin` or `super` role) see the notice and **Setup → Updates**, and only they can update: an update restarts Teros for everyone on the install. Other users see nothing about updates.
+
+**How it updates.** "Update now" — or the automatic or scheduled update — starts a short-lived `teros-updater` container through the Docker socket. It runs the same installer as `curl -fsSL https://get.teros.ai | bash`, with no questions, as the person who owns `~/.teros`. Every image is downloaded before anything stops: if a download fails, Teros keeps running the version it had. Teros is down for a few seconds while the containers restart, and running agent turns stop. Each step and the result are written to `~/.teros/data/update/status.json`, and the output to `~/.teros/data/update/update.log`; admins see how it ended when Teros is back. With Developer Mode and local work in the source copy, the update stops before changing anything and says what is in the way.
+
+**Automatic updates** are on by default: a new version installs at night, between 03:00 and 05:00 (time zone of the backend), only while no agent is working; if agents work all through those hours, it tries again the next night. The time cannot be changed. With automatic updates off, the notice and **Setup → Updates** offer "Schedule for later", which installs that version the same way at night; until then the button reads "Cancel schedule". A version whose automatic or scheduled update failed is not tried again on its own.
+
+**Turn it off:**
+
+- Automatic updates: the switch in **Setup → Updates**, or `TEROS_AUTOUPDATE=false` in the install's `.env` (`TEROS_AUTOUPDATE=true` keeps them on). You are still told when a new version is out.
+- The check itself: `TEROS_UPDATE_CHECK=false` in the install's `.env`. Teros then never contacts get.teros.ai for updates and shows nothing; update by running the installer again.
+
+**The desktop app** checks its own feed at start and every 72 hours. With its "Automatic updates" switch on (the default, saved on your computer) a new version downloads in the background and the app offers "Restart to update"; it never restarts on its own and installs when you quit. With the switch off it only tells you, with "Download and install". The `.deb` package cannot update itself: the app tells you a new package is out. Anyone using the desktop app can update it, whatever their role in Teros.
 
 ## Building an MCA
 

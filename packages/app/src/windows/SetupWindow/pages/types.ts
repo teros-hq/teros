@@ -1,4 +1,4 @@
-export type SetupPageId = 'summary' | 'memory' | 'voice' | 'mail' | 'privacy' | 'runtime'
+export type SetupPageId = 'summary' | 'memory' | 'voice' | 'mail' | 'privacy' | 'runtime' | 'updates'
 
 export type SetupPageProps = {
   onBack: () => void
