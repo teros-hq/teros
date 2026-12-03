@@ -17,6 +17,7 @@
  * finally — other specs (workers:1, shared DB) see the DB as they left it.
  */
 import { capturedErrors, expect, test } from "../fixtures"
+import { openUserMenu } from "../helpers/dom"
 import { attemptAction, evalTeros } from "../helpers/teros"
 import { closeDb, deleteAgentCore } from "../helpers/db"
 
@@ -223,11 +224,11 @@ test.describe("agent-core rollout @admin", () => {
   test("render: AgentCoresWindow carga para super sin errores JS ni i18n crudo", async ({
     superPage,
   }) => {
-    // Open the window like a real user: the Navbar's "Agent Cores" item
-    // (Admin section). Navigating by URL does not trigger openWindow in the tiling manager.
+    // Open the window like a real user: the "Agent Cores" entry of the person's menu
+    // (Administration group). Navigating by URL does not trigger openWindow in the tiling manager.
     // The "Create core" button is accepted in the 3 locales (the browser's may vary).
     const CREATE_RE = /Create core|Crear core|코어 생성/
-    await superPage.getByText("Agent Cores", { exact: true }).first().click()
+    await (await openUserMenu(superPage)).getByText("Agent Cores", { exact: true }).first().click()
     await superPage
       .waitForFunction(() => /Create core|Crear core|코어 생성/.test(document.body.innerText), null, {
         timeout: 12000,

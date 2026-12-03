@@ -89,6 +89,8 @@ export const COLLECTIONS = {
   installSettings: 'install_settings',
   /** Community telemetry identity and state, one document (services/telemetry/telemetry-store.ts). */
   installTelemetry: 'install_telemetry',
+  /** Community updates: last manifest read, switches, dismissed notices (services/updates/update-store.ts). */
+  installUpdates: 'install_updates',
   latitudeSignalIndex: 'latitude_signal_index',
   latitudeWebhookDeliveries: 'latitude_webhook_deliveries',
   leaderLocks: 'leader_locks',

@@ -4,7 +4,12 @@ node_modules/
 # Build output
 dist/
 *.tsbuildinfo
-/data/
+# Runtime data. Only the folder of the update status file comes with the source copy, so it is
+# the installing person's before Compose mounts it; the files written in it stay ignored (UPD-REQ-41).
+/data/*
+!/data/update/
+/data/update/*
+!/data/update/.gitkeep
 
 # Environment & secrets
 .env

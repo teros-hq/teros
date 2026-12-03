@@ -98,6 +98,20 @@ export interface BrowserRect {
 /** Why a rect update is being sent — purely diagnostic. */
 export type BrowserRectReason = "mount" | "resize" | "layout" | "visibility"
 
+/**
+ * Update state of the desktop app itself, as its updater pushes it (spec UPD, UPD-REQ-27).
+ * `canInstall` is false for a .deb install, which gets `downloadUrl` instead (UPD-REQ-26).
+ */
+export interface DesktopUpdateState {
+  phase: "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "error"
+  version: string | null
+  percent: number | null
+  error: string | null
+  autoUpdate: boolean
+  canInstall: boolean
+  downloadUrl: string | null
+}
+
 /** The preload-injected surface (see the contract above). */
 export interface DesktopBridge {
   readonly platform: "electron"
@@ -134,7 +148,21 @@ export interface DesktopBridge {
    * The user's consent toggle for agent input on a tab (DBAC-REQ-2). Only
    * the toolbar calls it; the new value comes back in the next state push.
    */
-  invokeBrowserSetConsent?(windowId: string, enabled: boolean): Promise<{ agentConsent: boolean } | null>
+  invokeBrowserSetConsent?(
+    windowId: string,
+    enabled: boolean,
+  ): Promise<{ agentConsent: boolean } | null>
+  /**
+   * Updates of the desktop app (UPD-REQ-27). Present from contract 1; shells older than that
+   * have none of these and show no desktop update notice.
+   */
+  updatesContract?: 1
+  updateGetState?(): Promise<DesktopUpdateState>
+  updateCheck?(): Promise<DesktopUpdateState>
+  updateDownload?(): Promise<DesktopUpdateState>
+  updateRestart?(): Promise<DesktopUpdateState>
+  updateSetAuto?(enabled: boolean): Promise<DesktopUpdateState>
+  onUpdateState?(cb: (state: DesktopUpdateState) => void): () => void
 }
 
 declare global {
@@ -154,4 +182,21 @@ export function isDesktopShell(): boolean {
 export function getDesktopBridge(): DesktopBridge | null {
   if (typeof window === "undefined") return null
   return window.terosDesktop ?? null
+}
+
+/** The bridge when the shell carries the update contract (UPD-REQ-27); null otherwise. */
+export function getDesktopUpdates(): Required<
+  Pick<
+    DesktopBridge,
+    | "updateGetState"
+    | "updateCheck"
+    | "updateDownload"
+    | "updateRestart"
+    | "updateSetAuto"
+    | "onUpdateState"
+  >
+> | null {
+  const b = getDesktopBridge()
+  if (!b || b.updatesContract !== 1 || !b.updateGetState || !b.onUpdateState) return null
+  return b as never
 }
