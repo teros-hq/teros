@@ -1,6 +1,6 @@
 /**
  * Teros login flow + RN-Web gotchas — the SINGLE source (ported from lib.js).
- * Sign in with email → ToS welcome → onboarding skip → navbar hydration.
+ * Sign in with email → accept the terms (wizard step 1) → onboarding skip → navbar hydration.
  */
 import type { Page } from "@playwright/test"
 import { CONFIG, type Creds } from "./config"
@@ -42,17 +42,23 @@ export async function login(page: Page, creds: Creds, label = ""): Promise<void>
   await page.locator('button:has-text("Sign in")').first().click()
   await page.waitForTimeout(2500)
 
-  // ToS welcome — checkbox is a row; click to the left of the text label.
-  if (page.url().includes("/login/welcome")) {
-    const tosRow = page.locator("text=/I understand that Teros is in early alpha/").first()
-    const box = await tosRow.boundingBox()
-    if (box) await page.mouse.click(box.x - 18, box.y + box.height / 2)
-    await page.waitForTimeout(500)
-    await page.locator('button:has-text("Get started")').first().click({ force: true })
-    await page.waitForTimeout(2500)
+  // Terms are step 1 of the onboarding wizard (/login/welcome only redirects there). Accept
+  // them in the UI, as every new user does: nothing gets past the wizard before that.
+  const terms = page.getByTestId("welcome-terms")
+  const onTerms = await terms
+    .waitFor({ state: "visible", timeout: 5000 })
+    .then(() => true)
+    .catch(() => false)
+  if (onTerms) {
+    // Click the box, not the middle of the row: the label holds the Terms link.
+    await terms.click({ position: { x: 9, y: 10 } })
+    await page.getByTestId("step-footer-continue").click({ timeout: 5000 })
+    // The step leaves once accept-terms is saved; reloading before that lands on it again.
+    await page.getByTestId("onboarding-terms").waitFor({ state: "hidden", timeout: 10000 })
   }
 
-  // Onboarding wizard — re-hit root to skip.
+  // The seeded users have onboarding completed, so the rest of the wizard is skipped by
+  // re-hitting the root.
   if (page.url().includes("/login/onboarding")) {
     await page.goto(CONFIG.targetUrl, { waitUntil: "networkidle" })
     await page.waitForTimeout(1500)

@@ -2,22 +2,37 @@ import { expect, type Locator, type Page } from "@playwright/test"
 import { evalTeros } from "./teros"
 
 /**
- * Opens a tiling window via its Navbar entry (the nav items carry stable
- * `nav-*` testIDs). Clicks the nav item, then waits for a content anchor of the opened window.
+ * Opens the person's menu at the bottom of the navbar (Profile, Providers and, for admins,
+ * the Administration group). No-op when it is already open.
  */
-export async function openViaNav(
+export async function openUserMenu(page: Page): Promise<Locator> {
+  const menu = page.getByTestId("user-menu")
+  if (!(await menu.isVisible())) {
+    await page.getByTestId("navbar-user").click({ timeout: 10_000 })
+    await menu.waitFor({ state: "visible", timeout: 5_000 })
+  }
+  return menu
+}
+
+/**
+ * Opens a tiling window via its entry in the person's menu (the entries carry stable
+ * testIDs: `user-menu-*`, and `nav-billing-*` for the cloud ones). Clicks the entry, then
+ * waits for a content anchor of the opened window.
+ */
+export async function openViaUserMenu(
   page: Page,
-  navTestId: string,
+  itemTestId: string,
   waitForTestId: string,
 ): Promise<void> {
-  await page.getByTestId(navTestId).click({ timeout: 10_000 })
+  const menu = await openUserMenu(page)
+  await menu.getByTestId(itemTestId).click({ timeout: 10_000 })
   await page.getByTestId(waitForTestId).filter({ visible: true }).first().waitFor({ state: "visible", timeout: 15_000 })
 }
 
 /**
- * Creates a channel, names it, opens it via the sidebar (→ /chat/<id>) and waits
- * for the composer. Mirrors composer.spec's openChat — the deep-link goto doesn't
- * work (the app restores tiling state), the sidebar click does. Returns channelId.
+ * Creates a channel, names it, opens it via its navbar row and waits
+ * for the composer. The deep-link goto doesn't work (the app restores tiling state), the
+ * navbar click does. Returns channelId.
  */
 export async function openChat(
   page: Page,
@@ -35,7 +50,8 @@ export async function openChat(
     { aid: agentId, wid: workspaceId, label },
   )
   await page.waitForTimeout(2000) // let the sidebar receive the realtime channel
-  await page.getByText(label, { exact: false }).first().click({ timeout: 10_000 })
+  // The Conversations widget of the navbar (a factory pin, seeded by seed.mjs) lists it.
+  await page.getByTestId(`nav-conversation-${channelId}`).click({ timeout: 10_000 })
   // No `/chat/<id>` URL anymore (24b6ab36b: the tiling shell owns window state, the URL
   // stays /workspace/<id>). The opened window is titled with the channel's title (= label),
   // so it shows up a second time — sidebar entry + window tab/header.

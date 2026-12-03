@@ -28,13 +28,18 @@ const processStartedAt = new Date();
 /** Provider types that exist in the code but have no model definitions of their own. */
 const PROVIDER_TYPES_WITHOUT_DEFINITIONS = ['openai-compatible', 'ollama', 'ollama-cloud'];
 
-/** The Teros version: the `version` of the workspace root package.json. */
+/**
+ * The Teros version: the `version` of the workspace root package.json. The root is the package
+ * named `teros`, or one with `workspaces` (Yarn). With pnpm the root has no `workspaces` field
+ * and the images carry no pnpm-workspace.yaml, so the name is what identifies it.
+ * @spec UPD-REQ-9
+ */
 export function readTerosVersion(from: string = here): string | null {
   let dir = resolve(from);
   for (let depth = 0; depth < 8; depth++) {
     try {
       const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-      if (pkg.workspaces && typeof pkg.version === 'string' && /^\d+\.\d+\.\d+[\w.-]{0,20}$/.test(pkg.version)) {
+      if ((pkg.workspaces || pkg.name === 'teros') && typeof pkg.version === 'string' && /^\d+\.\d+\.\d+[\w.-]{0,20}$/.test(pkg.version)) {
         return pkg.version;
       }
     } catch {

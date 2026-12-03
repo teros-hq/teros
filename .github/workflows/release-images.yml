@@ -29,7 +29,8 @@ permissions:
 env:
   REGISTRY: ghcr.io
   # Package names: ghcr.io/teros-hq/teros-backend, -frontend, -mca-runtime,
-  # -mca-runtime-bash and -mca-runtime-playwright. The installer re-tags the
+  # -mca-runtime-bash, -mca-runtime-playwright and -updater (the one-shot container a
+  # community install updates itself with, spec UPD). The installer re-tags the
   # runtimes as teros/mca-runtime*:latest, the names MCA manifests use
   # (docker/pull-runtimes.sh). mca-runtime-whatsapp is not published: its base
   # image is a paid upstream.
@@ -45,7 +46,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [backend, frontend, mca-runtime, mca-runtime-bash, mca-runtime-playwright]
+        image: [backend, frontend, mca-runtime, mca-runtime-bash, mca-runtime-playwright, updater]
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -112,7 +113,7 @@ jobs:
           case "${{ matrix.image }}" in
             backend)  echo "file=packages/backend/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             frontend) echo "file=packages/app/Dockerfile" >> "$GITHUB_OUTPUT" ;;
-            mca-runtime*) echo "file=docker/${{ matrix.image }}/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            mca-runtime*|updater) echo "file=docker/${{ matrix.image }}/Dockerfile" >> "$GITHUB_OUTPUT" ;;
           esac
 
       # The runtime images bake the union of the MCAs' dependencies from a
@@ -159,7 +160,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        image: [backend, frontend, mca-runtime, mca-runtime-bash, mca-runtime-playwright]
+        image: [backend, frontend, mca-runtime, mca-runtime-bash, mca-runtime-playwright, updater]
     steps:
       - uses: actions/download-artifact@v4
         with:

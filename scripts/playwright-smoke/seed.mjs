@@ -46,6 +46,58 @@ const tasks = db.collection('tasks')
 const apps = db.collection('apps')
 const mcaCatalog = db.collection('mca_catalog')
 const workspaceMembers = db.collection('workspace_members')
+const navbarPins = db.collection('navbar_pins')
+
+// The factory pins every workspace is born with (NAV-REQ-24). The backend adds them when
+// it creates a workspace; this seed writes workspaces straight to Mongo, so it adds them
+// too, or the navbar of the test users has nothing to click. Keep in step with
+// FACTORY_PINS and seedFactoryPins in packages/backend/src/services/navbar-pins-service.ts.
+const FACTORY_PINS = [
+  { type: 'agents', icon: 'robot', labelKey: 'nav.agents', display: 'integrated' },
+  { type: 'todo', icon: 'kanban', labelKey: 'nav.projects', display: 'integrated', props: { view: 'projects' } },
+  { type: 'conversations', icon: 'chats-circle', labelKey: 'nav.conversations', display: 'integrated' },
+  { type: 'apps', icon: 'cube', labelKey: 'nav.apps', display: 'row' },
+  { type: 'catalog', icon: 'storefront', labelKey: 'nav.catalog', display: 'row' },
+  { type: 'skills', icon: 'books', labelKey: 'nav.skills', display: 'row' },
+  { type: 'todo', icon: 'list-checks', labelKey: 'nav.todo', display: 'row' },
+  { type: 'academy', icon: 'graduation-cap', labelKey: 'nav.academy', display: 'row' },
+  { type: 'automate', icon: 'lightning', labelKey: 'nav.automate', display: 'row' },
+]
+
+// Same identity as pinKey() in the service: type + props as JSON with sorted keys.
+function pinKey(window) {
+  const sorted = Object.fromEntries(Object.keys(window.props).sort().map((k) => [k, window.props[k]]))
+  return `${window.type}:${JSON.stringify(sorted)}`
+}
+
+// Idempotent, like seedFactoryPins: a workspace that has any factory pin is left alone.
+async function seedFactoryPins(workspaceId) {
+  if (!workspaceId) return
+  if (await navbarPins.countDocuments({ workspaceId, scope: 'workspace', factory: true })) return
+  const now = new Date().toISOString()
+  await navbarPins.insertMany(
+    FACTORY_PINS.map((f, i) => {
+      const window = { type: f.type, props: { workspaceId, ...(f.props ?? {}) } }
+      return {
+        pinId: `pin_${randomBytes(9).toString('base64url')}`,
+        workspaceId,
+        scope: 'workspace',
+        window,
+        key: pinKey(window),
+        labelKey: f.labelKey,
+        icon: f.icon,
+        display: f.display,
+        enabled: true,
+        order: i,
+        factory: true,
+        createdBy: { kind: 'system', id: 'factory' },
+        createdAt: now,
+        updatedAt: now,
+      }
+    }),
+  )
+  console.log(`✓ factory navbar pins for ${workspaceId}`)
+}
 
 if (RESET) {
   console.log('🧹 RESET=1 → wiping playwright test artifacts')
@@ -56,6 +108,7 @@ if (RESET) {
     const wsIds = (await workspaces.find({ ownerId: { $in: userIds } }).toArray()).map((w) => w.workspaceId)
     await workspaceMembers.deleteMany({ $or: [{ workspaceId: { $in: wsIds } }, { userId: { $in: userIds } }] })
     await resetCloudSeed(db, userIds)
+    await navbarPins.deleteMany({ workspaceId: { $in: wsIds } })
     await workspaces.deleteMany({ ownerId: { $in: userIds } })
     await agents.deleteMany({ ownerId: { $in: userIds } })
     await channels.deleteMany({ userId: { $in: userIds } })
@@ -254,6 +307,10 @@ if (sharedWs && userA && userB) {
     { upsert: true },
   )
 }
+
+// On every run and for users that already existed, so an older seed gets its pins too.
+for (const r of results) await seedFactoryPins(r.privateWorkspaceId)
+await seedFactoryPins(sharedWs?.workspaceId)
 
 await client.close()
 console.log('\nReady. Credentials:')

@@ -8,6 +8,67 @@ All notable changes to Teros are documented in this file.
 
 ---
 
+## v1.6.1 - Teros updates itself
+
+> Window 2026-12-02 → 2026-12-03. Tag `v1.6.1`. One release candidate (`v1.6.1-rc.1`) was published as a tag to the public repository; the final was published there before reaching production.
+
+### Before you update
+
+- [x] **An install on 1.6.0 or earlier has no updater yet: run the installer once more**,
+  `curl -fsSL https://get.teros.ai | bash`. Your data is kept. From then on Teros updates itself.
+- [x] **Automatic updates are on by default.** Once an install has the updater, a new stable version
+  installs on its own at night. To decide yourself, turn the switch off in **Setup → Updates** or set
+  `TEROS_AUTOUPDATE=false` in the install's `.env`.
+- [x] **Teros now asks get.teros.ai whether a new version is out.** The request carries the running
+  version and nothing else: no install id, no user, no hostname, no setting. `TEROS_UPDATE_CHECK=false`
+  in the install's `.env` turns it off.
+- [x] **Only stable versions are offered.** A release candidate is never offered from inside Teros; an
+  install made from the release candidate of this version is offered v1.6.1.
+
+### Updates from inside Teros
+
+- [x] **Teros finds new versions by itself.** A few minutes after it starts, and then every 72 hours, the
+  backend reads the list of versions at `https://get.teros.ai/manifest.json` and offers the stable one
+  when it is newer than the one running. A check that fails changes nothing and is tried again later.
+  **Check now** in **Setup → Updates** reads it at once.
+- [x] **System admins get a notice and a page.** A notice says "Teros vX.Y.Z is available", with what is
+  new, and **Setup → Updates** shows the running version, the available one, the last check and the
+  last update. Only system admins (the person who installed, and anyone with the `admin` or `super`
+  role) see them and can update, because an update restarts Teros for everyone on the install. A
+  security release is marked as such, and its notice comes back a day after it is closed.
+- [x] **Update now** asks before it starts, then runs the same installer as
+  `curl -fsSL https://get.teros.ai | bash`, with no questions, from a short-lived `teros-updater`
+  container. Every image is downloaded before anything stops: if a download fails, Teros keeps running
+  the version it had. Teros is down for a short while as the containers restart, and running agent
+  turns stop. The notice shows each step (Preparing, Downloading, Restarting) and, when Teros is back,
+  how the update ended.
+- [x] **Automatic updates install at night**, between 03:00 and 05:00 in the backend's time zone, and only
+  while no agent is working; if agents work all through those hours, the update waits for the next
+  night. A version whose automatic update failed is not tried again on its own.
+- [x] **With automatic updates off**, **Schedule for later** installs that one version the same way at
+  night; until then the button reads **Cancel schedule**.
+- [x] **`TEROS_AUTOUPDATE`** in the install's `.env` decides over the switch in Setup (`true` keeps
+  automatic updates on, `false` turns them off) and the switch is then shown read-only. You are still
+  told when a new version is out.
+- [x] **Developer Mode is safe**: with local work in the source copy, the update stops before changing
+  anything and says what is in the way.
+- [x] **No root needed on Linux**: the update runs as the person who installed. The folder it writes its
+  status to, `~/.teros/data/update`, comes with the install and belongs to that person, so an install
+  made without root updates itself too.
+- [x] **Where to look when an update fails**: each step and the result are in
+  `~/.teros/data/update/status.json`, and the installer's output in `~/.teros/data/update/update.log`.
+- [x] **The desktop app updates too.** It checks its own feed, and with its "Automatic updates" switch on
+  (the default) downloads a new version in the background and offers to restart; it never restarts on
+  its own. Anyone using the desktop app can update it, whatever their role.
+- [x] The README has a new "Updates" section with all of the above.
+
+### Fixes
+
+- [x] After an update the browser loads the new version of the web app: its JavaScript and CSS are checked
+  with the server on every load instead of being served from the browser's cache.
+- [x] On a phone, the permission buttons of a tool call stack into a Deny | Allow grid when they do not
+  fit on one line, so Allow is never cut off.
+
 ## v1.6.0 - Developer Mode, Setup pages, one navbar, AGPL and pnpm
 
 > Window 2026-11-30 → 2026-12-02. Tag `v1.6.0`. Five release candidates (`v1.6.0-rc.1` to `rc.5`) were published as tags to the public repository; the final was published there before reaching production.

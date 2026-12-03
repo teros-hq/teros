@@ -18,6 +18,7 @@
  */
 import { expect, test } from "../fixtures"
 import { CONFIG } from "../helpers/config"
+import { openUserMenu } from "../helpers/dom"
 import { dismissWhatsNew } from "../helpers/login"
 
 test.describe("i18n — ventana My Providers en español (#239) @security", () => {
@@ -31,13 +32,13 @@ test.describe("i18n — ventana My Providers en español (#239) @security", () =
     const page = await context.newPage()
     try {
       // Land authenticated (es-ES locale → app detects Spanish), open the window
-      // by clicking the localized "Proveedores" sidebar entry (the /providers route
+      // by clicking the localized "Proveedores" entry of the person's menu (the /providers route
       // alone normalizes back to /chat in the tiling shell).
       await page.goto(CONFIG.targetUrl, { waitUntil: "networkidle", timeout: 30000 })
       await page.waitForTimeout(2500)
       // Own context (not the bootstrapped fixture) → close What's New if it shows.
       await dismissWhatsNew(page)
-      await page.locator("text=Proveedores").first().click({ timeout: 8000 })
+      await (await openUserMenu(page)).getByText("Proveedores").first().click({ timeout: 8000 })
       await page.waitForTimeout(3000)
 
       const body = (await page.locator("body").innerText()).toLowerCase()

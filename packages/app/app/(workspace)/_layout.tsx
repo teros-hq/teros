@@ -22,6 +22,8 @@ import { YStack } from "tamagui"
 import { AccessGate } from "../../src/components/AccessGate"
 import { WorkspaceBanners, useWorkspaceExtras } from "../../src/cloud/WorkspaceExtras"
 import { ImpersonationBanner } from "../../src/components/ImpersonationBanner"
+import { DesktopUpdateBanner } from "../../src/components/updates/DesktopUpdateBanner"
+import { UpdateBanner } from "../../src/components/updates/UpdateBanner"
 import { NavbarShell } from "../../src/components/navbar/NavbarShell"
 import { WhatsNewModal } from "../../src/components/WhatsNewModal"
 import { TerminalNeedsWatcher } from "../../src/components/needsYou/TerminalNeedsWatcher"
@@ -252,6 +254,8 @@ export default function WorkspaceLayout() {
       <WorkspaceContext.Provider value={{ isReady: workspaceLoaded }}>
         <VoiceSessionProvider>
           <ImpersonationBanner />
+          <UpdateBanner />
+          <DesktopUpdateBanner />
           <WorkspaceBanners />
           <PendingInvitationsBanner />
           <NavbarShell

@@ -85,6 +85,7 @@ export function UserMenu(p: UserMenuProps) {
         label={entry.label}
         onPress={() => p.onOpen(type)}
         trailing={entry.count !== undefined ? <CountPill n={entry.count} /> : undefined}
+        testID={entry.testID}
       />,
     ]),
   ) as Record<CloudAdminNavType, React.ReactNode>
