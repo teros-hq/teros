@@ -1,11 +1,11 @@
-# docker-compose.e2e.yml — override for the E2E (Playwright) job, ONLY on top of the base.
+# docker/compose/e2e.yml — override for the E2E (Playwright) job, ONLY on top of the base.
 #
-# The base (docker-compose.test.yml) is used by the Tests job on its own: backend + mongo +
+# The base (docker/compose/test.yml) is used by the Tests job on its own: backend + mongo +
 # qdrant. Here goes what ONLY the e2e needs — the frontend (Expo→nginx), the replay of the
 # cassettes and the provider secret volume — so the Tests job does not build the frontend
 # nor mount the secret (which Docker would otherwise create as a directory → EISDIR). TER-553.
 #
-#   docker compose -f docker-compose.test.yml -f docker-compose.e2e.yml up -d
+#   docker compose -f docker/compose/test.yml -f docker/compose/e2e.yml up -d
 services:
   backend:
     environment:
@@ -30,7 +30,7 @@ services:
     volumes:
       # Provider key (dummy in CI; the mock ignores the value, but the provider `teros` must
       # resolve so it does not report "No AI provider"). The E2E job writes it before the `up`.
-      - ./.secrets-ci/system/fireworks.json:/app/.secrets/system/fireworks.json:ro
+      - ../../.secrets-ci/system/fireworks.json:/app/.secrets/system/fireworks.json:ro
     # Same-site as in prod (os.teros.ai / be.teros.ai): the web session is an
     # httpOnly SameSite=Lax cookie from the backend, which Chrome does NOT store or send between `frontend` and
     # `backend` (different sites) → storageState without a cookie → every test re-logs in and dies
@@ -43,8 +43,9 @@ services:
   frontend:
     image: teros-test-frontend
     build:
-      context: .
-      dockerfile: packages/app/Dockerfile.test
+      context: ../..
+      dockerfile: packages/app/Dockerfile
+      target: test
       args:
         EXPO_PUBLIC_WS_URL: ws://be.teros.test:3099/ws
         EXPO_PUBLIC_BACKEND_URL: http://be.teros.test:3099

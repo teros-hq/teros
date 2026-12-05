@@ -11,6 +11,7 @@
  */
 import { join } from "node:path"
 import { expect, test } from "../fixtures"
+import { NO_MODEL_ON_SELF_HOSTED } from "../helpers/config"
 import { composer, composerInput, openChat } from "../helpers/dom"
 import { evalTeros, getPrimaryIds } from "../helpers/teros"
 
@@ -248,7 +249,11 @@ test.describe("composer @composer", () => {
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)
   })
 
-  test("con un turno en curso aparece Stop y permite cortar @llm", async ({ terosPage }) => {
+  test("con un turno en curso aparece Stop y permite cortar @llm", async ({
+    terosPage,
+    edition,
+  }) => {
+    test.skip(edition === "self-hosted", NO_MODEL_ON_SELF_HOSTED)
     test.setTimeout(60_000)
     const { agentId, privateWorkspaceId } = await getPrimaryIds(terosPage)
     const channelId = await openChat(
@@ -384,7 +389,7 @@ test.describe("composer @composer", () => {
     await evalTeros(terosPage, (cid) => window.teros.channel.close(cid).then(() => null), channelId)
   })
 
-  test("grabar un audio con el micrófono (fake mic)", async ({ terosPage }) => {
+  test("grabar un audio con el micrófono (fake mic)", async ({ terosPage, edition }) => {
     test.setTimeout(60_000)
     const { agentId, privateWorkspaceId } = await getPrimaryIds(terosPage)
     const channelId = await openChat(
@@ -396,6 +401,16 @@ test.describe("composer @composer", () => {
 
     // with no content, the primary button is the mic
     await expect(composer(terosPage, channelId).getByTestId("composer-mic")).toBeVisible()
+    if (edition === "self-hosted") {
+      await expect(composer(terosPage, channelId).getByTestId("composer-mic")).toBeDisabled()
+      await expect(composer(terosPage, channelId).getByTestId("composer-mic-reason")).toBeVisible()
+      await evalTeros(
+        terosPage,
+        (cid) => window.teros.channel.close(cid).then(() => null),
+        channelId,
+      )
+      return
+    }
     await composer(terosPage, channelId).getByTestId("composer-mic").click()
 
     // it starts recording (getUserMedia with a fake device). Degradable: if the environment

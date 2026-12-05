@@ -4,12 +4,12 @@
 # container. nginx listens on $PORT (injected by Railway), serves the static
 # web bundle, and proxies backend paths + WebSocket upgrades to the backend.
 #
-# Why a single root Dockerfile: the Teros HQ Railway app has no root-directory
+# Why a single Dockerfile: the Teros HQ Railway app has no root-directory
 # configuration, and railway.json is repo-wide — per-service Dockerfiles under
-# packages/* would not be reliably picked up. A root Dockerfile is the one
-# convention Railway auto-detects. Same origin for web + WS = no CORS gymnastics.
+# packages/* would not be reliably picked up. railway.json points Railway at
+# this file (build.dockerfilePath). Same origin for web + WS = no CORS gymnastics.
 #
-# Secrets are NOT baked into the image: docker/railway/entrypoint.sh renders
+# Secrets are NOT baked into the image: docker/images/railway/entrypoint.sh renders
 # .secrets/system/*.json from environment variables at container start
 # (SecretsManager reads files only — there is no env-var fallback).
 #
@@ -82,7 +82,7 @@ FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6
 
 WORKDIR /app
 
-# tsx runs the backend + sync scripts; pnpm starts the backend (docker/railway/entrypoint.sh),
+# tsx runs the backend + sync scripts; pnpm starts the backend (docker/images/railway/entrypoint.sh),
 # at the version of the root package.json's packageManager.
 # nginx serves the static frontend and proxies to the backend.
 RUN npm install -g tsx pnpm@12.23.0 && apk add --no-cache nginx
@@ -130,10 +130,10 @@ COPY --from=builder /app/mcas ./mcas
 COPY --from=builder /app/packages/app/dist /usr/share/nginx/html
 
 # Railway support files
-COPY docker/railway/entrypoint.sh /app/docker/railway/entrypoint.sh
-COPY docker/railway/nginx.conf.template /app/docker/railway/nginx.conf.template
-COPY docker/railway/seed-flags.mjs /app/docker/railway/seed-flags.mjs
-RUN chmod +x /app/docker/railway/entrypoint.sh
+COPY docker/images/railway/entrypoint.sh /app/docker/images/railway/entrypoint.sh
+COPY docker/images/railway/nginx.conf.template /app/docker/images/railway/nginx.conf.template
+COPY docker/images/railway/seed-flags.mjs /app/docker/images/railway/seed-flags.mjs
+RUN chmod +x /app/docker/images/railway/entrypoint.sh
 
 # Workspace symlinks so @teros/* resolve from the hoisted node_modules
 RUN rm -rf node_modules/@teros && \
@@ -152,4 +152,4 @@ ENV MCA_BASE_PATH=/app/mcas \
 
 EXPOSE 3000 8080
 
-ENTRYPOINT ["/app/docker/railway/entrypoint.sh"]
+ENTRYPOINT ["/app/docker/images/railway/entrypoint.sh"]

@@ -1,6 +1,6 @@
 # MCA Runtime Container — Bash Edition (Option A: baked deps, persistent /app-data)
 #
-# Same baked-deps model as docker/mca-runtime/Dockerfile, but on a Debian
+# Same baked-deps model as docker/images/mca-runtime/Dockerfile, but on a Debian
 # (glibc) base so users get `apt-get`, and wired for PERSISTENT STATE:
 #
 #   - The container FS stays ephemeral (recycled on idle). State lives in the
@@ -11,7 +11,7 @@
 #     .debs are cached under /app-data; entrypoint.sh replays that list on boot.
 #
 # Build (from repo root):
-#   docker build -t teros/mca-runtime-bash:latest -f docker/mca-runtime-bash/Dockerfile .
+#   docker build -t teros/mca-runtime-bash:latest -f mcas/mca.teros.bash/docker/Dockerfile .
 #
 # bash has no native deps, so no glibc/musl concern — but the builder toolchain
 # is kept in case a baked dep ever needs node-gyp.
@@ -50,10 +50,10 @@ RUN cd /opt/teros-sdk/mca-sdk && \
     ln -sfn /opt/teros-sdk/shared node_modules/@teros/shared
 
 # --- bash's external deps -> /opt/mca-deps/node_modules ---
-# A tiny committed manifest (docker/mca-runtime-bash/deps.json) — NOT the
+# A tiny committed manifest (mcas/mca.teros.bash/docker/deps.json) — NOT the
 # host-generated union used by the generic runtime, since this image serves
 # exactly one MCA.
-COPY docker/mca-runtime-bash/deps.json /opt/mca-deps/package.json
+COPY mcas/mca.teros.bash/docker/deps.json /opt/mca-deps/package.json
 
 RUN cd /opt/mca-deps && npm install --omit=dev --no-audit --no-fund && \
     mkdir -p node_modules/@teros && \
@@ -92,22 +92,22 @@ COPY --from=builder /opt/mca-deps  /opt/mca-deps
 # Base runtime entrypoint (source copy + baked node_modules + tsx launch) is
 # reused verbatim; our entrypoint layers persistence bootstrap + apt replay
 # before exec'ing it.
-COPY docker/mca-runtime/entrypoint.sh       /entrypoint-base.sh
-COPY docker/mca-runtime-bash/entrypoint.sh  /entrypoint.sh
-COPY docker/mca-runtime-bash/apt-wrapper.sh /usr/local/bin/apt-get
-COPY docker/mca-runtime-bash/apt-sync.sh    /usr/local/bin/teros-apt-sync
-COPY docker/mca-runtime-bash/bash-env.sh    /etc/teros/bash-env.sh
+COPY docker/images/mca-runtime/entrypoint.sh       /entrypoint-base.sh
+COPY mcas/mca.teros.bash/docker/entrypoint.sh  /entrypoint.sh
+COPY mcas/mca.teros.bash/docker/apt-wrapper.sh /usr/local/bin/apt-get
+COPY mcas/mca.teros.bash/docker/apt-sync.sh    /usr/local/bin/teros-apt-sync
+COPY mcas/mca.teros.bash/docker/bash-env.sh    /etc/teros/bash-env.sh
 # Persistence bootstrap shared with the workspace terminal host, whose
 # containers (teros-term-*) run this same image with term-host.sh as entry
 # point and host the workspace's tmux server (terminal sessions).
-COPY docker/mca-runtime-bash/persist-bootstrap.sh /usr/local/lib/teros/persist-bootstrap.sh
-COPY docker/mca-runtime-bash/term-host.sh         /usr/local/bin/teros-term-host
+COPY mcas/mca.teros.bash/docker/persist-bootstrap.sh /usr/local/lib/teros/persist-bootstrap.sh
+COPY mcas/mca.teros.bash/docker/term-host.sh         /usr/local/bin/teros-term-host
 # SSH for agent-driven shells (no TTY): GitHub's host keys pre-seeded system-wide
 # and `StrictHostKeyChecking accept-new`, so a host-key question never hangs a
 # command. The per-user ~/.ssh persists through persist-bootstrap.sh (/root/.ssh
 # → /app-data/home/.ssh: ssh resolves `~` via /etc/passwd, not $HOME).
-COPY docker/mca-runtime-bash/ssh_known_hosts /etc/ssh/ssh_known_hosts
-COPY docker/mca-runtime-bash/ssh_config      /etc/ssh/ssh_config.d/teros.conf
+COPY mcas/mca.teros.bash/docker/ssh_known_hosts /etc/ssh/ssh_known_hosts
+COPY mcas/mca.teros.bash/docker/ssh_config      /etc/ssh/ssh_config.d/teros.conf
 RUN chmod +x /entrypoint.sh /entrypoint-base.sh /usr/local/bin/apt-get /usr/local/bin/teros-apt-sync \
       /usr/local/lib/teros/persist-bootstrap.sh /usr/local/bin/teros-term-host && \
     ln -sf /usr/local/bin/apt-get /usr/local/bin/apt && \

@@ -288,7 +288,6 @@ describe('start', () => {
       // Mounts added by 5c3d5ad39 (SDK from host) — the test predated them and
       // had been failing since; updated in passing with the two-host hotfix.
       '-v', '/srv/teros/mcas/../packages/../node_modules:/opt/teros/node_modules:ro',
-      '-v', '/srv/teros/mcas/../docker/mca-runtime/entrypoint.sh:/entrypoint.sh:ro',
       '-e', 'MCA_TRANSPORT=http',
       '-e', 'MCA_HTTP_PORT=3000',
       '-e', 'MCA_CALLBACK_BASE_URL=http://host.docker.internal:10001',

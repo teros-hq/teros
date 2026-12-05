@@ -2,12 +2,12 @@
 # Build the MCA runtime container image
 #
 # Usage:
-#   ./docker/mca-runtime/build.sh [--no-cache]
+#   ./docker/images/mca-runtime/build.sh [--no-cache]
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 echo "╔════════════════════════════════════════╗"
 echo "║   Building MCA Runtime Container       ║"
@@ -41,7 +41,7 @@ fi
 
 docker build $BUILD_ARGS \
   -t teros/mca-runtime:latest \
-  -f docker/mca-runtime/Dockerfile \
+  -f docker/images/mca-runtime/Dockerfile \
   .
 
 echo ""

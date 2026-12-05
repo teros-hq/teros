@@ -48,7 +48,7 @@ try {
           category: "access",
           updatedAt: now,
           syncedAt: now,
-          seededBy: "docker/railway/seed-flags.mjs",
+          seededBy: "docker/images/railway/seed-flags.mjs",
         },
       },
       { upsert: true },

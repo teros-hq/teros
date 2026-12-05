@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const IMAGE = join(import.meta.dir, "..", "..", "..", "..", "docker", "mca-runtime-bash")
+const IMAGE = join(import.meta.dir, "..", "..", "..", "..", "mcas", "mca.teros.bash", "docker")
 const BASH = spawnSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim() || "bash"
 const BASH_MAJOR = Number(spawnSync(BASH, ["-c", "echo ${BASH_VERSINFO[0]}"], { encoding: "utf8" }).stdout.trim())
 const HAS_HANDLER = BASH_MAJOR >= 4

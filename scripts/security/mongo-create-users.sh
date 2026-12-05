@@ -7,7 +7,7 @@
 # Order on an existing volume (the official image starts mongod with --auth as
 # soon as MONGO_INITDB_ROOT_USERNAME/PASSWORD are set):
 #   1. Set MONGO_* in .env (see .env.example) and
-#      `docker compose -f docker-compose.yml -f docker-compose.auth.yml up -d mongodb`.
+#      `docker compose -f docker-compose.yml -f docker/compose/auth.yml up -d mongodb`.
 #   2. Run this script ONCE from the repo root. If `admin` has no users yet, the
 #      root user is created first through the localhost exception (mongosh is
 #      run INSIDE the container, which is allowed while zero users exist).

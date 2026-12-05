@@ -1,6 +1,6 @@
 {
   "name": "teros",
-  "version": "1.6.1",
+  "version": "1.6.2-rc.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.23.0",
@@ -26,8 +26,8 @@
     "test:backend:unit": "bun test packages/backend/tests/unit/",
     "test:backend": "pnpm test:unit && pnpm test:backend:unit",
     "test:core": "pnpm --filter @teros/core test",
-    "test:integration": "docker compose -f docker-compose.test.yml exec backend bun test packages/backend/tests/integration/",
-    "test:all": "docker compose -f docker-compose.test.yml exec backend sh -c 'bun test ./tests/unit/ && bun test packages/backend/tests/unit/ && bun test packages/backend/tests/integration/'",
+    "test:integration": "docker compose -f docker/compose/test.yml exec backend bun test packages/backend/tests/integration/",
+    "test:all": "docker compose -f docker/compose/test.yml exec backend sh -c 'bun test ./tests/unit/ && bun test packages/backend/tests/unit/ && bun test packages/backend/tests/integration/'",
     "test:watch": "bun test ./tests/unit/ --watch",
     "smoke": "playwright test -c scripts/playwright-smoke/playwright.config.ts",
     "smoke:health": "playwright test -c scripts/playwright-smoke/playwright.config.ts --grep @health",

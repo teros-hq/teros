@@ -1,5 +1,5 @@
 import type { SetupStatus } from '@teros/shared'
-import { fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listAllMcas = vi.hoisted(() => vi.fn())
@@ -104,6 +104,9 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  // Unmount before the stores are reset: a window still mounted when the user is cleared falls back
+  // to the tree's default edition and, where that is self-hosted, asks Setup for its status.
+  cleanup()
   useSetupStore.setState({ status: null, capabilities: null, loading: false } as any)
   useAuthStore.setState({ user: null } as any)
   listAllMcas.mockReset()

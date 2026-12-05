@@ -178,7 +178,7 @@ printf '{ "masterKey": "%s" }\n' "$(openssl rand -hex 32)" > .secrets/system/enc
 # them: the container-agent starts app containers straight from the Docker
 # daemon. This pulls the release builds and tags them locally (it falls back to
 # ./scripts/build-mca-runtimes.sh, which you also use after changing
-# mcas/*/package.json or docker/mca-runtime*/Dockerfile).
+# mcas/*/package.json, docker/images/mca-runtime/Dockerfile or mcas/*/docker/Dockerfile).
 ./docker/pull-runtimes.sh
 
 # Pull the release images (multi-arch, published for every tag) and start.

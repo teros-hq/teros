@@ -50,8 +50,8 @@ compose_file() {
 echo "ok - [DEVM-AC-2] with Developer Mode off, Compose runs as before (no COMPOSE_FILE)"
 
 mkdir -p "$repo/data/devmode" && touch "$repo/data/devmode/enabled"
-[ "$(compose_file)" = "docker-compose.yml:docker-compose.dev.yml" ] || fail "overlay not added: $(compose_file)"
+[ "$(compose_file)" = "docker-compose.yml:docker/compose/dev.yml" ] || fail "overlay not added: $(compose_file)"
 touch "$repo/docker-compose.override.yml"
-[ "$(compose_file)" = "docker-compose.yml:docker-compose.override.yml:docker-compose.dev.yml" ] \
+[ "$(compose_file)" = "docker-compose.yml:docker-compose.override.yml:docker/compose/dev.yml" ] \
   || fail "the databases' override is dropped with the overlay: $(compose_file)"
 echo "ok - [DEVM-AC-23] with Developer Mode on, the overlay is added and the databases' override kept"

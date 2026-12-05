@@ -105,12 +105,30 @@ served from another host name, set `APP_URL`, `EXPO_PUBLIC_BACKEND_URL` and `EXP
 **Free disk space.** `docker image prune -a` removes unused images; `docker builder prune -af`
 removes build cache. Avoid `docker system prune -a --volumes` on a machine that holds Teros data.
 
-## Files
+## Where things live
 
-- `docker-compose.yml`: the stack described above. `docker-compose.replset.yml`,
-  `docker-compose.auth.yml`, `docker-compose.test.yml` and `docker-compose.e2e.yml` are optional
-  overlays for a MongoDB replica set, database authentication and the test suites.
-- `packages/backend/Dockerfile` and `packages/app/Dockerfile` build the backend and frontend images
-  that Compose uses. The `Dockerfile` at the root is a separate all-in-one image (backend, web app
-  and nginx in one container) for platforms that run a single container; Compose does not use it.
-- `docker/`: the helper scripts above, the MCA runtime images and their tests.
+| Path | What it is |
+|---|---|
+| `docker-compose.yml` | The stack described above. It stays at the root so Compose keeps loading your `docker-compose.override.yml` |
+| `docker/compose/auth.yml`, `docker/compose/replset.yml` | Optional overlays on top of `docker-compose.yml`: database authentication, a MongoDB replica set |
+| `docker/compose/dev.yml` | The Developer Mode overlay, added by the `docker/*.sh` scripts while Developer Mode is on |
+| `docker/compose/test.yml`, `docker/compose/e2e.yml` | The test stack (project `teros-test`) and its E2E overlay, used by CI |
+| `packages/backend/Dockerfile`, `packages/app/Dockerfile` | The backend and frontend images Compose uses. The default (last) stage is the published image; the `test` target is the image the test stack builds |
+| `docker/images/mca-runtime/` | The default runtime image the apps run in (`teros/mca-runtime`), plus its Kubernetes variant (`Dockerfile.k8s`) |
+| `mcas/<app>/docker/` | A runtime image that belongs to one app and travels with it: `mca.teros.bash` (`teros/mca-runtime-bash`, also used by the terminal), `mca.teros.browser` (`teros/mca-runtime-playwright`, also used by Browserbase), `mca.whatsapp` (`teros/mca-runtime-whatsapp`) |
+| `docker/images/railway/` | A separate all-in-one image (backend, web app and nginx in one container) for platforms that run a single container; Compose does not use it |
+| `docker/images/test/` | An idle test-runner image with only the backend workspaces; nothing in the repo builds it today |
+| `docker/*.sh`, `docker/devmode/`, `docker/updater/`, `docker/mongo-init/`, `docker/tests/` | The helper scripts above, Developer Mode, the updater image, the MongoDB user setup and the tests of these scripts |
+
+## Compatibility paths
+
+These files moved in the first release after v1.6.1. The old paths stay as symlinks so an install that updates from v1.6.1 keeps working while its old scripts and old container agent still use them. v1.6.1's `docker/update.sh` jumps straight to the newest release, so they cannot go after a fixed number of releases. They are removed once no installs remain on v1.6.x or older (judged from telemetry), in a dedicated PR whose release notes tell stragglers to re-run the update if it stops halfway and to update a hand-set `COMPOSE_FILE`.
+
+| Old path (symlink) | Points to | Kept for |
+|---|---|---|
+| `docker-compose.dev.yml` | `docker/compose/dev.yml` | v1.6.1's `docker/update.sh` with Developer Mode on |
+| `docker-compose.auth.yml` | `docker/compose/auth.yml` | a `COMPOSE_FILE` set by hand in `.env` |
+| `docker-compose.replset.yml` | `docker/compose/replset.yml` | a `COMPOSE_FILE` set by hand in `.env` |
+| `docker/mca-runtime/entrypoint.sh` | `docker/images/mca-runtime/entrypoint.sh` | the v1.6.1 container agent, which bind-mounts it until it restarts |
+
+If you set `COMPOSE_FILE` yourself, point it at `docker/compose/auth.yml` or `docker/compose/replset.yml` before the symlinks go away.

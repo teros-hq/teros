@@ -6,6 +6,9 @@ on:
       runner:
         type: string
         required: true
+      ref:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -20,11 +23,13 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     env:
-      COMPOSE_FILE: docker-compose.test.yml:docker-compose.e2e.yml
+      COMPOSE_FILE: docker/compose/test.yml:docker/compose/e2e.yml
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Write dummy provider key (replay no usa el key real)
         run: |

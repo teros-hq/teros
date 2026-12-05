@@ -15,6 +15,9 @@ import { stableBucket } from '../../src/services/feature-flag-rollout';
 const URI = process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017';
 const DB_NAME = `teros_test_rollout_apply_${Date.now()}`;
 const KEY = 'core.agent';
+// Rollouts only resolve on the cloud edition (self-hosted serves every flag's default), so the
+// edition is pinned here instead of read from the tree's default, which differs per tree.
+const CLOUD = () => true;
 
 let client: MongoClient;
 let db: Db;
@@ -137,7 +140,7 @@ describe('applyCoreRollout', () => {
     if (!available) return;
     await seedAgents();
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
 
     await flags.setRollout(KEY, 'agent-exp', 100);
@@ -162,7 +165,7 @@ describe('applyCoreRollout', () => {
     if (!available) return;
     await seedAgents();
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 100);
 
@@ -177,7 +180,7 @@ describe('applyCoreRollout', () => {
     if (!available) return;
     await seedAgents();
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 50);
 
@@ -193,7 +196,7 @@ describe('applyCoreRollout', () => {
     await seedAgents();
     await db.collection('agent_cores').updateOne({ coreId: 'agent-exp' }, { $set: { status: 'inactive' } });
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 100);
 
@@ -206,7 +209,7 @@ describe('applyCoreRollout', () => {
     await db.collection('agent_cores').insertOne({ coreId: 'super-agent', coreType: 'super-agent', modelId: 'm1', status: 'active', defaultApps: [] });
     await db.collection('agents').insertOne({ agentId: 'ag_pinned', coreId: 'super-agent', ownerId: 'o_1', workspaceId: 'w_x', status: 'active' });
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 100);
 
@@ -218,7 +221,7 @@ describe('applyCoreRollout', () => {
   it('a mid-run reprovision failure propagates loud and a re-run completes (idempotent recovery)', async () => {
     if (!available) return;
     await seedAgents();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 100);
 
@@ -244,7 +247,7 @@ describe('applyCoreRollout', () => {
   it('reverts to 0% even when the experimental core is now inactive (no stuck agents)', async () => {
     if (!available) return;
     await seedAgents();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
 
     // Migrate everyone onto the experimental core at 100%.
@@ -269,7 +272,7 @@ describe('applyCoreRollout', () => {
   it('with no rollout configured, leaves every agent unchanged', async () => {
     if (!available) return;
     await seedAgents();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry(); // flag exists, but no rollout set
 
     const res = await makeProvisioning().applyCoreRollout('agent', flags);
@@ -313,7 +316,7 @@ describe('applyCoreRollout — super-agent (global agents, no workspaceId)', () 
     if (!available) return;
     await seedSuperAgents();
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(SUPER_KEY, 'super-agent-exp', 100);
 
@@ -358,7 +361,7 @@ describe('previewCoreRollout — dry-run', () => {
     if (!available) return;
     await seedAgents();
     const svc = makeProvisioning();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 100);
 
@@ -381,7 +384,7 @@ describe('previewCoreRollout — dry-run', () => {
     it(`preview.plan === apply counts at ${percentage}%`, async () => {
       if (!available) return;
       await seedAgents();
-      const flags = new FeatureFlagService(db);
+      const flags = new FeatureFlagService(db, CLOUD);
       await flags.syncRegistry();
       await flags.setRollout(KEY, 'agent-exp', percentage);
 
@@ -398,7 +401,7 @@ describe('previewCoreRollout — dry-run', () => {
   it('matches Apply on a reversion: agents on the experimental, % → 0', async () => {
     if (!available) return;
     await seedAgents();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     // Put everyone on the experimental core first.
     await flags.setRollout(KEY, 'agent-exp', 100);
@@ -420,7 +423,7 @@ describe('previewCoreRollout — dry-run', () => {
   it('hypothetical preview is monotonic and matches the bucket count', async () => {
     if (!available) return;
     await seedAgents();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry(); // no saved rollout — preview the hypothetical directly
 
     const at0 = await makeProvisioning().previewCoreRollout('agent', flags, {
@@ -449,7 +452,7 @@ describe('previewCoreRollout — dry-run', () => {
   it('an agent without an ownerId always stays (no bucketing identity)', async () => {
     if (!available) return;
     await db.collection('agents').insertOne({ agentId: 'ag_noowner', coreId: 'agent', status: 'active' });
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
 
     const preview = await makeProvisioning().previewCoreRollout('agent', flags, {
@@ -468,7 +471,7 @@ describe('previewCoreRollout — dry-run', () => {
 describe('FeatureFlagService.resolve — rolloutOverride', () => {
   it('uses the passed rollout instead of the persisted one, and never writes it', async () => {
     if (!available) return;
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry(); // no persisted rollout on core.agent
 
     // 100% override routes the user to the experimental value...
@@ -485,7 +488,7 @@ describe('FeatureFlagService.resolve — rolloutOverride', () => {
 
   it('an exact user override beats the hypothetical rollout', async () => {
     if (!available) return;
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setOverride(KEY, 'user', 'o_1', 'agent'); // pin o_1 to the stable core
 
@@ -514,7 +517,7 @@ describe('coreRolloutCohort — the "who"', () => {
   it('one entry per agent, owner resolved, bucket correct, no-owner → stay/null', async () => {
     if (!available) return;
     await seedWithOwners();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 50);
 
@@ -535,7 +538,7 @@ describe('coreRolloutCohort — the "who"', () => {
   it('cohort kinds match apply counts exactly', async () => {
     if (!available) return;
     await seedWithOwners();
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.setRollout(KEY, 'agent-exp', 50);
 
@@ -557,7 +560,7 @@ describe('coreRolloutCohort — the "who"', () => {
 describe('recordRolloutApply — apply audit entry', () => {
   it('writes an apply_rollout entry with actor + counts in the note', async () => {
     if (!available) return;
-    const flags = new FeatureFlagService(db);
+    const flags = new FeatureFlagService(db, CLOUD);
     await flags.syncRegistry();
     await flags.recordRolloutApply(KEY, 'admin_x', { migrated: 3, reverted: 1, unchanged: 2, total: 6 });
 

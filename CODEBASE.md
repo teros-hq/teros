@@ -41,7 +41,7 @@ and `packages/app/src` must be named here (`tests/unit/docs/codebase-map.test.ts
 | `packages/workflows` | Automate workflow engine |
 | `packages/testing`, `packages/mca-testing`, `packages/e2e` | Test helpers, app test kit, end-to-end tests |
 | `mcas/` | Every app (MCA) Teros offers, one folder each |
-| `docker/` | Scripts to start, stop, update and inspect an install (`start.sh`, `stop.sh`, `update.sh`, `logs.sh`) and the app runtime images (`docker/mca-runtime`) |
+| `docker/` | Scripts to start, stop, update and inspect an install (`start.sh`, `stop.sh`, `update.sh`, `logs.sh`) and the app runtime images (`docker/images/mca-runtime`) |
 | `docker-compose.yml` | The install: backend, container agent, web app, MongoDB, Qdrant |
 | `tests/unit` | Repository-level tests (compose files, scripts, this map) |
 
@@ -99,7 +99,7 @@ When Developer Mode is on, the install folder is a git checkout of this source a
 
 | Path | What it is |
 |---|---|
-| `docker-compose.dev.yml` | The Developer Mode overlay: the backend and container agent run the source copy, the web app runs the Expo dev server, a git keeper and Teros Remote run beside them |
+| `docker/compose/dev.yml` | The Developer Mode overlay: the backend and container agent run the source copy, the web app runs the Expo dev server, a git keeper and Teros Remote run beside them |
 | `docker/devmode/` | Its scripts: `enable.sh` / `disable.sh`, the start wrapper (`start.sh`), the git keeper (`keeper.sh`), the web dev server (`web.sh`), Teros Remote (`remote.sh`) |
 | `data/devmode/state` | Shared state (created by `enable.sh`): last version that started, last way back, reload request |
 | `packages/backend/src/services/devmode/` | What the backend does in Developer Mode (state, way-back notice, Teros Remote pairing) |

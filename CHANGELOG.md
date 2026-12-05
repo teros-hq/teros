@@ -690,6 +690,12 @@ All notable changes to Teros are documented in this file.
 
 ## Future
 
+**Next release: before you update**
+ - [ ] **The Docker files moved** (PR #684): the overlays are now in `docker/compose/` and the images in `docker/images/` or next to their app (`mcas/<app>/docker/`). Updates are transparent. If you set `COMPOSE_FILE` yourself in `.env`, replace `docker-compose.auth.yml` with `docker/compose/auth.yml` and `docker-compose.replset.yml` with `docker/compose/replset.yml`. The old names keep working as symlinks until no installs remain on v1.6.x or older (DOCKER.md, "Compatibility paths").
+
+**Once no installs remain on v1.6.x or older (judged from telemetry)**
+ - [ ] In a dedicated PR, remove the compatibility symlinks `docker-compose.dev.yml`, `docker-compose.auth.yml`, `docker-compose.replset.yml` and `docker/mca-runtime/entrypoint.sh`, their lines in `publish.allowlist`, the DOCKER.md section and `docker/tests/upgrade-from-v1.6.1.test.sh`. Its release notes tell stragglers: re-run the update if it stops halfway, and update a hand-set `COMPOSE_FILE`.
+
 **Fuera de v1.5.0**
  - [ ] La API de agentes externos (EXTAPI) trabaja sobre nodos del árbol de tareas: no tiene código todavía.
  - [ ] Antes de desplegar en cloud: comprobar qué vale `TEROS_EDITION` en producción.

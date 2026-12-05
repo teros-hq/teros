@@ -1,4 +1,4 @@
-# Build context exclusions for Dockerfile.test
+# Build context exclusions for docker/images/test/Dockerfile
 # Keeps the context small — none of these are needed to run tests.
 
 # Standard exclusions (same as .dockerignore)

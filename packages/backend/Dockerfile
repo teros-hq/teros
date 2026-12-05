@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Backend image (also used by the container-agent service with another CMD).
 #
 # Size discipline: this image is published for every release, so it only
@@ -6,6 +7,56 @@
 # in here: ~1 GB of Expo, Tamagui, React Native and per-MCA node_modules). MCA
 # code runs in the mca-runtime images, which bring their own dependencies; the
 # backend only reads the MCAs' manifests, tool definitions and static files.
+
+# Runs the real Teros backend server for testing (sanity/acceptance).
+# Copies the full monorepo so pnpm can resolve all workspace package.json files,
+# then runs TypeScript directly with bun (no build step — faster CI iteration).
+
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS manifests
+
+WORKDIR /manifests
+COPY scripts/docker/normalize-manifests.mjs /usr/local/bin/normalize-manifests.mjs
+COPY --parents package.json packages/*/package.json mcas/*/package.json ./
+RUN bun /usr/local/bin/normalize-manifests.mjs /manifests
+
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS test
+
+# bash: the terminal-crew unit tests (terminal-agent-auth, terminal-sleep)
+# spawnSync("bash") for real-shell behaviour (materializeClaudeDirScript,
+# scrollback resume, teros-agent-state). Alpine ships busybox ash only —
+# without bash those tests fail with `out.status === null` in CI while
+# passing on dev machines (2026-10-26, run 40310824941).
+RUN timeout 300 apk add --no-cache bash curl git nodejs npm python3 make g++ \
+    && timeout 300 npm install -g pnpm@12.23.0
+
+WORKDIR /app
+
+# Layer caching (TER-548): workspace manifests only → pnpm install → code, so the expensive
+# pnpm install layer is invalidated only when dependencies change, not on every code change.
+# mcas/*/*.tgz: vendored `file:./x.tgz` deps (e.g. @teros/ocr in file-processor); without them
+# `pnpm install --frozen-lockfile` cannot find the tarball.
+COPY --from=manifests /manifests/ ./
+COPY --parents pnpm-lock.yaml pnpm-workspace.yaml mcas/*/*.tgz ./
+
+RUN --mount=type=secret,id=github_token \
+    --mount=type=cache,id=pnpm-backend,target=/pnpm-store,sharing=locked \
+    GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" pnpm_config_store_dir=/pnpm-store \
+    timeout 1200 pnpm install --frozen-lockfile --config.fetchTimeout=120000
+
+# Code comes AFTER the install, so a code change keeps the cached install layer.
+COPY . .
+
+WORKDIR /app/packages/backend
+
+# Create minimal secrets required for the backend to start in CI.
+# These are test-only dummy values — no real credentials.
+RUN mkdir -p /app/.secrets/system && \
+    echo '{"masterKey":"0000000000000000000000000000000000000000000000000000000000000000"}' \
+      > /app/.secrets/system/encryption.json
+
+EXPOSE 3099
+
+CMD ["bun", "run", "src/index.ts"]
 
 # Stage 1: Build
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder

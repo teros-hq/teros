@@ -1,4 +1,4 @@
-# docker-compose.test.yml
+# docker/compose/test.yml
 #
 # Mirror of docker-compose.yml for testing.
 # All data is ephemeral (tmpfs) — no persistent volumes.
@@ -6,7 +6,7 @@
 # Services:
 #   mongodb   — ephemeral MongoDB
 #   qdrant    — ephemeral Qdrant
-#   backend   — real backend server (packages/backend/Dockerfile.test)
+#   backend   — real backend server (packages/backend/Dockerfile, target test)
 #   frontend  — static Expo web served by nginx (TARGET_URL of the Playwright suite)
 #   browser   — Playwright e2e runner (scripts/playwright-smoke)
 #
@@ -14,16 +14,16 @@
 # is always exposed (not dev-only), so the Playwright suite navigates against it.
 #
 # Quick start:
-#   docker compose -f docker-compose.test.yml up -d --build
+#   docker compose -f docker/compose/test.yml up -d --build
 #
 # Run unit tests:
-#   docker compose -f docker-compose.test.yml exec -T backend bun test packages/backend/tests/unit/
+#   docker compose -f docker/compose/test.yml exec -T backend bun test packages/backend/tests/unit/
 #
 # Run integration tests:
-#   docker compose -f docker-compose.test.yml exec -T backend bun test packages/backend/tests/integration/
+#   docker compose -f docker/compose/test.yml exec -T backend bun test packages/backend/tests/integration/
 #
 # Tear down:
-#   docker compose -f docker-compose.test.yml down -v
+#   docker compose -f docker/compose/test.yml down -v
 
 # Dedicated project name: without it this file shares the default project
 # ("teros", from the directory) with docker-compose.yml, so `up` replaces the
@@ -70,8 +70,9 @@ services:
   backend:
     image: teros-test-backend
     build:
-      context: .
-      dockerfile: packages/backend/Dockerfile.test
+      context: ../..
+      dockerfile: packages/backend/Dockerfile
+      target: test
       secrets:
         - github_token
     environment:
@@ -96,11 +97,11 @@ services:
       start_period: 15s
 
   # ── Browser: Playwright ──────────────────────────────────────────────────────
-  # (the frontend, TARGET_URL of the suite, lives in docker-compose.e2e.yml — only the E2E job)
+  # (the frontend, TARGET_URL of the suite, lives in docker/compose/e2e.yml — only the E2E job)
   browser:
     image: teros-test-browser
     build:
-      context: .
+      context: ../..
       dockerfile: packages/e2e/Dockerfile.browser
     environment:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright

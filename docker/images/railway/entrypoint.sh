@@ -50,7 +50,7 @@ mkdir -p "${VOLUMES_BASE_PATH:-/data/volumes}/workspaces" \
 # defaultValue, so the seed survives every boot.
 if [ "$SEED_AUTO_GRANT" = "1" ]; then
   echo "[entrypoint] seeding feature flags (access.auto-grant=true)"
-  node /app/docker/railway/seed-flags.mjs || echo "[entrypoint] WARN: flag seed failed — continuing" >&2
+  node /app/docker/images/railway/seed-flags.mjs || echo "[entrypoint] WARN: flag seed failed — continuing" >&2
 fi
 
 # Start the backend in the background. First boot runs the MCA catalog sync
@@ -93,6 +93,6 @@ echo "[entrypoint] backend healthy on :${BACKEND_PORT_VALUE} — starting nginx"
 # Render the nginx config with the Railway-provided port
 NGINX_PORT_VALUE="${PORT:-8080}"
 sed "s/__PORT__/${NGINX_PORT_VALUE}/g" \
-  /app/docker/railway/nginx.conf.template > /etc/nginx/http.d/default.conf
+  /app/docker/images/railway/nginx.conf.template > /etc/nginx/http.d/default.conf
 
 exec nginx -g 'daemon off;'

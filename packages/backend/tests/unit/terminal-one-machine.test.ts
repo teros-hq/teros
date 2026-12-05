@@ -834,8 +834,8 @@ describe("an agent's session runs on the workspace's Teros providers, whatever i
 
   it("[TOM-AC-28] the machine has no sudo of its own: commands run as root and the texts say so", () => {
     const repo = join(import.meta.dir, "..", "..", "..", "..")
-    expect(readFileSync(join(repo, "docker/mca-runtime-bash/Dockerfile"), "utf8")).not.toMatch(/sudo/)
-    expect(readdirSync(join(repo, "docker/mca-runtime-bash")).filter((f) => /sudo/.test(f))).toEqual([])
+    expect(readFileSync(join(repo, "mcas/mca.teros.bash/docker/Dockerfile"), "utf8")).not.toMatch(/sudo/)
+    expect(readdirSync(join(repo, "mcas/mca.teros.bash/docker")).filter((f) => /sudo/.test(f))).toEqual([])
   })
 
   it("[TOM-AC-27] the terminal starts no program of its own: the Claude preset is refused too", async () => {

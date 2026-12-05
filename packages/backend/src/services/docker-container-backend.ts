@@ -462,22 +462,11 @@ export class DockerContainerBackend implements IContainerBackend {
       // tenant's root shell in the bash MCA) could rewrite the source that every
       // other tenant's next container executes: cross-tenant code execution with
       // host-level persistence. The runtime's own contract already requires ro
-      // (docker/mca-runtime/entrypoint.sh: "Nothing under /app/mca is ever
+      // (docker/images/mca-runtime/entrypoint.sh: "Nothing under /app/mca is ever
       // written"; deps are baked in /opt/mca-deps, source is copied out at boot).
       '-v', `${mcaPath}:/app/mca:ro`,
       '-v', `${packagesPath}:/opt/teros/packages:ro`,
       '-v', `${packagesPath}/../node_modules:/opt/teros/node_modules:ro`,
-      // Only bind-mount the GENERIC entrypoint for the default image. Custom
-      // images (mca-runtime-whatsapp, mca-runtime-bash, ...) ship their OWN
-      // entrypoint baked in (e.g. WhatsApp's starts supervisord with WAHA +
-      // the MCA server) — overriding it here silently replaces it with the
-      // generic single-process launcher and breaks the app entirely.
-      ...(options?.image
-        ? []
-        : [
-            '-v',
-            `${this.config.mcaBasePath}/../docker/mca-runtime/entrypoint.sh:/entrypoint.sh:ro`,
-          ]),
       '-e', 'MCA_TRANSPORT=http',
       '-e', `MCA_HTTP_PORT=${containerPort}`,
       '-e', `MCA_CALLBACK_BASE_URL=${callbackBaseUrl}`,
