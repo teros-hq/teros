@@ -15,7 +15,7 @@ Teros is developed and maintained by Teros AI, S.L. Every contribution is made u
 Ordered by number of contributions.
 
 - Marius Serban ([@serban-marius](https://github.com/serban-marius))
-- Antonio Romero
+- Antonio Romero ([@romerox3](https://github.com/romerox3))
 - Jairo San Miguel Sang
 - Rubén Zafra Traver ([@RubenZafra](https://github.com/RubenZafra))
 - María Rosado García ([@mariarosadog](https://github.com/mariarosadog))
