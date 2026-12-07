@@ -41,7 +41,9 @@ beforeEach(async () => {
   if (!available) return;
   await db.collection('feature_flags').deleteMany({});
   await db.collection('feature_flag_overrides').deleteMany({});
-  svc = new FeatureFlagService(db);
+  // Rollouts only resolve on the cloud edition (self-hosted serves every flag's default), so the
+  // edition is pinned here instead of read from the tree's default, which differs per tree.
+  svc = new FeatureFlagService(db, () => true);
   await svc.syncRegistry(); // creates core.* flags with their registry defaults
 });
 

@@ -6,8 +6,7 @@ import { join } from 'node:path'
 const REPO = join(__dirname, '..', '..', '..', '..')
 
 const RUN_FROM_THE_CHECKOUT = [
-  'docker/mca-runtime/entrypoint.sh',
-  'docker/mca-runtime-bash/entrypoint.sh',
+  'docker/images/mca-runtime/entrypoint.sh',
   'scripts/build-mca-runtimes.sh',
 ]
 

@@ -9,7 +9,7 @@
 #   /opt/mca-deps/node_modules       → union of all MCA external deps (+ @teros symlinks)
 #
 # Build (from repo root):
-#   docker build -t teros/mca-runtime:latest -f docker/mca-runtime/Dockerfile .
+#   docker build -t teros/mca-runtime:latest -f docker/images/mca-runtime/Dockerfile .
 #
 # NOTE: native deps (@vscode/ripgrep, @resvg/resvg-js, ...) are installed
 # INSIDE this Alpine builder so the binaries match the runtime's musl libc.
@@ -67,7 +67,7 @@ RUN cd /opt/teros-sdk/workflows && \
 # invoked by build.sh / deploy-server.sh) and COPYd as a SINGLE file. This keeps
 # the (expensive) install layer cached — it only re-runs when a dependency
 # actually changes, not on every MCA source edit.
-COPY docker/mca-runtime/deps.generated.json /opt/mca-deps/package.json
+COPY docker/images/mca-runtime/deps.generated.json /opt/mca-deps/package.json
 
 RUN cd /opt/mca-deps && npm install --omit=dev --no-audit --no-fund && \
     mkdir -p node_modules/@teros && \
@@ -90,7 +90,7 @@ RUN mkdir -p /app/mca
 COPY --from=builder /opt/teros-sdk /opt/teros-sdk
 COPY --from=builder /opt/mca-deps  /opt/mca-deps
 
-COPY docker/mca-runtime/entrypoint.sh /entrypoint.sh
+COPY docker/images/mca-runtime/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 ENV MCA_TRANSPORT=http

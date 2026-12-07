@@ -1,8 +1,8 @@
-# Dockerfile.test
+# docker/images/test/Dockerfile
 #
 # Idle test environment container. Does NOT run tests on startup.
 # Tests are executed on-demand via:
-#   docker compose -f docker-compose.test.yml exec backend <command>
+#   docker compose -f docker/compose/test.yml exec backend <command>
 #
 # Resolution notes:
 #   @teros/core  — "main": "./src/index.ts"  → bun reads TS directly, no build

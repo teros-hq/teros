@@ -296,6 +296,11 @@ export interface ExpectedOutput {
  * A single bullet/node in the outliner tree, as stored in `todo_nodes`.
  * @spec TODOAP-REQ-5
  */
+export interface PendingApproval {
+  requestId: string;
+  toolName: string;
+}
+
 export interface TodoNode {
   nodeId: string;
   parentId: string | null;
@@ -398,6 +403,7 @@ export interface TodoNode {
   runner?: TaskRunnerRecord | null;
   /** True while an agent turn runs in `channelId` (TODOAP-REQ-8). */
   running?: boolean;
+  pendingApprovals?: PendingApproval[];
   /** Re-wakes since the last progress/state change (TODOAP-REQ-7). */
   autoWakeCount?: number;
   /** Consecutive failed autoplay starts (TODOAP-REQ-32); any state transition, progress note or successful start resets it. */
@@ -1547,9 +1553,10 @@ export function nodeSummary(n: TodoNode) {
  * @spec APO-REQ-6
  */
 function autoplayOf(
-  n: Pick<TodoNode, 'kind' | 'channelId' | 'reviewChannelId' | 'running' | 'reviewRunning' | 'autoWakeCount' | 'startFailCount' | 'expectedOutput' | 'outputUpdatedAt' | 'runner'>,
+  n: Pick<TodoNode, 'kind' | 'channelId' | 'reviewChannelId' | 'running' | 'reviewRunning' | 'autoWakeCount' | 'startFailCount' | 'expectedOutput' | 'outputUpdatedAt' | 'runner' | 'pendingApprovals'>,
 ): {
   channelId: string | null;
+  pendingApprovals: PendingApproval[];
   reviewChannelId: string | null;
   runner: TaskRunnerRecord | null;
   running: boolean;
@@ -1561,6 +1568,7 @@ function autoplayOf(
 } {
   return {
     channelId: n.channelId ?? null,
+    pendingApprovals: n.pendingApprovals ?? [],
     // APO-REQ-6: the review conversation, read as required (migration 20261126_007).
     reviewChannelId: n.reviewChannelId,
     // CCR-REQ-8: the pluggable engine working the task (tasks only).
@@ -2061,7 +2069,7 @@ export async function writeStateTransition(
   // runner record must not grow one.
   // A task waiting at the head of its agent's queue (APO-REQ-2) leaves it on
   // any transition: its start, or any other state change.
-  const $unset = [...(from === 'blocked' && to !== 'blocked' ? ['runner.sessionQuestion'] : []), 'queueHeadAt'];
+  const $unset = [...(from === 'blocked' && to !== 'blocked' ? ['runner.sessionQuestion', 'pendingApprovals'] : []), 'queueHeadAt'];
   // review/done mean "work finished": entering them sets 100%. Leaving them
   // for an open state clears a stored 100 (taken as the automatic value)
   // and keeps any other value a human or agent set.

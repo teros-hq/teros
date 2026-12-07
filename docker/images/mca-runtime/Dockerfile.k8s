@@ -4,7 +4,7 @@
 # Used in GKE where host mounts are not available.
 #
 # Build:
-#   docker build -t mca-runtime:dev-latest -f docker/mca-runtime/Dockerfile.k8s .
+#   docker build -t mca-runtime:dev-latest -f docker/images/mca-runtime/Dockerfile.k8s .
 #
 # The MCA to run is selected at runtime via MCA_ID env var:
 #   kubectl run mca-bash --image=mca-runtime:dev-latest \
@@ -71,7 +71,7 @@ RUN for mca_dir in /app/mcas/*/; do \
     done
 
 # ── Entrypoint ────────────────────────────────────────────────────────────────
-COPY docker/mca-runtime/entrypoint.k8s.sh /entrypoint.sh
+COPY docker/images/mca-runtime/entrypoint.k8s.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 ENV MCA_TRANSPORT=http

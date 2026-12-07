@@ -1,6 +1,6 @@
 # MCA Runtime Container — Playwright Edition (Option A: baked deps, read-only source)
 #
-# Same model as docker/mca-runtime/Dockerfile, on the Playwright base image
+# Same model as docker/images/mca-runtime/Dockerfile, on the Playwright base image
 # (Ubuntu/glibc, bundled browsers). The MCA source is mounted READ-ONLY at
 # runtime; everything needed is baked into the image, so container boot does
 # no `npm install` and no `cp -r` of node_modules:
@@ -9,7 +9,7 @@
 #                                        stack that the generic image excludes)
 #
 # Build (from repo root):
-#   docker build -t teros/mca-runtime-playwright:latest -f docker/mca-runtime-playwright/Dockerfile .
+#   docker build -t teros/mca-runtime-playwright:latest -f mcas/mca.teros.browser/docker/Dockerfile .
 #
 # Native deps are installed on this same glibc base, so binaries match at runtime.
 
@@ -48,7 +48,7 @@ RUN cd /opt/teros-sdk/mca-sdk && \
 # so this install layer only re-runs when a dependency changes). Browsers are
 # already in the base image, so skip re-downloading them.
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-COPY docker/mca-runtime-playwright/deps.generated.json /opt/mca-deps/package.json
+COPY mcas/mca.teros.browser/docker/deps.generated.json /opt/mca-deps/package.json
 
 RUN cd /opt/mca-deps && npm install --omit=dev --no-audit --no-fund && \
     mkdir -p node_modules/@teros && \
@@ -71,7 +71,7 @@ COPY --from=builder /opt/teros-sdk /opt/teros-sdk
 COPY --from=builder /opt/mca-deps  /opt/mca-deps
 
 # Same entrypoint as the base runtime
-COPY docker/mca-runtime/entrypoint.sh /entrypoint.sh
+COPY docker/images/mca-runtime/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 ENV MCA_TRANSPORT=http

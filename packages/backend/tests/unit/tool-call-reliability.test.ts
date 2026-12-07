@@ -462,22 +462,29 @@ describe("TCR — apps without runnable tools", () => {
 })
 
 describe("TCR — health checks are internal", () => {
-  it("[TCR-AC-14] filesystem, memory, telegram and whatsapp declare -health-check and no public health check", () => {
-    for (const mcaId of [
-      "mca.teros.filesystem",
-      "mca.teros.memory",
-      "mca.telegram",
-      "mca.whatsapp",
-    ]) {
-      const raw = JSON.parse(readFileSync(join(REPO_ROOT, "mcas", mcaId, "tools.json"), "utf8"))
-      const names: string[] = (Array.isArray(raw) ? raw : raw.tools).map(
-        (tool: { name: string }) => tool.name,
-      )
-      expect(names).toContain("-health-check")
-      expect(names).not.toContain("health-check")
-      expect(names).not.toContain("memory-health-check")
+  function expectInternalHealthCheck(mcaId: string) {
+    const raw = JSON.parse(readFileSync(join(REPO_ROOT, "mcas", mcaId, "tools.json"), "utf8"))
+    const names: string[] = (Array.isArray(raw) ? raw : raw.tools).map(
+      (tool: { name: string }) => tool.name,
+    )
+    expect(names).toContain("-health-check")
+    expect(names).not.toContain("health-check")
+    expect(names).not.toContain("memory-health-check")
+  }
+
+  it("[TCR-AC-14] filesystem, memory and telegram declare -health-check and no public health check", () => {
+    for (const mcaId of ["mca.teros.filesystem", "mca.teros.memory", "mca.telegram"]) {
+      expectInternalHealthCheck(mcaId)
     }
   })
+
+  // mca.whatsapp is not part of every tree (publish.allowlist leaves it out of the public one).
+  it.skipIf(!existsSync(join(REPO_ROOT, "mcas", "mca.whatsapp")))(
+    "[TCR-AC-14] whatsapp declares -health-check and no public health check",
+    () => {
+      expectInternalHealthCheck("mca.whatsapp")
+    },
+  )
 })
 
 describe("TCR — an app that cannot run here is not called again in the turn", () => {

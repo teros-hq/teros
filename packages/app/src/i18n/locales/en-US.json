@@ -5579,7 +5579,13 @@
       "replyPlaceholder": "Your reply",
       "reply": "Reply and continue",
       "footer": "Replying moves it back to In progress",
-      "footerReview": "Replying moves it back to In review"
+      "footerReview": "Replying moves it back to In review",
+      "approvalHeader": "Blocked · waiting for your approval",
+      "approvalTitle_one": "The agent needs your approval to use this tool",
+      "approvalTitle_other": "The agent needs your approval to use these tools",
+      "allow": "Allow",
+      "deny": "Deny",
+      "approvalFooter": "Your answer wakes the agent and moves it back to In progress"
     },
     "sendBack": {
       "region": "Send back",

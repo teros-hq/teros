@@ -6,10 +6,12 @@
  *  - lifecycle (no LLM): create → rename → close → reopen, asserted via the live client.
  */
 import { expect, test } from "../fixtures"
+import { NO_MODEL_ON_SELF_HOSTED } from "../helpers/config"
 import { clearEvents, evalTeros, getPrimaryIds, waitForEvent } from "../helpers/teros"
 
 test.describe("conversations", () => {
-  test("responde con Kimi real @llm", async ({ terosPage }) => {
+  test("responde con Kimi real @llm", async ({ terosPage, edition }) => {
+    test.skip(edition === "self-hosted", NO_MODEL_ON_SELF_HOSTED)
     test.setTimeout(60_000)
     const { agentId, privateWorkspaceId } = await getPrimaryIds(terosPage)
     expect(agentId, "agente con provider resuelto").toBeTruthy()

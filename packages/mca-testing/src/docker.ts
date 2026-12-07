@@ -42,7 +42,7 @@ function ensureRuntimeImage(repoRoot: string): void {
     if (out) return;
   } catch { /* image check failed, rebuild */ }
   execSync(
-    `docker build -t teros/mca-runtime:latest -f ${repoRoot}/docker/mca-runtime/Dockerfile ${repoRoot} -q`,
+    `docker build -t teros/mca-runtime:latest -f ${repoRoot}/docker/images/mca-runtime/Dockerfile ${repoRoot} -q`,
     { stdio: 'inherit', cwd: repoRoot },
   );
 }

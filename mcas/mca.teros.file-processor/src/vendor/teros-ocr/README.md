@@ -11,7 +11,7 @@ package — it assumes they are monorepo SDKs linked at runtime, and only
 shared / mca-sdk / workflows are — so `@teros/ocr` and its dependencies were
 never installed in the container. `import('@teros/ocr')` failed and scanned
 PDFs silently fell back to LLM (Claude) OCR; `ocr-extract` failed outright.
-The `.tgz` also broke `yarn install --frozen-lockfile` in CI (Dockerfile.test
+The `.tgz` also broke `yarn install --frozen-lockfile` in CI (the backend test image
 installs before copying `mcas/`).
 
 Vendoring keeps the fix inside this MCA: the library's npm dependencies

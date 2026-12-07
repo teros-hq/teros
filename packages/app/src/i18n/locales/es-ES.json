@@ -5584,7 +5584,13 @@
       "replyPlaceholder": "Tu respuesta",
       "reply": "Responder y seguir",
       "footer": "Al responder vuelve a En marcha",
-      "footerReview": "Al responder vuelve a En revisión"
+      "footerReview": "Al responder vuelve a En revisión",
+      "approvalHeader": "Bloqueada · espera tu aprobación",
+      "approvalTitle_one": "El agente necesita tu aprobación para usar esta herramienta",
+      "approvalTitle_other": "El agente necesita tu aprobación para usar estas herramientas",
+      "allow": "Permitir",
+      "deny": "Denegar",
+      "approvalFooter": "Tu respuesta despierta al agente y la devuelve a En marcha"
     },
     "sendBack": {
       "region": "Devolver",

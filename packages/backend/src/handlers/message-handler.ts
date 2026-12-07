@@ -63,7 +63,7 @@ import { SuggestedPromptsService } from "../services/suggested-prompts-service"
 import { InternalLLMService } from "../services/internal-llm-service"
 import { getChannelWorkerRegistry } from "../services/channel-worker-host"
 import { McaMemoryHooks } from "../services/mca-memory-hooks"
-import { McaService } from "../services/mca-service"
+import { McaService, TASKS_MCA_ID } from "../services/mca-service"
 import { McaToolExecutor, type IToolExecutor } from "../services/mca-tool-executor"
 import { actingAgentOf, ToolExecutorCache } from "../services/tool-executor-cache"
 import { SkillService, type SkillInterpolationContext } from "../services/skill-service"
@@ -113,7 +113,15 @@ import {
   type StreamingState,
 } from "./message"
 import type { AwaitingAuthRegistry } from "./message/awaiting-auth-registry"
-import { isTaskConversation, updateTodoNodeRunning } from "./message/todo-running"
+import {
+  blockTaskForApproval,
+  conversationTurnPolicy,
+  isTaskConversation,
+  isTaskWorkConversation,
+  resumeBlockedTask,
+  settleTaskApproval,
+  updateTodoNodeRunning,
+} from "./message/todo-running"
 import { broadcastAboutMessage, type OwnerEvent, withoutToolResult } from "./message/streaming-state"
 import type { TodoAutoplayService } from "../services/todo-autoplay-service"
 import { createLogger } from '../lib/logger'
@@ -806,6 +814,12 @@ export class MessageHandler {
         await this.executeRestoredTool(channelId, messageId, toolCallId, toolName, input, appId, workspaceId)
       },
     )
+
+    if (result?.channelId && this.todoAutoplayService) {
+      await settleTaskApproval(this.db, this.todoAutoplayService, result.channelId, requestId).catch((err) => {
+        log.error({ err, requestId }, "Failed to settle the To Do task approval")
+      })
+    }
 
     // If the permission came from an observed channel, notify observer channels
     if (result && this.eventHandler) {
@@ -2203,11 +2217,13 @@ export class MessageHandler {
       this.typingHeartbeats,
     )
 
+    const taskRun = await isTaskWorkConversation(this.db, workspaceId, channelId)
+
     // Mark task as running (no-op if channel is not linked to a task)
     this.updateTaskRunning(channelId, true).catch((err) => {
       log.error({ err, channelId }, "Failed to mark task running")
     })
-    this.updateTodoRunning(channelId, true)
+    this.startTodoTurn(channelId, taskRun)
 
     this.channelRunningTracker.registerTypingContext(channelId, {
       agentId,
@@ -2291,7 +2307,7 @@ export class MessageHandler {
       // TER-157: pass `hasObserverChannel` so the executor distinguishes truly unattended
       // headless (auto-deny) from headless-with-observer (route via TER-338 dual-broadcast).
       if (toolExecutor && channel.userId) {
-        const hasObserverChannel = (channel.originChannelId ?? null) !== null
+        const hasObserverChannel = conversationTurnPolicy(channel as { headless?: boolean }, taskRun).canAskLater
         toolExecutor.setUserContext(
           channel.userId,
           workspaceId,
@@ -2425,7 +2441,7 @@ export class MessageHandler {
       if (toolExecutor) {
         // Permission callback for tools that require user confirmation
         toolExecutor.setAskPermissionCallback(
-          this.permissionManager.createAskPermissionCallback(
+          this.withTaskApproval(channelId, taskRun, this.permissionManager.createAskPermissionCallback(
             channelId,
             channel.userId ?? 'unknown',
             // Executor's stable map is the only resolution path — a missing
@@ -2473,7 +2489,7 @@ export class MessageHandler {
               },
             },
             channel.workspaceId,
-          ),
+          )),
         )
 
         // Inline user forms (request-user-input) — same shape as the permission
@@ -2512,7 +2528,8 @@ export class MessageHandler {
         // Before execute callback - update status to 'running' for tools with 'allow' permission
         // The callback is only invoked when permission is 'allow' (see mca-tool-executor.ts)
         // The toolCallId is now passed from the executor for proper concurrent tool tracking
-        toolExecutor.setBeforeExecuteCallback(async (_toolName: string, toolCallId?: string) => {
+        toolExecutor.setBeforeExecuteCallback(async (toolName: string, toolCallId?: string) => {
+          if (taskRun) this.resumeWhenWorking(channelId, toolExecutor, toolName)
           // Missing toolCallId → originated outside this turn; do not broadcast.
           if (!toolCallId) return
           const ctx = toolExecutor.getToolCallContext(toolCallId)
@@ -2526,9 +2543,7 @@ export class MessageHandler {
       }
 
       // Headless channels must not be interrupted mid-turn (autonomous runs).
-      const turnStrategy = (channel as { headless?: boolean }).headless
-        ? resolveStrategy('post_turn_fifo')
-        : resolveStrategy('boundary_aware')
+      const turnStrategy = resolveStrategy(conversationTurnPolicy(channel as { headless?: boolean }, taskRun).strategy)
 
       const memoryAppInstalled = !!boundExecutor && boundExecutor.hasMca('mca.teros.memory')
       const memoryHooksEnabled = memoryAppInstalled && (isCloudEdition() || isMemoryConfigured(this.secretsManager))
@@ -3138,6 +3153,45 @@ export class MessageHandler {
    * Set the running flag of the To Do task linked to a channel (TODOAP-REQ-8).
    * Fire and forget; a no-op when autoplay is not wired or no task is linked.
    */
+  private startTodoTurn(channelId: string, taskRun: boolean): void {
+    if (!this.todoAutoplayService) return
+    const autoplay = this.todoAutoplayService
+    void (async () => {
+      if (taskRun) await resumeBlockedTask(this.db, autoplay, channelId, "Unblocked: the conversation continued")
+      await updateTodoNodeRunning(this.db, autoplay, channelId, true)
+    })().catch((err) => {
+      log.error({ err, channelId }, "Failed to update To Do task running state")
+    })
+  }
+
+  private resumeWhenWorking(channelId: string, executor: McaToolExecutor, toolName: string): void {
+    if (!this.todoAutoplayService) return
+    if (executor.getTool(toolName)?.annotations?.readOnlyHint === true) return
+    if (this.mcaManager?.getMcaIdForTool(toolName) === TASKS_MCA_ID) return
+    const autoplay = this.todoAutoplayService
+    void (async () => {
+      const resumed = await resumeBlockedTask(this.db, autoplay, channelId, `Unblocked: the agent kept working (${toolName})`)
+      if (resumed) await updateTodoNodeRunning(this.db, autoplay, channelId, true)
+    })().catch((err) => {
+      log.error({ err, channelId }, "Failed to resume the blocked To Do task")
+    })
+  }
+
+  private withTaskApproval<A extends (...args: any[]) => Promise<unknown>>(channelId: string, taskRun: boolean, ask: A): A {
+    if (!taskRun || !this.todoAutoplayService) return ask
+    const autoplay = this.todoAutoplayService
+    return (async (...args: Parameters<A>) => {
+      const resolution = await ask(...args)
+      if (resolution && typeof resolution === "object" && (resolution as { kind?: string }).kind === "requested") {
+        const requestId = (resolution as { requestId: string }).requestId
+        await blockTaskForApproval(this.db, autoplay, channelId, { requestId, toolName: args[0] as string }).catch((err) => {
+          log.error({ err, channelId }, "Failed to block the To Do task for an approval")
+        })
+      }
+      return resolution
+    }) as A
+  }
+
   private updateTodoRunning(channelId: string, running: boolean): void {
     if (!this.todoAutoplayService) return
     updateTodoNodeRunning(this.db, this.todoAutoplayService, channelId, running).catch((err) => {

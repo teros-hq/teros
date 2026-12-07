@@ -15,10 +15,15 @@
  * on it. A channel linked to no task is a no-op.
  */
 
+import type { StrategyId } from '@teros/core';
 import type { Db } from 'mongodb';
 import { COLLECTIONS, collection } from '../../db';
-import type { TodoNode } from '../../mca-actions/todo';
+import { getMcaActionDeps } from '../../mca-actions';
+import { type PendingApproval, type TodoNode, writeNode, writeStateTransition } from '../../mca-actions/todo';
+import { SYSTEM_ACTOR } from '../../mca-actions/todo-log';
 import type { TodoAutoplayService } from '../../services/todo-autoplay-service';
+import { actorFromLogActor, emitTaskBlocked, emitTaskStarted } from '../../services/todo-event-emitters';
+import type { TodoSubscriptionService } from '../../services/todo-subscription-service';
 
 /**
  * Set the running flag of the task linked to `channelId`. Returns the updated
@@ -95,5 +100,134 @@ async function updateTodoNodeReviewRunning(
   if (!updated) return null;
 
   await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-running');
+  return updated;
+}
+
+async function workspaceOfChannel(db: Db, channelId: string): Promise<string | null> {
+  const channel = await collection(db, COLLECTIONS.channels).findOne(
+    { channelId },
+    { projection: { _id: 0, workspaceId: 1 } },
+  );
+  const workspaceId = channel?.workspaceId;
+  return typeof workspaceId === 'string' && workspaceId !== '' ? workspaceId : null;
+}
+
+function emitTodoEvent(nodeId: string, emit: (svc: TodoSubscriptionService) => void): void {
+  const svc = getMcaActionDeps().todoSubscriptions;
+  if (!svc) return;
+  try {
+    emit(svc);
+  } catch (err) {
+    console.error(`[todo-running] to-do event emission failed for ${nodeId}:`, err);
+  }
+}
+
+export function conversationTurnPolicy(
+  channel: { headless?: boolean; originChannelId?: string | null },
+  taskRun: boolean,
+): { canAskLater: boolean; strategy: StrategyId } {
+  const observed = (channel.originChannelId ?? null) !== null;
+  return {
+    canAskLater: observed || taskRun,
+    strategy: channel.headless === true && !taskRun ? 'post_turn_fifo' : 'boundary_aware',
+  };
+}
+
+export async function isTaskWorkConversation(db: Db, workspaceId: string, channelId: string): Promise<boolean> {
+  const node = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOne(
+    { workspaceId, channelId },
+    { projection: { _id: 1 } },
+  );
+  return node !== null;
+}
+
+export async function resumeBlockedTask(
+  db: Db,
+  autoplay: TodoAutoplayService,
+  channelId: string,
+  log: string,
+): Promise<TodoNode | null> {
+  const workspaceId = await workspaceOfChannel(db, channelId);
+  if (!workspaceId) return null;
+  const node = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOne({
+    workspaceId,
+    channelId,
+    state: 'blocked',
+    blockedFrom: 'working',
+  });
+  if (!node) return null;
+  const updated = await writeStateTransition(db, workspaceId, node, 'working', { log, actor: SYSTEM_ACTOR });
+  if (!updated) return null;
+  await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-state');
+  emitTodoEvent(updated.nodeId, (svc) =>
+    emitTaskStarted(svc, workspaceId, updated, 'blocked', actorFromLogActor(SYSTEM_ACTOR)),
+  );
+  return updated;
+}
+
+export function approvalReason(approvals: PendingApproval[]): string {
+  const tools = [...new Set(approvals.map((a) => a.toolName))];
+  return `Waiting for your approval to use ${tools.join(', ')}`;
+}
+
+export async function blockTaskForApproval(
+  db: Db,
+  autoplay: TodoAutoplayService,
+  channelId: string,
+  approval: PendingApproval,
+): Promise<TodoNode | null> {
+  const workspaceId = await workspaceOfChannel(db, channelId);
+  if (!workspaceId) return null;
+  const node = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOne({
+    workspaceId,
+    channelId,
+    state: { $in: ['working', 'blocked'] },
+  });
+  if (!node) return null;
+  const current = node.pendingApprovals ?? [];
+  if (node.state === 'blocked' && current.length === 0) return null;
+  const approvals = [...current.filter((a) => a.requestId !== approval.requestId), approval];
+  const reason = approvalReason(approvals);
+
+  if (node.state === 'working') {
+    const blocked = await writeStateTransition(db, workspaceId, node, 'blocked', { reason, actor: SYSTEM_ACTOR });
+    if (!blocked) return null;
+    const updated =
+      (await writeNode(db, workspaceId, node.nodeId, {
+        $set: { pendingApprovals: approvals },
+        guard: { state: 'blocked', blockedReason: reason },
+      })) ?? blocked;
+    await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-state');
+    emitTodoEvent(updated.nodeId, (svc) =>
+      emitTaskBlocked(svc, workspaceId, updated, 'working', reason, actorFromLogActor(SYSTEM_ACTOR)),
+    );
+    return updated;
+  }
+
+  const updated = await writeNode(db, workspaceId, node.nodeId, {
+    $set: { pendingApprovals: approvals, blockedReason: reason },
+    guard: { state: 'blocked' },
+    log: { text: `Blocked: ${reason}`, actor: SYSTEM_ACTOR },
+  });
+  if (!updated) return null;
+  await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-state');
+  return updated;
+}
+
+export async function settleTaskApproval(
+  db: Db,
+  autoplay: TodoAutoplayService,
+  channelId: string,
+  requestId: string,
+): Promise<TodoNode | null> {
+  const workspaceId = await workspaceOfChannel(db, channelId);
+  if (!workspaceId) return null;
+  const updated = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOneAndUpdate(
+    { workspaceId, channelId, 'pendingApprovals.requestId': requestId },
+    { $pull: { pendingApprovals: { requestId } }, $set: { updatedAt: Date.now() } },
+    { returnDocument: 'after' },
+  );
+  if (!updated) return null;
+  await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-state');
   return updated;
 }

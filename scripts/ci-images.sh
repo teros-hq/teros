@@ -25,7 +25,7 @@ trap 'rm -f "$log"' EXIT
 
 for ((attempt = 1; attempt <= attempts; attempt++)); do
   code=0
-  docker buildx bake -f docker-compose.test.yml -f docker-compose.e2e.yml "$@" "${args[@]}" --load 2>&1 | tee "$log" || code=$?
+  docker buildx bake -f docker/compose/test.yml -f docker/compose/e2e.yml --set "*.context=." "$@" "${args[@]}" --load 2>&1 | tee "$log" || code=$?
   if [ "$code" -eq 0 ]; then exit 0; fi
 
   matched=""

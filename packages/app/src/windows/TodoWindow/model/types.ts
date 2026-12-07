@@ -110,8 +110,14 @@ export interface RunnerFields {
  * whether an agent turn runs in it, the re-wakes since the last progress,
  * the expected output definition.
  */
+export interface PendingApproval {
+  requestId: string
+  toolName: string
+}
+
 export interface AutoplayFields {
   channelId?: string
+  pendingApprovals?: PendingApproval[]
   /**
    * The agent reviewer's review conversation, separate from `channelId`
    * (null until the reviewer's autoplay starts one).

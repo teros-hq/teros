@@ -23,6 +23,15 @@ on:
         description: Runner label for every job; empty uses the CI_RUNNER repository variable, then ubuntu-latest
         type: string
         default: ''
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        default: ''
+      ref:
+        description: Commit to test instead of the one that triggered the run; also runs the E2E job
+        type: string
+        default: ''
 
 # Cancels stale runs per branch: a new push kills the previous run of that branch.
 # NEVER on main nor release/* (cancel-in-progress=false) → it protects the
@@ -51,6 +60,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Free disk space in the background
         if: runner.environment == 'github-hosted'
@@ -68,7 +79,7 @@ jobs:
         run: scripts/ci-images.sh backend
 
       - name: Start test environment
-        run: docker compose -f docker-compose.test.yml up -d --no-build --wait backend qdrant
+        run: docker compose -f docker/compose/test.yml up -d --no-build --wait backend qdrant
 
       # SEC-7 (TER-726): security exploit golden set, run ISOLATED and BEFORE
       # the broad unit suite below. These files pass fine inside the
@@ -84,11 +95,11 @@ jobs:
       # becomes a real 100% gate once SEC-1..6 all land on dev.
       - name: Run security golden set (SEC-1..4, SEC-7 invariant)
         if: matrix.suite == 'integration'
-        run: docker compose -f docker-compose.test.yml exec -T backend sh /app/scripts/run-security-golden-set.sh
+        run: docker compose -f docker/compose/test.yml exec -T backend sh /app/scripts/run-security-golden-set.sh
 
       - name: Run unit tests
         if: matrix.suite == 'unit'
-        run: docker compose -f docker-compose.test.yml exec -T backend bun test tests/unit/
+        run: docker compose -f docker/compose/test.yml exec -T backend bun test tests/unit/
 
       # @teros/core: every test is a bun:test file (vitest retired from core,
       # 2026-11-09), so the WHOLE suite is gated — before, only a hand-picked
@@ -98,26 +109,26 @@ jobs:
       - name: Run core unit tests
         if: matrix.suite == 'integration'
         run: >-
-          docker compose -f docker-compose.test.yml exec -T backend
+          docker compose -f docker/compose/test.yml exec -T backend
           bun test ../core/src ../core/test
 
       - name: Run integration tests
         if: matrix.suite == 'integration'
-        run: docker compose -f docker-compose.test.yml exec -T backend bun test tests/integration/
+        run: docker compose -f docker/compose/test.yml exec -T backend bun test tests/integration/
 
       - name: Run backend src tests
         if: matrix.suite == 'integration'
-        run: docker compose -f docker-compose.test.yml exec -T backend bun test src/
+        run: docker compose -f docker/compose/test.yml exec -T backend bun test src/
 
       - name: Dump container logs on failure
         if: failure()
         run: |
-          echo "=== backend logs ===" && docker compose -f docker-compose.test.yml logs backend || true
-          echo "=== mongodb logs ===" && docker compose -f docker-compose.test.yml logs mongodb || true
+          echo "=== backend logs ===" && docker compose -f docker/compose/test.yml logs backend || true
+          echo "=== mongodb logs ===" && docker compose -f docker/compose/test.yml logs mongodb || true
 
       - name: Tear down
         if: always()
-        run: docker compose -f docker-compose.test.yml down -v
+        run: docker compose -f docker/compose/test.yml down -v
 
   frontend:
     name: Frontend (render ${{ matrix.shard }}/${{ strategy.job-total }})
@@ -131,6 +142,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       # pnpm at the version of the root package.json's packageManager.
       - name: Setup pnpm
@@ -172,6 +185,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       # pnpm at the version of the root package.json's packageManager.
       - name: Setup pnpm
@@ -225,6 +240,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -247,6 +264,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -266,9 +285,10 @@ jobs:
     # — feature branches are validated locally. It is a post-merge safety net, not a
     # per-commit gate. TER-553.
     # workflow_dispatch: to validate a branch BEFORE the merge without making it a per-PR gate
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || inputs.ref != ''
     permissions:
       contents: read
     uses: ./.github/workflows/e2e.yml
     with:
       runner: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+      ref: ${{ inputs.ref }}

@@ -4397,7 +4397,12 @@
       "replyPlaceholder": "답변",
       "reply": "답변하고 계속",
       "footer": "답변하면 진행 중으로 돌아갑니다",
-      "footerReview": "답변하면 검토 중으로 돌아갑니다"
+      "footerReview": "답변하면 검토 중으로 돌아갑니다",
+      "approvalHeader": "막힘 · 승인 대기 중",
+      "approvalTitle_other": "에이전트가 이 도구를 사용하려면 승인이 필요합니다",
+      "allow": "허용",
+      "deny": "거부",
+      "approvalFooter": "응답하면 에이전트가 다시 시작하고 진행 중으로 돌아갑니다"
     },
     "sendBack": {
       "region": "되돌려 보내기",
