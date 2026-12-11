@@ -7,7 +7,7 @@
   "dependencies": {
     "@playwright/test": "1.65.1",
     "bcrypt": "6.0.0",
-    "mongodb": "6.21.0"
+    "mongodb": "7.9.0"
   },
   "packageManager": "pnpm@12.23.0"
 }
