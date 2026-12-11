@@ -5,15 +5,24 @@
  */
 import { mkdirSync } from "node:fs"
 import { test as setup } from "@playwright/test"
-import { CONFIG } from "../helpers/config"
+import { CONFIG, saveEdition } from "../helpers/config"
 import { login } from "../helpers/login"
 import { ensureTerosProvider } from "../helpers/provider"
-import { getPrimaryIds } from "../helpers/teros"
+import { getPrimaryIds, wsRequest } from "../helpers/teros"
 
 setup("authenticate + provider", async ({ page }) => {
   mkdirSync(CONFIG.authDir, { recursive: true })
 
   await login(page, CONFIG.users.user1, "setup")
+
+  const { edition } = await wsRequest<{ edition?: string }>(page, "profile.get")
+  saveEdition(edition === "self-hosted" ? "self-hosted" : "cloud")
+  console.log(`[setup] edition ${edition}`)
+  if (edition === "self-hosted") {
+    console.log("[setup] self-hosted: no teros provider for user1, the specs that need it skip")
+    await page.context().storageState({ path: `${CONFIG.authDir}/user1.json` })
+    return
+  }
 
   // Idempotent provider setup. Tolerant: @llm specs need it, but health/CRUD don't,
   // so a Fireworks hiccup must not block storageState (the @llm specs skip if absent).

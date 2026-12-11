@@ -1,8 +1,8 @@
 // @fixme nira - 2026.09.26: search-in-files uses ripgrep (execa + rg binary) which requires real filesystem access.
 // Cannot be migrated to ctx.volume without reimplementing content search in-memory (read each file
 // via ctx.volume.read, then regex match in JS). Left with native fs temporarily — the local root is
-// resolved by resolveLocalRoot() (container mount, owner workspace hostPath via MCA_WORKSPACE_PATH,
-// or host root for the admin role). When the MCA runs without a local mount, search-in-files will
+// resolved by resolveLocalRoot() (container mount, owner workspace hostPath via MCA_WORKSPACE_PATH).
+// When the MCA runs without a local mount, search-in-files will
 // need to be reimplemented using ctx.volume.list to enumerate files + ctx.volume.read to fetch
 // content + in-memory regex matching.
 import type { ToolConfig } from '@teros/mca-sdk';
@@ -52,8 +52,8 @@ export const searchInFiles: ToolConfig = {
     const volumePath = guard.resolve(basePath);
 
     // @fixme: ripgrep needs a real filesystem path. Map volume-relative to the local
-    // root — container mount, owner workspace hostPath (MCA_WORKSPACE_PATH, stdio mode),
-    // or host root for the admin role. Never the global host symlink of another workspace.
+    // root — container mount or the owner workspace hostPath (MCA_WORKSPACE_PATH).
+    // Never the global host symlink of another workspace. MCA_FS_ROLE is ignored (TCR-REQ-17).
     const localRoot = resolveLocalRoot();
     const localPath = volumePath === '/' ? localRoot : `${localRoot}${volumePath}`;
 
@@ -83,8 +83,7 @@ export const searchInFiles: ToolConfig = {
       respectGitignore: Boolean(args.respectGitignore),
     });
 
-    // Convert local paths in results back to user-facing paths (/workspace-prefixed
-    // in the workspace role; host paths as-is in the admin role)
+    // Convert local paths in results back to user-facing /workspace paths.
     const stripPrefix = (p: string) => p.startsWith(localRoot) ? toUserPath(p.slice(localRoot.length) || '/') : p;
     const volumeMatches = result.matches.map((m) => ({ ...m, file: stripPrefix(m.file) }));
     const volumeFiles = result.files.map((f) => ({ ...f, file: stripPrefix(f.file) }));

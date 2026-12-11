@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.drive",
+  "network": "none",
   "name": "Google Drive",
   "version": "1.0.0",
   "description": "Manage Google Drive files and folders - upload, download, share, search, read content",

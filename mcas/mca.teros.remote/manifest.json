@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.remote",
+  "network": "none",
   "name": "Teros Remote",
   "version": "0.1.0",
   "description": "Operate a paired remote machine (bash + filesystem) through an outbound tunnel — no inbound ports, no VPN. Setup once per machine: install the daemon with `curl -fsSL https://get.teros.ai/remote.sh | sh`, run `teros-remote pair`, and paste the printed key into this app (TEROS_REMOTE_KEY). Until then tools answer MACHINE_UNREACHABLE with the step to run. Filesystem tools are confined to the allowed roots; bash runs only if the daemon enables it, with the daemon user's full permissions.",

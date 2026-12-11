@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.homey",
+  "network": "none",
   "name": "Homey",
   "version": "1.0.0",
   "description": "Homey smart home controller - Control devices, manage flows, and monitor your home via Athom Cloud API",

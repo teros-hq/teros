@@ -24,6 +24,7 @@ import { ScrollView, View } from "react-native"
 import { useToast } from "../../components/Toast"
 import { openFile } from "../../services/fileOpener"
 import type { FileEntry } from "../../services/FileBrowserApi"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import { useColors } from "../../components/mca/primitives/useColors"
@@ -58,7 +59,7 @@ export function FileBrowserWindowContent({
 
   // Use the prop workspaceId if provided; otherwise fall back to the active workspace from the store
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
-  const effectiveWorkspaceId = propWorkspaceId ?? activeWorkspaceId ?? ""
+  const effectiveWorkspaceId = workspaceForCall(propWorkspaceId, activeWorkspaceId)
 
   // Navigation state
   const [currentPath, setCurrentPath] = useState(initialPath ?? "/workspace")
@@ -91,6 +92,7 @@ export function FileBrowserWindowContent({
 
   const handleOpenFile = useCallback(
     (entry: FileEntry) => {
+      if (!effectiveWorkspaceId) return
       const handled = openFile(entry.path, effectiveWorkspaceId)
       if (!handled) {
         toast.info("No viewer available for this file type.")
@@ -108,6 +110,7 @@ export function FileBrowserWindowContent({
         toast.error("Not connected")
         return
       }
+      if (!effectiveWorkspaceId) return
       try {
         await client.fileBrowser.downloadFile(effectiveWorkspaceId, entry.path)
       } catch (err: any) {
@@ -121,6 +124,17 @@ export function FileBrowserWindowContent({
 
   const folders = entries.filter((e) => e.type === "directory").length
   const files = entries.length - folders
+
+  if (!effectiveWorkspaceId) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bgSheet, justifyContent: "center" }}>
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      </View>
+    )
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bgSheet }}>

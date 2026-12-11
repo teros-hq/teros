@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.discord",
+  "network": "none",
   "name": "Discord",
   "version": "1.0.0",
   "description": "Full Discord integration: guilds, channels, messages, members, roles, webhooks, threads, reactions, and moderation. Uses Discord REST API with OAuth 2.0 / Bot Token.",

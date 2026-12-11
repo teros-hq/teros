@@ -18,6 +18,7 @@
  */
 
 import {
+  readGrantHook,
   type HealthStatus,
   type McaConnection,
   type McaSubscription,
@@ -74,6 +75,16 @@ export class McaConnectionManager extends EventEmitter {
     string,
     PendingConnection & { mcaId: string; ownerId: string }
   >();
+  /**
+   * Tokens that completed a handshake, kept so the same MCA process can
+   * reconnect after a dropped socket. The pending token is single-use and
+   * expires 30s after spawn, so without this a WS drop (pong timeout, network
+   * blip) left the MCA rejected with 4002 on every retry until it was
+   * respawned. A token stays valid until the next spawn of the app registers
+   * a new pending connection, which replaces it.
+   * @spec MCACONN-REQ-1
+   */
+  private establishedTokens = new Map<string, { token: string; mcaId: string; ownerId: string }>();
   private wss: WebSocketServer | null = null;
   private pingInterval: NodeJS.Timeout | null = null;
   private subscriptionsCollection: Collection<McaSubscription>;
@@ -197,8 +208,11 @@ export class McaConnectionManager extends EventEmitter {
    * Returns a token that the MCA must use to connect
    */
   registerPendingConnection(appId: string, mcaId: string, ownerId: string): string {
-    // Clean up any existing pending connection for this appId
+    // Clean up any existing pending connection for this appId. A new spawn
+    // also retires the previous process's reconnect token: from here on only
+    // the new process may connect for this appId.
     this.pendingConnections.delete(appId);
+    this.establishedTokens.delete(appId);
 
     const token = nanoid(32);
     const now = Date.now();
@@ -251,6 +265,17 @@ export class McaConnectionManager extends EventEmitter {
     // Validate pending connection
     const pending = this.pendingConnections.get(appId);
     if (!pending) {
+      const established = this.establishedTokens.get(appId);
+      if (established) {
+        if (established.token !== token) {
+          console.warn(`[McaConnectionManager] Reconnection rejected: invalid token for ${appId}`);
+          ws.close(4003, 'Invalid token');
+          return;
+        }
+        console.log(`[McaConnectionManager] MCA reconnecting: ${appId}`);
+        this.acceptConnection(ws, appId, established.mcaId, established.ownerId);
+        return;
+      }
       console.warn(
         `[McaConnectionManager] Connection rejected: no pending connection for ${appId}`,
       );
@@ -274,7 +299,13 @@ export class McaConnectionManager extends EventEmitter {
     // Connection valid - extract mcaId and ownerId, then clean up pending
     const { mcaId, ownerId } = pending;
     this.pendingConnections.delete(appId);
+    this.establishedTokens.set(appId, { token, mcaId, ownerId });
 
+    this.acceptConnection(ws, appId, mcaId, ownerId);
+  }
+
+  /** Register an authenticated socket as the live connection for appId. */
+  private acceptConnection(ws: WebSocket, appId: string, mcaId: string, ownerId: string): void {
     // Close existing connection if any
     const existing = this.connections.get(appId);
     if (existing) {
@@ -529,14 +560,18 @@ export class McaConnectionManager extends EventEmitter {
       // Only fills keys the legacy credentials don't already provide, so a
       // manually configured mailbox (user_credentials) wins over the
       // auto-provisioned one.
-      if (connection.mcaId === 'mca.teros.email') {
+      const catalog = await this.db.collection(COLLECTIONS.mcaCatalog).findOne(
+        { mcaId: connection.mcaId },
+        { projection: { onGrant: 1 } },
+      );
+      if (readGrantHook(catalog?.onGrant) === 'mailbox') {
         const agentId = await this.resolveEffectiveAgentId(connection);
         if (agentId) {
           const mailbox = await this.db
             .collection<AgentMailbox>(COLLECTIONS.agentMailboxes)
             .findOne({ agentId });
           if (mailbox) {
-            const masterSecret = this.secretsManager?.getMcaFresh('mca.teros.email')?.STALWART_MASTER_SECRET as string | undefined;
+            const masterSecret = this.secretsManager?.getMcaFresh(connection.mcaId)?.STALWART_MASTER_SECRET as string | undefined;
             if (masterSecret) {
               secrets = secrets ?? {};
               secrets.MAIL_ACCOUNT ??= mailbox.address;

@@ -56,14 +56,6 @@ export interface OAuthConfigSecret {
   backendUrl?: string
 }
 
-export interface AnthropicOAuthSecret {
-  access_token: string
-  refresh_token: string
-  expires_at: number
-  token_type: string
-  created_at?: number
-}
-
 export interface ElevenLabsSecret {
   apiKey: string
 }
@@ -182,7 +174,6 @@ export interface SystemSecretsRegistry {
   admin: AdminSecret
   latitude: LatitudeSecret
   anthropic: AnthropicSecret
-  "anthropic-oauth": AnthropicOAuthSecret
   openai: OpenAISecret
   elevenlabs: ElevenLabsSecret
   deepgram: DeepgramSecret

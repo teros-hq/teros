@@ -472,6 +472,9 @@ export class VoiceLoop {
   // CONNECTION LIFECYCLE (mirrors the legacy handler's F0 contract)
   // ---------------------------------------------------------------------------
 
+  /**
+   * @spec VOIWS-REQ-1
+   */
   async handleConnection(
     clientWs: WebSocket,
     sessionId: string,
@@ -493,48 +496,10 @@ export class VoiceLoop {
 
       console.log(`[VoiceLoop] New connection: ${connectionId} user=${userId} agent=${agentId}`);
 
-      // 2. Resolve workspaceId (chatChannel > existingChannel > agent doc).
-      let workspaceId: string | undefined;
-      if (chatChannelId) {
-        workspaceId = (await this.channelManager.getChannel(chatChannelId) as any)?.workspaceId;
-      }
-      if (!workspaceId && existingChannelId) {
-        workspaceId = (await this.channelManager.getChannel(existingChannelId) as any)?.workspaceId;
-      }
-      if (!workspaceId) {
-        const agentDoc = await this.db.collection('agents').findOne({ agentId });
-        workspaceId = (agentDoc as any)?.workspaceId || undefined;
-      }
-      if (!workspaceId) {
-        this.sendToClient(clientWs, { type: 'error', code: 'workspace_unresolved', message: 'Could not resolve workspace for voice session' });
-        clientWs.close();
-        return;
-      }
-
-      // SEC-2: same cross-tenant gate as channel.create (agentId is client-supplied).
-      await assertCanCreateChannel(this.db, this.workspaceService, userId, workspaceId, agentId);
-
-      // 3. Resolve the single conversation channel (F0, REQ-2):
-      //    chatChannelId > existingChannelId (resume) > typed rejection.
-      //    No orphan voice channels are ever created.
+      // The workspace is the conversation channel's. The agent document is
+      // not a source, including for a superagent (VOIWS-REQ-1).
       const candidateId = chatChannelId || existingChannelId;
-      let conversationChannelId: string;
-      let isResuming = false;
-      if (candidateId) {
-        const candidate = await this.channelManager.getChannel(candidateId);
-        if (candidate && (candidate as any).userId === userId) {
-          conversationChannelId = candidateId;
-          isResuming = true;
-        } else {
-          this.sendToClient(clientWs, {
-            type: 'error',
-            code: 'channel_unavailable',
-            message: 'The conversation channel for this voice session was not found or is not yours. Reopen the chat and try again.',
-          });
-          clientWs.close();
-          return;
-        }
-      } else {
+      if (!candidateId) {
         this.sendToClient(clientWs, {
           type: 'error',
           code: 'channel_required',
@@ -543,6 +508,34 @@ export class VoiceLoop {
         clientWs.close();
         return;
       }
+      const candidate = await this.channelManager.getChannel(candidateId);
+      if (!candidate || (candidate as any).userId !== userId) {
+        this.sendToClient(clientWs, {
+          type: 'error',
+          code: 'channel_unavailable',
+          message: 'The conversation channel for this voice session was not found or is not yours. Reopen the chat and try again.',
+        });
+        clientWs.close();
+        return;
+      }
+      const workspaceId = typeof (candidate as any).workspaceId === 'string'
+        ? (candidate as any).workspaceId.trim()
+        : '';
+      if (!workspaceId) {
+        this.sendToClient(clientWs, {
+          type: 'error',
+          code: 'workspace_unresolved',
+          message: `Channel ${candidateId} has no workspaceId. A voice session cannot start without the channel's workspace.`,
+        });
+        clientWs.close();
+        return;
+      }
+
+      // SEC-2: same cross-tenant gate as channel.create (agentId is client-supplied).
+      await assertCanCreateChannel(this.db, this.workspaceService, userId, workspaceId, agentId);
+
+      const conversationChannelId = candidateId;
+      const isResuming = true;
 
       // 4. Agent display name (vocative gate wake word).
       const agent = await this.db.collection('agents').findOne({ agentId });

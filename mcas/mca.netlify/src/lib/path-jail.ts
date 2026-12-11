@@ -14,7 +14,8 @@
  * of the jail (CVE-2025-53109).
  */
 
-import { existsSync, realpathSync } from 'node:fs';
+import { requireWorkspacePath } from '@teros/mca-sdk';
+import { realpathSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
 
 export class PathJail {
@@ -22,7 +23,7 @@ export class PathJail {
   readonly root: string;
 
   constructor(root?: string) {
-    const base = root ?? process.env.MCA_WORKSPACE_PATH ?? (existsSync('/workspace') ? '/workspace' : process.cwd());
+    const base = root ?? requireWorkspacePath();
     const absolute = resolve(base);
     try {
       this.root = realpathSync(absolute);

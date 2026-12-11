@@ -16,6 +16,7 @@ import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import type { Db } from 'mongodb'
 import type { WorkspaceService } from '../../../services/workspace-service'
+import { requireOwnerId } from './require-owner'
 
 async function requireAdmin(db: Db, userId: string): Promise<void> {
   const user = await db.collection('users').findOne({ userId })
@@ -54,6 +55,9 @@ export function createWorkspacesGetHandler(db: Db, workspaceService?: WorkspaceS
   }
 }
 
+/**
+ * @spec SYSOWN-REQ-1
+ */
 export function createWorkspacesCreateHandler(db: Db, workspaceService?: WorkspaceService) {
   return async function workspacesCreate(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
@@ -62,7 +66,8 @@ export function createWorkspacesCreateHandler(db: Db, workspaceService?: Workspa
 
     if (!data.name) throw new HandlerError('VALIDATION_ERROR', 'Missing required field: name')
 
-    const workspace = await ws.createWorkspace(data.ownerId || 'system', {
+    const ownerId = requireOwnerId(data.ownerId)
+    const workspace = await ws.createWorkspace(ownerId, {
       name: data.name,
       description: data.description,
     })
@@ -70,6 +75,11 @@ export function createWorkspacesCreateHandler(db: Db, workspaceService?: Workspa
   }
 }
 
+/**
+ * The acting user is the authenticated admin. The string `system` is not an actor.
+ *
+ * @spec SYSOWN-REQ-2
+ */
 export function createWorkspacesUpdateHandler(db: Db, workspaceService?: WorkspaceService) {
   return async function workspacesUpdate(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
@@ -77,7 +87,7 @@ export function createWorkspacesUpdateHandler(db: Db, workspaceService?: Workspa
     const data = rawData as { workspaceId: string; name?: string; description?: string }
     if (!data.workspaceId) throw new HandlerError('VALIDATION_ERROR', 'workspaceId is required')
 
-    const workspace = await ws.updateWorkspace(data.workspaceId, 'system', {
+    const workspace = await ws.updateWorkspace(data.workspaceId, ctx.userId, {
       name: data.name,
       description: data.description,
     })
@@ -102,6 +112,9 @@ export function createWorkspacesArchiveHandler(db: Db, workspaceService?: Worksp
   }
 }
 
+/**
+ * @spec SYSOWN-REQ-2
+ */
 export function createWorkspacesMembersAddHandler(db: Db, workspaceService?: WorkspaceService) {
   return async function workspacesMembersAdd(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
@@ -117,11 +130,14 @@ export function createWorkspacesMembersAddHandler(db: Db, workspaceService?: Wor
       throw new HandlerError('VALIDATION_ERROR', 'role must be one of: admin, write, read')
     }
 
-    const success = await ws.addMember(data.workspaceId, data.userId, data.role as WorkspaceRole, 'system')
+    const success = await ws.addMember(data.workspaceId, data.userId, data.role as WorkspaceRole, ctx.userId)
     return { success, workspaceId: data.workspaceId, userId: data.userId, role: data.role }
   }
 }
 
+/**
+ * @spec SYSOWN-REQ-2
+ */
 export function createWorkspacesMembersRemoveHandler(db: Db, workspaceService?: WorkspaceService) {
   return async function workspacesMembersRemove(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
@@ -131,11 +147,14 @@ export function createWorkspacesMembersRemoveHandler(db: Db, workspaceService?: 
       throw new HandlerError('VALIDATION_ERROR', 'Missing required fields: workspaceId, userId')
     }
 
-    const success = await ws.removeMember(data.workspaceId, data.userId, 'system')
+    const success = await ws.removeMember(data.workspaceId, data.userId, ctx.userId)
     return { success, workspaceId: data.workspaceId, userId: data.userId }
   }
 }
 
+/**
+ * @spec SYSOWN-REQ-2
+ */
 export function createWorkspacesMembersUpdateHandler(db: Db, workspaceService?: WorkspaceService) {
   return async function workspacesMembersUpdate(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
@@ -151,7 +170,7 @@ export function createWorkspacesMembersUpdateHandler(db: Db, workspaceService?: 
       throw new HandlerError('VALIDATION_ERROR', 'role must be one of: admin, write, read')
     }
 
-    const success = await ws.updateMemberRole(data.workspaceId, data.userId, data.role as WorkspaceRole, 'system')
+    const success = await ws.updateMemberRole(data.workspaceId, data.userId, data.role as WorkspaceRole, ctx.userId)
     return { success, workspaceId: data.workspaceId, userId: data.userId, role: data.role }
   }
 }

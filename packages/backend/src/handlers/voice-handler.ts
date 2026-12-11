@@ -158,6 +158,9 @@ export class VoiceHandler {
   // CONNECTION LIFECYCLE
   // ---------------------------------------------------------------------------
 
+  /**
+   * @spec VOIWS-REQ-1
+   */
   async handleConnection(
     clientWs: WebSocket,
     sessionId: string,
@@ -178,74 +181,11 @@ export class VoiceHandler {
 
       console.log(`[VoiceHandler] New connection: ${connectionId} user=${userId} agent=${agentId}${existingChannelId ? ` (resuming ${existingChannelId})` : ''}`);
 
-      // 2. Resolve workspaceId for this voice session.
-      //    Priority: chatChannelId workspace > existingChannelId workspace > agent's workspace.
-      //    This is needed because the voice agent (Alice) is a superagent (workspaceId=null),
-      //    so we must resolve the workspace from the context of the incoming connection.
-      let workspaceId: string | undefined;
-      if (chatChannelId) {
-        const chatChannel = await this.channelManager.getChannel(chatChannelId);
-        workspaceId = (chatChannel as any)?.workspaceId || undefined;
-      }
-      if (!workspaceId && existingChannelId) {
-        const existingChannel = await this.channelManager.getChannel(existingChannelId);
-        workspaceId = (existingChannel as any)?.workspaceId || undefined;
-      }
-      if (!workspaceId) {
-        // Fall back to the agent's workspaceId (non-superagents)
-        const agentDoc = await this.db.collection('agents').findOne({ agentId });
-        workspaceId = (agentDoc as any)?.workspaceId || undefined;
-      }
-      if (!workspaceId) {
-        this.sendToClient(clientWs, { type: 'error', code: 'workspace_unresolved', message: 'Could not resolve workspace for voice session' });
-        clientWs.close();
-        return;
-      }
-      console.log(`[VoiceHandler] Workspace resolved: ${workspaceId}`);
-
-      // SEC-2 (TER-721 / A2): voice is the third channel-creation entry point.
-      // agentId is client-supplied, so without this a member could drive another
-      // tenant's private agent over voice. Same gate as channel.create; the catch
-      // below turns a denial into an error frame + close.
-      await assertCanCreateChannel(this.db, this.workspaceService, userId, workspaceId, agentId);
-
-      // 3. Resolve the single conversation channel (Voice Mode v2 F0, REQ-2).
-      //
-      // The voice session lives IN the conversation channel — the same channel
-      // the text chat uses. The system no longer creates separate voice
-      // channels ("Voice Conversation"), and the dual-write that kept two
-      // copies of every transcript is gone: everything persists once, with
-      // source:'voice', in this one channel.
-      //
-      // Resolution order:
-      //   1. chatChannelId (the conversation the client is on) — verified
-      //      to exist and belong to the user.
-      //   2. existingChannelId (resume) — the same conversation channel from
-      //      a previous voice session.
-      //   3. If neither is provided or valid, we cannot attach the session to
-      //      a conversation — reject with a typed error instead of silently
-      //      creating an orphan voice channel (old behavior, removed).
-      let conversationChannelId: string;
-      let isResuming = false;
-
+      // A voice session lives in a conversation channel (REQ-2). The workspace
+      // is that channel's only — never the agent document, including when the
+      // agent is a superagent (VOIWS-REQ-1).
       const candidateId = chatChannelId || existingChannelId;
-      if (candidateId) {
-        const candidate = await this.channelManager.getChannel(candidateId);
-        if (candidate && (candidate as any).userId === userId) {
-          conversationChannelId = candidateId;
-          isResuming = true;
-          console.log(`[VoiceHandler] Voice session attached to conversation channel: ${conversationChannelId}`);
-        } else {
-          console.warn(`[VoiceHandler] Channel ${candidateId} not found or unauthorized — rejecting voice session (no orphan voice channels)`);
-          this.sendToClient(clientWs, {
-            type: 'error',
-            code: 'channel_unavailable',
-            message: 'The conversation channel for this voice session was not found or is not yours. Reopen the chat and try again.',
-          });
-          clientWs.close();
-          return;
-        }
-      } else {
+      if (!candidateId) {
         this.sendToClient(clientWs, {
           type: 'error',
           code: 'channel_required',
@@ -254,6 +194,40 @@ export class VoiceHandler {
         clientWs.close();
         return;
       }
+      const candidate = await this.channelManager.getChannel(candidateId);
+      if (!candidate || (candidate as any).userId !== userId) {
+        console.warn(`[VoiceHandler] Channel ${candidateId} not found or unauthorized — rejecting voice session (no orphan voice channels)`);
+        this.sendToClient(clientWs, {
+          type: 'error',
+          code: 'channel_unavailable',
+          message: 'The conversation channel for this voice session was not found or is not yours. Reopen the chat and try again.',
+        });
+        clientWs.close();
+        return;
+      }
+      const workspaceId = typeof (candidate as any).workspaceId === 'string'
+        ? (candidate as any).workspaceId.trim()
+        : '';
+      if (!workspaceId) {
+        this.sendToClient(clientWs, {
+          type: 'error',
+          code: 'workspace_unresolved',
+          message: `Channel ${candidateId} has no workspaceId. A voice session cannot start without the channel's workspace.`,
+        });
+        clientWs.close();
+        return;
+      }
+      console.log(`[VoiceHandler] Workspace resolved from channel ${candidateId}: ${workspaceId}`);
+
+      // SEC-2 (TER-721 / A2): voice is the third channel-creation entry point.
+      // agentId is client-supplied, so without this a member could drive another
+      // tenant's private agent over voice. Same gate as channel.create; the catch
+      // below turns a denial into an error frame + close.
+      await assertCanCreateChannel(this.db, this.workspaceService, userId, workspaceId, agentId);
+
+      const conversationChannelId = candidateId;
+      const isResuming = true;
+      console.log(`[VoiceHandler] Voice session attached to conversation channel: ${conversationChannelId}`);
 
       // 3. Get ElevenLabs signed URL
       const signedUrl = await this.getElevenLabsSignedUrl();

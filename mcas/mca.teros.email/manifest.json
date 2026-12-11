@@ -1,8 +1,10 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.email",
+  "network": "none",
+  "onGrant": "mailbox",
   "name": "Email",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Self-hosted email over Stalwart (JMAP) — PERSONAL plane for Teros agents (and humans with a personal mailbox). Each installed instance IS one mailbox (MAIL_ACCOUNT user secret): list folders and messages, read full bodies, send with its own identity, mark read/unread and destroy. The admin plane (domains, accounts, provisioning, DNS, rename) lives in mca.teros.admin.email.",
   "type": "utility",
   "icon": "icon.svg",
@@ -13,7 +15,7 @@
     "email": "nira@teros.ai"
   },
   "availability": {
-    "enabled": true,
+    "enabled": false,
     "multi": false,
     "system": true,
     "hidden": true,
@@ -69,6 +71,11 @@
     "mailbox"
   ],
   "changelog": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-07",
+      "notes": "Not ready. availability.enabled is false, so it cannot be installed or auto-provisioned. Catalog sync marks the catalog disabled and sets existing installs to status disabled without deleting them. Set enabled back to true and sync the catalog to offer it again."
+    },
     {
       "version": "0.1.1",
       "date": "2026-11-01",

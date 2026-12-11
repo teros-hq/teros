@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.penpot",
+  "network": "none",
   "name": "Penpot",
   "version": "1.0.0",
   "description": "Work on your Penpot designs from Teros. Agents read the structure of the file you have open, look up the Penpot Plugin API, export shapes as PNG/SVG, and write changes back into the design — tokens, variants, layer renames, new screens. Requires the Penpot MCP plugin connected in your browser tab.",

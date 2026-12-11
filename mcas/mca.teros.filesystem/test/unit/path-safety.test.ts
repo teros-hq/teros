@@ -8,10 +8,11 @@
  * `/workspacefoo`, traversal out)
  * throws a Forbidden-style error so agents self-correct on the next call.
  *
- * Admin role (MCA_FS_ROLE=admin): host paths pass through untouched.
+ * MCA_FS_ROLE is ignored: the jail does not open the host root (TCR-REQ-17).
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
+import { resolveLocalRoot } from '../../src/lib/local-root';
 import {
   FORBIDDEN_OUTSIDE_WORKSPACE,
   PathGuard,
@@ -120,43 +121,39 @@ describe('normalizeVolumePath — standalone function', () => {
   });
 });
 
-// ============================================================================
-// ADMIN ROLE — full host access, no prefix requirement
-// ============================================================================
-
-describe('PathGuard — admin role (MCA_FS_ROLE=admin)', () => {
-  beforeEach(() => {
+describe('PathGuard — MCA_FS_ROLE does not open the host root', () => {
+  it('[TCR-AC-19] admin role is ignored: host paths stay forbidden and /workspace still maps to the volume', () => {
+    const previous = {
+      role: process.env.MCA_FS_ROLE,
+      mount: process.env.MCA_VOLUME_MOUNT_PATH,
+      workspace: process.env.MCA_WORKSPACE_PATH,
+    };
     process.env.MCA_FS_ROLE = 'admin';
-  });
-  afterEach(() => {
-    delete process.env.MCA_FS_ROLE;
-  });
-
-  it('host paths pass through untouched — no prefix requirement', () => {
-    const guard = new PathGuard();
-    expect(guard.resolve('/opt/teros/mcas/mca.teros.filesystem/manifest.json')).toBe(
-      '/opt/teros/mcas/mca.teros.filesystem/manifest.json',
-    );
-    expect(guard.resolve('/etc/hostname')).toBe('/etc/hostname');
-    expect(guard.resolve('/')).toBe('/');
-  });
-
-  it('/workspace/<path> passes through as a plain host path (no translation)', () => {
-    const guard = new PathGuard();
-    expect(guard.resolve('/workspace/docs/foo.md')).toBe('/workspace/docs/foo.md');
-  });
-
-  it('toUserPath is identity in the admin role', () => {
-    expect(toUserPath('/opt/teros')).toBe('/opt/teros');
-    expect(toUserPath('/workspace/docs')).toBe('/workspace/docs');
-  });
-
-  it('defaultRootPath is the host root /', () => {
-    expect(defaultRootPath()).toBe('/');
-  });
-
-  it('roots reports the host root /', () => {
-    const guard = new PathGuard();
-    expect(guard.roots).toEqual(['/']);
+    delete process.env.MCA_VOLUME_MOUNT_PATH;
+    delete process.env.MCA_WORKSPACE_PATH;
+    try {
+      const guard = new PathGuard();
+      expect(() => guard.resolve('/etc/hostname')).toThrow(FORBIDDEN_OUTSIDE_WORKSPACE);
+      expect(() => guard.resolve('/opt/teros/mcas/mca.teros.filesystem/manifest.json')).toThrow(
+        FORBIDDEN_OUTSIDE_WORKSPACE,
+      );
+      expect(guard.resolve('/workspace/docs/foo.md')).toBe('/docs/foo.md');
+      expect(toUserPath('/docs/foo.md')).toBe('/workspace/docs/foo.md');
+      expect(toUserPath('/opt/teros')).toBe('/workspace/opt/teros');
+      expect(defaultRootPath()).toBe('/workspace');
+      expect(guard.roots).toEqual(['/workspace']);
+      expect(() => resolveLocalRoot()).toThrow(/MCA_WORKSPACE_PATH/);
+      process.env.MCA_WORKSPACE_PATH = '/srv/volumes/vol_work_1';
+      expect(resolveLocalRoot()).toBe('/srv/volumes/vol_work_1');
+    } finally {
+      restoreEnv('MCA_FS_ROLE', previous.role);
+      restoreEnv('MCA_VOLUME_MOUNT_PATH', previous.mount);
+      restoreEnv('MCA_WORKSPACE_PATH', previous.workspace);
+    }
   });
 });
+
+function restoreEnv(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}

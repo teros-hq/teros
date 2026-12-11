@@ -35,23 +35,49 @@ async function provisionMailboxSafely(context: ToolContext): Promise<void> {
   }
 }
 
-/** System + user secrets (env-injected values are picked up inside config). */
+/**
+ * A secrets read that failed. Empty secrets are not an error; a thrown
+ * read is. The mailbox provision-once retry does not apply to this.
+ *
+ * @spec MBX-REQ-1
+ */
+export function emailSecretsError(error: unknown): Error {
+  const cause = error instanceof Error ? error.message : String(error);
+  return new Error(`could not read email secrets: ${cause}`);
+}
+
+async function readSecrets(
+  read: () => Promise<Record<string, string>>,
+): Promise<Record<string, string>> {
+  try {
+    return await read();
+  } catch (error) {
+    throw emailSecretsError(error);
+  }
+}
+
+/**
+ * System + user secrets. A failed read is reported. A missing mailbox
+ * still gets the one provision attempt the mailbox spec requires.
+ *
+ * @spec MBX-REQ-1
+ */
 export async function withMailContext(context: ToolContext): Promise<MailCtx> {
-  const [system, user] = await Promise.all([
-    context.getSystemSecrets().catch((): Record<string, string> => ({})),
-    context.getUserSecrets().catch((): Record<string, string> => ({})),
-  ]);
+  const system = await readSecrets(() => context.getSystemSecrets());
+  let user = await readSecrets(() => context.getUserSecrets());
   if (!user.MAIL_ACCOUNT && !process.env.SECRET_USER_MAIL_ACCOUNT) {
     // No mailbox for this agent — try the lazy safety-net once, then retry.
     await provisionMailboxSafely(context);
-    const retry = await context.getUserSecrets().catch((): Record<string, string> => ({}));
-    Object.assign(user, retry);
+    user = await readSecrets(() => context.getUserSecrets());
   }
   return mailContext(system ?? {}, user ?? {});
 }
 
+/**
+ * @spec MBX-REQ-1
+ */
 export async function withSystemSecrets(context: ToolContext): Promise<Record<string, string>> {
-  return context.getSystemSecrets().catch((): Record<string, string> => ({}));
+  return readSecrets(() => context.getSystemSecrets());
 }
 
 /** Folder names accepted as roles by list-messages. */

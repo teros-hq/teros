@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { FeatureFlagService } from "../../src/services/feature-flag-service"
 
-const KEYS = ["automate_v1", "tools.user-forms"]
+const KEYS = ["automate_v1"]
 
 function dbStoringBothOff() {
   const flags = KEYS.map((key) => ({ key, type: "boolean", description: key, category: "x", defaultValue: false }))
@@ -17,7 +17,7 @@ function dbStoringBothOff() {
 }
 
 describe("features that ship turned on, on a community install", () => {
-  it("[FDEF-AC-3] Automate and inline user forms resolve on although the database stores them off", async () => {
+  it("[FDEF-AC-4] Automate resolves on although the database stores it off", async () => {
     const community = new FeatureFlagService(dbStoringBothOff(), () => false)
     const all = await community.resolveAll({ userId: "usr_1", workspaceId: "wks_1" })
     for (const key of KEYS) {

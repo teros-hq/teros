@@ -977,7 +977,13 @@ export class ChannelManager {
   }
 
   /**
-   * Save message to database
+   * Save message to database.
+   *
+   * The workspace is the channel's. A message field is not a substitute.
+   * A channel with no workspaceId throws and the message is not inserted
+   * (CHAN-REQ-14), the same rule as MessageHandler.processAgentResponse.
+   *
+   * @spec CHAN-REQ-14
    */
   async saveMessage(message: Message): Promise<void> {
     // Message + channel ordering fields in one transaction when available
@@ -985,18 +991,22 @@ export class ChannelManager {
     // longer move the conversation back in the list.
     //
     // Every message carries its channel's workspaceId: the future shard key
-    // (docs/architecture/sharding-by-workspace.md). Callers rarely have it at
-    // hand, so it is resolved from the channel (one indexed point read).
+    // (docs/architecture/sharding-by-workspace.md).
     await withTransaction(this.db, async (session) => {
-      let workspaceId: string | undefined = (message as any).workspaceId;
+      const channel = await this.channels.findOne(
+        { channelId: message.channelId } as any,
+        { projection: { workspaceId: 1 }, session },
+      );
+      const workspaceId = typeof (channel as any)?.workspaceId === 'string'
+        ? (channel as any).workspaceId.trim()
+        : '';
       if (!workspaceId) {
-        const channel = await this.channels.findOne(
-          { channelId: message.channelId } as any,
-          { projection: { workspaceId: 1 }, session },
+        throw new Error(
+          `[ChannelManager.saveMessage] Channel ${message.channelId} has no workspaceId. ` +
+          `All channels must belong to a workspace (ENGINEERING-PRINCIPLES.md).`,
         );
-        workspaceId = (channel as any)?.workspaceId ?? undefined;
       }
-      const doc = workspaceId ? { ...message, workspaceId } : message;
+      const doc = { ...message, workspaceId };
       await this.messages.insertOne(doc as any, { session });
       await this.channels.updateOne(
         { channelId: message.channelId } as any,

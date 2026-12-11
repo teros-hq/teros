@@ -1755,6 +1755,7 @@
     "connectionFailed": "Connection Failed",
     "loadingAgents": "Loading agents...",
     "failedToLoadAgents": "Failed to load agents",
+    "selectWorkspace": "Select a workspace",
     "noAgentsAvailable": "No agents available",
     "createAgentFirst": "Create an agent first to start conversations",
     "sessionTotals": "Session Totals",
@@ -2204,6 +2205,7 @@
     "weeksAgo": "{{count}} weeks ago",
     "noResults": "No results for \"{{query}}\"",
     "empty": "No archived conversations",
+    "loadFailed": "Could not load archived conversations",
     "count": "{{count}} conversations",
     "loadMore": "Load more…",
     "lead": "Archived conversations don't disappear: open them to read or restore them to keep talking.",
@@ -2306,6 +2308,7 @@
   },
   "conversations": {
     "empty": "No conversations yet. Start one to get going!",
+    "loadFailed": "Could not load conversations",
     "searchPlaceholder": "Search conversations...",
     "searching": "Searching...",
     "noResultsFor": "No results found for \"{{query}}\"",
@@ -2852,7 +2855,7 @@
       "responseStylePlaceholder": "e.g., friendly, formal, concise"
     },
     "runnerTitle": "Claude Code runner",
-    "runnerHint": "Runs this agent's tasks in a Claude Code session in the workspace terminal, instead of working them itself.",
+    "runnerHint": "Runs this agent's tasks in a Claude Code session in the workspace terminal. The session uses the Anthropic or MiniMax API-key provider pinned on this agent (Model). If none is pinned, or that provider has no key, the task does not start.",
     "runnerClaudeCode": "Work tasks with Claude Code",
     "runnerClaudeCodeDesc": "No LLM model of its own: every task assigned to this agent is worked by a Claude Code session in the workspace's terminal.",
     "runnerActiveWarning": "This agent's model is not used while the runner is on. Tasks need the Terminal capability and a signed-in Claude Code in the workspace.",
@@ -5579,7 +5582,13 @@
       "replyPlaceholder": "Your reply",
       "reply": "Reply and continue",
       "footer": "Replying moves it back to In progress",
-      "footerReview": "Replying moves it back to In review"
+      "footerReview": "Replying moves it back to In review",
+      "approvalHeader": "Blocked · waiting for your approval",
+      "approvalTitle_one": "The agent needs your approval to use this tool",
+      "approvalTitle_other": "The agent needs your approval to use these tools",
+      "allow": "Allow",
+      "deny": "Deny",
+      "approvalFooter": "Your answer wakes the agent and moves it back to In progress"
     },
     "sendBack": {
       "region": "Send back",

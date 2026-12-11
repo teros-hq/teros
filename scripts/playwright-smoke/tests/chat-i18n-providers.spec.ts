@@ -17,12 +17,16 @@
  * not.toContain('model(s)') assertion goes red.
  */
 import { expect, test } from "../fixtures"
-import { CONFIG } from "../helpers/config"
+import { CONFIG, NO_MODEL_ON_SELF_HOSTED } from "../helpers/config"
 import { openUserMenu } from "../helpers/dom"
 import { dismissWhatsNew } from "../helpers/login"
 
 test.describe("i18n — ventana My Providers en español (#239) @security", () => {
-  test("los textos de proveedores se muestran en español, no en inglés", async ({ browser }) => {
+  test("los textos de proveedores se muestran en español, no en inglés", async ({
+    browser,
+    edition,
+  }) => {
+    test.skip(edition === "self-hosted", NO_MODEL_ON_SELF_HOSTED)
     // Dedicated es-ES context (own storageState so it's authenticated as user1).
     const context = await browser.newContext({
       storageState: `${CONFIG.authDir}/user1.json`,

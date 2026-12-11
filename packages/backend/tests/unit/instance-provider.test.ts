@@ -203,7 +203,7 @@ describe("self-hosted: the model the admin connects serves the whole instance", 
       ["provider.update", { providerId: "prov_admin2", isDefault: true }],
       ["provider.test", { providerId: "prov_admin" }],
       ["provider.delete", { providerId: "prov_admin" }],
-      ["provider.start-oauth", { providerType: "anthropic-oauth" }],
+      ["provider.start-oauth", { providerType: "openai-codex-oauth" }],
       ["provider.complete-oauth", { callbackUrl: "http://cb", verifier: "v" }],
       ["provider.discover", { providerType: "openai-compatible", baseUrl: "http://x.local/v1" }],
     ]
@@ -223,7 +223,7 @@ describe("self-hosted: the model the admin connects serves the whole instance", 
     await commands.handleUpdateProvider(ws, CLEO, { providerId: "prov_admin", displayName: "renamed" })
     await commands.handleTestProvider(ws, CLEO, { providerId: "prov_admin" })
     await commands.handleDeleteProvider(ws, CLEO, { providerId: "prov_admin" })
-    await commands.handleStartProviderOAuth(ws, CLEO, { providerType: "anthropic-oauth" })
+    await commands.handleStartProviderOAuth(ws, CLEO, { providerType: "openai-codex-oauth" })
     await commands.handleCompleteProviderOAuth(ws, CLEO, { callbackUrl: "http://cb", verifier: "v" })
     expect(errors.map((e) => e.code)).toEqual(Array(6).fill("FORBIDDEN"))
     expect(errors[0].message).toContain("Only an admin of this Teros")
@@ -238,8 +238,8 @@ describe("self-hosted: the model the admin connects serves the whole instance", 
     })
     const { res, out } = fakeRes()
     await routes({ method: "GET", url: "/x", headers: { authorization: "Bearer t" } } as any, res, "/api/providers/oauth/anthropic/start")
-    expect(out.status).toBe(403)
-    expect(JSON.stringify(out.body)).toContain("Only an admin of this Teros")
+    expect(out.status).toBe(410)
+    expect(JSON.stringify(out.body)).toContain("subscription sign-in was removed")
   })
 
   it("[IPROV-AC-4] the provider list a non-admin gets holds the instance providers, with no key, secret or config", async () => {

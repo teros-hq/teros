@@ -16,7 +16,7 @@ import type { ILLMClient, LLMFinishInfo, LLMResponse } from "../llm/ILLMClient"
 import { llmRequestLogger } from "../llm/llm-request-logger"
 import { log } from "../logger"
 import type { IMemoryHooks } from "../memory/IMemoryHooks"
-import { assertInvariantINV1, buildPrompt, totalFromBreakdown } from "../prompts/PromptBuilder"
+import { assertInvariantINV1, buildPrompt, PROMPT_RECENT_WINDOW, totalFromBreakdown } from "../prompts/PromptBuilder"
 import { assertToolArgsProjected, evictOversizedToolArgs } from "../prompts/tool-arg-eviction"
 import type { Clock } from "../runtime/Clock"
 import type { SessionStore } from "../session/SessionStore"
@@ -24,6 +24,7 @@ import type { FilePart, MessageWithParts, TextPart, ToolPart } from "../session/
 import type { MessageCompleteCallback, StreamCallback, StreamPublisher } from "../streaming"
 import type { IToolExecutor } from "../tools/IToolExecutor"
 import { OperationTimeoutError, runWithStall, withOperationTimeout } from "../util/operationTimeout"
+import { reportCompactionTruncation } from "./compaction-truncation-report"
 import type { PromptInput } from "./ConversationManager"
 import type { TurnInterruptStrategy } from "./InterruptStrategy"
 import { MessageProcessor, synthesizeOrphans } from "./MessageProcessor"
@@ -409,7 +410,7 @@ export class TurnDriver {
         let finishInfo: LLMFinishInfo | undefined
         // Wrapper-level latency/TTFT measurement (TER-615 follow-up). Only the
         // OpenAI-compatible adapter (teros / fireworks / together / cloudflare)
-        // emits onFinish today; every other adapter (anthropic / anthropic-oauth /
+        // emits onFinish today; every other adapter (anthropic /
         // openai / codex-oauth / gemini / openrouter / zhipu / ollama) leaves
         // finishInfo undefined → latency/ttft = 0 → Model Health blank for those
         // (BYOK) models. We measure wall-clock around the call so recordTelemetry
@@ -1033,48 +1034,51 @@ export class TurnDriver {
   > {
     const toolParts = processor.getToolCalls()
 
-    // TER-386: prefer the per-turn mode carried on the input (stamped by
-    // ConversationManager.prompt) over the construction-time dep. The dep is a
-    // fallback for callers that drive a TurnDriver directly without a CM. This
-    // keeps the dispatch mode current even when a long-lived ChannelWorker
-    // reuses a turnDriver built on an earlier turn (see PromptInput.toolExecutionMode).
-    const toolExecutionMode = input.toolExecutionMode ?? this.deps.toolExecutionMode
+    // Consecutive read-only calls run together. An ask, a form, or anything
+    // the executor does not mark concurrency-safe runs one at a time, and a
+    // form still skips the tools after it (FFC-REQ-4). No classifyDispatch
+    // means every call is serial.
+    const classify = this.deps.toolExecutor?.classifyDispatch?.bind(this.deps.toolExecutor)
+    let toolCallIndex = 0
+    while (toolCallIndex < toolParts.length) {
+      const part = toolParts[toolCallIndex]
+      const toolInput = ((part.state as { input?: Record<string, unknown> }).input ?? {}) as Record<
+        string,
+        unknown
+      >
+      const kind = classify
+        ? await classify(part.tool, toolInput, part.callID)
+        : "serial"
 
-    if (toolExecutionMode === "parallel") {
-      // endsTurn note: in parallel mode the whole step's tools were dispatched
-      // concurrently before the first marker could settle, so they all ran.
-      // The turn still cuts at the step_end (dispatchToolsWithStepEndCheck
-      // checks the flag after the Promise.all) — the sequential-only
-      // synthesis below does not apply here. Default mode is sequential.
-      await Promise.all(
-        toolParts.map((toolPart, toolCallIndex) =>
-          this.executeOneTool(input, processor, lock, step, toolPart, toolCallIndex),
-        ),
-      )
-    } else {
-      // Sequential (default, TER-386): one tool at a time, in array order. Every
-      // ask of the step still registers its own request (PERMB-REQ-1), so the
-      // grouped panel (TER-375) sees the whole batch. TOOL_EXECUTION_PARALLEL=true restores parallel.
-      for (let toolCallIndex = 0; toolCallIndex < toolParts.length; toolCallIndex++) {
+      if (kind === "concurrent") {
+        const batch = [part]
+        let next = toolCallIndex + 1
+        while (next < toolParts.length) {
+          const candidate = toolParts[next]
+          const candidateInput = ((candidate.state as { input?: Record<string, unknown> }).input ??
+            {}) as Record<string, unknown>
+          const candidateKind = await classify!(candidate.tool, candidateInput, candidate.callID)
+          if (candidateKind !== "concurrent") break
+          batch.push(candidate)
+          next++
+        }
+        await Promise.all(
+          batch.map((toolPart, offset) =>
+            this.executeOneTool(input, processor, lock, step, toolPart, toolCallIndex + offset),
+          ),
+        )
+        toolCallIndex = next
+      } else {
         const skipRest = await this.executeOneTool(
           input,
           processor,
           lock,
           step,
-          toolParts[toolCallIndex],
+          part,
           toolCallIndex,
         )
-        // Deterministic turn end (2026-10-25): the tool that just settled
-        // returned a FORM awaiting-user marker (form_displayed, or an endsTurn
-        // without kind). The remaining tools of the step must NOT execute —
-        // the user's answer arrives in a new turn. Synthesize their
-        // tool_results so INV-1 (tool_use ↔ tool_result) holds — the same
-        // contract the queue-interrupt path applies to cancelled tools.
-        // PERMB-REQ-1: a PERMISSION marker does not skip the rest — every
-        // remaining tool is still dispatched one at a time (allow runs, ask
-        // registers its own request, forbid fails) so the whole batch of asks
-        // is registered before the turn ends at the step end
-        // (turnEndRequested → 'break' in dispatchToolsWithStepEndCheck).
+        // A form marker skips the rest of the step. A permission marker does
+        // not (PERMB-REQ-1): the following calls still run, one at a time.
         if (skipRest) {
           for (let rest = toolCallIndex + 1; rest < toolParts.length; rest++) {
             await processor.handleToolResult({
@@ -1087,44 +1091,35 @@ export class TurnDriver {
           }
           break
         }
-        // Mid-turn queue check (regression fix 2026-10-29): a user message
-        // landed in the channel queue while this tool was running. The
-        // remaining sibling tools of the step are skipped (synthesized as
-        // Skipped, INV-1 holds) so dispatchToolsWithStepEndCheck's strategy
-        // check can interrupt the turn NOW — the queued message enters the
-        // next turn instead of waiting for the rest of this step. The tool
-        // that just settled kept its REAL result; nothing was aborted.
-        // Permission-batch note (PERMB-REQ-1): this fires only when NO
-        // permission marker is pending — if turnEndRequested is set the step
-        // is already ending for the user's answer, and the asks of the batch
-        // were all registered before the first marker returned.
-        if (
-          getPendingItemCount &&
-          (getPendingItemCount() ?? 0) > 0 &&
-          !this.deps.turnEndRequested.get(input.sessionID)
-        ) {
-          log.info(
-            "TurnDriver",
-            "Queued user message — skipping remaining tools of the step (mid-turn entry)",
-            {
-              sessionID: input.sessionID,
-              step,
-              toolCallIndex,
-              remainingTools: toolParts.length - toolCallIndex - 1,
-              pendingNewMessages: getPendingItemCount(),
-            },
-          )
-          for (let rest = toolCallIndex + 1; rest < toolParts.length; rest++) {
-            await processor.handleToolResult({
-              toolCallId: toolParts[rest].callID,
-              output:
-                "Skipped: un nuevo mensaje del usuario llegó mientras la conversación estaba en curso. " +
-                "La herramienta no se ejecutó — el turno se corta para que el mensaje entre ya; relánzala en el siguiente turno si sigue siendo necesaria.",
-              isError: false,
-            })
-          }
-          break
+        toolCallIndex++
+      }
+
+      if (
+        getPendingItemCount &&
+        (getPendingItemCount() ?? 0) > 0 &&
+        !this.deps.turnEndRequested.get(input.sessionID)
+      ) {
+        log.info(
+          "TurnDriver",
+          "Queued user message — skipping remaining tools of the step (mid-turn entry)",
+          {
+            sessionID: input.sessionID,
+            step,
+            toolCallIndex,
+            remainingTools: toolParts.length - toolCallIndex,
+            pendingNewMessages: getPendingItemCount(),
+          },
+        )
+        for (let rest = toolCallIndex; rest < toolParts.length; rest++) {
+          await processor.handleToolResult({
+            toolCallId: toolParts[rest].callID,
+            output:
+              "Skipped: un nuevo mensaje del usuario llegó mientras la conversación estaba en curso. " +
+              "La herramienta no se ejecutó — el turno se corta para que el mensaje entre ya; relánzala en el siguiente turno si sigue siendo necesaria.",
+            isError: false,
+          })
         }
+        break
       }
     }
 
@@ -1560,25 +1555,11 @@ export class TurnDriver {
       )
     } catch (err) {
       if (!(err instanceof OperationTimeoutError)) throw err
-      log.warn(
-        "ConversationManager",
-        "⚠️ Compaction timed out - falling back to aggressive truncation",
-        {
-          sessionID: input.sessionID,
-          timeoutMs: this.deps.compactionTimeoutMs ?? DEFAULT_COMPACTION_TIMEOUT_MS,
-          originalMessageCount: messages.length,
-        },
-      )
-      const target = Math.max(Math.floor(messages.length * 0.3), 10)
-      const trimmed = messages.slice(-target)
-      log.info("ConversationManager", "✅ Aggressive truncation applied after compaction timeout", {
-        sessionID: input.sessionID,
-        messagesRemaining: trimmed.length,
-        estimatedTokens: estimateConversationTokens(trimmed),
-      })
-      return trimmed
+      return this.truncateAfterFailedSummary(input, messages, "timeout", err.message)
     }
-    if (!result.success || !result.summary) return messages
+    if (!result.success || !result.summary) {
+      return this.truncateAfterFailedSummary(input, messages, "error", result.error)
+    }
 
     this.deps.sessionSummaries.set(input.sessionID, result.summary)
     this.deps.lastCompactionAt.set(input.sessionID, Date.now())
@@ -1616,6 +1597,32 @@ export class TurnDriver {
   }
 
   /**
+   * Keep 30% of the messages, or at least 10, when a summary fails or times
+   * out. The user is not told. The report carries the channel, the counts,
+   * and the reason (TPROV-REQ-15).
+   *
+   * @spec TPROV-REQ-15
+   */
+  private truncateAfterFailedSummary(
+    input: PromptInput,
+    messages: MessageWithParts[],
+    reason: "timeout" | "error",
+    detail?: string,
+  ): MessageWithParts[] {
+    const target = Math.max(Math.floor(messages.length * 0.3), 10)
+    const trimmed = messages.slice(-target)
+    reportCompactionTruncation({
+      channelId: input.channelId,
+      sessionId: input.sessionID,
+      reason,
+      messagesBefore: messages.length,
+      messagesAfter: trimmed.length,
+      detail,
+    })
+    return trimmed
+  }
+
+  /**
    * The live system prompt text for this turn: `promptComponents.system` when
    * the ConversationManager composes the prompt, else the legacy pre-built
    * `systemPrompt`. Shared by composePrompt and the compaction trigger's
@@ -1646,7 +1653,7 @@ export class TurnDriver {
     return buildPrompt(
       {
         system: this.resolveSystemText(input),
-        volatile: input.systemPromptVolatile,
+        turnContext: input.turnContext,
         tools,
         examples: input.promptComponents?.examples,
         summary,
@@ -1659,7 +1666,7 @@ export class TurnDriver {
         },
       },
       {
-        latestMessageCount: 20,
+        latestMessageCount: PROMPT_RECENT_WINDOW,
         cacheBlockSize: this.deps.cacheBlockSize,
       },
     )
@@ -1767,14 +1774,6 @@ export class TurnDriver {
       )
     } catch (err) {
       if (!(err instanceof OperationTimeoutError)) throw err
-      log.warn(
-        "ConversationManager",
-        "⚠️ Emergency compaction timed out - falling back to aggressive truncation",
-        {
-          sessionID: input.sessionID,
-          timeoutMs: this.deps.compactionTimeoutMs ?? DEFAULT_COMPACTION_TIMEOUT_MS,
-        },
-      )
       compactionResult = {
         success: false,
         messagesCompacted: 0,
@@ -1818,23 +1817,9 @@ export class TurnDriver {
         messagesRemaining: messages.length,
       })
     } else {
-      log.warn(
-        "ConversationManager",
-        "⚠️ Compaction failed - using aggressive truncation fallback",
-        {
-          sessionID: input.sessionID,
-          originalMessageCount: messages.length,
-          compactionError: compactionResult.error,
-        },
-      )
-      const target = Math.max(Math.floor(messages.length * 0.3), 10)
-      messages = messages.slice(-target)
+      const reason = compactionResult.error?.includes("timed out") ? "timeout" : "error"
+      messages = this.truncateAfterFailedSummary(input, messages, reason, compactionResult.error)
       summaryForPrompt = undefined
-      log.info("ConversationManager", "✅ Aggressive truncation applied - retrying", {
-        sessionID: input.sessionID,
-        messagesRemaining: messages.length,
-        estimatedTokens: estimateConversationTokens(messages),
-      })
     }
 
     const retryPrompt = this.composePrompt(input, messages, tools, memoryContext, summaryForPrompt)

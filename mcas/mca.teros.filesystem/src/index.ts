@@ -3,14 +3,11 @@
 /**
  * Teros Filesystem
  *
- *   - Role-aware path validation (MCA_FS_ROLE):
- *       workspace role → strict /workspace prefix, volume-relative paths via ctx.volume
- *       admin role     → full host access from / via native node:fs
- *   - Path-traversal safe (workspace role)
+ *   - Path validation: strict /workspace prefix, volume-relative paths via ctx.volume
+ *   - Path-traversal safe
  *   - Shell-injection safe (execa with args arrays, never shell:true)
  *   - ripgrep-backed grep with content + context + pagination
  *   - structuredContent + cursor pagination + stability annotations
- *   - DRY: shared handlers, admin MCA re-uses this entry via the sibling package
  */
 
 import { McaServer } from '@teros/mca-sdk';
@@ -35,30 +32,7 @@ import {
   searchInFiles,
   treeView,
 } from './tools';
-import { getFsRole } from './lib/path-safety';
-import { withNativeVolume } from './lib/native-volume';
 import type { ToolConfig } from '@teros/mca-sdk';
-
-/**
- * Wrap a tool so that, in the ADMIN role, every call receives a
- * NativeVolumeStorage (native node:fs rooted at the host root `/`) instead of
- * the SDK's callback-backed ctx.volume. In the workspace role the context
- * passes through untouched. Selected at handler-context build time based on
- * MCA_FS_ROLE — the admin MCA sets it in its entry before starting the server.
- */
-function roleAware(name: string, config: ToolConfig): { name: string; config: ToolConfig } {
-  if (getFsRole() !== 'admin') {
-    return { name, config };
-  }
-  return {
-    name,
-    config: {
-      ...config,
-      handler: async (args: Record<string, unknown>, ctx: unknown) =>
-        config.handler(args, withNativeVolume(ctx as Parameters<typeof config.handler>[1])),
-    },
-  };
-}
 
 export function createFilesystemServer(options: { id: string; name: string }) {
   const server = new McaServer({
@@ -68,8 +42,7 @@ export function createFilesystemServer(options: { id: string; name: string }) {
   });
 
   const register = (name: string, config: ToolConfig) => {
-    const wrapped = roleAware(name, config);
-    server.tool(wrapped.name, wrapped.config);
+    server.tool(name, config);
   };
 
   register('-health-check', healthCheck);

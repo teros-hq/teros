@@ -15,6 +15,9 @@ import {
   unifiedFilterMatches,
 } from '../models/mca-event-subscriptions';
 import { handleMcaAction } from './index';
+import { registerBuiltinAppCapabilities } from './register-builtin';
+
+registerBuiltinAppCapabilities();
 
 // ─── unifiedFilterMatches (the evaluator used at dispatch time) ────────────
 

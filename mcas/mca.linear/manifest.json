@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.linear",
+  "network": "none",
   "name": "Linear",
   "version": "1.0.0",
   "description": "Linear issue tracking - list, create, update issues, manage teams and users",

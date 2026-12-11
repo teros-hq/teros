@@ -11,7 +11,7 @@ function run(message: string) {
   };
   const managed: any = { appId: 'app_gh', mcaId: 'mca.github', containerKey: 'app_gh', lastUsed: new Date() };
   const httpClient: any = { callTool: async () => ({ success: false, error: { code: 'INTERNAL_ERROR', message } }) };
-  return executeToolViaHttp(ctx, managed, 'get-repo', {}, httpClient);
+  return executeToolViaHttp(ctx, managed, 'get-repo', {}, httpClient, { userId: 'user_1' });
 }
 
 describe('classified MCA errors are not prefixed with a second "Error:"', () => {

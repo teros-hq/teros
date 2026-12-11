@@ -20,7 +20,8 @@
 
 import Tokenizer, { models } from "ai-tokenizer"
 import * as encoding from "ai-tokenizer/encoding"
-import { isSubscriptionProvider } from "@teros/shared"
+import { isSubscriptionProvider, REMOVED_ANTHROPIC_OAUTH_TYPE, REMOVED_OPENAI_CODEX_OAUTH_TYPE } from "@teros/shared"
+import { log } from "../logger"
 import { lookupModelPrice, lookupModelPriceAt } from "./model-pricing"
 
 type EncodingName = "claude" | "o200k_base" | "cl100k_base" | "p50k_base"
@@ -52,13 +53,12 @@ function getTokenizer(name: EncodingName): Tokenizer {
 export function encodingForProvider(provider: string | undefined): EncodingName {
   switch (provider) {
     case "anthropic":
-    case "anthropic-oauth":
+    case REMOVED_ANTHROPIC_OAUTH_TYPE:
       return "claude"
     case "openai":
-    // `codex-oauth` is a legacy alias; the canonical id that
-    // `agentConfig.llm.provider` persists is `openai-codex-oauth` (LLMClientFactory).
+    // Historical Codex subscription usage. The live provider is gone (PCRED-REQ-7).
     case "codex-oauth":
-    case "openai-codex-oauth":
+    case REMOVED_OPENAI_CODEX_OAUTH_TYPE:
     // `gemini` is a legacy alias; the canonical id is `google` (models.ts / registry).
     case "gemini":
     case "google":
@@ -92,9 +92,8 @@ export function countTokensForProvider(text: string | undefined, provider?: stri
  * Map a Teros provider id → the vendor namespace of the ai-tokenizer
  * pricing table (`<vendor>/<model>`). The provider id is the Teros logical/adapter
  * name; the aliases matter:
- *  - the canonical id is `google` (NOT `gemini`) and `openai-codex-oauth` (NOT
- *    `codex-oauth`) — the old inference checked the wrong strings, so
- *    Gemini/codex never resolved a price despite having entries (GAP 3a).
+ *  - the canonical id is `google` (NOT `gemini`). Historical Codex usage keeps
+ *    the OpenAI vendor so an explicit usage override can still price it.
  *  - `minimax` added: `minimax/minimax-m2` exists in the registry; it resolves if
  *    the served model matches, null if not.
  *
@@ -113,11 +112,11 @@ export function countTokensForProvider(text: string | undefined, provider?: stri
 function inferVendor(provider: string | undefined): string | null {
   switch (provider) {
     case "anthropic":
-    case "anthropic-oauth":
+    case REMOVED_ANTHROPIC_OAUTH_TYPE:
       return "anthropic"
     case "openai":
     case "codex-oauth":
-    case "openai-codex-oauth":
+    case REMOVED_OPENAI_CODEX_OAUTH_TYPE:
       return "openai"
     case "gemini":
     case "google":
@@ -155,13 +154,6 @@ function resolveModelEntry(provider: string | undefined, modelId: string | undef
   for (const key of candidates) {
     const entry = (models as Record<string, any>)[key]
     if (entry) return entry
-  }
-  // Fallback: search por substring
-  const lookup = modelId.toLowerCase()
-  for (const [key, value] of Object.entries(models as Record<string, any>)) {
-    if (key.startsWith(`${vendor}/`) && key.toLowerCase().includes(lookup)) {
-      return value
-    }
   }
   return null
 }
@@ -222,7 +214,67 @@ function isSubscriptionBilling(input: CostBreakdownInput): boolean {
  * NOTE: reasoning tokens are a SUBSET of output tokens and are already priced by
  * the output rate — they are deliberately NOT charged again here (the old
  * `calculateCosts` double-charged them). A2.1.
+ * @spec PRICE-REQ-1
+ * @spec PRICE-REQ-2
  */
+/**
+ * A catalog price with a real input and output rate, or null.
+ * A missing input or output is unknown, not zero. A missing cache rate uses
+ * the input rate, which is a published rate, not a fabricated zero.
+ *
+ * @spec PRICE-REQ-1
+ */
+export function catalogPriceOrNull(pricing: {
+  input?: number | null
+  output?: number | null
+  input_cache_read?: number | null
+  input_cache_write?: number | null
+} | null | undefined): { input: number; output: number; cacheRead: number; cacheWrite: number } | null {
+  if (!pricing) return null
+  if (typeof pricing.input !== "number" || typeof pricing.output !== "number") return null
+  return {
+    input: pricing.input,
+    output: pricing.output,
+    cacheRead: typeof pricing.input_cache_read === "number" ? pricing.input_cache_read : pricing.input,
+    cacheWrite: typeof pricing.input_cache_write === "number" ? pricing.input_cache_write : pricing.input,
+  }
+}
+
+export interface MissingPriceNotice {
+  provider?: string
+  modelId?: string
+}
+
+const reportedMissingPrices = new Set<string>()
+let missingPriceReporter: ((notice: MissingPriceNotice) => void) | null = null
+
+/**
+ * Receives each unpriced model once. The backend points this at its error
+ * reporter so a registered Sentry adapter hears it. Core still logs.
+ *
+ * @spec PRICE-REQ-2
+ */
+export function setMissingPriceReporter(reporter: ((notice: MissingPriceNotice) => void) | null): void {
+  missingPriceReporter = reporter
+}
+
+/** Test hook. Production never clears the set. */
+export function clearMissingPriceReports(): void {
+  reportedMissingPrices.clear()
+}
+
+function reportMissingPrice(provider: string | undefined, modelId: string | undefined): void {
+  const key = `${provider ?? ""}:${modelId ?? ""}`
+  if (reportedMissingPrices.has(key)) return
+  reportedMissingPrices.add(key)
+  log.error("Pricing", "No price for model", undefined, { provider, modelId })
+  try {
+    missingPriceReporter?.({ provider, modelId })
+  } catch {
+    // The cost estimate must still return null if the reporter fails.
+  }
+}
+
 export function estimateCostBreakdownUsd(input: CostBreakdownInput): CostBreakdownUsd | null {
   if (isSubscriptionBilling(input)) return null
   const owned = input.at
@@ -234,17 +286,12 @@ export function estimateCostBreakdownUsd(input: CostBreakdownInput): CostBreakdo
     price = { input: owned.input, output: owned.output, cacheRead: owned.cacheRead ?? owned.input, cacheWrite: owned.input }
   } else {
     const entry = resolveModelEntry(input.provider, input.modelId)
-    if (entry?.pricing) {
-      const p = entry.pricing
-      price = {
-        input: p.input ?? 0,
-        output: p.output ?? 0,
-        cacheRead: p.input_cache_read ?? p.input ?? 0,
-        cacheWrite: p.input_cache_write ?? p.input ?? 0,
-      }
-    }
+    price = catalogPriceOrNull(entry?.pricing)
   }
-  if (!price) return null
+  if (!price) {
+    reportMissingPrice(input.provider, input.modelId)
+    return null
+  }
   const costInput = input.inputTokens * price.input
   const costOutput = input.outputTokens * price.output
   const costCacheRead = (input.cachedReadTokens ?? 0) * price.cacheRead

@@ -1755,6 +1755,7 @@
     "connectionFailed": "Error de conexión",
     "loadingAgents": "Cargando agentes...",
     "failedToLoadAgents": "Error al cargar agentes",
+    "selectWorkspace": "Selecciona un workspace",
     "noAgentsAvailable": "No hay agentes disponibles",
     "createAgentFirst": "Crea un agente primero para poder iniciar conversaciones",
     "sessionTotals": "Totales de sesión",
@@ -2204,6 +2205,7 @@
     "weeksAgo": "Hace {{count}} semanas",
     "noResults": "Sin resultados para \"{{query}}\"",
     "empty": "No hay conversaciones archivadas",
+    "loadFailed": "No se pudieron cargar las conversaciones archivadas",
     "count": "{{count}} conversaciones",
     "loadMore": "Cargar más…",
     "lead": "Las conversaciones archivadas no desaparecen: ábrelas para leerlas o restáuralas para seguir hablando.",
@@ -2306,6 +2308,7 @@
   },
   "conversations": {
     "empty": "Aún no hay conversaciones. ¡Inicia una para empezar!",
+    "loadFailed": "No se pudieron cargar las conversaciones",
     "searchPlaceholder": "Buscar conversaciones...",
     "searching": "Buscando...",
     "noResultsFor": "No se encontraron resultados para \"{{query}}\"",
@@ -2577,7 +2580,7 @@
     "unknownError": "Error desconocido",
     "myProviders": "Mis Proveedores",
     "runnerTitle": "Runner de Claude Code",
-    "runnerHint": "Ejecuta las tareas de este agente en una sesión de Claude Code en el terminal del workspace, en vez de resolverlas él mismo.",
+    "runnerHint": "Ejecuta las tareas de este agente en una sesión de Claude Code en el terminal del workspace. La sesión usa el proveedor Anthropic o MiniMax con clave de API fijado en este agente (Modelo). Si no hay ninguno, o no tiene clave, la tarea no arranca.",
     "runnerClaudeCode": "Trabajar tareas con Claude Code",
     "runnerClaudeCodeDesc": "Sin modelo LLM propio: cada tarea asignada a este agente la trabaja una sesión de Claude Code en el terminal del workspace.",
     "runnerActiveWarning": "El modelo de este agente no se usa mientras el runner está activo. Las tareas necesitan la capacidad Terminal y Claude Code con sesión iniciada en el workspace.",
@@ -5584,7 +5587,13 @@
       "replyPlaceholder": "Tu respuesta",
       "reply": "Responder y seguir",
       "footer": "Al responder vuelve a En marcha",
-      "footerReview": "Al responder vuelve a En revisión"
+      "footerReview": "Al responder vuelve a En revisión",
+      "approvalHeader": "Bloqueada · espera tu aprobación",
+      "approvalTitle_one": "El agente necesita tu aprobación para usar esta herramienta",
+      "approvalTitle_other": "El agente necesita tu aprobación para usar estas herramientas",
+      "allow": "Permitir",
+      "deny": "Denegar",
+      "approvalFooter": "Tu respuesta despierta al agente y la devuelve a En marcha"
     },
     "sendBack": {
       "region": "Devolver",

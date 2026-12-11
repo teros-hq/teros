@@ -12,7 +12,6 @@ import type { EffectiveAgentConfig, EffectiveLLMConfig } from '../model-service'
  */
 export type LLMProvider =
   | 'anthropic'
-  | 'anthropic-oauth'
   | 'openai'
   | 'google'
   | 'groq'

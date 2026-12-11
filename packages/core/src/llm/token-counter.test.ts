@@ -14,10 +14,13 @@
 
 import { describe, expect, it } from 'bun:test';
 import {
+  catalogPriceOrNull,
+  clearMissingPriceReports,
   countTokensForProvider,
   encodingForProvider,
   estimateCostBreakdownUsd,
   estimateCostUsd,
+  setMissingPriceReporter,
 } from './token-counter';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -184,16 +187,15 @@ describe('estimateCostUsd — resolveModelEntry matching strategies', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('substring match: a partial modelId resolves to a registry entry', () => {
-    // 'claude-opus-4' is a substring of the real key 'anthropic/claude-opus-4'.
-    const cost = estimateCostUsd({
-      provider: 'anthropic',
-      modelId: 'claude-opus-4',
-      inputTokens: 1000,
-      outputTokens: 0,
-    });
-    expect(cost).not.toBeNull();
-    expect(cost!).toBeGreaterThan(0);
+  it('[PRICE-AC-1] a partial model id is not matched as a substring of a catalog key', () => {
+    expect(
+      estimateCostUsd({
+        provider: 'anthropic',
+        modelId: 'claude-opus',
+        inputTokens: 1000,
+        outputTokens: 0,
+      }),
+    ).toBeNull();
   });
 
   it('openai vendor inference resolves gpt-4o pricing', () => {
@@ -326,5 +328,31 @@ describe('estimateCostBreakdownUsd', () => {
   it('returns null for subscription and unpriced, like estimateCostUsd', () => {
     expect(estimateCostBreakdownUsd({ provider: 'zhipu-coding', modelId: 'glm-5.2-coding', inputTokens: 10, outputTokens: 10 })).toBeNull();
     expect(estimateCostBreakdownUsd({ provider: 'openrouter', modelId: 'x/y', inputTokens: 10, outputTokens: 10 })).toBeNull();
+  });
+});
+
+describe('catalogPriceOrNull', () => {
+  it('[PRICE-AC-1] a missing input or output is unknown, not zero', () => {
+    expect(catalogPriceOrNull(undefined)).toBeNull();
+    expect(catalogPriceOrNull({ input: 1 })).toBeNull();
+    expect(catalogPriceOrNull({ output: 2 })).toBeNull();
+    const price = catalogPriceOrNull({ input: 1, output: 2 });
+    expect(price).toEqual({ input: 1, output: 2, cacheRead: 1, cacheWrite: 1 });
+  });
+});
+
+describe('missing price report', () => {
+  it('[PRICE-AC-2] an unpriced model is reported once, a subscription is not', () => {
+    clearMissingPriceReports();
+    const seen: string[] = [];
+    setMissingPriceReporter((notice) => {
+      seen.push(`${notice.provider}:${notice.modelId}`);
+    });
+    estimateCostUsd({ provider: 'zhipu-coding', modelId: 'glm-5.2-coding', inputTokens: 10, outputTokens: 10 });
+    estimateCostUsd({ provider: 'openrouter', modelId: 'no-such-model', inputTokens: 10, outputTokens: 10 });
+    estimateCostUsd({ provider: 'openrouter', modelId: 'no-such-model', inputTokens: 20, outputTokens: 20 });
+    expect(seen).toEqual(['openrouter:no-such-model']);
+    setMissingPriceReporter(null);
+    clearMissingPriceReports();
   });
 });

@@ -1879,23 +1879,10 @@ export function AgentCoresWindowContent(_props: AgentCoresWindowContentProps) {
   }, [client])
 
   const loadFlags = useCallback(async () => {
-    try {
-      const { flags } = await client.admin.listFeatureFlags()
-      const next: Record<string, RolloutState> = {}
-      for (const f of flags) {
-        if (f.key === "core.agent" || f.key === "core.super-agent") {
-          const coreType = f.key.slice("core.".length)
-          next[coreType] = f.rollout
-            ? { experimentalCoreId: String(f.rollout.value), percentage: f.rollout.percentage }
-            : { experimentalCoreId: null, percentage: 0 }
-        }
-      }
-      setRollouts(next)
-      setRolloutAvailable(true)
-    } catch {
-      setRolloutAvailable(false)
-    }
-  }, [client])
+    // Core ids are constants (FFC-REQ-6). The percentage rollout panel is gone.
+    setRollouts({})
+    setRolloutAvailable(false)
+  }, [])
 
   const loadData = useCallback(async () => {
     try {

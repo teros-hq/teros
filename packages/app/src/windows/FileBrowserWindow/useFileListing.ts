@@ -53,7 +53,7 @@ function sortEntries(entries: FileEntry[]): FileEntry[] {
 // ============================================================================
 
 export function useFileListing(
-  workspaceId: string,
+  workspaceId: string | null,
   path: string,
 ): UseFileListingResult {
   const [status, setStatus] = useState<ListingStatus>('idle')

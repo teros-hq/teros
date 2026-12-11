@@ -87,9 +87,7 @@ export function capabilityForMca(mcaId: string): string | null {
 
 /**
  * Is this mcaId a system capability MCA at all (any group)?
- * Used by the prompt builder to exclude system apps from "Your installed
- * apps" — their tools are already exposed as flat tools with their own
- * descriptions; listing them as apps adds noise, not signal.
+ * Hybrid tool exposure uses this to keep those apps' tools in the tool list.
  */
 export function isSystemCapabilityMca(mcaId: string): boolean {
   return MCA_TO_CAPABILITY.has(mcaId);

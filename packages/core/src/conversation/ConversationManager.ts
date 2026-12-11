@@ -8,6 +8,7 @@
  */
 
 import { type CompactionConfig, CompactionService } from '../compaction';
+import { PROMPT_RECENT_WINDOW } from '../prompts/PromptBuilder';
 import { SessionError } from '../errors/AgentError';
 import type { Clock } from '../runtime/Clock';
 import type { ILLMClient } from '../llm/ILLMClient';
@@ -64,6 +65,11 @@ export interface PromptInput {
   // When present, systemPrompt.endsWith(systemPromptVolatile) holds. Forwarded to the
   // LLM adapter so cache-aware providers cache only the stable prefix (TER-618).
   systemPromptVolatile?: string;
+  /**
+   * Per-request prompt text (loaded skills, environment, <context>). Placed
+   * after the message cache breakpoint. Not part of the system prompt.
+   */
+  turnContext?: string;
   promptComponents?: {
     /** Base system prompt (identity, personality, constraints) */
     system: string;
@@ -280,7 +286,7 @@ export class ConversationManager {
     // Note: timeout removed - maxSteps is sufficient protection against infinite loops
 
     // Cache block size: default 20 (mod-N strategy). 0 = legacy moving breakpoint.
-    this.cacheBlockSize = config?.cacheBlockSize ?? 20;
+    this.cacheBlockSize = config?.cacheBlockSize ?? PROMPT_RECENT_WINDOW;
 
     this.interruptStrategy = config?.interruptStrategy ?? DEFAULT_STRATEGY;
 

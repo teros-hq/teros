@@ -174,7 +174,7 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
           }
         }
         const perWorkspace = await Promise.all(
-          userWorkspaces.map((ws: any) => client.agent.listAgents(ws.workspaceId).then((r) => r.agents).catch(() => [])),
+          userWorkspaces.map((ws: any) => client.agent.listAgents(ws.workspaceId).then((r) => r.agents)),
         )
         if (mounted) {
           const seen = new Set<string>()

@@ -29,9 +29,11 @@ test.describe("transporte — error.code preservado en gates admin @security", (
   for (const { action, params } of ADMIN_ACTIONS) {
     test(`${action}: un no-admin recibe code=FORBIDDEN (no error sin code)`, async ({
       terosPage,
+      edition,
     }) => {
       const r = await attemptAction(terosPage, action, params)
       expect(r.resolved, `${action}: un no-admin no debe pasar el gate`).toBe(false)
+      if (edition === "self-hosted" && r.code === "NOT_AVAILABLE_IN_EDITION") return
       // The load-bearing fact (#238): the structured code survives the transport.
       expect(r.code, `${action}: el code del backend llega al cliente`).toBe("FORBIDDEN")
       // And the message is the admin string (so i18n can map it by code).

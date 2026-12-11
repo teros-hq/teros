@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.memory",
+  "network": "none",
   "name": "Memory & Vector DB",
   "version": "2.0.0",
   "description": "Multi-agent memory system with vector search. Each agent has isolated memory collections.",

@@ -35,14 +35,8 @@ import { UsageService } from '../services/usage-service'
 import { UsageTrackingService } from '../services/usage-tracking-service'
 import { AgentUsageEventApplicationsRepository } from '../services/agent-usage-event-applications-repository'
 import { AgentUsageEventApplier } from '../services/agent-usage-event-applier'
-import { createCachedGlobalFlag } from '../services/cached-global-flag'
-import { LatitudeExportMetrics } from '../services/latitude-export-metrics'
 import { createLatitudeReadClient } from '../services/latitude-read-client'
-import { LatitudeScoreEmitter, createLatitudeScoreClient } from '../services/latitude-score-emitter'
-import { LatitudeScoreMetricsRecorder } from '../services/latitude-score-metrics'
 import { LatitudeSignalIndex } from '../services/latitude-signal-index'
-import { createLatitudeExporter } from '../services/otel-latitude-exporter'
-import { SessionTraceExporter } from '../services/session-trace-export-service'
 import { AgentUsageEventRepository } from '../services/agent-usage-event-repository'
 import { AgentUsageReconciler, DEFAULT_RECONCILER_OPTS } from '../services/agent-usage-reconciler'
 import { AgentUsageRollupJob } from '../services/agent-usage-rollup-job'
@@ -306,65 +300,6 @@ export function registerDependencies(
     Tokens.ToolExecutionRepository,
     (c) => new ToolExecutionRepository(c.get(Tokens.Db)),
   )
-  // F3a — export health counters (always present; zeros when export is off).
-  container.register(Tokens.LatitudeExportMetrics, () => new LatitudeExportMetrics())
-  // F3a — Latitude OTLP export. Null (disabled) unless LATITUDE_EXPORT_* is set;
-  // the flag `observability.latitude-export` is the runtime toggle on top of that.
-  container.register(Tokens.SessionTraceExporter, (c) => {
-    const url = process.env.LATITUDE_EXPORT_URL
-    const token = process.env.LATITUDE_EXPORT_TOKEN
-    const project = process.env.LATITUDE_EXPORT_PROJECT
-    if (!url || !token || !project) return null
-    const log = createLogger('SessionTraceExporter')
-    const metrics: LatitudeExportMetrics = c.get(Tokens.LatitudeExportMetrics)
-    const transport = createLatitudeExporter({
-      url,
-      token,
-      project,
-      hooks: {
-        onEnqueue: (n) => metrics.recordEnqueued(n),
-        onExportResult: (ok, n) => metrics.recordExportResult(ok, n),
-      },
-    })
-    const flag = createCachedGlobalFlag(
-      c.get(Tokens.FeatureFlagService),
-      'observability.latitude-export',
-      { onError: (err) => log.warn({ err }, 'latitude-export flag resolve failed') },
-    )
-    return new SessionTraceExporter({
-      db: c.get(Tokens.Db),
-      transport,
-      isEnabled: () => flag.get(),
-      log,
-      metrics,
-    })
-  })
-  // F4·C0 — score emitter health counters (always present; zeros when off).
-  container.register(Tokens.LatitudeScoreMetrics, () => new LatitudeScoreMetricsRecorder())
-  // F4·C0 — Latitude score emitter. Null (disabled) unless the scores API config
-  // is set. Reuses F3a's TOKEN/PROJECT but needs its own LATITUDE_API_URL: scores
-  // hit the REST API, NOT the OTLP ingest (LATITUDE_EXPORT_URL). The flag
-  // `observability.latitude-scores` is the runtime toggle on top of that.
-  container.register(Tokens.LatitudeScoreEmitter, (c) => {
-    const apiUrl = process.env.LATITUDE_API_URL
-    const token = process.env.LATITUDE_EXPORT_TOKEN
-    const project = process.env.LATITUDE_EXPORT_PROJECT
-    if (!apiUrl || !token || !project) return null
-    const log = createLogger('LatitudeScoreEmitter')
-    const client = createLatitudeScoreClient({ apiBaseUrl: apiUrl, token, project })
-    const flag = createCachedGlobalFlag(
-      c.get(Tokens.FeatureFlagService),
-      'observability.latitude-scores',
-      { onError: (err) => log.warn({ err }, 'latitude-scores flag resolve failed') },
-    )
-    return new LatitudeScoreEmitter({
-      db: c.get(Tokens.Db),
-      client,
-      isEnabled: () => flag.get(),
-      log,
-      metrics: c.get(Tokens.LatitudeScoreMetrics),
-    })
-  })
   // F4·C1 — traceId→signal projection (fed by the Latitude webhook, read by the
   // Session Trace badge). Always registered; empty until the webhook populates it.
   container.register(Tokens.LatitudeSignalIndex, (c) => new LatitudeSignalIndex(c.get(Tokens.Db)))
@@ -392,8 +327,6 @@ export function registerDependencies(
         c.get(Tokens.AgentUsageSessionRepository),
         c.get(Tokens.ToolExecutionRepository),
         createLogger('AgentUsageEventApplier'),
-        c.get(Tokens.SessionTraceExporter) ?? undefined,
-        c.get(Tokens.LatitudeScoreEmitter) ?? undefined,
       ),
   )
   container.register(

@@ -84,7 +84,6 @@ import type { AgentWakeUpCallback, EventHandler } from "./event-handler"
 import { MessageHandler } from "./message-handler"
 import type { PubSubService } from "../services/pubsub-service"
 import type { MCAEventSubscriptionService } from "../services/mca-event-subscription-service"
-import type { LatitudeScoreEmitter } from "../services/latitude-score-emitter"
 import type { PtyManager } from "../services/pty-manager"
 import { UiStateManager } from "../services/ui-state-manager"
 import type { TerminalStreamServer } from "../services/terminal/stream-server"
@@ -121,8 +120,6 @@ export interface WebSocketHandlerOptions {
   /** MCA streams relay (spec MCS), resolved lazily: it is created after this handler. */
   getStreamRelay?: () => McaStreamRelay | null
   /** F4·C0 — Latitude score emitter for the 👎 feedback hook. Null when not wired. */
-  latitudeScoreEmitter?: LatitudeScoreEmitter | null
-
   // Injectable services (avoids manual `new` inside constructor)
   userService?: UserService | null
   identityService?: IdentityService | null
@@ -229,6 +226,7 @@ export class WebSocketHandler {
     options?: WebSocketHandlerOptions,
   ) {
     this.authHandler = options?.authHandler ?? new AuthHandler(sessionManager, db)
+    if (!options?.authHandler) this.authHandler.installAuthMethods()
     this.userService = options?.userService ?? new UserService(db)
     this.providerService = options?.providerService ?? new ProviderService(db)
     this.messageHandler = new MessageHandler(
@@ -562,7 +560,6 @@ export class WebSocketHandler {
         feedbackService: this.feedbackService,
         mcaManager: options.mcaManager,
         pubSubService: this.pubSubService ?? null,
-        latitudeScoreEmitter: options?.latitudeScoreEmitter ?? null,
       })
     }
 

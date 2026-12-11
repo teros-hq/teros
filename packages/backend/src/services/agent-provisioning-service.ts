@@ -305,35 +305,11 @@ export class AgentProvisioningService {
    */
   async applyCoreRollout(
     coreType: CoreType,
-    flagService: FeatureFlagService,
+    _flagService?: FeatureFlagService,
   ): Promise<{ migrated: number; reverted: number; unchanged: number; total: number }> {
-    const key = `core.${coreType}`
-
-    const flag = await flagService.getFlag(key)
-    const experimentalId = flag?.rollout?.value
-    // Only guard against a missing/inactive experimental core when the rollout is
-    // actually routing agents toward it (percentage > 0). At 0% nobody migrates to
-    // the experimental, so an Apply is a REVERSION — it must run even if that core
-    // was deactivated, or agents already on it get stuck (the guard would throw
-    // before reverting anyone).
-    const percentage = flag?.rollout?.percentage ?? 0
-    if (experimentalId !== undefined && experimentalId !== coreType && percentage > 0) {
-      const exp = await this.agentCores.findOne({ coreId: String(experimentalId) })
-      if (!exp || exp.status !== "active") {
-        throw new Error(
-          `Rollout target core '${String(experimentalId)}' for ${key} is missing or inactive — ` +
-            "activate it or clear the rollout before applying.",
-        )
-      }
-    }
-
-    // Resolve the plan first (read-only), then execute it. Reusing the shared
-    // planner guarantees Apply moves EXACTLY the agents the preview reported.
-    const plan = await this.computeRolloutPlan(coreType, (agent) =>
-      flagService
-        .resolve(key, { userId: agent.ownerId, workspaceId: agent.workspaceId ?? undefined })
-        .then(String),
-    )
+    // Cores are constants (FFC-REQ-6). Apply re-points anyone off the stable
+    // core id (`agent` / `super-agent`) back onto it.
+    const plan = await this.computeRolloutPlan(coreType, async () => coreType)
 
     let migrated = 0
     let reverted = 0
@@ -363,19 +339,9 @@ export class AgentProvisioningService {
     flagService: FeatureFlagService,
     hypothetical?: { experimentalCoreId: string; percentage: number },
   ): Promise<RolloutPreview> {
-    const key = `core.${coreType}`
-    const resolveTarget = (agent: AgentInstance): Promise<string> =>
-      flagService
-        .resolve(
-          key,
-          { userId: agent.ownerId, workspaceId: agent.workspaceId ?? undefined },
-          hypothetical
-            ? { value: hypothetical.experimentalCoreId, percentage: hypothetical.percentage }
-            : undefined,
-        )
-        .then(String)
-
-    const plan = await this.computeRolloutPlan(coreType, resolveTarget)
+    void flagService
+    void hypothetical
+    const plan = await this.computeRolloutPlan(coreType, async () => coreType)
 
     let migrate = 0
     let revert = 0
@@ -412,19 +378,9 @@ export class AgentProvisioningService {
     flagService: FeatureFlagService,
     hypothetical?: { experimentalCoreId: string; percentage: number },
   ): Promise<RolloutCohortEntry[]> {
-    const key = `core.${coreType}`
-    const resolveTarget = (agent: AgentInstance): Promise<string> =>
-      flagService
-        .resolve(
-          key,
-          { userId: agent.ownerId, workspaceId: agent.workspaceId ?? undefined },
-          hypothetical
-            ? { value: hypothetical.experimentalCoreId, percentage: hypothetical.percentage }
-            : undefined,
-        )
-        .then(String)
-
-    const plan = await this.computeRolloutPlan(coreType, resolveTarget)
+    void flagService
+    void hypothetical
+    const plan = await this.computeRolloutPlan(coreType, async () => coreType)
 
     // Resolve owner ids → readable names in one query.
     const ownerIds = [...new Set(plan.items.map((i) => i.ownerId).filter(Boolean))] as string[]
@@ -448,7 +404,7 @@ export class AgentProvisioningService {
       current: i.current,
       target: i.target,
       kind: i.kind,
-      bucket: i.ownerId ? stableBucket(i.ownerId, key) : null,
+      bucket: i.ownerId ? stableBucket(i.ownerId, coreType) : null,
     }))
   }
 

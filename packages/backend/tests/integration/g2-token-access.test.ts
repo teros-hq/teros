@@ -102,8 +102,8 @@ beforeEach(async () => {
     { agentId: "agent_bob", ownerId: "user_bob" },
   ])
   await db.collection("channels").insertMany([
-    { channelId: "ch_alice", userId: "user_alice", agentId: "agent_alice", status: "active" },
-    { channelId: "ch_bob", userId: "user_bob", agentId: "agent_bob", status: "active" },
+    { channelId: "ch_alice", userId: "user_alice", agentId: "agent_alice", status: "active", workspaceId: "work_alice" },
+    { channelId: "ch_bob", userId: "user_bob", agentId: "agent_bob", status: "active", workspaceId: "work_bob" },
   ])
   await db.collection("api_tokens").insertOne({
     tokenHash: hashApiToken("tok_alice"),

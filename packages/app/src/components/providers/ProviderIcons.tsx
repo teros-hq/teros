@@ -5,8 +5,8 @@
  * All icons are rendered in the standard provider green (#22c55e) by default.
  *
  * Sources:
- *   anthropic-oauth   — Claude logo (inline SVG, simpleicons.org/anthropic)
- *   openai-codex-oauth — OpenAI logo (inline SVG, simpleicons.org/openai)
+ *   removed Claude subscription — Claude logo, so a leftover row is still recognizable
+ *   removed ChatGPT Codex subscription — OpenAI logo, so a leftover row is still recognizable
  *   openrouter        — OpenRouter logo (inline SVG, simpleicons.org/openrouter)
  *   ollama            — Ollama logo (Image, served by OUR backend: /static/logo-b26b34b9-83b.svg)
  *   google            — Gemini logo (inline SVG, simpleicons.org/googlegemini)
@@ -15,6 +15,7 @@
 
 import React from "react"
 import { Image } from "react-native"
+import { REMOVED_ANTHROPIC_OAUTH_TYPE, REMOVED_OPENAI_CODEX_OAUTH_TYPE } from "@teros/shared"
 import { backendUrl } from "../../config/runtime"
 
 // Shared CSS filter to tint external SVG images to the provider green (#22c55e)
@@ -231,9 +232,9 @@ function ZhipuIcon({ size = 13, color = "#22c55e" }: { size?: number; color?: st
  * Add new providers here as they are onboarded.
  */
 const PROVIDER_ICON_MAP: Record<string, React.FC<{ size?: number; color?: string }>> = {
-  "anthropic-oauth": ClaudeIcon,
+  [REMOVED_ANTHROPIC_OAUTH_TYPE]: ClaudeIcon,
   anthropic: ClaudeIcon,
-  "openai-codex-oauth": OpenAIIcon,
+  [REMOVED_OPENAI_CODEX_OAUTH_TYPE]: OpenAIIcon,
   openai: OpenAIIcon,
   openrouter: OpenRouterIcon,
   ollama: OllamaIcon,

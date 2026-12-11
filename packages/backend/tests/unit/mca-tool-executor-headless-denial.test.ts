@@ -50,6 +50,7 @@ function makeMcaService(): McaService {
 
 function buildExecutor(toolNames: string[]) {
   const exec = new McaToolExecutor(makeMcaManager(), makeMcaService(), AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: 'work_x',
   })
   ;(exec as any).initialized = true

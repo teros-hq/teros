@@ -18,7 +18,6 @@ packages/e2e/
 │       └── setup.ts             # Helpers de setup/teardown
 ├── scripts/
 │   └── run-e2e.sh               # Script todo-en-uno
-├── docker-compose.e2e.yml       # Docker Compose para MongoDB
 ├── package.json
 └── README.md
 ```

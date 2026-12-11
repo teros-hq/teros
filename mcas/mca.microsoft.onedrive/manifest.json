@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.microsoft.onedrive",
+  "network": "none",
   "name": "OneDrive",
   "version": "1.0.0",
   "description": "Microsoft OneDrive file management — browse, upload, download, organize, and share files via Microsoft Graph API",

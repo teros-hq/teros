@@ -4,10 +4,14 @@
  * mca.teros.bash - Bash command execution MCA with Streaming support
  */
 
-import { McaServer, spawnWithAbort } from '@teros/mca-sdk';
+import { McaServer, requireWorkspacePath, spawnWithAbort } from '@teros/mca-sdk';
 import { endedLinkNote } from './step-note';
 
-const DEFAULT_CWD = process.env.MCA_WORKSPACE_PATH || process.env.MCA_CWD || '/workspace';
+/** Workspace directory for a bash call. Not evaluated at import, so tool generation can load this file. */
+function bashCwd(requested: unknown): string {
+  if (typeof requested === 'string' && requested.trim()) return requested;
+  return requireWorkspacePath();
+}
 
 const server = new McaServer({
   id: 'mca.teros.bash',
@@ -45,7 +49,7 @@ server.tool('bash', {
   },
   handler: async (args, context) => {
     const command = args.command as string;
-    const cwd = (args.cwd as string) || DEFAULT_CWD;
+    const cwd = bashCwd(args.cwd);
     const isStream = args.stream !== false;
     const { channelId } = context.execution;
     const backendClient = context.backend;

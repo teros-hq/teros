@@ -288,8 +288,11 @@ describe('isVocativeAddress (REQ-7 layer 1)', () => {
 // ---------------------------------------------------------------------------
 
 describe('VoiceLoop.handleConnection (F0 contract preserved)', () => {
-  it('rejects with channel_required when no channel is provided', async () => {
-    const { loop } = makeLoop({ channels: CHANNELS });
+  it('[VOIWS-AC-1] rejects with channel_required when no channel is provided, even if the agent has a workspace', async () => {
+    const { loop } = makeLoop({
+      channels: CHANNELS,
+      agents: { agent1: { agentId: 'agent1', name: 'Alice', workspaceId: 'ws_agent' } },
+    });
     const ws = new FakeWs();
     await loop.handleConnection(ws as any, 's1', 'agent1');
     expect(ws.frames()[0]).toEqual({
@@ -303,6 +306,34 @@ describe('VoiceLoop.handleConnection (F0 contract preserved)', () => {
     const ws = new FakeWs();
     await loop.handleConnection(ws as any, 's1', 'agent1', undefined, 'ch_other');
     expect(ws.frames()[0].code).toBe('channel_unavailable');
+    expect(ws.closed).toBe(true);
+  });
+
+  it('[VOIWS-AC-1] a superagent voice session uses the channel workspace', async () => {
+    const { loop, voiceSessionUpdates } = makeLoop({
+      channels: CHANNELS,
+      agents: { agent1: { agentId: 'agent1', name: 'Alice', workspaceId: null, ownerId: 'u1' } },
+    });
+    const ws = new FakeWs();
+    await loop.handleConnection(ws as any, 's1', 'agent1', undefined, 'ch_conv');
+
+    expect(ws.frames().find((f) => f.code === 'workspace_unresolved')).toBeUndefined();
+    expect(ws.frames().find((f) => f.type === 'voice_channel')?.channelId).toBe('ch_conv');
+    const upsert = voiceSessionUpdates.find((u) => u.update.$setOnInsert);
+    expect(upsert.filter).toEqual({ channelId: 'ch_conv', agentId: 'agent1' });
+  });
+
+  it('[VOIWS-AC-1] a channel with no workspace is workspace_unresolved even when the agent has one', async () => {
+    const { loop } = makeLoop({
+      channels: {
+        ch_bare: { channelId: 'ch_bare', userId: 'u1' },
+      },
+      agents: { agent1: { agentId: 'agent1', name: 'Alice', workspaceId: 'ws_agent' } },
+    });
+    const ws = new FakeWs();
+    await loop.handleConnection(ws as any, 's1', 'agent1', undefined, 'ch_bare');
+    expect(ws.frames()[0].code).toBe('workspace_unresolved');
+    expect(ws.frames()[0].message).toContain('workspaceId');
     expect(ws.closed).toBe(true);
   });
 

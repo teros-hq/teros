@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.figma",
+  "network": "none",
   "name": "Figma",
   "version": "2.1.0",
   "description": "Access Figma design files, extract styles, components, design tokens, and export assets. Works directly with files via file key — no project or team browsing. Perfect for design-to-code workflows.",

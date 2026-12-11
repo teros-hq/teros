@@ -236,10 +236,12 @@ describe('TurnDriver.runTurn', () => {
     expect(finalText).toBe('all done');
   });
 
-  // ── TER-386: tool execution mode (sequential default / parallel legacy) ──────
   // An executor that records start/end around a small async gap, so overlapping
-  // (parallel) vs strictly-ordered (sequential) dispatch is observable.
-  function makeOrderTrackingExecutor(): IToolExecutor & { events: string[] } {
+  // vs strictly-ordered dispatch is observable. `concurrent` opts the tool into
+  // the read-only dispatch class (FFC-REQ-4).
+  function makeOrderTrackingExecutor(opts: { concurrent?: boolean } = {}): IToolExecutor & {
+    events: string[];
+  } {
     const events: string[] = [];
     return {
       events,
@@ -250,6 +252,9 @@ describe('TurnDriver.runTurn', () => {
           input_schema: { type: 'object', properties: { id: { type: 'string' } } },
         },
       ],
+      async classifyDispatch(): Promise<'concurrent' | 'serial'> {
+        return opts.concurrent ? 'concurrent' : 'serial';
+      },
       async executeTool(_name, input): Promise<ToolExecutionResult> {
         const id = (input as { id: string }).id;
         events.push(`start:${id}`);
@@ -287,55 +292,30 @@ describe('TurnDriver.runTurn', () => {
     expect(exec.events).toEqual(['start:A', 'end:A', 'start:B', 'end:B']);
   });
 
-  test('parallel mode dispatches tool calls concurrently (overlapping)', async () => {
-    const exec = makeOrderTrackingExecutor();
+  test('[FFC-AC-3] read-only calls overlap', async () => {
+    const exec = makeOrderTrackingExecutor({ concurrent: true });
+    const { driver } = makeDriver({
+      llmClient: twoToolLLM(),
+      toolExecutor: exec,
+    });
+
+    await driver.runTurn(makeInput(), { signal: new AbortController().signal });
+
+    expect(exec.events.slice(0, 2)).toEqual(['start:A', 'start:B']);
+  });
+
+  test('[FFC-AC-3] a call the executor marks serial does not overlap the next one', async () => {
+    const exec = makeOrderTrackingExecutor({ concurrent: false });
     const { driver } = makeDriver({
       llmClient: twoToolLLM(),
       toolExecutor: exec,
       toolExecutionMode: 'parallel',
     });
 
-    await driver.runTurn(makeInput(), { signal: new AbortController().signal });
-
-    // Both tools start before either ends → concurrent dispatch.
-    expect(exec.events.slice(0, 2)).toEqual(['start:A', 'start:B']);
-  });
-
-  // TER-386 regression: a long-lived per-channel ChannelWorker (keyed by
-  // channelId) reuses the turnDriver built on the turn that first created it,
-  // freezing `deps.toolExecutionMode` at that turn's flag value. The mode is
-  // therefore carried per-turn on the input (stamped by ConversationManager.prompt)
-  // and MUST take precedence over the construction-time dep. Without this the
-  // flag never switches once a conversation has had its first turn.
-  test('per-turn input.toolExecutionMode overrides a stale dep — parallel input on a sequential-built driver', async () => {
-    const exec = makeOrderTrackingExecutor();
-    const { driver } = makeDriver({
-      llmClient: twoToolLLM(),
-      toolExecutor: exec,
-      toolExecutionMode: 'sequential', // stale dep frozen by the reused worker
-    });
-
     await driver.runTurn(makeInput({ toolExecutionMode: 'parallel' }), {
       signal: new AbortController().signal,
     });
 
-    // input mode wins → concurrent dispatch despite the sequential dep.
-    expect(exec.events.slice(0, 2)).toEqual(['start:A', 'start:B']);
-  });
-
-  test('per-turn input.toolExecutionMode overrides a stale dep — sequential input on a parallel-built driver', async () => {
-    const exec = makeOrderTrackingExecutor();
-    const { driver } = makeDriver({
-      llmClient: twoToolLLM(),
-      toolExecutor: exec,
-      toolExecutionMode: 'parallel', // stale dep frozen by the reused worker
-    });
-
-    await driver.runTurn(makeInput({ toolExecutionMode: 'sequential' }), {
-      signal: new AbortController().signal,
-    });
-
-    // input mode wins → strictly ordered, no overlap, despite the parallel dep.
     expect(exec.events).toEqual(['start:A', 'end:A', 'start:B', 'end:B']);
   });
 

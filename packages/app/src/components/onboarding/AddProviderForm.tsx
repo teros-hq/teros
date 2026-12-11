@@ -22,6 +22,7 @@ import { Button, Input, Text, XStack, YStack } from 'tamagui'
 import { colors as semanticColors } from '../mca/primitives/colors'
 import { useColors } from '../mca/primitives/useColors'
 import { useEdition } from '../../config/edition'
+import { providerTypesOfferedInEdition } from '@teros/shared'
 import { hasProviderIcon, ProviderIcon } from '../providers/ProviderIcons'
 
 // Phosphor (DS icon family) in place of Lucide, same component shape.
@@ -36,12 +37,10 @@ const Key = phIcon("key")
 const Loader2 = phIcon("circle-notch")
 const X = phIcon("x")
 
-// ── Edition gate (TER-EDITION) ────────────────────────────────────────────────
-// Local Ollama is self-hosted-only: the daemon would run on the shared cloud
-// backend, which nobody owns. The edition comes from the backend at runtime
-// (ONB-REQ-1, `useEdition`), not from the bundle; the entry is marked
-// `selfHostedOnly` and filtered when the list renders. The backend rejects
-// provider.add 'ollama' in cloud regardless (defense in depth).
+// ── Edition gate (TER-EDITION, PREG-REQ-2) ───────────────────────────────────
+// Which ids are offered comes from `providerTypesOfferedInEdition`. Labels,
+// descriptions, and the hidden flag stay on PROVIDER_TYPES. The backend still
+// rejects provider.add 'ollama' in cloud (defense in depth).
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -90,37 +89,6 @@ export const PROVIDER_TYPES: ProviderTypeInfo[] = [
     color: '#D97706',
     placeholder: 'sk-ant-api03-...',
     authType: 'apiKey' as const,
-  },
-  {
-    // @fixme nira - 2026.10.30 : hidden per Pablo's 2026-10-30 decision (ToS risk —
-    // anthropic.com/legal/consumer-terms "automated or non-human means", and
-    // code.claude.com/docs/en/legal-and-compliance prohibits Claude.ai login in
-    // third-party apps). Do NOT remove the entry: existing connections resolve
-    // their metadata through this array. Full removal is a future step if ToS
-    // or priority demands it — see docs/providers/20261030_oauth-subscriptions-hidden.md
-    id: 'anthropic-oauth',
-    name: 'Claude Pro/Max',
-    description: 'Use your Claude Pro or Max subscription (OAuth)',
-    color: '#D97706',
-    placeholder: '',
-    authType: 'oauth' as const,
-    oauthMethod: 'callback-url' as const,
-    hidden: true,
-  },
-  {
-    // @fixme nira - 2026.10.30 : hidden per Pablo's 2026-10-30 decision (ToS gray
-    // zone — openai.com/policies/sign-in-with-chatgpt-terms supports the flow
-    // only for the user's own use). Do NOT remove the entry: existing connections
-    // resolve their metadata through this array. Full removal is a future step
-    // if ToS or priority demands it — see docs/providers/20261030_oauth-subscriptions-hidden.md
-    id: 'openai-codex-oauth',
-    name: 'ChatGPT Pro/Plus (Codex)',
-    description: 'Use your ChatGPT Pro or Plus subscription for Codex models',
-    color: '#10B981',
-    placeholder: '',
-    authType: 'oauth' as const,
-    oauthMethod: 'device-flow' as const,
-    hidden: true,
   },
   {
     id: 'openai',
@@ -512,6 +480,7 @@ export function AddProviderForm({
   const { t } = useTranslation()
   const c = useColors()
   const edition = useEdition()
+  const offeredIds = new Set<string>(providerTypesOfferedInEdition(edition))
   const [selectedType, setSelectedType] = useState<string | null>(null)
   const [displayName, setDisplayName] = useState('')
   const [apiKey, setApiKey] = useState('')
@@ -602,7 +571,7 @@ export function AddProviderForm({
           <Text fontSize="$2" color={c.text2}>{t('onboarding.selectProviderType')}</Text>
           {/* hidden:true entries (subscription OAuth, ToS-driven) are excluded —
               existing connections keep working, new ones cannot be started */}
-          {PROVIDER_TYPES.filter((type) => !type.hidden && !(type.selfHostedOnly && edition === 'cloud') && !(type.cloudOnly && edition !== 'cloud')).map((type) => (
+          {PROVIDER_TYPES.filter((type) => !type.hidden && offeredIds.has(type.id)).map((type) => (
             <XStack
               key={type.id}
               padding="$3"
@@ -676,9 +645,7 @@ export function AddProviderForm({
             ) : (
               <YStack gap="$3">
                 <Text fontSize="$2" color={c.text2}>
-                  {typeInfo?.id === 'openai-codex-oauth'
-                    ? t('onboarding.connectChatGPTOAuth')
-                    : t('onboarding.connectClaudeOAuth')}
+                  {t('onboarding.connectWithOAuth')}
                 </Text>
                 <XStack gap="$2" justifyContent="flex-end">
                   <Button

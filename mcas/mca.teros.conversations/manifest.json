@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.conversations",
+  "network": "none",
   "name": "Conversations",
   "version": "1.0.0",
   "description": "Access and search past conversations and messages from the database",

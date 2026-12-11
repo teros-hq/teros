@@ -35,7 +35,10 @@ function makeHandler(channelAgentId = 'agent_runner') {
 
   const channelManager = {
     getChannel: async (channelId: string) =>
-      channelId === 'ch_missing' ? null : { channelId, agentId: channelAgentId },
+      channelId === 'ch_missing' ? null : { channelId, agentId: channelAgentId, workspaceId: 'work_1' },
+    saveMessage: async (doc: any) => {
+      inserted.push(doc);
+    },
   } as any;
 
   const handler = new EventHandler(db, {} as any, channelManager);

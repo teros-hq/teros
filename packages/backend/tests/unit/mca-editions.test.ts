@@ -12,6 +12,7 @@ function manifest(editions?: string[]): unknown {
     icon: "icon.svg",
     category: "system",
     entrypoint: "src/index.ts",
+    network: "none",
     author: { name: "Teros", email: "hello@teros.ai" },
     availability: {
       enabled: true,

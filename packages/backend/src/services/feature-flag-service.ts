@@ -130,8 +130,11 @@ export class FeatureFlagService {
    * - Create missing flags
    * - Update type/description/category if changed
    * - Does NOT change defaultValue (that is managed via setDefault)
+   * - On cloud, delete flag documents and overrides whose keys left the registry
    *
    * Call once at startup.
+   *
+   * @spec FFUI-REQ-2
    */
   async syncRegistry(actor: string = 'system'): Promise<void> {
     const now = new Date().toISOString();
@@ -188,9 +191,50 @@ export class FeatureFlagService {
       }
     }
 
+    const pruned = await this.pruneRemovedFlags(actor, now);
+
     console.log(
-      `[FeatureFlagService] Registry sync complete: ${created} created, ${updated} updated`,
+      `[FeatureFlagService] Registry sync complete: ${created} created, ${updated} updated, ${pruned} removed`,
     );
+  }
+
+  /**
+   * Delete flag documents the registry no longer defines, and overrides for
+   * those keys. One audit row records the removal. Older audit rows stay.
+   * Self-hosted does not delete stored flags.
+   *
+   * @spec FFUI-REQ-2
+   */
+  private async pruneRemovedFlags(actor: string, now: string): Promise<number> {
+    if (!this.isCloud()) return 0;
+
+    const staleFlags = await this.flagsCol.find({ key: { $nin: FEATURE_FLAG_KEYS } }).toArray();
+    const staleOverrides = await this.overridesCol
+      .find({ key: { $nin: FEATURE_FLAG_KEYS } })
+      .toArray();
+    const keys = [
+      ...new Set([
+        ...staleFlags.map((flag) => flag.key),
+        ...staleOverrides.map((override) => override.key),
+      ]),
+    ];
+    if (keys.length === 0) return 0;
+
+    await this.flagsCol.deleteMany({ key: { $in: keys } });
+    await this.overridesCol.deleteMany({ key: { $in: keys } });
+    const previous = new Map(staleFlags.map((flag) => [flag.key, flag.defaultValue]));
+    for (const key of keys) {
+      const previousValue = previous.get(key);
+      await this.logAudit({
+        key,
+        action: 'sync_registry',
+        actor,
+        timestamp: now,
+        ...(previousValue !== undefined ? { previousValue } : {}),
+        note: 'Removed: key is no longer in the registry',
+      });
+    }
+    return keys.length;
   }
 
   // ==========================================================================

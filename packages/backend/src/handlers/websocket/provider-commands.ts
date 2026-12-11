@@ -18,7 +18,7 @@
 import type { WebSocket } from 'ws';
 import type { Db } from 'mongodb';
 import type { AuthManager } from '../../auth/auth-manager';
-import { isCloudEdition, isProviderTypeAllowedInEdition } from '@teros/shared';
+import { ANTHROPIC_OAUTH_REMOVED_MESSAGE, isCloudEdition, isProviderTypeAllowedInEdition } from '@teros/shared';
 import type { ProviderService, UserProviderRecord } from '../../services/provider-service';
 import { PROVIDER_TYPES_WITHOUT_SECRETS } from '../../services/provider-service';
 import { VALID_PROVIDER_TYPES } from '../domains/provider/add';
@@ -97,7 +97,7 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
         }
 
         // Validate providerType — import VALID_TYPES from add.ts keeps a single list
-        if (!VALID_PROVIDER_TYPES.includes(providerType)) {
+        if (!(VALID_PROVIDER_TYPES as readonly string[]).includes(providerType)) {
           sendError(ws, 'INVALID_PROVIDER_TYPE', `Invalid providerType: ${providerType}`);
           return;
         }
@@ -348,34 +348,9 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
     ): Promise<void> {
       try {
         if (await refusedNonAdmin(ws, userId)) return;
-        const { providerType } = message;
-
-        if (providerType !== 'anthropic-oauth') {
-          sendError(ws, 'INVALID_PROVIDER', `OAuth not supported for provider type: ${providerType}`);
-          return;
-        }
-
-        // Import OAuth functions from core
-        const { generateAuthorizationUrl } = await import('@teros/core');
-        const { url, verifier } = generateAuthorizationUrl();
-
-        // Store verifier in memory for later exchange (with userId association)
-        // Using a simple in-memory map - in production should use Redis
-        oauthSessions.set(verifier, {
-          verifier,
-          userId,
-          providerType,
-          createdAt: Date.now(),
-        });
-
-        sendMessage(ws, {
-          type: 'provider_oauth_started',
-          providerType,
-          authUrl: url,
-          verifier,
-        } as any);
-
-        console.log(`🔑 Started OAuth flow for user ${userId}, provider ${providerType}`);
+        // This command only ever started the removed Claude subscription flow.
+        void message;
+        sendError(ws, 'PROVIDER_REMOVED', ANTHROPIC_OAUTH_REMOVED_MESSAGE);
       } catch (error) {
         console.error('❌ Error starting OAuth:', error);
         sendError(ws, 'OAUTH_START_ERROR', 'Failed to start OAuth flow');
@@ -393,82 +368,8 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
     ): Promise<void> {
       try {
         if (await refusedNonAdmin(ws, userId)) return;
-        const { callbackUrl, verifier } = message;
-
-        if (!callbackUrl || !verifier) {
-          sendError(ws, 'INVALID_INPUT', 'callbackUrl and verifier are required');
-          return;
-        }
-
-        // Get session
-        const session = oauthSessions.get(verifier);
-        if (!session) {
-          sendError(ws, 'INVALID_VERIFIER', 'Invalid or expired verifier. Please start the OAuth flow again.');
-          return;
-        }
-
-        // Verify userId matches
-        if (session.userId !== userId) {
-          sendError(ws, 'UNAUTHORIZED', 'OAuth session does not belong to this user');
-          return;
-        }
-
-        // Exchange code for tokens
-        const { exchangeCodeForTokens } = await import('@teros/core');
-        const tokens = await exchangeCodeForTokens(callbackUrl, verifier);
-        if (!tokens) {
-          sendError(ws, 'OAUTH_EXCHANGE_ERROR', 'Failed to exchange code for tokens. Please try again.');
-          return;
-        }
-
-        // Clean up session
-        oauthSessions.delete(verifier);
-
-        // Check if user already has this provider type
-        const existingProviders = await providerService.listUserProviders(userId);
-        const existing = existingProviders.find(p => p.providerType === session.providerType);
-
-        if (existing) {
-          // Update existing provider with new tokens
-          await providerService.updateProvider(existing.userId, existing.providerId, {
-            auth: {
-              accessToken: tokens.accessToken,
-              refreshToken: tokens.refreshToken,
-              expiresAt: tokens.expiresAt,
-            },
-          });
-
-          sendMessage(ws, {
-            type: 'provider_oauth_completed',
-            success: true,
-            providerId: existing.providerId,
-            providerType: session.providerType,
-            isUpdate: true,
-          } as any);
-
-          console.log(`🔑 Updated OAuth provider ${existing.providerId} for user ${userId}`);
-        } else {
-          // Create new provider
-          const provider = await providerService.addProvider(userId, {
-            providerType: session.providerType as any,
-            displayName: 'Claude Max',
-            auth: {
-              accessToken: tokens.accessToken,
-              refreshToken: tokens.refreshToken,
-              expiresAt: tokens.expiresAt,
-            },
-          });
-
-          sendMessage(ws, {
-            type: 'provider_oauth_completed',
-            success: true,
-            providerId: provider.providerId,
-            providerType: session.providerType,
-            isUpdate: false,
-          } as any);
-
-          console.log(`🔑 Created OAuth provider ${provider.providerId} for user ${userId}`);
-        }
+        void message;
+        sendError(ws, 'PROVIDER_REMOVED', ANTHROPIC_OAUTH_REMOVED_MESSAGE);
       } catch (error) {
         console.error('❌ Error completing OAuth:', error);
         sendError(ws, 'OAUTH_COMPLETE_ERROR', 'Failed to complete OAuth flow');
@@ -477,26 +378,3 @@ export function createProviderCommands(deps: ProviderCommandsDeps) {
   };
 }
 
-// ============================================================================
-// OAuth Session Storage (in-memory, should be Redis in production)
-// ============================================================================
-
-interface OAuthSession {
-  verifier: string;
-  userId: string;
-  providerType: string;
-  createdAt: number;
-}
-
-const oauthSessions = new Map<string, OAuthSession>();
-
-// Clean up old sessions every 5 minutes
-setInterval(() => {
-  const now = Date.now();
-  const maxAge = 10 * 60 * 1000; // 10 minutes
-  for (const [key, session] of oauthSessions.entries()) {
-    if (now - session.createdAt > maxAge) {
-      oauthSessions.delete(key);
-    }
-  }
-}, 5 * 60 * 1000);

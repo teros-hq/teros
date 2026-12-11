@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.forms",
+  "network": "none",
   "name": "Google Forms",
   "version": "1.0.0",
   "description": "Manage Google Forms - create forms, add questions, and read responses via Google Forms API",

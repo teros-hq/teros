@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.perplexity",
+  "network": "none",
   "name": "Perplexity AI",
   "version": "1.0.0",
   "description": "AI-powered web search with real-time information using Perplexity API. Provides comprehensive answers with sources.",

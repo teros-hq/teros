@@ -1,11 +1,21 @@
+import { isRemovedProviderType, removedProviderMessage } from "@teros/shared"
 import type { ProviderService } from "../provider-service"
+
+/**
+ * Session environment for the one provider pinned on an agent.
+ * No scan of the owner's other providers, no env vars, no files, no system secrets.
+ *
+ * @spec PCRED-REQ-2
+ * @spec PCRED-REQ-3
+ */
 
 type Providers = Pick<ProviderService, "listUserProviders" | "getProviderSecrets">
 
 const MINIMAX_ANTHROPIC_URL = "https://api.minimax.io/anthropic"
-const ANTHROPIC_COMPATIBLE = ["anthropic", "minimax"]
-const OPENAI_COMPATIBLE = ["openai-compatible", "openai"]
 const OPENAI_URL = "https://api.openai.com/v1"
+
+/** Provider types a generic agent session can map onto standard variables. */
+export const SESSION_PROVIDER_TYPES = ["anthropic", "minimax", "openai", "openai-compatible"] as const
 
 interface ProviderModelLike {
   modelId?: string
@@ -16,7 +26,7 @@ interface ProviderLike {
   providerId: string
   providerType: string
   status?: string
-  isDefault?: boolean
+  displayName?: string
   defaultModelId?: string
   config?: { baseUrl?: string; model?: string }
   models?: ProviderModelLike[]
@@ -24,26 +34,18 @@ interface ProviderLike {
 
 const active = (p: ProviderLike) => (p.status ?? "active") === "active"
 
-async function keyOf(providers: Providers, ownerId: string, provider: ProviderLike): Promise<string | null> {
-  const secrets = await providers.getProviderSecrets(ownerId, provider.providerId)
-  return secrets?.apiKey || null
+/** Raised when the pinned provider cannot supply a session key. Never falls through to another provider. */
+export class ProviderKeyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "ProviderKeyError"
+  }
 }
 
-async function anthropicEnv(
-  providers: Providers,
-  ownerId: string,
-  list: ProviderLike[],
-): Promise<Record<string, string>> {
-  for (const type of ANTHROPIC_COMPATIBLE) {
-    const provider = list.find((p) => p.providerType === type && active(p))
-    if (!provider) continue
-    const key = await keyOf(providers, ownerId, provider)
-    if (!key) continue
-    return type === "minimax"
-      ? { ANTHROPIC_BASE_URL: MINIMAX_ANTHROPIC_URL, ANTHROPIC_AUTH_TOKEN: key }
-      : { ANTHROPIC_API_KEY: key }
-  }
-  return {}
+async function keyOf(providers: Providers, ownerId: string, provider: ProviderLike): Promise<string | null> {
+  if (isRemovedProviderType(provider.providerType)) return null
+  const secrets = await providers.getProviderSecrets(ownerId, provider.providerId)
+  return secrets?.apiKey || null
 }
 
 function modelNames(provider: ProviderLike): string[] {
@@ -55,36 +57,84 @@ function modelNames(provider: ProviderLike): string[] {
   return [...new Set(all)]
 }
 
-async function openAiEnv(
-  providers: Providers,
-  ownerId: string,
-  list: ProviderLike[],
-): Promise<Record<string, string>> {
-  const candidates = list
-    .filter((p) => OPENAI_COMPATIBLE.includes(p.providerType) && active(p))
-    .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
-  for (const provider of candidates) {
-    const key = await keyOf(providers, ownerId, provider)
-    if (!key) continue
-    const models = modelNames(provider)
-    return {
-      OPENAI_BASE_URL: provider.config?.baseUrl ?? OPENAI_URL,
-      OPENAI_API_KEY: key,
-      ...(models.length ? { TEROS_MODELS: models.join(" ") } : {}),
-    }
+function envOf(provider: ProviderLike, key: string): Record<string, string> {
+  if (provider.providerType === "anthropic") return { ANTHROPIC_API_KEY: key }
+  if (provider.providerType === "minimax") {
+    return { ANTHROPIC_BASE_URL: MINIMAX_ANTHROPIC_URL, ANTHROPIC_AUTH_TOKEN: key }
   }
-  return {}
+  const models = modelNames(provider)
+  return {
+    OPENAI_BASE_URL: provider.config?.baseUrl ?? OPENAI_URL,
+    OPENAI_API_KEY: key,
+    ...(models.length ? { TEROS_MODELS: models.join(" ") } : {}),
+  }
 }
 
-export async function agentSessionEnv(
+export interface PinnedProviderEnvOptions {
+  /** Types this caller can use. Anything else fails. */
+  allowedTypes: readonly string[]
+  /** Used when `providerId` is empty. */
+  missingProviderMessage: string
+}
+
+/**
+ * Environment for exactly one provider record of `ownerId`.
+ * Throws {@link ProviderKeyError} when that provider cannot be used.
+ * Does not look at any other provider.
+ *
+ * @spec PCRED-REQ-2
+ */
+export async function envForPinnedProvider(
   providers: Providers | null | undefined,
   ownerId: string,
-): Promise<Record<string, string> | null> {
-  if (!providers || !ownerId) return null
-  const list = (await providers.listUserProviders(ownerId)) as unknown as ProviderLike[]
-  const env = {
-    ...(await anthropicEnv(providers, ownerId, list)),
-    ...(await openAiEnv(providers, ownerId, list)),
+  providerId: string | null | undefined,
+  options: PinnedProviderEnvOptions,
+): Promise<Record<string, string>> {
+  if (!providers || !ownerId || !providerId) {
+    throw new ProviderKeyError(options.missingProviderMessage)
   }
-  return Object.keys(env).length ? env : null
+  const list = (await providers.listUserProviders(ownerId)) as unknown as ProviderLike[]
+  const provider = list.find((p) => p.providerId === providerId)
+  if (!provider || !active(provider)) {
+    throw new ProviderKeyError(
+      `Provider ${providerId} is not an active provider of this workspace owner. Pin a provider that has an API key stored in Teros.`,
+    )
+  }
+  if (isRemovedProviderType(provider.providerType)) {
+    throw new ProviderKeyError(removedProviderMessage(provider.providerType))
+  }
+  if (!options.allowedTypes.includes(provider.providerType)) {
+    throw new ProviderKeyError(
+      `Provider ${providerId} (${provider.providerType}) cannot supply a session key. Pin a ${options.allowedTypes.join(" or ")} provider with an API key.`,
+    )
+  }
+  const key = await keyOf(providers, ownerId, provider)
+  if (!key) {
+    const name = provider.displayName || providerId
+    throw new ProviderKeyError(
+      `Provider ${name} has no API key stored. Add the key on that provider. Teros does not read keys from the environment, from files, or from another provider.`,
+    )
+  }
+  return envOf(provider, key)
+}
+
+/**
+ * API keys of the owner's providers, for redacting terminal output.
+ * This does not choose a key to inject, and it never decrypts a removed subscription provider.
+ *
+ * @spec PCRED-REQ-5
+ */
+export async function apiKeysForRedaction(
+  providers: Providers | null | undefined,
+  ownerId: string,
+): Promise<string[]> {
+  if (!providers || !ownerId) return []
+  const list = (await providers.listUserProviders(ownerId)) as unknown as ProviderLike[]
+  const keys: string[] = []
+  for (const provider of list) {
+    if (isRemovedProviderType(provider.providerType)) continue
+    const key = await keyOf(providers, ownerId, provider)
+    if (key) keys.push(key)
+  }
+  return keys
 }

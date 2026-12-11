@@ -10,7 +10,8 @@
  * - Database mca_catalog collection structure
  */
 
-import { z } from 'zod';
+import { z } from 'zod'
+import { AppGrantHookSchema, AppNetworkSchema } from './app-manifest-flags';
 
 // ============================================================================
 // AUTHOR
@@ -594,10 +595,36 @@ export const MCAManifestSchema = z.object({
   /** Availability configuration */
   availability: MCAAvailabilitySchema,
 
+  /**
+   * Docker network beyond the workspace network.
+   * `none` is the workspace network only. `internal` adds the platform
+   * network. `egress` adds the isolated egress network. Required. There is
+   * no default, so a forgotten field cannot grant internal or egress.
+   *
+   * @spec APPFLG-REQ-1
+   */
+  network: AppNetworkSchema,
+
   /** Layers configuration - what capabilities this MCA provides */
   layers: MCALayersSchema,
 
   // --- Optional fields ---
+
+  /**
+   * Hook the backend runs when an agent is granted this app.
+   * Absent means no hook. An unknown name fails validation.
+   *
+   * @spec APPFLG-REQ-2
+   */
+  onGrant: AppGrantHookSchema.optional(),
+
+  /**
+   * When true, installing the app pins tool exposure to `direct` unless the
+   * caller already set it. Absent means the install does not pin exposure.
+   *
+   * @spec APPFLG-REQ-3
+   */
+  installByDefault: z.boolean().optional(),
 
   /** Runtime configuration (required for HTTP transport MCAs) */
   runtime: MCARuntimeSchema.optional(),

@@ -20,7 +20,8 @@ describe('llm-providers registry', () => {
     // The exact drift bugs the old hardcoded lists had.
     expect(resolveProvider('gemini').id).toBe('google');
     expect(resolveProvider('gemini').label).toBe('Google (Gemini)');
-    expect(resolveProvider('codex-oauth').id).toBe('openai-codex-oauth');
+    expect(resolveProvider('codex-oauth').billing).toBe('subscription');
+    expect(resolveProvider('codex-oauth').label).toMatch(/removed/);
   });
 
   it('degrades an unknown provider without throwing or dropping it', () => {

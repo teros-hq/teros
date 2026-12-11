@@ -182,9 +182,7 @@ function makeConnection(mode: 'active' | 'silent' = 'active') {
 // ---------------------------------------------------------------------------
 
 describe('Voice Mode v2 F0: handleConnection channel resolution (REQ-2)', () => {
-  it('rejects with channel_required when no chatChannelId and no existingChannelId (no orphan voice channel)', async () => {
-    // Workspace resolves via the agent fallback (no channel yet) — the agents
-    // fixture carries a workspaceId so handleConnection reaches step 3.
+  it('[VOIWS-AC-1] rejects with channel_required when no channel is provided, even if the agent has a workspace', async () => {
     const { handler } = makeHandler({ agents: { agent1: { agentId: 'agent1', workspaceId: 'ws1' } } });
     const clientWs = new FakeWs();
 
@@ -194,15 +192,35 @@ describe('Voice Mode v2 F0: handleConnection channel resolution (REQ-2)', () => 
     const errFrame = clientWs.sent.map((s) => JSON.parse(s)).find((m) => m.type === 'error');
     expect(errFrame).toBeDefined();
     expect(errFrame.code).toBe('channel_required');
+    expect(errFrame.code).not.toBe('workspace_unresolved');
     expect(clientWs.closed).toBe(true);
 
     // No connection was registered (no orphan voice session)
     expect((handler as any).connections.size).toBe(0);
   });
 
+  it('[VOIWS-AC-1] rejects with workspace_unresolved when the channel has no workspace, even for an agent that has one', async () => {
+    const channels = {
+      ch_conv: { channelId: 'ch_conv', userId: 'u1', metadata: { name: 'Conv' } },
+    };
+    const { handler } = makeHandler({
+      channels,
+      agents: { agent1: { agentId: 'agent1', workspaceId: 'ws_agent' } },
+    });
+    const clientWs = new FakeWs();
+
+    await (handler as any).handleConnection(clientWs, 's1', 'agent1', undefined, 'ch_conv');
+
+    const errFrame = clientWs.sent.map((s) => JSON.parse(s)).find((m) => m.type === 'error');
+    expect(errFrame.code).toBe('workspace_unresolved');
+    expect(errFrame.message).toContain('workspaceId');
+    expect(clientWs.closed).toBe(true);
+    expect((handler as any).connections.size).toBe(0);
+  });
+
   it('rejects with channel_unavailable when the chatChannelId does not exist', async () => {
     const { handler } = makeHandler({
-      channels: {}, // no channels at all — workspace falls back to the agent
+      channels: {},
       agents: { agent1: { agentId: 'agent1', workspaceId: 'ws1' } },
     });
     const clientWs = new FakeWs();

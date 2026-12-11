@@ -29,7 +29,7 @@ Locally, with the containerized stack + a **real** Fireworks key:
 
 1. Real key in `.secrets-ci/system/fireworks.json`: `{"apiKey":"fw_..."}` (restore the dummy at the end).
 2. Recording override (`TEROS_LLM_RECORD` > `TEROS_LLM_REPLAY`). Determinism
-   (`TEROS_DETERMINISTIC`/`SEED`/`EPOCH`) already comes from `docker-compose.e2e.yml`, so record and replay
+   (`TEROS_DETERMINISTIC`/`SEED`/`EPOCH`) already comes from `docker/compose/e2e.yml`, so record and replay
    share the SAME context → the recorded hash == the one the replay computes:
    ```yaml
    # /tmp/dc-record.yml — paths absolutos para que el volumen persista al host
@@ -40,7 +40,7 @@ Locally, with the containerized stack + a **real** Fireworks key:
        volumes:
          - /ABS/PATH/scripts/playwright-smoke/recordings:/app/scripts/playwright-smoke/recordings
    ```
-3. `docker compose -f docker-compose.test.yml -f docker-compose.e2e.yml -f /tmp/dc-record.yml up -d --build`
+3. `docker compose -f docker/compose/test.yml -f docker/compose/e2e.yml -f /tmp/dc-record.yml up -d --build`
 4. `bun run src/scripts/sync-mcas.ts` + `sync-models.ts` + `node scripts/playwright-smoke/seed.mjs`.
 5. **Record with the FULL SUITE — NOT `--grep "@llm"`**:
    `docker compose ... exec -T -w /app browser pnpm smoke` → records to `llm.json`.

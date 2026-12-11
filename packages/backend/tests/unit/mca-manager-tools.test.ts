@@ -288,6 +288,14 @@ describe('executeTool (stdio)', () => {
     return { managed, callTool };
   }
 
+  it('[TUSER-AC-1] stdio refuses a call with no user', async () => {
+    const ctx = makeCtx();
+    const { managed, callTool } = readyManaged();
+    ctx.mcas.set('app_x', managed);
+    await expect(executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' })).rejects.toThrow(/userId is required/);
+    expect(callTool).not.toHaveBeenCalled();
+  });
+
   it('sin appId → fail-closed error (cross-tenant security)', async () => {
     const result = await executeTool(makeCtx(), 'nope_tool', {});
     expect(result).toEqual({
@@ -342,7 +350,7 @@ describe('executeTool (stdio)', () => {
     }));
     ctx.mcas.set('app_x', managed);
 
-    const result = await executeTool(ctx, 'testapp_read-file', { path: '/x' }, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', { path: '/x' }, { appId: 'app_x', userId: 'user_1' });
 
     expect(callTool).toHaveBeenCalledWith({ name: 'read_file', arguments: { path: '/x' } });
     expect(result).toEqual({ output: 'línea 1\nlínea 2', isError: false, mcaId: 'mca.test' });
@@ -361,7 +369,7 @@ describe('executeTool (stdio)', () => {
     }));
     ctx.mcas.set('app_x', managed);
 
-    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(result.attachments).toEqual([
       { url: 'data:image/png;base64,QkFTRTY0', mime: 'image/png' },
       { url: 'https://x/f.pdf', mime: 'application/pdf', filename: 'f.pdf' },
@@ -376,7 +384,7 @@ describe('executeTool (stdio)', () => {
     }));
     ctx.mcas.set('app_x', managed);
 
-    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(result.output).toContain('OUTPUT TRUNCATED BY SYSTEM');
     expect(result.output.startsWith('x'.repeat(100))).toBe(true);
   });
@@ -390,7 +398,7 @@ describe('executeTool (stdio)', () => {
     }));
     ctx.mcas.set('app_x', managed);
 
-    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(result.output).toBe(exact);
   });
 
@@ -409,7 +417,7 @@ describe('executeTool (stdio)', () => {
       throw new Error('socket hangup');
     });
     ctx2.mcas.set('app_x', managed);
-    const thrown = await executeTool(ctx2, 'testapp_read-file', {}, { appId: 'app_x' });
+    const thrown = await executeTool(ctx2, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(thrown).toEqual({
       output: `Error executing tool 'testapp_read-file': socket hangup`,
       isError: true,
@@ -477,16 +485,15 @@ describe('executeToolViaHttp', () => {
     expect(ctx.containerManager.touch).toHaveBeenCalledWith('mca.test');
   });
 
-  it('sin userId en contexto → system; sin containerKey → callback por localhost', async () => {
+  it('[TUSER-AC-1] a missing userId throws and does not call the MCA', async () => {
     const { ctx, httpClient, callTool } = httpSetup(async () => ({ success: true, result: 'ok' }));
-    const managed = makeManaged(); // sin containerKey
+    const managed = makeManaged();
 
-    await executeToolViaHttp(ctx, managed, 't', {}, httpClient);
-
-    // biome-ignore lint/suspicious/noExplicitAny: verified shape
-    const execCtx = callTool.mock.calls[0][2] as any;
-    expect(execCtx.userId).toBe('system');
-    expect(execCtx.callbackUrl).toBe('http://localhost:10001/mca/callback/app_x');
+    await expect(executeToolViaHttp(ctx, managed, 't', {}, httpClient)).rejects.toThrow(/userId is required/);
+    await expect(executeToolViaHttp(ctx, managed, 't', {}, httpClient, { userId: '   ' })).rejects.toThrow(
+      /does not substitute "system"/,
+    );
+    expect(callTool).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -508,7 +515,7 @@ describe('executeToolViaHttp', () => {
     ['objeto arbitrario → JSON', { foo: 1 }, JSON.stringify({ foo: 1 }, null, 2)],
   ])('normaliza el result: %s', async (_label, raw, expected) => {
     const { ctx, managed, httpClient } = httpSetup(async () => ({ success: true, result: raw }));
-    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient);
+    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient, { userId: 'user_1' });
     expect(result.output).toBe(expected as string);
     expect(result.isError).toBe(false);
   });
@@ -522,7 +529,7 @@ describe('executeToolViaHttp', () => {
         { url: 'https://x/sin-mime' },
       ],
     }));
-    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient);
+    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient, { userId: 'user_1' });
     expect(result.output).toBe('Error: falló');
     expect(result.isError).toBe(true);
     expect(result.attachments).toEqual([{ url: 'https://x/a.png', mime: 'image/png' }]);
@@ -532,7 +539,7 @@ describe('executeToolViaHttp', () => {
     const { ctx, managed, httpClient } = httpSetup(async () => {
       throw Object.assign(new Error('http://localhost:4000/tools aborted'), { code: 'ABORTED' });
     });
-    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient);
+    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient, { userId: 'user_1' });
     expect(result.isError).toBe(true);
     expect(result.output).toContain('cancelled before completion');
     expect(result.output).not.toContain('http://localhost:4000');
@@ -542,7 +549,7 @@ describe('executeToolViaHttp', () => {
     const { ctx, managed, httpClient } = httpSetup(async () => {
       throw new Error('fetch failed');
     });
-    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient);
+    const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient, { userId: 'user_1' });
     expect(result).toEqual({ output: `Error executing tool 't': fetch failed`, isError: true, mcaId: 'mca.test' });
   });
 });

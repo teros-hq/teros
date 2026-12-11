@@ -99,8 +99,8 @@ describe("CODEBASE.md", () => {
   it("treats placeholders, globs and bare file names as examples, not paths", () => {
     expect(
       mapPaths(
-        "`mcas/<app id>/` `docker/tests/devmode-*.test.sh` `forms.ts` `docker-compose.dev.yml` `docker/devmode/`",
+        "`mcas/<app id>/` `docker/tests/devmode-*.test.sh` `forms.ts` `docker/compose/dev.yml` `docker/devmode/`",
       ),
-    ).toEqual(["docker-compose.dev.yml", "docker/devmode"])
+    ).toEqual(["docker/compose/dev.yml", "docker/devmode"])
   })
 })

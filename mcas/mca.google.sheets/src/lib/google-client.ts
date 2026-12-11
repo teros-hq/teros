@@ -11,7 +11,7 @@
  * invalidated Google's refresh_token when it rotated.
  */
 
-import type { HttpToolContext as ToolContext } from '@teros/mca-sdk';
+import { requireRedirectUri, type HttpToolContext as ToolContext } from '@teros/mca-sdk';
 import type { OAuth2Client } from 'google-auth-library';
 import { google } from 'googleapis';
 
@@ -73,15 +73,7 @@ export async function initializeGoogleClients(
     throw new Error('Google account not connected. Please connect your Google account.');
   }
 
-  let redirectUri = 'https://be.teros.ai/auth/callback';
-  if (redirectUrisRaw) {
-    try {
-      const uris = JSON.parse(redirectUrisRaw);
-      redirectUri = Array.isArray(uris) ? uris[0] : redirectUrisRaw;
-    } catch {
-      redirectUri = redirectUrisRaw;
-    }
-  }
+  const redirectUri = requireRedirectUri(redirectUrisRaw);
 
   // Only the access_token is set: googleapis will not auto-refresh, and a 401
   // means "ask the backend for a fresh token".

@@ -281,6 +281,8 @@ describe('start', () => {
       // Hardening flags (9786dc263 / ae71d7f6f)
       '--security-opt', 'no-new-privileges',
       '--pids-limit', '512',
+      // Init process reaps zombies (MCAINIT-REQ-1)
+      '--init',
       '--cap-drop', 'NET_RAW',
       // MCA source mounted read-only (14902e189)
       '-v', '/srv/teros/mcas/mca.teros.bash:/app/mca:ro',
@@ -288,7 +290,6 @@ describe('start', () => {
       // Mounts added by 5c3d5ad39 (SDK from host) — the test predated them and
       // had been failing since; updated in passing with the two-host hotfix.
       '-v', '/srv/teros/mcas/../packages/../node_modules:/opt/teros/node_modules:ro',
-      '-v', '/srv/teros/mcas/../docker/mca-runtime/entrypoint.sh:/entrypoint.sh:ro',
       '-e', 'MCA_TRANSPORT=http',
       '-e', 'MCA_HTTP_PORT=3000',
       '-e', 'MCA_CALLBACK_BASE_URL=http://host.docker.internal:10001',
@@ -303,6 +304,18 @@ describe('start', () => {
       status: 'running',
       baseUrl: 'http://localhost:3000', // No network → localhost fallback, port 3000
     })
+  })
+
+  it('[MCAINIT-AC-1] docker run includes --init so an init process reaps orphaned children', async () => {
+    fixRandom(0)
+    healthyFetch()
+    const backend = new DockerContainerBackend(makeConfig())
+
+    await backend.start('mca.teros.bash', 'mca-teros-bash', 'tok123')
+
+    const run = dockerCalls()[1]
+    expect(run[0]).toBe('run')
+    expect(run).toContain('--init')
   })
 
   it('hostGateway Linux añade --add-host en la posición correcta', async () => {

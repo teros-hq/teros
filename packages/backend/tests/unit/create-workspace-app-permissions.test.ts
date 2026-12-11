@@ -50,6 +50,7 @@ function makeFakeMca(mcaId: string, multi = false): McpCatalogEntry {
     description: "test mca",
     version: "1.0.0",
     availability: { multi },
+    installByDefault: mcaId === "mca.teros.core",
     execution: { type: "stdio", command: "node", args: [] },
   } as McpCatalogEntry
 }

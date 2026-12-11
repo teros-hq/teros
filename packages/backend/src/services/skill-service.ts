@@ -30,6 +30,27 @@ export function isValidLoadMode(value: unknown): value is SkillLoadMode {
 }
 
 /**
+ * Thrown when a skill read has no workspace. Names `workspaceId` so the
+ * caller can see what is missing (SKWS-REQ-1).
+ *
+ * @spec SKWS-REQ-1
+ */
+export const SKILL_WORKSPACE_REQUIRED =
+  "workspaceId is required to read an agent's skills. Skills are not listed across workspaces, and the agent's workspace is not used as a fallback.";
+
+/**
+ * The workspace a skill read is allowed to use. Blank is missing.
+ *
+ * @spec SKWS-REQ-1
+ */
+export function requireSkillWorkspaceId(workspaceId: unknown): string {
+  if (typeof workspaceId !== 'string' || workspaceId.trim() === '') {
+    throw new Error(SKILL_WORKSPACE_REQUIRED);
+  }
+  return workspaceId.trim();
+}
+
+/**
  * Write-time guard (TER-379 / SEC-002/013): rejects invisible/bidi Unicode and
  * excessively long content in a skill's fields BEFORE saving it,
  * so the payload never reaches the LLM context. Fail-loud (throws), never
@@ -376,29 +397,18 @@ export class SkillService {
   }
 
   /**
-   * Get all enabled skills for an agent, ordered by `order` field ascending.
-   * Only skills with enabled=true are returned.
+   * Enabled skills for one agent in one workspace, ordered by `order`.
+   * The workspace is required. A missing one throws. The query always
+   * includes `workspaceId`, and a skill document from another workspace
+   * is dropped even if an access row names this one (SKWS-REQ-1, SKWS-REQ-4).
    *
-   * If workspaceId is provided, only skills belonging to that workspace are
-   * returned. This ensures skills are scoped to the workspace they were created
-   * in, so a superagent only gets the skills relevant to the active workspace.
-   *
-   * @param agentId     - Agent to get skills for
-   * @param workspaceId - Optional workspace filter (recommended — omit only for admin/debug use)
-   * @returns Array of skill documents in injection order
-   *
-   * TODO(TER-618-followup): getAgentSkills should require workspaceId to prevent
-   * cross-workspace skill leakage. Currently optional for backward compatibility
-   * but all production callers should pass it. Consider making it required in v2.
+   * @spec SKWS-REQ-1
+   * @spec SKWS-REQ-4
    */
-  async getAgentSkills(agentId: string, workspaceId?: string): Promise<Skill[]> {
-    // Single efficient query: get enabled access entries sorted by order
-    const accessQuery: Record<string, unknown> = { agentId, enabled: true };
-    if (workspaceId) {
-      accessQuery.workspaceId = workspaceId;
-    }
+  async getAgentSkills(agentId: string, workspaceId: string): Promise<Skill[]> {
+    const scope = requireSkillWorkspaceId(workspaceId);
     const accessEntries = await this.accessCollection
-      .find(accessQuery)
+      .find({ agentId, enabled: true, workspaceId: scope })
       .sort({ order: 1 })
       .toArray();
 
@@ -406,17 +416,15 @@ export class SkillService {
       return [];
     }
 
-    // Batch-fetch all skills (no N+1)
     const skillIds = accessEntries.map((a) => a.skillId);
     const skills = await this.skillsCollection
       .find({ skillId: { $in: skillIds } })
       .toArray();
 
-    // Re-order skills to match the access entry order
     const skillMap = new Map(skills.map((s) => [s.skillId, s]));
     return accessEntries
       .map((a) => skillMap.get(a.skillId))
-      .filter((s): s is WithId<Skill> => s !== undefined);
+      .filter((s): s is WithId<Skill> => s !== undefined && s.workspaceId === scope);
   }
 
   /**
@@ -427,7 +435,7 @@ export class SkillService {
    * `null`, so `== null` covers both; a `=== undefined`-only check silently drops
    * the null case out of BOTH buckets.
    */
-  async getAlwaysOnSkills(agentId: string, workspaceId?: string): Promise<Skill[]> {
+  async getAlwaysOnSkills(agentId: string, workspaceId: string): Promise<Skill[]> {
     const all = await this.getAgentSkills(agentId, workspaceId);
     return all.filter((s) => s.loadMode == null || s.loadMode === 'always');
   }
@@ -437,7 +445,7 @@ export class SkillService {
    */
   async getOnDemandSkillIndex(
     agentId: string,
-    workspaceId?: string,
+    workspaceId: string,
   ): Promise<OnDemandSkillIndexEntry[]> {
     const all = await this.getAgentSkills(agentId, workspaceId);
     return all
@@ -458,7 +466,7 @@ export class SkillService {
    */
   async getPartitionedAgentSkills(
     agentId: string,
-    workspaceId?: string,
+    workspaceId: string,
   ): Promise<{ alwaysOn: Skill[]; onDemandIndex: OnDemandSkillIndexEntry[] }> {
     const all = await this.getAgentSkills(agentId, workspaceId);
     // `== null` treats both absent and null loadMode as always-on (see
@@ -503,8 +511,14 @@ export class SkillService {
    * @param agentId - Agent to query
    * @returns Array of access entries sorted by order
    */
-  async getAgentSkillAccess(agentId: string): Promise<AgentSkillAccess[]> {
-    return this.accessCollection.find({ agentId }).sort({ order: 1 }).toArray();
+  /**
+   * Access rows for one agent in one workspace, enabled and disabled.
+   *
+   * @spec SKWS-REQ-1
+   */
+  async getAgentSkillAccess(agentId: string, workspaceId: string): Promise<AgentSkillAccess[]> {
+    const scope = requireSkillWorkspaceId(workspaceId);
+    return this.accessCollection.find({ agentId, workspaceId: scope }).sort({ order: 1 }).toArray();
   }
 
   /**

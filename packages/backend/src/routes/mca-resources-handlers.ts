@@ -11,7 +11,7 @@ import { catalogOrProviderLookup, modelNotInCatalogMessage } from '../handlers/d
 import { randomBytes } from 'crypto';
 import type { ServerResponse } from 'http';
 import type { Db } from 'mongodb';
-import { maskSecret } from '@teros/shared';
+import { AGENT_RUNNER_IDS, isAgentRunnerId, maskSecret, readGrantHook } from '@teros/shared';
 import {
   canAccessAgent,
   canAccessApp,
@@ -20,7 +20,7 @@ import {
 } from '../auth/workspace-access';
 import type { AgentProvisioningService } from '../services/agent-provisioning-service';
 import { followCapability } from '../services/agent-capabilities';
-import { AgentMailboxService } from '../services/agent-mailbox-service';
+import { runGrantHook } from '../services/grant-hooks';
 import type { McaOAuth } from '../auth/mca-oauth';
 import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from '../auth/credential-owner';
 import type { AuthManager } from '../auth/auth-manager';
@@ -41,7 +41,7 @@ import {
   buildAgentCreatedPayload,
   buildAgentUpdatedPayload,
 } from '../lib/agent-payload';
-import { SkillService, isValidLoadMode, type SkillLoadMode } from '../services/skill-service';
+import { SKILL_WORKSPACE_REQUIRED, SkillService, isValidLoadMode, type SkillLoadMode } from '../services/skill-service';
 import { terosModelRefusal, workspaceLimitHttpReply } from '../services/billing-gate.js';
 import { DeletionService } from '../services/deletion-service';
 import { installSetupGap } from '../services/setup/setup-service';
@@ -295,11 +295,11 @@ export async function handleAgentUpdate(
   if (body.runner !== undefined) {
     if (body.runner === null) {
       unsetFields.runner = '';
-    } else if (body.runner === 'claude-code') {
-      updates.runner = 'claude-code';
+    } else if (isAgentRunnerId(body.runner)) {
+      updates.runner = body.runner;
     } else {
       sendJson(res, 400, {
-        error: `Unsupported runner: ${String(body.runner)}. Accepted values: 'claude-code' or null.`,
+        error: `Unsupported runner: ${String(body.runner)}. Accepted values: ${AGENT_RUNNER_IDS.join(', ')} or null.`,
       });
       return;
     }
@@ -426,6 +426,15 @@ export async function handleWorkspaceList(
   });
 }
 
+/**
+ * Workspace details for an app call (Teros Core `get-workspace`). The owner and
+ * each member carry their display name, so an agent picks a person by name
+ * rather than by id; a person with no name, or no user record, gets null and
+ * nothing stands in for it (no email, no id).
+ * @spec WSNAME-REQ-1
+ * @spec WSNAME-REQ-2
+ * @spec WSNAME-REQ-3
+ */
 export async function handleWorkspaceGet(
   res: ServerResponse,
   ctx: ResourceContext,
@@ -446,17 +455,31 @@ export async function handleWorkspaceGet(
   // Get members
   const members = await db.collection('workspace_members').find({ workspaceId }).toArray();
 
+  // WSNAME: one read for the owner's and every member's display name.
+  const people = [workspace.ownerId, ...members.map((m) => m.userId)].filter(Boolean);
+  const users = await db
+    .collection('users')
+    .find({ userId: { $in: people } }, { projection: { userId: 1, 'profile.displayName': 1 } })
+    .toArray();
+  const nameOf = new Map<string, string>();
+  for (const u of users) {
+    const name = u.profile?.displayName;
+    if (typeof name === 'string' && name.trim() !== '') nameOf.set(u.userId, name);
+  }
+
   sendJson(res, 200, {
     workspaceId: workspace.workspaceId,
     name: workspace.name,
     description: workspace.description,
     context: workspace.context,
     ownerId: workspace.ownerId,
+    ownerName: nameOf.get(workspace.ownerId) ?? null,
     status: workspace.status,
     createdAt: workspace.createdAt,
     updatedAt: workspace.updatedAt,
     members: members.map((m) => ({
       userId: m.userId,
+      name: nameOf.get(m.userId) ?? null,
       role: m.role,
       joinedAt: m.joinedAt,
     })),
@@ -1082,24 +1105,18 @@ export async function handleAccessGrant(
   await db.collection('agent_app_access').insertOne(access);
   await followCapability(db, body.agentId, app.mcaId as string, true);
 
-  // EMAIL MAILBOX HOOK (tn_PcquTN30AawbK8uE): same fail-soft provisioning as
-  // McaService.grantAccess — this REST path writes the grant directly, so the
-  // hook is duplicated here. NEVER fails the grant.
-  if (app.mcaId === 'mca.teros.email') {
-    try {
-      const mailboxService = new AgentMailboxService(db);
-      const mailbox = await mailboxService.ensureMailbox(agent as unknown as AgentInstance, {
-        preferredName: body.preferredName,
-      });
-      console.log(
-        `[McaResources] Mailbox hook: ${body.agentId} → ${mailbox.address} (${mailbox.status}${mailbox.reason ? `, ${mailbox.reason}` : ''})`,
-      );
-    } catch (error) {
-      console.error(
-        `[McaResources] Mailbox hook FAILED for ${body.agentId} (grant NOT affected):`,
-        error,
-      );
-    }
+  // @spec APPFLG-REQ-2
+  const catalog = await db.collection('mca_catalog').findOne(
+    { mcaId: app.mcaId },
+    { projection: { onGrant: 1 } },
+  );
+  const grantHook = readGrantHook(catalog?.onGrant);
+  if (grantHook) {
+    await runGrantHook(db, grantHook, agent as unknown as AgentInstance, {
+      preferredName: body.preferredName,
+      logPrefix: '[McaResources] Mailbox hook:',
+      agentId: body.agentId,
+    });
   }
 
   // Hot-reload: invalidate the tool executor cache so active conversations
@@ -2412,6 +2429,14 @@ export async function handleSkillSetEnabled(
   });
 }
 
+/**
+ * Enabled skills for one agent in the channel's workspace.
+ * Grant mode rewrites `channelId` to the app id, so the conversation channel
+ * (`callerChannelId`) wins. The agent's workspace is not a substitute.
+ *
+ * @spec SKWS-REQ-1
+ * @spec SKWS-REQ-2
+ */
 export async function handleSkillGetAgentSkills(
   res: ServerResponse,
   ctx: ResourceContext,
@@ -2429,8 +2454,23 @@ export async function handleSkillGetAgentSkills(
     return;
   }
 
+  const channelId = ctx.callerChannelId || ctx.channelId;
+  const channel = channelId
+    ? await db.collection('channels').findOne({ channelId }, { projection: { workspaceId: 1 } })
+    : null;
+  const workspaceId = typeof channel?.workspaceId === 'string' ? channel.workspaceId.trim() : '';
+  if (!workspaceId) {
+    sendJson(res, 400, { error: SKILL_WORKSPACE_REQUIRED });
+    return;
+  }
+
+  if (!(await canAccessWorkspace(db, ctx.userId, workspaceId))) {
+    sendJson(res, 403, { error: 'Access denied to workspace' });
+    return;
+  }
+
   const svc = skillService ?? new SkillService(db);
-  const skills = await svc.getAgentSkills(agentId);
+  const skills = await svc.getAgentSkills(agentId, workspaceId);
   sendJson(res, 200, { skills });
 }
 

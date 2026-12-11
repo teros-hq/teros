@@ -46,6 +46,9 @@ describe('StreamingState', () => {
         createMessageId: createMessageIdMock,
         // updateMessageContent: added in signature drift — used by completeToolMessage
         updateMessageContent: updateMessageContentMock,
+        // broadcastAboutMessage reads the stored message to decide redaction.
+        getMessage: mock(async () => null),
+        getChannel: mock(async () => ({ channelId, userId: 'user_test' })),
       };
     });
 
@@ -55,6 +58,8 @@ describe('StreamingState', () => {
         channelId,
         agentId,
         broadcastToChannel: broadcastMock,
+        // CHAN-REQ-5: a saved text reply announces the owner's unread count.
+        announceUnread: mock(async () => undefined),
       });
 
     describe('startTextMessage', () => {

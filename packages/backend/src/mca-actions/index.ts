@@ -26,15 +26,10 @@ import type { AutomateModel } from '../models/automate';
 import type { WorkspaceService } from '../services/workspace-service';
 import type { VolumeService } from '../services/volume-service';
 import type { SecretsManager } from '../secrets/secrets-manager';
-import type { ClaudeCodeRunner } from '../services/terminal/claude-code-runner';
+import type { AgentRunnerRegistry } from '../services/agent-runner';
 import type { TodoAutoplayService } from '../services/todo-autoplay-service';
 import type { TodoSubscriptionService } from '../services/todo-subscription-service';
-import { evaluatorCapability } from './evaluator';
-import { feedbackAdminCapability } from './feedback-admin';
-import { memoryCapability } from './memory';
-import { subscriptionsCapability } from './subscriptions';
-import { todoCapability } from './todo';
-import { workflowsCapability } from './workflows';
+import { getAppCapability } from '../services/app-capability-registry';
 // The class lives in ./errors to break the index → evaluator → index cycle;
 // imported for the dispatcher below and re-exported for existing importers
 // (memory.ts, todo.ts, workflows.ts…).
@@ -60,23 +55,15 @@ export type McaActionHandler = (
   body: Record<string, unknown>,
 ) => Promise<unknown>;
 
-/** A capability: a set of named actions callable ONLY by the MCA it is bound to. */
+/**
+ * A capability object as an MCA module still exports it.
+ * `registerBuiltinAppCapabilities` adapts `mcaId` to `AppCapability.callerId`.
+ */
 export interface McaActionCapability {
-  /** The only mcaId whose (verified) token may invoke these actions. */
+  /** The only mcaId whose (verified) token may invoke these actions. `*` is any authenticated caller. */
   mcaId: string;
   actions: Record<string, McaActionHandler>;
 }
-
-const CAPABILITIES: Record<string, McaActionCapability> = {
-  evaluator: evaluatorCapability,
-  'feedback-admin': feedbackAdminCapability,
-  memory: memoryCapability,
-  todo: todoCapability,
-  workflows: workflowsCapability,
-  // Unified subscription API (v1.4.4): SHARED — see the '*' note in the
-  // dispatch below and mca-actions/subscriptions.ts.
-  subscriptions: subscriptionsCapability,
-};
 
 // =============================================================================
 // Dependency injection
@@ -103,8 +90,8 @@ export interface McaActionDeps {
   todoSubscriptions?: TodoSubscriptionService;
   /** Workspace volumes: set-input/set-output read a `path`-delivered file from the calling workspace's volume. */
   volumeService?: VolumeService;
-  /** Claude Code runner (CCR): review sessions for tasks whose reviewer is a `claude-code` agent. */
-  claudeCodeRunner?: ClaudeCodeRunner;
+  /** External agent runners (CCR-REQ-10). Review, stop and resume go through the registry. */
+  agentRunners?: AgentRunnerRegistry;
 }
 
 let actionDeps: McaActionDeps = {};
@@ -148,14 +135,13 @@ export async function handleMcaAction(
   if (!match) return { status: 404, body: { error: 'Invalid action path' } };
   const [, capabilityName, actionName] = match;
 
-  const capability = CAPABILITIES[capabilityName];
+  const capability = getAppCapability(capabilityName);
   if (!capability) return { status: 404, body: { error: `Unknown capability: ${capabilityName}` } };
 
-  // Capability binding: only the owning MCA's token may invoke it.
-  // SHARED capabilities (mcaId '*') are callable by any authenticated MCA —
-  // they enforce their own authorization (the subscriptions capability
+  // Caller binding: only the bound caller may invoke it.
+  // `*` is any authenticated caller (the subscriptions capability
   // allowlists on the caller's declared events).
-  if (capability.mcaId !== '*' && ctx.mcaId !== capability.mcaId) {
+  if (capability.callerId !== '*' && ctx.mcaId !== capability.callerId) {
     return { status: 403, body: { error: `Capability '${capabilityName}' is not available to ${ctx.mcaId}` } };
   }
 

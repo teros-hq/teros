@@ -304,31 +304,23 @@ function makeExecutorMocks() {
   return { mcaManager, mcaService }
 }
 
-async function buildExecutor(opts: { formsEnabled?: boolean; headless?: boolean } = {}) {
+async function buildExecutor(opts: { headless?: boolean } = {}) {
   const { mcaManager, mcaService } = makeExecutorMocks()
   const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: "work_test",
   })
   await exec.initialize()
   exec.setUserContext("user_1", "work_test", "human", undefined, opts.headless ?? false)
-  exec.setFormsEnabled(opts.formsEnabled ?? true)
   return exec
 }
 
 describe("McaToolExecutor — request-user-input", () => {
-  it("injects the tool ahead of app tools when the flag is on, not when off", async () => {
-    const on = await buildExecutor({ formsEnabled: true })
-    expect(on.getTools()[0]?.name).toBe(FORM_TOOL_NAME)
-
-    const off = await buildExecutor({ formsEnabled: false })
-    expect(off.getTools().some((t) => t.name === FORM_TOOL_NAME)).toBe(false)
-  })
-
-  it("flag off: the name falls through to the standard does-not-exist rejection", async () => {
-    const exec = await buildExecutor({ formsEnabled: false })
-    const result = await exec.executeTool(FORM_TOOL_NAME, VALID_SPEC, { toolCallId: "tc_1" })
-    expect(result.isError).toBe(true)
-    expect(result.output).toContain("does not exist")
+  it("[FFC-REQ-3] request-user-input is always in the tool list", async () => {
+    const exec = await buildExecutor()
+    const names = exec.getTools().map((tool) => tool.name)
+    expect(names).toContain(FORM_TOOL_NAME)
+    expect(names.indexOf(FORM_TOOL_NAME)).toBeLessThan(names.indexOf("execute-tool"))
   })
 
   it("rejects an invalid spec with an actionable error (never renders)", async () => {

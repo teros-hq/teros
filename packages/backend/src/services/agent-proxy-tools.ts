@@ -59,8 +59,8 @@ export interface SummaryApp {
   description?: string
   /**
    * True when the app's tools are already individually in the agent's tool
-   * list (app pinned `toolExposure: 'direct'`, or flat tools on): the summary
-   * then marks the app instead of repeating its tools.
+   * list (system capability or frequently used): the summary then marks the
+   * app instead of repeating its tools.
    */
   listedDirectly: boolean
   /** The app's tools the agent can run: private and gated tools already removed. */

@@ -86,6 +86,7 @@ services:
       NODE_ENV: production
       MCA_BASE_PATH: ${PWD}/mcas
       VOLUMES_BASE_PATH: ${PWD}/data/volumes
+      # Required. The backend does not default these (MONGO-REQ-1).
       MONGODB_URI: mongodb://mongodb:27017
       MONGODB_DATABASE: teros
       # Invalid writes to schema'd collections: warn (default) | error

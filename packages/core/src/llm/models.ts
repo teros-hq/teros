@@ -85,7 +85,6 @@ export const DEFAULT_MODELS = {
  */
 export type Provider =
   | "anthropic"
-  | "anthropic-oauth"
   | "openai"
   | "openrouter"
   | "google"

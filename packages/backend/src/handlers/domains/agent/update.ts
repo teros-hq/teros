@@ -4,7 +4,7 @@
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
-import { isValidWorkspaceColor, isValidWorkspaceIcon } from '@teros/shared'
+import { isAgentRunnerId, isValidWorkspaceColor, isValidWorkspaceIcon } from '@teros/shared'
 import type { Collection, Db } from 'mongodb'
 import { assertOwnProviders } from './provider-ownership'
 import { assertModelInCatalog, catalogOrProviderLookup } from './assert-model-in-catalog'
@@ -182,8 +182,8 @@ export function createUpdateAgentHandler(
     if (runner !== undefined) {
       if (runner === null) {
         unsetFields.runner = ''
-      } else if (runner === 'claude-code') {
-        updateFields.runner = 'claude-code'
+      } else if (isAgentRunnerId(runner)) {
+        updateFields.runner = runner
       } else {
         throw new HandlerError(
           'INVALID_REQUEST',

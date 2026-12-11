@@ -17,12 +17,8 @@
 import type { Clock, IdGenerator, SessionLockManager } from '@teros/core';
 import type { Db } from 'mongodb';
 import type { AgentUsageEventApplier } from '../services/agent-usage-event-applier';
-import type { LatitudeExportMetrics } from '../services/latitude-export-metrics';
 import type { LatitudeReadClient } from '../services/latitude-read-client';
-import type { LatitudeScoreEmitter } from '../services/latitude-score-emitter';
-import type { LatitudeScoreMetricsRecorder } from '../services/latitude-score-metrics';
 import type { LatitudeSignalIndex } from '../services/latitude-signal-index';
-import type { SessionTraceExporter } from '../services/session-trace-export-service';
 import type { AgentUsageEventApplicationsRepository } from '../services/agent-usage-event-applications-repository';
 import type { AgentUsageEventRepository } from '../services/agent-usage-event-repository';
 import type { AgentUsageReconciler } from '../services/agent-usage-reconciler';
@@ -227,16 +223,6 @@ export const Tokens = {
 
   /** Worker that applies AgentUsageEvent to projections. */
   AgentUsageEventApplier: createToken<AgentUsageEventApplier>('AgentUsageEventApplier'),
-
-  /** F3a — Latitude OTLP export. Null when LATITUDE_EXPORT_* is not configured. */
-  SessionTraceExporter: createToken<SessionTraceExporter | null>('SessionTraceExporter'),
-  /** F3a — export health counters (always present; zeros when the export is off). */
-  LatitudeExportMetrics: createToken<LatitudeExportMetrics>('LatitudeExportMetrics'),
-
-  /** F4·C0 — Latitude score emitter. Null when LATITUDE_API_URL / TOKEN / PROJECT is not configured. */
-  LatitudeScoreEmitter: createToken<LatitudeScoreEmitter | null>('LatitudeScoreEmitter'),
-  /** F4·C0 — score emitter health counters (always present; zeros when the emitter is off). */
-  LatitudeScoreMetrics: createToken<LatitudeScoreMetricsRecorder>('LatitudeScoreMetrics'),
 
   /** F4·C1 — traceId→signal projection fed by the Latitude webhook (badge). */
   LatitudeSignalIndex: createToken<LatitudeSignalIndex>('LatitudeSignalIndex'),

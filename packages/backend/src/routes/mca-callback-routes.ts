@@ -26,7 +26,7 @@ import type {
   UpdateUserSecretsRequest,
   UpdateUserSecretsResponse,
 } from '@teros/shared';
-import { isCloudEdition } from '@teros/shared';
+import { isCloudEdition, readGrantHook } from '@teros/shared';
 import { emailSender } from '../services/email-service';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { Db } from 'mongodb';
@@ -1331,8 +1331,12 @@ async function handleMailboxProvision(
   ctx: McaCallbackContext,
   db: Db,
 ): Promise<boolean> {
-  if (ctx.mcaId !== 'mca.teros.email') {
-    sendJson(res, 403, { error: 'Mailbox provisioning is only available to the email MCA' });
+  const caller = await db.collection('mca_catalog').findOne(
+    { mcaId: ctx.mcaId },
+    { projection: { onGrant: 1 } },
+  );
+  if (readGrantHook(caller?.onGrant) !== 'mailbox') {
+    sendJson(res, 403, { error: 'Mailbox provisioning is only available to an app whose manifest onGrant is mailbox' });
     return true;
   }
 
@@ -1353,7 +1357,7 @@ async function handleMailboxProvision(
 
   // Only provision when the agent actually has the email app granted — the
   // grant IS the toggle; without it there is nothing to provision.
-  const app = await db.collection('apps').findOne({ mcaId: 'mca.teros.email' });
+  const app = await db.collection('apps').findOne({ mcaId: ctx.mcaId });
   if (app) {
     const granted = await db.collection('agent_app_access').findOne({ agentId, appId: app.appId });
     if (!granted) {

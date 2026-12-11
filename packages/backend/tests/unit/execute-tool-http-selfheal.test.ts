@@ -66,7 +66,7 @@ describe('executeToolViaHttp stale-map self-healing', () => {
   it('drops stale state, respawns once and retries successfully', async () => {
     const { ctx, staleClient, freshClient, stop, getOrSpawn } = buildHarness();
 
-    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient);
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient, { userId: 'user_1' });
 
     expect(result.isError).toBe(false);
     expect(result.output).toBe('healed');
@@ -79,7 +79,7 @@ describe('executeToolViaHttp stale-map self-healing', () => {
   it('does NOT loop: a second CONNECTION_FAILED after the respawn surfaces the error', async () => {
     const { ctx, staleClient, getOrSpawn } = buildHarness({ retrySucceeds: false });
 
-    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient);
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient, { userId: 'user_1' });
 
     expect(result.isError).toBe(true);
     expect(result.output).toContain('fetch failed');
@@ -89,10 +89,61 @@ describe('executeToolViaHttp stale-map self-healing', () => {
   it('surfaces the error when the respawn does not reach ready', async () => {
     const { ctx, staleClient, freshClient } = buildHarness({ respawnStatus: 'error' });
 
-    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient);
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient, { userId: 'user_1' });
 
     expect(result.isError).toBe(true);
     expect(freshClient.callTool).not.toHaveBeenCalled();
+  });
+
+  function signatureRejectedError(code = 'UNAUTHORIZED') {
+    const err: any = new Error(
+      'Request signature verification failed. This request is not authorized for this container.',
+    );
+    err.code = code;
+    err.statusCode = 403;
+    return err;
+  }
+
+  it('[MCACONN-AC-4] a 403 UNAUTHORIZED from a container that is not ours respawns once and retries', async () => {
+    const { ctx, freshClient, stop, getOrSpawn } = buildHarness();
+    const strangerClient = { callTool: mock(async () => { throw signatureRejectedError(); }) } as any;
+    ctx.httpClients.set(APP_ID, strangerClient);
+
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'get-tree', {}, strangerClient, { userId: 'user_1' });
+
+    expect(result.isError).toBe(false);
+    expect(result.output).toBe('healed');
+    expect(stop).toHaveBeenCalledWith(APP_ID);
+    expect(getOrSpawn).toHaveBeenCalledTimes(1);
+    expect(freshClient.callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('[MCACONN-AC-4] a second 403 after the respawn is returned, with one respawn only', async () => {
+    const { ctx, getOrSpawn } = buildHarness();
+    const strangerClient = { callTool: mock(async () => { throw signatureRejectedError(); }) } as any;
+    ctx.getOrSpawn = mock(async () => {
+      const fresh = buildManaged();
+      ctx.mcas.set(APP_ID, fresh);
+      ctx.httpClients.set(APP_ID, strangerClient);
+      return fresh;
+    });
+
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'get-tree', {}, strangerClient, { userId: 'user_1' });
+
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('signature verification failed');
+    expect(ctx.getOrSpawn).toHaveBeenCalledTimes(1);
+    expect(getOrSpawn).not.toHaveBeenCalled();
+  });
+
+  it('[MCACONN-AC-4] a 403 with another code does not respawn', async () => {
+    const { ctx, getOrSpawn } = buildHarness();
+    const forbiddenClient = { callTool: async () => { throw signatureRejectedError('FORBIDDEN'); } } as any;
+
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'get-tree', {}, forbiddenClient, { userId: 'user_1' });
+
+    expect(result.isError).toBe(true);
+    expect(getOrSpawn).not.toHaveBeenCalled();
   });
 
   it('does not attempt healing for non-connection errors', async () => {
@@ -103,7 +154,7 @@ describe('executeToolViaHttp stale-map self-healing', () => {
       },
     } as any;
 
-    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, plainClient);
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, plainClient, { userId: 'user_1' });
 
     expect(result.isError).toBe(true);
     expect(result.output).toContain('tool exploded');

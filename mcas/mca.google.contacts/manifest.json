@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.contacts",
+  "network": "none",
   "name": "Google Contacts",
   "version": "1.0.0",
   "description": "Manage Google Contacts - list, search, create, update, and delete contacts",

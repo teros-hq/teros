@@ -17,7 +17,7 @@ export interface ModelTokenConfig {
   name: string;
 
   /** Provider */
-  provider: 'anthropic' | 'anthropic-oauth' | 'openai' | 'google' | 'groq';
+  provider: 'anthropic' | 'openai' | 'google' | 'groq';
 
   /** Maximum context window (total tokens the model supports) */
   maxContextTokens: number;

@@ -250,6 +250,7 @@ function makeAuthService(
 
 function makeHandler(auth: AuthService) {
   const handler = new AuthHandler({} as never)
+  handler.installAuthMethods()
   Object.assign(handler, { authService: auth })
   return handler
 }

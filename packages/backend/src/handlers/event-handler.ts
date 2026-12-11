@@ -171,7 +171,12 @@ export class EventHandler {
   /**
    * Handle an incoming scheduled event (reminder or recurring task)
    * Injects the message into the channel as a system event
-   * Optionally wakes up the agent to respond
+   * Optionally wakes up the agent to respond.
+   *
+   * The insert goes through ChannelManager.saveMessage, so a channel with
+   * no workspaceId throws and nothing is stored (CHAN-REQ-14).
+   *
+   * @spec CHAN-REQ-14
    */
   async handleScheduledEvent(event: ScheduledEvent): Promise<{ success: boolean; error?: string }> {
     const { channelId, message, eventType, wakeUpAgent, metadata } = event;
@@ -240,9 +245,8 @@ export class EventHandler {
         timestamp: timestamp.toISOString(),
       };
 
-      // Save to messages collection
-      const messagesCollection = this.db.collection('channel_messages');
-      await messagesCollection.insertOne(eventMessage);
+      // Same gate as every other channel message: no workspace, no insert.
+      await this.channelManager.saveMessage(eventMessage as any);
 
       // Broadcast as a regular message so the frontend renders it in the chat,
       // AND as a system_event so the TerosClient can wake up the agent if needed.

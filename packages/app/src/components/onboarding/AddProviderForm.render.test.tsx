@@ -5,12 +5,8 @@ import { useAuthStore } from '../../store/authStore'
 import '../../i18n' // initialize i18next (en-US via mocked expo-localization)
 
 /**
- * Subscription OAuth providers (anthropic-oauth = Claude Pro/Max,
- * openai-codex-oauth = ChatGPT Pro/Plus Codex) are hidden from the
- * add-provider list per Pablo's 2026-10-30 decision (ToS exposure, see
- * docs/providers/20261030_oauth-subscriptions-hidden.md). They must stay
- * in PROVIDER_TYPES so already-connected users keep their metadata, but
- * the selection list must not offer them — no NEW connections.
+ * Claude subscription sign-in (PCRED-REQ-4) and ChatGPT Codex sign-in
+ * (PCRED-REQ-7) are removed from the catalog entirely.
  */
 const noop = () => {}
 
@@ -29,16 +25,12 @@ function renderForm() {
 }
 
 describe('AddProviderForm — hidden subscription OAuth providers', () => {
-  it('keeps anthropic-oauth and openai-codex-oauth in PROVIDER_TYPES (existing connections resolve metadata)', () => {
-    const claude = PROVIDER_TYPES.find((t) => t.id === 'anthropic-oauth')
-    const codex = PROVIDER_TYPES.find((t) => t.id === 'openai-codex-oauth')
-    expect(claude).toBeDefined()
-    expect(codex).toBeDefined()
-    expect(claude?.hidden).toBe(true)
-    expect(codex?.hidden).toBe(true)
-    // The metadata existing cards render (ProvidersWindowContent .find()) survives:
-    expect(claude?.name).toBe('Claude Pro/Max')
-    expect(codex?.name).toBe('ChatGPT Pro/Plus (Codex)')
+  it('[PCRED-AC-3] Claude subscription sign-in is not in the catalog', () => {
+    expect(PROVIDER_TYPES.find((t) => t.id === 'anthropic-oauth')).toBeUndefined()
+  })
+
+  it('[PCRED-AC-5] ChatGPT Codex sign-in is not in the catalog', () => {
+    expect(PROVIDER_TYPES.find((t) => t.id === 'openai-codex-oauth')).toBeUndefined()
   })
 
   it('does not offer the hidden subscription OAuth entries in the selection list', () => {

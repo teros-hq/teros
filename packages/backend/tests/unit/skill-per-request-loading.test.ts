@@ -202,27 +202,24 @@ describe('buildSystemPrompt — loadedSkillsContent injection', () => {
       { name: 'Skill B', content: 'Content B' },
     ]
 
-    const { systemPrompt: prompt, systemPromptVolatile } = await (service as any).buildSystemPrompt(
-      core, agent, undefined, undefined, undefined, undefined, undefined, undefined,
+    const { systemPrompt: prompt, turnContext } = await (service as any).buildSystemPrompt(
+      core, agent, undefined, undefined, undefined, undefined, undefined, { workspaceId: WORKSPACE_ID },
       loadedSkillsContent,
     )
 
-    expect(prompt).toContain('<loaded_skills>')
-    expect(prompt).toContain('<loaded_skill name="Skill A">')
-    expect(prompt).toContain('Content A')
-    expect(prompt).toContain('<loaded_skill name="Skill B">')
-    expect(prompt).toContain('Content B')
-    expect(prompt).toContain('</loaded_skills>')
-    // loaded_skills lives in the volatile (non-cached) suffix, and the full prompt
-    // ends with it so cache-aware adapters can slice it off (TER-618).
-    expect(systemPromptVolatile).toContain('<loaded_skills>')
-    expect(prompt.endsWith(systemPromptVolatile)).toBe(true)
+    expect(prompt).not.toContain('<loaded_skills>')
+    expect(turnContext).toContain('<loaded_skills>')
+    expect(turnContext).toContain('<loaded_skill name="Skill A">')
+    expect(turnContext).toContain('Content A')
+    expect(turnContext).toContain('<loaded_skill name="Skill B">')
+    expect(turnContext).toContain('Content B')
+    expect(turnContext).toContain('</loaded_skills>')
   })
 
   // 8. buildSystemPrompt without loadedSkillsContent
   it('does not generate <loaded_skills> when loadedSkillsContent absent', async () => {
     const { systemPrompt: prompt } = await (service as any).buildSystemPrompt(
-      core, agent, undefined, undefined, undefined, undefined, undefined, undefined,
+      core, agent, undefined, undefined, undefined, undefined, undefined, { workspaceId: WORKSPACE_ID },
       undefined,
     )
 
@@ -235,12 +232,12 @@ describe('buildSystemPrompt — loadedSkillsContent injection', () => {
       { name: 'Skill<"X">', content: 'Content' },
     ]
 
-    const { systemPrompt: prompt } = await (service as any).buildSystemPrompt(
-      core, agent, undefined, undefined, undefined, undefined, undefined, undefined,
+    const { turnContext } = await (service as any).buildSystemPrompt(
+      core, agent, undefined, undefined, undefined, undefined, undefined, { workspaceId: WORKSPACE_ID },
       loadedSkillsContent,
     )
 
-    expect(prompt).toContain('<loaded_skill name="Skill&lt;&quot;X&quot;&gt;">')
+    expect(turnContext).toContain('<loaded_skill name="Skill&lt;&quot;X&quot;&gt;">')
   })
 })
 

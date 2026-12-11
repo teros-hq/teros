@@ -27,6 +27,8 @@ describe("formatCost / formatCompact", () => {
     expect(formatCost(0)).toBe("$0.00")
     expect(formatCost(12.5)).toBe("$12.50")
     expect(formatCost(1234.5)).toBe("$1,234.50")
+    expect(formatCost(null)).toBe("—")
+    expect(formatCost(undefined)).toBe("—")
     expect(formatCost(Number.NaN)).toBe("—")
   })
 

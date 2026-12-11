@@ -31,6 +31,7 @@ import {
 import { useToast } from "../../components/Toast"
 import type { AppWindowProps } from "./definition"
 import { AppSpinner, FullscreenLoader } from "../../components/ui"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import { useEdition } from "../../config/edition"
 import { useAuthStore } from "../../store/authStore"
@@ -211,6 +212,7 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
   const [app, setApp] = useState<App | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
   const [tab, setTab] = useState<Tab>("overview")
 
   // Auth state
@@ -774,11 +776,19 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
         return
       }
 
+      const scope = workspaceForCall(
+        workspaceId,
+        useWorkspaceStore.getState().activeWorkspaceId,
+      )
+      // @spec CHATWS-REQ-2
+      if (!scope) {
+        setError(t("conversation.selectWorkspace", { defaultValue: "Select a workspace" }))
+        setLoading(false)
+        return
+      }
+
       try {
-        // Use workspaceId to find apps in the correct scope
-        const { apps } = await client.workspace.listWorkspaceApps(
-          workspaceId ?? useWorkspaceStore.getState().activeWorkspaceId ?? "",
-        )
+        const { apps } = await client.workspace.listWorkspaceApps(scope)
 
         const found = apps.find(
           (a) =>
@@ -815,7 +825,7 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
         client.off("connected", onConnected)
       }
     }
-  }, [appId, workspaceId, client, loadAuthStatus, loadPermissions])
+  }, [appId, workspaceId, client, loadAuthStatus, loadPermissions, reloadToken])
 
   // Listen for app.updated events to keep scope in sync (REQ-6)
   // When another session changes the scope, update the local state.
@@ -839,7 +849,24 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
   if (error) {
     return (
       <Page>
-        <EmptyState icon="warning" title={t("apps.error")} text={error} />
+        <EmptyState
+          icon="warning"
+          title={t("apps.error")}
+          text={error}
+          action={
+            <Btn
+              variant="sec"
+              icon="arrows-clockwise"
+              onPress={() => {
+                setError(null)
+                setLoading(true)
+                setReloadToken((n) => n + 1)
+              }}
+            >
+              {t("common.retry")}
+            </Btn>
+          }
+        />
       </Page>
     )
   }

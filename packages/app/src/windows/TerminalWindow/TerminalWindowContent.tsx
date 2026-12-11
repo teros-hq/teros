@@ -6,6 +6,7 @@ import { useToast } from "../../components/Toast"
 import { isMac, toggleFloat } from "../../components/workspace/floating/useFloatShortcut"
 import { AppSpinner } from "../../components/ui"
 import { Btn, EmptyState, T } from "../../components/ui/ds"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useAuthStore } from "../../store/authStore"
 import { useNavbarStore } from "../../store/navbarStore"
@@ -115,7 +116,7 @@ export function TerminalWindowContent({
 
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
   const me = useAuthStore((s) => s.user?.userId)
-  const workspaceId = propWorkspaceId ?? activeWorkspaceId ?? ""
+  const workspaceId = workspaceForCall(propWorkspaceId, activeWorkspaceId) ?? undefined
   const workspace = useNavbarStore((s) => s.workspaces.find((w) => w.workspaceId === workspaceId))
   const role = workspace?.role
   const readOnlyRole = role === "read"
@@ -125,8 +126,8 @@ export function TerminalWindowContent({
     mcaId,
     loading: appLoading,
     reload: reloadMachine,
-  } = useTerminalMachine(readOnlyRole ? undefined : workspaceId)
-  const { sessions, loaded } = useTerminalSessions(readOnlyRole ? null : workspaceId)
+  } = useTerminalMachine(readOnlyRole || !workspaceId ? undefined : workspaceId)
+  const { sessions, loaded } = useTerminalSessions(readOnlyRole || !workspaceId ? null : workspaceId)
   const session = useMemo(
     () => sessions.find((s) => s.terminalId === terminalId),
     [sessions, terminalId],
@@ -161,7 +162,7 @@ export function TerminalWindowContent({
 
   const picking = opensOnPicker({ terminalId, initialCwd })
   useEffect(() => {
-    if (picking || readOnlyRole) return
+    if (picking || readOnlyRole || !workspaceId) return
     const next = nextWindowProps({ terminalId }, workspaceId)
     if (next) updateWindowProps(windowId, next)
   }, [picking, terminalId, workspaceId, windowId, updateWindowProps, readOnlyRole])
@@ -284,12 +285,14 @@ export function TerminalWindowContent({
   switchAgent.current = setAgentControl
 
   const openNew = useCallback(() => {
+    if (!workspaceId) return
     setListOpen(false)
     const props = nextWindowProps({}, workspaceId)
     if (props) useTilingStore.getState().openWindow("terminal", props, { inNewTab: true })
   }, [workspaceId])
 
   const openToSide = useCallback(() => {
+    if (!workspaceId) return
     const tiling = useTilingStore.getState()
     const container = containerIdOf(selectLayout(tiling), windowId)
     const props = nextWindowProps({}, workspaceId)
@@ -403,6 +406,17 @@ export function TerminalWindowContent({
           }
         : { menu: { entries: newTerminalEntries(t, actions, mac) } },
   )
+
+  if (!workspaceId) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bgSheet, justifyContent: "center" }}>
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      </View>
+    )
+  }
 
   if (readOnlyRole) {
     return (

@@ -15,6 +15,8 @@ import { MongoClient } from "mongodb"
 import { dirname, join } from "path"
 import { fileURLToPath } from "url"
 import { isCloudEdition } from "@teros/shared"
+import "../config"
+import { resolveMongoTarget } from "../db/mongo-target"
 import { MODEL_DEFINITIONS } from "../models/definitions"
 import { secrets } from "../secrets/secrets-manager"
 
@@ -146,9 +148,13 @@ async function syncModels(dryRun: boolean = false) {
   ;(secrets as any).basePath = secretsPath
   await secrets.load()
 
-  const dbSecret = secrets.system("database")
-  const mongoUri = process.env.MONGODB_URI || dbSecret?.uri || "mongodb://localhost:27017"
-  const mongoDatabase = process.env.MONGODB_DATABASE || dbSecret?.database || "teros"
+  const dbSecret = secrets.system("database") as { uri?: string; database?: string } | undefined
+  const { uri: mongoUri, database: mongoDatabase } = resolveMongoTarget({
+    envUri: process.env.MONGODB_URI,
+    envDatabase: process.env.MONGODB_DATABASE,
+    secretUri: dbSecret?.uri,
+    secretDatabase: dbSecret?.database,
+  })
 
   const mongoClient = new MongoClient(mongoUri)
 

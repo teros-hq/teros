@@ -401,6 +401,8 @@ export interface AgentUsageSessionSummary {
   cachedWriteTokens?: number
   totalTokens: number
   costUsd: number
+  /** True when a turn on this session had no price. A zero sum is then unknown, not free. */
+  costUnpriced?: boolean
   descendantSessionCount: number
   llmCallCount: number
   toolCallCount: number
@@ -426,7 +428,7 @@ export interface TraceLlmCall {
   completionTokens: number
   totalTokens: number
   reasoningTokens?: number
-  costTotal: number
+  costTotal: number | null
   latencyMs?: number
   ttftMs?: number
   stopReason?: string

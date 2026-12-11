@@ -70,9 +70,10 @@ export async function handleFunction(
 
   // --- Sandbox Execution ---
 
-  // Build the tool call context
+  // The flow's creator is the user of every tool call. Not an agent or workspace owner.
+  // @spec TUSER-REQ-3
   const toolCallContext: ToolCallContext = {
-    userId: ctx.userId,
+    userId: flow.createdBy,
     workspaceId: ctx.workspaceId,
     agentId: ctx.agentId,
     channelId: ctx.channelId,

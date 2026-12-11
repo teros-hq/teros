@@ -3,7 +3,7 @@
  *
  * A single renderer serving both MCAs of the Board domain. Both have
  * different mcaIds but share ~60% of the shape (Task, Project, agents),
- * which is why the same component is registered twice in registerMcas.ts.
+ * which is why the same component is registered twice in board/register.ts.
  *
  * 100% coverage: every tool has a dedicated sub-renderer. The FallbackRenderer
  * is a visible warning (dev-only bug) — it should not fire in prod.
@@ -1949,7 +1949,7 @@ function BoardRendererBase(props: ToolCallRendererProps) {
   return <Renderer {...props} />;
 }
 
-// The same component is registered twice in registerMcas.ts with different mcaIds
+// The same component is registered twice in board/register.ts with different mcaIds
 // (`mca.teros.board-manager` and `mca.teros.board-runner`). 60%
 // of the sub-renderers are shared, which is why a single component covers both.
 export const BoardToolCallRenderer = withPermissionSupport(BoardRendererBase);

@@ -163,10 +163,10 @@ describe("buildReport", () => {
     expect(report.retired).toEqual([])
   })
 
-  it("does not compare context for OAuth providers (plan limits) but keeps capabilities", () => {
+  it("compares context for an API provider (no plan-limit exception)", () => {
     const model = makeModel({
       modelId: "claude-test-oauth",
-      provider: "anthropic-oauth",
+      provider: "openai",
       modelString: "claude-test-4-5",
       context: { maxTokens: 400000, maxOutputTokens: 128000 },
       cost: undefined,
@@ -178,16 +178,20 @@ describe("buildReport", () => {
           tool_call: false,
         }),
       },
-      "anthropic",
+      "openai",
     )
     const report = buildReport([model], sources, { now: NOW })
     expect(report.drift).toEqual([
       {
         modelId: "claude-test-oauth",
-        provider: "anthropic-oauth",
+        provider: "openai",
         modelString: "claude-test-4-5",
         upstreamId: "claude-test-4-5",
-        fields: [{ field: "capabilities.tools", ours: true, upstream: false }],
+        fields: [
+          { field: "context.maxTokens", ours: 400000, upstream: 200000 },
+          { field: "context.maxOutputTokens", ours: 128000, upstream: 64000 },
+          { field: "capabilities.tools", ours: true, upstream: false },
+        ],
       },
     ])
   })
@@ -612,25 +616,23 @@ describe("new models", () => {
     expect(report.newModels.map((f) => f.id)).toEqual(["claude-new-1"])
   })
 
-  it("groups oauth catalogs under the same models.dev key for coverage", () => {
+  it("does not check a removed Codex catalog row against models.dev", () => {
     const api = makeModel({
-      modelId: "claude-a",
-      provider: "anthropic",
-      modelString: "claude-a",
+      modelId: "gpt-a",
+      provider: "openai",
+      modelString: "gpt-a",
       cost: undefined,
     })
     const oauth = makeModel({
-      modelId: "claude-b-oauth",
-      provider: "anthropic-oauth",
-      modelString: "claude-b",
+      modelId: "gpt-b-oauth",
+      provider: "openai-codex-oauth",
+      modelString: "gpt-b",
       cost: undefined,
     })
-    const sources = mkSources(
-      { "claude-a": makeUpstream("claude-a"), "claude-b": makeUpstream("claude-b") },
-      "anthropic",
-    )
+    const sources = mkSources({ "gpt-a": makeUpstream("gpt-a") }, "openai")
     const report = buildReport([api, oauth], sources, { now: NOW })
     expect(report.newModels).toEqual([])
+    expect(report.meta.providersExcluded).toContain("openai-codex-oauth")
   })
 })
 

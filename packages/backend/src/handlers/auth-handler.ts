@@ -21,6 +21,7 @@ import { toIsoString, type User } from "../auth/types"
 import type { SessionManager } from "../services/session-manager"
 import type { Db } from "mongodb"
 import { reportError } from "../lib/observability"
+import { AuthMethodRegistry, type AuthMethodMetadata, type AuthMethodValidator } from "./auth-method-registry"
 
 export interface AuthResult {
   success: boolean
@@ -87,8 +88,61 @@ export interface ClientUser {
 export class AuthHandler {
   private authService: AuthService | null = null
   private googleAuth: GoogleAuth | null = null
+  /** Methods registered at startup. Empty until `installAuthMethods`. */
+  readonly authMethods = new AuthMethodRegistry()
 
   constructor(private sessionManager: SessionManager, private db?: Db) {}
+
+  /**
+   * Register the built-in auth methods. Bootstrap calls this. An Agent App
+   * can register more names on `authMethods` the same way. Unknown names
+   * are not registered and are rejected.
+   *
+   * @spec AUTHREG-REQ-1
+   */
+  installAuthMethods(): void {
+    const register = (name: string, validator: AuthMethodValidator) => this.authMethods.register(name, validator)
+    register("credentials", (message, metadata) =>
+      this.authenticateWithCredentials(message.email as string, message.password as string, metadata),
+    )
+    register("token", (message) => this.authenticateWithToken(message.sessionToken as string))
+    register("dev", (message, metadata) => {
+      if (metadata?.devAutologin !== true) {
+        return Promise.resolve({ success: false, error: `Unknown auth method: ${message.method}` })
+      }
+      return this.authenticateAsDevUser(metadata)
+    })
+    register("api_token", (message) => this.authenticateWithApiToken(message.apiToken as string))
+    register("register", (message, metadata) =>
+      this.register(message.email as string, message.password as string, message.displayName as string, metadata),
+    )
+    register("google_init", () => this.initGoogleAuth())
+    register("microsoft_init", () => this.initMicrosoftAuth())
+    register("github_init", () => this.initGitHubAuth())
+    register("verify_email", (message) =>
+      this.completeEmailVerification(message.challengeToken as string, message.code as string),
+    )
+    register("resend_email_verification", (message) =>
+      this.resendEmailVerification(message.challengeToken as string),
+    )
+    register("forgot_password", (message, metadata) =>
+      this.requestPasswordReset(message.email as string, metadata),
+    )
+    register("reset_password", (message) =>
+      this.completePasswordReset(
+        message.challengeToken as string,
+        message.code as string,
+        message.newPassword as string,
+      ),
+    )
+    register("verify_password_reset", (message) =>
+      this.verifyPasswordResetCode(message.challengeToken as string, message.code as string),
+    )
+    register("resend_password_reset", (message) => this.resendPasswordReset(message.challengeToken as string))
+    register("mfa_challenge", (message) =>
+      this.completeMFAChallenge(message.challengeToken as string, message.mfaCode as string),
+    )
+  }
 
   /**
    * Lazy init auth service (may not be available at construction time)
@@ -103,108 +157,13 @@ export class AuthHandler {
   /**
    * Authenticate user with credentials, token, or OAuth
    */
-  async authenticate(
-    message: AuthMessage,
-    metadata?: {
-      userAgent?: string
-      ipAddress?: string
-      /** The connection passed isDevAutologinRequestAllowed (set by the WS handler) */
-      devAutologin?: boolean
-    },
-  ): Promise<AuthResult> {
-    // Handle different auth methods
-    switch (message.method) {
-      case "credentials":
-        return this.authenticateWithCredentials(message.email, message.password, metadata)
-
-      case "token":
-        return this.authenticateWithToken(message.sessionToken)
-
-      case "dev":
-        // Off (prod, or a non-local connection): answer exactly like any
-        // unknown method, so the dev path is indistinguishable from absent.
-        if (metadata?.devAutologin !== true) {
-          return { success: false, error: `Unknown auth method: ${message.method}` }
-        }
-        return this.authenticateAsDevUser(metadata)
-
-      // Extended auth methods (need protocol update)
-      default: {
-        // Check for extended methods via type assertion
-        const extendedMessage = message as any
-
-        if (extendedMessage.method === "api_token") {
-          return this.authenticateWithApiToken(extendedMessage.apiToken)
-        }
-
-        if (extendedMessage.method === "register") {
-          return this.register(
-            extendedMessage.email,
-            extendedMessage.password,
-            extendedMessage.displayName,
-            metadata,
-          )
-        }
-
-        if (extendedMessage.method === "google_init") {
-          return this.initGoogleAuth()
-        }
-
-        if (extendedMessage.method === "microsoft_init") {
-          return this.initMicrosoftAuth()
-        }
-
-        if (extendedMessage.method === "github_init") {
-          return this.initGitHubAuth()
-        }
-
-        // Email verification: the 6-digit code sent after a password login/registration
-        if (extendedMessage.method === "verify_email") {
-          return this.completeEmailVerification(
-            extendedMessage.challengeToken,
-            extendedMessage.code,
-          )
-        }
-
-        if (extendedMessage.method === "resend_email_verification") {
-          return this.resendEmailVerification(extendedMessage.challengeToken)
-        }
-
-        // Password reset: request a code, submit code+new password, or resend
-        if (extendedMessage.method === "forgot_password") {
-          return this.requestPasswordReset(extendedMessage.email, metadata)
-        }
-
-        if (extendedMessage.method === "reset_password") {
-          return this.completePasswordReset(
-            extendedMessage.challengeToken,
-            extendedMessage.code,
-            extendedMessage.newPassword,
-          )
-        }
-
-        if (extendedMessage.method === "verify_password_reset") {
-          return this.verifyPasswordResetCode(extendedMessage.challengeToken, extendedMessage.code)
-        }
-
-        if (extendedMessage.method === "resend_password_reset") {
-          return this.resendPasswordReset(extendedMessage.challengeToken)
-        }
-
-        // MFA challenge completion: verify TOTP code and create session
-        if (extendedMessage.method === "mfa_challenge") {
-          return this.completeMFAChallenge(
-            extendedMessage.challengeToken,
-            extendedMessage.mfaCode,
-          )
-        }
-
-        return {
-          success: false,
-          error: `Unknown auth method: ${extendedMessage.method}`,
-        }
-      }
+  async authenticate(message: AuthMessage, metadata?: AuthMethodMetadata): Promise<AuthResult> {
+    // @spec AUTHREG-REQ-2 — no default method. An unregistered name is rejected.
+    const validator = this.authMethods.get(message.method)
+    if (!validator) {
+      return { success: false, error: `Unknown auth method: ${message.method}` }
     }
+    return validator(message as AuthMessage & Record<string, unknown>, metadata)
   }
 
   /**

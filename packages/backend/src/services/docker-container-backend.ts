@@ -447,6 +447,12 @@ export class DockerContainerBackend implements IContainerBackend {
       // /app-data, so those need a per-MCA manifest opt-in (follow-up).
       '--security-opt', 'no-new-privileges',
       '--pids-limit', String(pidsLimit),
+      //  - init: Docker's tini is PID 1 and reaps orphaned children. The
+      //    runtime entrypoint execs tsx, which never wait()s on orphans, so
+      //    without an init every stray esbuild/vitest child stays a zombie and
+      //    counts against pids-limit until the container is unusable
+      //    (fb_4e83b0824b71b604). @spec MCAINIT-REQ-1
+      '--init',
       //  - cap-drop NET_RAW: no raw sockets, so a (root) container cannot ARP-spoof
       //    or sniff other tenants' traffic on the SHARED `teros_egress` bridge.
       //    `ping` keeps working (Docker sets net.ipv4.ping_group_range in
@@ -462,22 +468,11 @@ export class DockerContainerBackend implements IContainerBackend {
       // tenant's root shell in the bash MCA) could rewrite the source that every
       // other tenant's next container executes: cross-tenant code execution with
       // host-level persistence. The runtime's own contract already requires ro
-      // (docker/mca-runtime/entrypoint.sh: "Nothing under /app/mca is ever
+      // (docker/images/mca-runtime/entrypoint.sh: "Nothing under /app/mca is ever
       // written"; deps are baked in /opt/mca-deps, source is copied out at boot).
       '-v', `${mcaPath}:/app/mca:ro`,
       '-v', `${packagesPath}:/opt/teros/packages:ro`,
       '-v', `${packagesPath}/../node_modules:/opt/teros/node_modules:ro`,
-      // Only bind-mount the GENERIC entrypoint for the default image. Custom
-      // images (mca-runtime-whatsapp, mca-runtime-bash, ...) ship their OWN
-      // entrypoint baked in (e.g. WhatsApp's starts supervisord with WAHA +
-      // the MCA server) — overriding it here silently replaces it with the
-      // generic single-process launcher and breaks the app entirely.
-      ...(options?.image
-        ? []
-        : [
-            '-v',
-            `${this.config.mcaBasePath}/../docker/mca-runtime/entrypoint.sh:/entrypoint.sh:ro`,
-          ]),
       '-e', 'MCA_TRANSPORT=http',
       '-e', `MCA_HTTP_PORT=${containerPort}`,
       '-e', `MCA_CALLBACK_BASE_URL=${callbackBaseUrl}`,

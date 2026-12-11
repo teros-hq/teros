@@ -19,6 +19,7 @@ import { useAuthStore } from "../../store/authStore"
 import type { Message } from "../../store/chatStore"
 import type { ToolCall } from "../../components/chat/bubbles/types"
 import { displayChannelName } from "../../lib/channelTitle"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 
 // ============================================
 // TYPES
@@ -47,6 +48,9 @@ export interface ChatChannelState {
   isLoading: boolean
   notFound: boolean
   agentName: string
+  agentListError: boolean
+  needsWorkspace: boolean
+  retryAgentList: () => void
   agentRole: string | undefined
   agentAvatarUrl: string | null
   modelString: string | undefined
@@ -113,6 +117,9 @@ export function useChatChannel(
   } | null>(null)
   const [tokenBudget, setTokenBudget] = useState<TokenBudget | null>(null)
   const [isChatReady, setIsChatReady] = useState(() => isNewChat || getHasCachedMessages())
+  const [agentListError, setAgentListError] = useState(false)
+  const [needsWorkspace, setNeedsWorkspace] = useState(false)
+  const [agentListAttempt, setAgentListAttempt] = useState(0)
   const [hasMoreMessages, setHasMoreMessages] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
 
@@ -152,9 +159,19 @@ export function useChatChannel(
 
       // For new chats, just load agent info
       if (isNewChat && initialAgentId) {
+        const scope = workspaceForCall(workspaceId)
+        // @spec CHATWS-REQ-2
+        if (!scope) {
+          setNeedsWorkspace(true)
+          setAgentListError(false)
+          setIsLoading(false)
+          return
+        }
+        setNeedsWorkspace(false)
         try {
           // listAgents(workspaceId) now returns workspace agents + superagents from backend
-          const agents = await client.agent.listAgents(workspaceId).then((r: any) => r.agents)
+          const agents = await client.agent.listAgents(scope).then((r: any) => r.agents)
+          setAgentListError(false)
           let agent = agents.find((a: any) => a.agentId === initialAgentId)
 
           if (agent) {
@@ -197,6 +214,8 @@ export function useChatChannel(
           }
         } catch (err) {
           console.error("[useChatChannel] Error loading agent info:", err)
+          // @spec CHATWS-REQ-1
+          setAgentListError(true)
         }
         return
       }
@@ -248,9 +267,14 @@ export function useChatChannel(
         }
 
         if (ch.agentId) {
+          const channelWorkspaceId = workspaceForCall(ch.workspaceId, workspaceId)
+          if (!channelWorkspaceId) {
+            setNeedsWorkspace(true)
+          } else {
+          setNeedsWorkspace(false)
           try {
-            const channelWorkspaceId = ch.workspaceId || workspaceId
             const agents = await client.agent.listAgents(channelWorkspaceId).then((r: any) => r.agents)
+            setAgentListError(false)
             const agent = agents.find((a: any) => a.agentId === ch.agentId)
             if (agent) {
               setAgentName(agent.name || agent.fullName || "")
@@ -277,6 +301,8 @@ export function useChatChannel(
             }
           } catch (err) {
             console.error("[useChatChannel] Error loading agent info:", err)
+            setAgentListError(true)
+          }
           }
         }
 
@@ -321,7 +347,7 @@ export function useChatChannel(
     }
 
     loadConversation()
-  }, [user, channelId, connected, isNewChat, initialAgentId])
+  }, [user, channelId, connected, isNewChat, initialAgentId, workspaceId, agentListAttempt])
 
   // ----------------------------------------
   // EFFECT: Subscribe & Load History
@@ -1062,6 +1088,9 @@ export function useChatChannel(
     isLoading,
     notFound,
     agentName,
+    agentListError,
+    needsWorkspace,
+    retryAgentList: () => setAgentListAttempt((n) => n + 1),
     agentRole,
     agentAvatarUrl,
     modelString,

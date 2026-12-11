@@ -66,6 +66,7 @@ import { AgentHero } from "./AgentHero"
 import { AgentRunnerSection } from "../../components/AgentRunnerSection"
 import i18n from "i18next"
 import { displayChannelName } from "../../lib/channelTitle"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { useEdition } from "../../config/edition"
 import { matchesModelQuery, modelOptionTitle, ModelOptionRow, ModelSearchField } from "../../components/providers/ModelOptions"
 import { useAuthStore } from "../../store/authStore"
@@ -242,6 +243,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
   const [loadingConversations, setLoadingConversations] = useState(false)
   const [conversationsLoaded, setConversationsLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
   const [removingApp, setRemovingApp] = useState<string | null>(null)
   const [showAddApp, setShowAddApp] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
@@ -507,7 +509,9 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
     try {
       const [allSkills, agentSkills] = await Promise.all([
         client.skillRequest("skill.list", { workspaceId }),
-        client.skillRequest("skill.get-agent-skills", { agentId }),
+        // SKWS-REQ-2: the agent's skills are read in this window's workspace;
+        // the backend refuses a read with no workspace.
+        client.skillRequest("skill.get-agent-skills", { agentId, workspaceId }),
       ])
 
       const agentSkillMap = new Map<string, { enabled: boolean }>(
@@ -610,26 +614,21 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
         return
       }
 
-      const effectiveWorkspaceId = workspaceId ?? activeWorkspaceId ?? undefined
+      const effectiveWorkspaceId = workspaceForCall(workspaceId, activeWorkspaceId)
 
-      // Wait until the workspace store has hydrated before attempting to load
-      if (effectiveWorkspaceId === undefined) {
+      // @spec CHATWS-REQ-2 — no workspace, no backend call.
+      if (!effectiveWorkspaceId) {
+        setError(t("conversation.selectWorkspace", { defaultValue: "Select a workspace" }))
+        setLoading(false)
         return
       }
 
       try {
-        // Search in parallel: global agents + workspace agents (to support superagents with workspaceId: null)
+        // Workspace list includes that workspace's agents and its superagents.
+        // @spec CHATWS-REQ-1 — a failure is the error state, not an empty list.
         const [globalAgents, workspaceAgents] = await Promise.all([
-          client.agent
-            .listAgents()
-            .then((r) => r.agents)
-            .catch(() => []),
-          effectiveWorkspaceId
-            ? client.agent
-                .listAgents(effectiveWorkspaceId)
-                .then((r) => r.agents)
-                .catch(() => [])
-            : Promise.resolve([]),
+          client.agent.listAgents().then((r) => r.agents),
+          client.agent.listAgents(effectiveWorkspaceId).then((r) => r.agents),
         ])
         const allAgents = [...globalAgents, ...workspaceAgents]
         const found = allAgents.find((a) => a.agentId === agentId)
@@ -641,7 +640,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
           try {
             const [appsList, agentApps, providersList] = await Promise.all([
               client.workspace
-                .listWorkspaceApps(effectiveWorkspaceId ?? activeWorkspaceId ?? "")
+                .listWorkspaceApps(effectiveWorkspaceId)
                 .then((r) => r.apps),
               client.getAgentApps(found.agentId, effectiveWorkspaceId),
               client.provider.list(),
@@ -695,7 +694,7 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
         client.off("connected", onConnected)
       }
     }
-  }, [agentId, workspaceId, activeWorkspaceId, client])
+  }, [agentId, workspaceId, activeWorkspaceId, client, reloadToken])
 
   useEffect(() => {
     if (!selfHostedEdition || !agent || agent.selectedModelId) return
@@ -742,7 +741,24 @@ export function AgentWindowContent({ windowId, agentId, workspaceId }: AgentWind
   if (error) {
     return (
       <Page>
-        <EmptyState icon="warning-circle" title={t("common.error")} text={error} />
+        <EmptyState
+          icon="warning-circle"
+          title={t("common.error")}
+          text={error}
+          action={
+            <Btn
+              variant="sec"
+              icon="arrows-clockwise"
+              onPress={() => {
+                setError(null)
+                setLoading(true)
+                setReloadToken((n) => n + 1)
+              }}
+            >
+              {t("common.retry")}
+            </Btn>
+          }
+        />
       </Page>
     )
   }

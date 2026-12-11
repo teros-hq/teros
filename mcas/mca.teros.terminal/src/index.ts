@@ -83,6 +83,7 @@ import {
   refusedWriteText,
   releaseControlText,
   wokeNote,
+  connectWsClient,
 } from "./lib"
 
 // =============================================================================
@@ -675,13 +676,13 @@ server.tool("terminal-create", {
     "(show, default true, opens it; the chat offers Open under your tool call). " +
     "Any program, a coding agent CLI included, is yours to install and run like a developer " +
     "would: install it with its package manager (apt, npm i -g, pip) and run it in the shell; " +
-    "its non-interactive mode runs a task unattended. A session you open has the workspace's " +
-    "Teros providers in its environment: OPENAI_BASE_URL and OPENAI_API_KEY (an " +
-    "OpenAI-compatible provider), ANTHROPIC_API_KEY (or ANTHROPIC_BASE_URL with " +
-    "ANTHROPIC_AUTH_TOKEN), and TEROS_MODELS, the provider's model names, default first. Point " +
-    "the program at them; when it reads a config file instead, write that config file yourself, " +
-    "naming the variable rather than the key wherever the program allows it. Never print, echo " +
-    "or type a key. When a program wants a sign-in instead, drive it to the link or code and " +
+    "its non-interactive mode runs a task unattended. A session you open has only the provider " +
+    "pinned on you, and no other: an OpenAI or OpenAI-compatible pin sets OPENAI_BASE_URL, " +
+    "OPENAI_API_KEY and TEROS_MODELS (the provider's model names, default first); an Anthropic " +
+    "pin sets ANTHROPIC_API_KEY; a MiniMax pin sets ANTHROPIC_BASE_URL with ANTHROPIC_AUTH_TOKEN. " +
+    "No pin means none of these. Point the program at them; when it reads a config file instead, " +
+    "write that config file yourself, naming the variable rather than the key wherever the program " +
+    "allows it. Never print, echo or type a key. When a program wants a sign-in instead, drive it to the link or code and " +
     "hand that step over as above. When the user names a program to do the work (a coding " +
     "agent CLI or any tool), that program does it: install it (when you do not know its " +
     "package, look it up with the package manager's search: `npm search <name>`, " +
@@ -1516,7 +1517,20 @@ server.tool("terminal-destroy", {
 // START
 // =============================================================================
 
-server.start().catch((error) => {
-  console.error("Failed to start MCA:", error)
-  process.exit(1)
-})
+server
+  .start()
+  .then(() => {
+    // Connect right away: the backend only accepts the WebSocket handshake
+    // within a short window after it spawns the container (one-shot token),
+    // so waiting for the first tool call can miss it. backendAction() still
+    // reconnects lazily if this attempt fails. @spec MCACONN-REQ-2
+    if (process.env.MCA_WS_URL) {
+      connectWsClient().catch((error) => {
+        console.error("WebSocket connection at startup failed:", error)
+      })
+    }
+  })
+  .catch((error) => {
+    console.error("Failed to start MCA:", error)
+    process.exit(1)
+  })

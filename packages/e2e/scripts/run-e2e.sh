@@ -26,8 +26,8 @@ echo "=========================="
 # Check if MongoDB e2e container is running
 if ! docker ps | grep -q teros-mongodb-e2e; then
     echo -e "${YELLOW}📦 Starting MongoDB for E2E tests...${NC}"
-    cd "$E2E_DIR"
-    docker compose -f docker-compose.e2e.yml up -d
+    docker run -d --rm --name teros-mongodb-e2e -p 127.0.0.1:27018:27017 \
+        -e MONGO_INITDB_DATABASE=teros_e2e --tmpfs /data/db --tmpfs /data/configdb mongo:7.0
     sleep 3
 else
     echo -e "${GREEN}✓ MongoDB already running${NC}"

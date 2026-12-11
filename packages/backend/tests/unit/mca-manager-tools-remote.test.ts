@@ -80,6 +80,13 @@ function offlinePayload(): RemoteToolResultPayload {
 }
 
 describe("executeToolViaRemote — T-REM-7 offline UX", () => {
+  it("[TUSER-AC-1] refuses a remote call with no user", async () => {
+    const ctx = makeCtx({ remoteGateway: { dispatch: mock(async () => ({})) } as unknown as RemoteDeviceGateway })
+    await expect(
+      executeToolViaRemote(ctx, makeManagedRemote(), "midgar_bash", { command: "ls" }),
+    ).rejects.toThrow(/userId is required/)
+  })
+
   it("returns the actionable message to the LLM and notifies the channel", async () => {
     const dispatch = mock(async () => offlinePayload())
     const sent: RemoteChannelNotification[] = []
@@ -103,6 +110,7 @@ describe("executeToolViaRemote — T-REM-7 offline UX", () => {
       },
       {
         channelId: "ch_1",
+        userId: "user_1",
         agentId: "agent_x",
         appId: "app_remote_1",
       },
@@ -146,7 +154,7 @@ describe("executeToolViaRemote — T-REM-7 offline UX", () => {
 
     const result = await executeToolViaRemote(ctx, managed, "midgar_bash", {
       command: "ls",
-    }) // no context at all
+    }, { userId: "user_1" }) // no channel: the notifier has nowhere to post
 
     expect(result.isError).toBe(true)
     await new Promise((r) => setImmediate(r))
@@ -175,6 +183,7 @@ describe("executeToolViaRemote — T-REM-7 offline UX", () => {
       },
       {
         channelId: "ch_1",
+        userId: "user_1",
       },
     )
 
@@ -227,6 +236,7 @@ describe("executeToolViaRemote — T-REM-7 offline UX", () => {
       },
       {
         channelId: "ch_1",
+        userId: "user_1",
       },
     )
 
@@ -252,7 +262,7 @@ describe("executeToolViaRemote — bash waits for its own timeout (teros-remote 
         ["midgar_read-file", "read-file"],
       ]),
     })
-    await executeToolViaRemote(ctx, managed, tool, input, { appId: "app_remote_1" })
+    await executeToolViaRemote(ctx, managed, tool, input, { appId: "app_remote_1", userId: "user_1" })
     // biome-ignore lint/suspicious/noExplicitAny: mock call args
     return (dispatch.mock.calls[0] as any)[1].timeoutMs
   }

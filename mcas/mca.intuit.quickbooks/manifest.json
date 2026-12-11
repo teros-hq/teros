@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.intuit.quickbooks",
+  "network": "none",
   "name": "QuickBooks Online",
   "version": "1.0.0",
   "description": "QuickBooks Online Accounting API — manage customers, invoices, payments, vendors, bills, accounts, items, and financial reports.",

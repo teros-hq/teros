@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.browser",
+  "network": "none",
   "name": "Browser",
   "version": "1.0.0",
   "description": "Browser automation and web scraping. Navigate, interact, take screenshots, and extract data from web pages.",

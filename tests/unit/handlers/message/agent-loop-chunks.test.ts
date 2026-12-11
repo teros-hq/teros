@@ -27,10 +27,19 @@ function setup() {
       return () => `msg_${++n}`;
     })(),
     getChannel: async () => ({ channelId: CH }),
+    // Not redacted: broadcastAboutMessage sends the event as stored.
+    getMessage: mock(async () => null),
     touchMessageTimestamp: mock(async () => undefined),
   } as any;
   const state = createStreamingState();
-  const helpers = createStreamingHelpers(state, { channelManager, channelId: CH, agentId: 'a_1', broadcastToChannel: broadcast });
+  const helpers = createStreamingHelpers(state, {
+    channelManager,
+    channelId: CH,
+    agentId: 'a_1',
+    broadcastToChannel: broadcast,
+    // CHAN-REQ-5: flushing a text reply announces the unread count.
+    announceUnread: mock(async () => undefined),
+  });
   const ctx = { broadcastToChannel: broadcast, channelManager, maybeAutonameChannel: mock(async () => undefined) } as any;
   const toolExecutor = {
     getMcaIdForTool: () => 'mca.test',

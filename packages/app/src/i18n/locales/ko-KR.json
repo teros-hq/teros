@@ -2106,7 +2106,7 @@
       "responseStylePlaceholder": "예: 친근한, 공식적인, 간결한"
     },
     "runnerTitle": "Claude Code 러너",
-    "runnerHint": "이 에이전트의 작업을 직접 처리하는 대신 워크스페이스 터미널의 Claude Code 세션에서 실행합니다.",
+    "runnerHint": "이 에이전트의 작업을 워크스페이스 터미널의 Claude Code 세션에서 실행합니다. 세션은 이 에이전트에 고정된 Anthropic 또는 MiniMax API 키 공급자를 사용합니다(모델). 고정된 공급자가 없거나 키가 없으면 작업은 시작되지 않습니다.",
     "runnerClaudeCode": "Claude Code로 작업 처리",
     "runnerClaudeCodeDesc": "자체 LLM 모델이 없습니다: 이 에이전트에 할당된 모든 작업은 워크스페이스 터미널의 Claude Code 세션에서 처리됩니다.",
     "runnerActiveWarning": "러너가 켜져 있는 동안 이 에이전트의 모델은 사용되지 않습니다. 작업에는 Terminal 기능과 워크스페이스에 로그인된 Claude Code가 필요합니다."
@@ -4397,7 +4397,12 @@
       "replyPlaceholder": "답변",
       "reply": "답변하고 계속",
       "footer": "답변하면 진행 중으로 돌아갑니다",
-      "footerReview": "답변하면 검토 중으로 돌아갑니다"
+      "footerReview": "답변하면 검토 중으로 돌아갑니다",
+      "approvalHeader": "막힘 · 승인 대기 중",
+      "approvalTitle_other": "에이전트가 이 도구를 사용하려면 승인이 필요합니다",
+      "allow": "허용",
+      "deny": "거부",
+      "approvalFooter": "응답하면 에이전트가 다시 시작하고 진행 중으로 돌아갑니다"
     },
     "sendBack": {
       "region": "되돌려 보내기",

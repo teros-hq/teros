@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.admin.community",
+  "network": "none",
   "name": "Teros Admin",
   "version": "1.2.0",
   "description": "Look after this Teros install from a conversation: reload the backend, read the apps from disk into the catalogue, check the install's status, and read and change everything Setup offers. Secrets are never passed through the agent: the person types them in a form shown in the chat.",

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test'
 import { AnthropicLLMAdapter } from './AnthropicLLMAdapter'
-import { AnthropicOAuthAdapter } from './AnthropicOAuthAdapter'
 import { anthropicAcceptsTemperature } from './anthropic-sampling'
 import type { MessageWithParts } from '../session/types'
 
@@ -58,25 +57,17 @@ function fakeClient(sink: Array<Record<string, unknown>>) {
   }
 }
 
-async function bodyFor(kind: 'api' | 'oauth', model: string): Promise<Record<string, unknown>> {
+async function bodyFor(model: string): Promise<Record<string, unknown>> {
   const sink: Array<Record<string, unknown>> = []
-  if (kind === 'api') {
-    const a = new AnthropicLLMAdapter({ apiKey: 'k', model })
-    ;(a as any).client = fakeClient(sink)
-    await a.streamMessage({ messages: [userMsg], systemPrompt: 'sys', temperature: 0.3 })
-  } else {
-    const a = new AnthropicOAuthAdapter({ model, accessToken: 't' })
-    ;(a as any).getClient = async () => fakeClient(sink)
-    await a.streamMessage({ messages: [userMsg], systemPrompt: 'sys', temperature: 0.3 })
-  }
+  const a = new AnthropicLLMAdapter({ apiKey: 'k', model })
+  ;(a as any).client = fakeClient(sink)
+  await a.streamMessage({ messages: [userMsg], systemPrompt: 'sys', temperature: 0.3 })
   return sink[0]
 }
 
-for (const kind of ['api', 'oauth'] as const) {
-  describe(`${kind} adapter temperature`, () => {
-    it('[ASAMP-AC-3] no temperature key for claude-opus-5, the caller value for claude-sonnet-4-6', async () => {
-      expect('temperature' in (await bodyFor(kind, 'claude-opus-5'))).toBe(false)
-      expect((await bodyFor(kind, 'claude-sonnet-4-6')).temperature).toBe(0.3)
-    })
+describe('api adapter temperature', () => {
+  it('[ASAMP-AC-3] no temperature key for claude-opus-5, the caller value for claude-sonnet-4-6', async () => {
+    expect('temperature' in (await bodyFor('claude-opus-5'))).toBe(false)
+    expect((await bodyFor('claude-sonnet-4-6')).temperature).toBe(0.3)
   })
-}
+})

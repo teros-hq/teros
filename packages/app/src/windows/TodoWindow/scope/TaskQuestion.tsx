@@ -132,7 +132,7 @@ export function TaskQuestion({
         />
       ) : g.kind === "askReply" ? (
         <View>
-          <BlockedBox reason={node.blockedReason} returnsTo={node.blockedFrom} at={null} onReply={(reply) => onAnswer({ reply })} onError={onError} />
+          <BlockedBox reason={node.blockedReason} returnsTo={node.blockedFrom} at={null} approvals={node.pendingApprovals} onReply={(reply) => onAnswer({ reply })} onError={onError} />
           <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: 6 }}>
             <Btn sm tone="ghost" onPress={onCancel}>
               {t("todo.sendBack.cancel")}

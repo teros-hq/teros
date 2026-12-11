@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.elevenlabs",
+  "network": "none",
   "name": "ElevenLabs",
   "version": "1.1.1",
   "description": "ElevenLabs voice app — generate natural-sounding speech from text (TTS) and make phone calls with a conversational voice agent (outbound calls via Twilio, call transcripts and analysis, ConvAI agent configuration).",

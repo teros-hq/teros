@@ -67,6 +67,12 @@ import { createProviderOAuthRoutes } from '../routes/provider-oauth-routes'
 import { createG2Routes } from '../routes/g2-routes'
 import { MCP_TASKS_PATH, createMcpTasksRoutes } from '../routes/mcp-tasks-routes'
 import { ClaudeCodeRunner } from '../services/terminal/claude-code-runner'
+import { AgentRunnerRegistry } from '../services/agent-runner'
+import { fillBuiltinProviderAdapters } from '@teros/core'
+import { ensureProviderTurnRuntime } from '../services/provider-turn-runtime'
+import { envForPinnedProvider } from '../services/terminal/agent-provider-key'
+import { CLAUDE_CODE_CREDENTIAL_TYPES } from '@teros/shared'
+import { collection } from '../db'
 import { createTerminalRoutes, feedChannelEvent } from '../routes/terminal-routes'
 import { McaConnectionManager } from '../services/mca-connection-manager'
 import { RemoteDeviceGateway } from '../services/remote-device-gateway'
@@ -94,6 +100,9 @@ import { FlowEventService } from '../services/flow-event-service'
 import { FlowWebhookHandler } from '../handlers/flow-webhook-handler'
 import { getEmailService, isEmailConfigured, rememberEmailDb } from '../services/email-service'
 import { setTodoBusDispatch, setTodoEventRecorder } from '../services/todo-event-emitters'
+import { TodoChangeNotifier, setTodoChangeNotifier } from '../services/todo-change-notifier'
+import { appEventBusFromMca } from '../services/mca-app-event-bus'
+import { registerBuiltinAppCapabilities } from '../mca-actions/register-builtin'
 import { TodoEventRecorder } from '../services/todo-event-recorder'
 import { TodoAutoArchiveService } from '../services/todo-auto-archive-service'
 import { runMcaBootSync } from '../services/mca-boot-sync'
@@ -293,6 +302,16 @@ export async function bootstrapServer({
   setTodoBusDispatch(async (event) => {
     await mcaEventSubscriptionService.dispatch({ topic: event.topic, payload: event.payload })
   })
+  // One announcement for a todo node write (TODOCN). Typed todo.* events
+  // stay on the bus above. The window, the agent, and autoplay share this
+  // notifier for todo.node_changed.
+  const todoChangeNotifier = new TodoChangeNotifier(
+    db,
+    pubSubService,
+    appEventBusFromMca(mcaEventSubscriptionService),
+  )
+  registerBuiltinAppCapabilities()
+  setTodoChangeNotifier(todoChangeNotifier)
   // Events and daily statistics of the tasks of the tree (UTT-REQ-14).
   const todoEventRecorder = new TodoEventRecorder(db)
   setTodoEventRecorder((workspaceId, eventType, payload) => todoEventRecorder.record(workspaceId, eventType, payload))
@@ -310,6 +329,7 @@ export async function bootstrapServer({
   authService.setFeatureFlagService(featureFlagService)
 
   const todoAutoplayService = container.get(Tokens.TodoAutoplayService)
+  todoAutoplayService.setChangeNotifier(todoChangeNotifier)
 
   await seedBillingAtBoot(db, secretsManager.system<{ apiKey: string }>('fireworks')?.apiKey)
 
@@ -388,6 +408,8 @@ export async function bootstrapServer({
   // -------------------------------------------------------------------------
 
   const httpAuthHandler = new HttpAuthHandler(sessionManager, secretsManager)
+  // Built-in auth methods. HttpAuthHandler installs them on its handler.
+  // Agent Apps register more names on that handler's authMethods later.
   const githubAppService = new GitHubAppService(
     db,
     authManager,
@@ -557,8 +579,6 @@ export async function bootstrapServer({
     rollup: container.get(Tokens.AgentUsageRollupJob),
     ...billingMetricsSources(container),
     db, // model-health series (TER-616/R5)
-    latitudeExport: container.get(Tokens.LatitudeExportMetrics), // F3a export health
-    latitudeScores: container.get(Tokens.LatitudeScoreMetrics), // F4·C0 score emitter health
   })
 
   // Costs API (/api/costs/*) — read-only inference-cost aggregations for the
@@ -694,6 +714,8 @@ export async function bootstrapServer({
   const wss = new WebSocketServer({ noServer: true })
   console.log('WebSocket server created (noServer mode)')
 
+  // WebSocketHandler installs the built-in auth methods on its AuthHandler.
+  // An unknown method is rejected there. Agent Apps register more names later.
   const wsHandler = new WebSocketHandler(wss, sessionManager, channelManager, db, sessionStore, {
     clock: container.get(Tokens.Clock),
     secretsManager,
@@ -721,7 +743,6 @@ export async function bootstrapServer({
     desktopStateService,
     featureFlagService,
     feedbackService,
-    latitudeScoreEmitter: container.get(Tokens.LatitudeScoreEmitter),
     ...billingWsDeps(container),
     agentUsageSessionService: container.get(Tokens.AgentUsageSessionService),
     toolExecutionService: container.get(Tokens.ToolExecutionService),
@@ -764,9 +785,28 @@ export async function bootstrapServer({
       process.env.TEROS_TASKS_MCP_URL ||
       `http://${process.env.MCA_CALLBACK_HOST || 'host.docker.internal'}:${config.server.callbackPort}${MCP_TASKS_PATH}`,
     broadcast: (workspaceId, node, action) => todoAutoplayService.broadcastNodeChanged(workspaceId, node, action),
+    resolveCredentials: async (agentId, billingUserId) => {
+      const agent = await collection(db, 'agents').findOne(
+        { agentId },
+        { projection: { selectedProviderId: 1 } },
+      )
+      const providerId = typeof agent?.selectedProviderId === 'string' ? agent.selectedProviderId : ''
+      return envForPinnedProvider(providerService, billingUserId, providerId, {
+        allowedTypes: CLAUDE_CODE_CREDENTIAL_TYPES,
+        missingProviderMessage: `Agent ${agentId} is a runner but has no provider pinned. Pin an Anthropic or MiniMax API-key provider on the agent.`,
+      })
+    },
   })
-  todoAutoplayService.setClaudeCodeRunner(claudeCodeRunner)
-  setMcaActionDeps({ claudeCodeRunner })
+  // Provider adapters (PREG): builtins plus the Teros turn client. The factory
+  // also fills the builtins on first use so unit tests that never boot the
+  // server still build the same client.
+  fillBuiltinProviderAdapters()
+  ensureProviderTurnRuntime()
+
+  const agentRunners = new AgentRunnerRegistry()
+  agentRunners.register(claudeCodeRunner)
+  todoAutoplayService.setAgentRunners(agentRunners)
+  setMcaActionDeps({ agentRunners })
   todoAutoplayService.startPeriodicScheduler()
 
   // Bridge PubSub channel events → Terminal SSE for G2 Terminal Mode.
@@ -853,9 +893,9 @@ export async function bootstrapServer({
   wsHandler.getMessageHandler().setVoiceHandler(voiceHandler)
   wsHandler.getMessageHandler().setFeatureFlagService(featureFlagService)
   // 🛡️ Teros Guard (docs/specs/security/20261106_teros-guard.md): service +
-  // cached global flag (`tools.teros-guard`, fail-safe OFF). The flag refreshes
-  // on a 30 s cadence — a rollout flip takes effect on the next executor use,
-  // no restart. Guard OFF by default (Phase 1 = core only).
+  // cached global flag (`tools.teros-guard`, registry default ON). The flag
+  // refreshes on a 30 s cadence — a kill-switch flip takes effect on the next
+  // executor use, no restart. A workspace must also enable settings.terosGuard.
   wsHandler
     .getMessageHandler()
     .setTerosGuard(
@@ -1469,7 +1509,6 @@ export async function bootstrapServer({
     agentUsageRollupJob,
     container.get(Tokens.LeaderElectionService),
     db, // read handle for the model-health alarms (TER-616/R5)
-    container.get(Tokens.LatitudeExportMetrics), // F3a export alarms
   )
   agentUsageSentryAlerts.start()
 
@@ -1516,30 +1555,6 @@ export async function bootstrapServer({
       await usageEventBuffer.shutdown({ timeoutMs: 10_000 })
     } catch (error) {
       console.error('📈 Usage buffer shutdown failed:', error)
-    }
-
-    // F3a — flush + shut down the Latitude export AFTER the usage buffer (so the
-    // tail of session.ended has fired its exports) and BEFORE Mongo closes (the
-    // build path still queries Mongo). Best-effort; a crash before this drops the
-    // in-flight batch (declared loss window).
-    const sessionTraceExporter = container.get(Tokens.SessionTraceExporter)
-    if (sessionTraceExporter) {
-      try {
-        await sessionTraceExporter.shutdown()
-      } catch (error) {
-        console.error('📈 Latitude export shutdown failed:', error)
-      }
-    }
-
-    // F4·C0 — drain in-flight score emits (bounded; deferred chains past the
-    // deadline are the declared best-effort loss window).
-    const latitudeScoreEmitter = container.get(Tokens.LatitudeScoreEmitter)
-    if (latitudeScoreEmitter) {
-      try {
-        await latitudeScoreEmitter.shutdown()
-      } catch (error) {
-        console.error('📈 Latitude score emitter shutdown failed:', error)
-      }
     }
 
     voiceHandler.cleanupAll()

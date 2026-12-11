@@ -13,7 +13,6 @@ import type { WsRouter } from '../../../ws-framework/WsRouter'
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import { canAccessWorkspace } from '../../../auth/workspace-access'
 import { FeedbackService, type MessageFeedbackReason } from '../../../services/feedback-service'
-import type { LatitudeScoreEmitter } from '../../../services/latitude-score-emitter'
 import type { McaManager } from '../../../services/mca-manager'
 import type { PubSubService } from '../../../services/pubsub-service'
 import { config } from '../../../config'
@@ -70,8 +69,6 @@ export interface FeedbackDomainDeps {
   feedbackService: FeedbackService
   mcaManager: McaManager
   pubSubService: PubSubService | null
-  /** F4·C0 — optional Latitude score emitter. Null when the emitter is not wired. */
-  latitudeScoreEmitter?: LatitudeScoreEmitter | null
 }
 
 // ============================================================================
@@ -151,10 +148,6 @@ function createMessageFeedbackHandler(deps: FeedbackDomainDeps) {
       reasons,
       comment,
     })
-
-    // F4·C0 — mirror a 👎 as a categorical Latitude score (fire-and-forget; the
-    // emitter no-ops on 👍). Only the token leaves — never `reasons`/`comment`.
-    deps.latitudeScoreEmitter?.emitMessageFeedback({ messageId, rating })
 
     return {
       feedbackId: feedback.feedbackId,

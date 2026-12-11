@@ -50,6 +50,11 @@ const PUBLIC_ALLOWLIST = new Set<string>([
   'provider/list-models.ts::listModels', // global catalogue of active models
   'billing/list-plans.ts::listPlans',
   'provider/discover.ts::discoverModels',
+  // The body rejects every provider type and stores nothing (PCRED-REQ-4,
+  // PCRED-REQ-7), so it does not branch on the caller. Who may invoke the
+  // action is the adminOnly wrapper in provider/index.ts, which checks
+  // ctx.userId before this function runs.
+  'provider/start-oauth.ts::startOAuth',
 ]);
 
 /**

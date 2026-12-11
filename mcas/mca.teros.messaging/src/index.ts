@@ -24,7 +24,7 @@
  * identity — see lib/share-bridge.ts.
  */
 
-import { McaServer } from '@teros/mca-sdk';
+import { McaServer, requireBackendUrl } from '@teros/mca-sdk';
 import { initializeWsClient } from './lib';
 import {
   getShare,
@@ -71,6 +71,7 @@ server.tool('get-share', getShare);
 // =============================================================================
 
 async function main(): Promise<void> {
+  requireBackendUrl();
   await initializeWsClient();
   await server.start();
   console.error('Messaging MCA running (media + share tools; shares over the backend share.* API)');

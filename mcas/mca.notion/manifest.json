@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.notion",
+  "network": "none",
   "name": "Notion",
   "version": "2.0.0",
   "description": "Notion workspace - pages, databases, blocks, search, comments",

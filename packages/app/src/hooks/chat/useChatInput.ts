@@ -11,6 +11,7 @@
 
 import { useCallback } from "react"
 import { Platform } from "react-native"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { buildFirstMessageContent } from "./first-message-content"
 import type { Message } from "../../store/chatStore"
@@ -28,7 +29,7 @@ export interface ChatInputHandlers {
     audio?: { uri?: string; blob?: Blob; duration: number; url?: string },
     files?: { fileId: string; url: string; originalName: string; mimeType: string; size: number }[],
     skillIds?: string[],
-  ) => Promise<{ success: boolean }>
+  ) => Promise<{ success: boolean; reason?: "workspace" }>
   handleRetryMessage: (message: Message) => Promise<void>
   handleRenameChannel: (newTitle: string) => Promise<void>
   handleArchive: () => Promise<void>
@@ -221,7 +222,9 @@ export function useChatInput({
           // Use explicit workspaceId if provided, otherwise fall back to the
           // currently active workspace from the store. This ensures superagents
           // (workspaceId: null on the agent) still get a workspaceId on the channel.
-          const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId ?? undefined
+          const resolvedWorkspaceId = workspaceForCall(workspaceId, activeWorkspaceId)
+          // @spec CHATWS-REQ-2
+          if (!resolvedWorkspaceId) return { success: false, reason: "workspace" as const }
 
           // With multiple files, hold the agent until every file (and trailing text)
           // has landed, then wake once on the final message.

@@ -139,7 +139,6 @@ import {
   systemCapabilityForAppRef,
   unknownToolError,
 } from './agent-proxy-tools';
-import { buildFlatToolDefinitions, FlatToolRegistry, type FlatAppInfo } from './agent-proxy-flat-tools';
 import { buildFormToolDefinition, isFormTool } from './agent-form-tool';
 import {
   buildVoiceModeToolDefinitions,
@@ -149,7 +148,7 @@ import {
   VOICE_SET_MODE_TOOL,
   type VoiceModeToolResult,
 } from './voice-mode-tools';
-import { FormSpecSchema, type FormSpec } from '@teros/shared';
+import { FormSpecSchema, type FormSpec, isDirectExposureMca } from '@teros/shared';
 import { SkillService, type SkillInterpolationContext } from './skill-service';
 import { escapePromptBlockAttr } from './prompt-safety';
 import { createLogger } from '../lib/logger';
@@ -286,30 +285,24 @@ export class McaToolExecutor implements IToolExecutor {
    * the app. Cleared by startTurn().
    */
   private unavailableApps: Map<string, { output: string; isError: true }> = new Map();
-  /** Apps with toolExposure 'proxy' — their tools are omitted from getTools() but stay executable */
+  /**
+   * Apps whose tools are omitted from getTools() and reached through the
+   * proxy meta-tools. System capabilities and the frequently-used set stay
+   * out of this set (FFC-REQ-1). The tools remain executable.
+   */
   private proxiedAppIds: Set<string> = new Set();
   /**
-   * Tool-execution proxy gate (`tools.execution-proxy` feature flag). Resolved
-   * per turn by MessageHandler.getToolExecutor and pushed here. Off (default):
-   * no meta-tools are injected, `toolExposure: 'proxy'` is ignored (every app
-   * exposed directly) and the meta-tool names fall through to the normal
-   * "does not exist" path.
+   * Guard verdict already computed while classifying a call for dispatch, keyed
+   * by toolCallId, so execute does not judge the same call twice.
    */
-  private proxyEnabled = false;
-  /**
-   * Flat tool-call format gate (tools.flat-toolcalls feature flag).
-   * When enabled, proxy apps also expose their tools as flat virtual tools
-   * (e.g. remote_napoli_bash) with schemas that don't require nested JSON.
-   */
-  private flatToolsEnabled = false;
-  private flatToolRegistry = new FlatToolRegistry();
-  /**
-   * Inline user forms gate (`tools.user-forms` feature flag). Resolved per
-   * turn by MessageHandler.getToolExecutor and pushed here. Off (default):
-   * the request-user-input tool is not injected and its name falls through
-   * to the normal "does not exist" path.
-   */
-  private formsEnabled = false;
+  private guardPreview = new Map<
+    string,
+    {
+      result?: { output: string; isError: boolean; permissionDenied?: boolean };
+      permission: ToolPermission;
+      reason?: string;
+    }
+  >();
   /**
    * Non-blocking user interactions (`interactions.non-blocking` flag).
    * Resolved per turn by MessageHandler.getToolExecutor and pushed here.
@@ -434,10 +427,19 @@ export class McaToolExecutor implements IToolExecutor {
         guardReason?: string,
       ) => Promise<'granted' | 'denied' | PermissionAskMarker>;
       onBeforeExecute?: (toolName: string, toolCallId?: string) => Promise<void>;
+      /** The channel's user. Required. Not derived from the agent or the workspace. @spec TUSER-REQ-2 */
+      userId?: string;
       skillService?: SkillService;
       skillInterpolationCtx?: SkillInterpolationContext;
     },
   ) {
+    const userId = options?.userId?.trim() ?? '';
+    if (!userId) {
+      throw new Error(
+        `Channel ${channelId} has no userId. An agent turn cannot run without the channel's user.`,
+      );
+    }
+    this.userId = userId;
     this.workspaceId = options?.workspaceId;
     this.onAskPermission = options?.onAskPermission;
     this.onBeforeExecute = options?.onBeforeExecute;
@@ -496,36 +498,8 @@ export class McaToolExecutor implements IToolExecutor {
   }
 
   /**
-   * Enable/disable the tool-execution proxy (`tools.execution-proxy` flag).
-   * Safe to call on a cached executor — takes effect on the next getTools()/
-   * executeTool() call.
-   */
-  setProxyEnabled(enabled: boolean): void {
-    this.proxyEnabled = enabled;
-  }
-
-  /**
-   * Enable/disable flat tool-call format.
-   * When enabled, proxy apps expose their tools as flat virtual tools.
-   */
-  setFlatToolsEnabled(enabled: boolean): void {
-    this.flatToolsEnabled = enabled;
-    if (!enabled) {
-      this.flatToolRegistry.clear();
-    }
-  }
-
-  /**
-   * Enable/disable inline user forms (`tools.user-forms` flag). Same lifecycle
-   * as setProxyEnabled — safe on a cached executor, takes effect next call.
-   */
-  setFormsEnabled(enabled: boolean): void {
-    this.formsEnabled = enabled;
-  }
-
-  /**
-   * Enable/disable flows/workflows tools (`flows.enabled` flag). Same lifecycle
-   * as setProxyEnabled/setFormsEnabled — safe on a cached executor, takes effect
+   * Enable/disable flows/workflows tools (`flows.enabled` flag). Safe on a
+   * cached executor, takes effect
    * on the next getTools()/executeTool() call.
    */
   setFlowsEnabled(enabled: boolean): void {
@@ -795,17 +769,17 @@ export class McaToolExecutor implements IToolExecutor {
         this.accessCache.set(appId, appInfo.access);
       }
 
-      // Cache display info + exposure mode for the tool-execution proxy.
-      // Proxy is the DEFAULT when the proxy is enabled — every app's tools go
-      // through the meta-tools unless the app is pinned `toolExposure: 'direct'`
-      // (per-app opt-out). With the proxy disabled none of this applies.
+      // Cache display info. System capabilities and the frequently-used set
+      // are exposed directly; every other installed app goes through the
+      // proxy meta-tools. App.toolExposure is not consulted (FFC-REQ-1).
       if (appInfo) {
+        const mcaId = appInfo.app.mca.mcaId;
         this.appInfoById.set(appId, {
           name: appInfo.app.name,
-          mcaId: appInfo.app.mca.mcaId,
+          mcaId,
           description: appInfo.app.mca.description,
         });
-        if (appInfo.app.toolExposure !== 'direct') {
+        if (!isDirectExposureMca(mcaId)) {
           this.proxiedAppIds.add(appId);
         }
       }
@@ -913,11 +887,11 @@ export class McaToolExecutor implements IToolExecutor {
    * Get all available tools for this agent (synchronous)
    * Called by ConversationManager to pass to LLM
    *
-   * Returns the proxy meta-tools (list-installed-apps, list-app-tools,
-   * execute-tool) followed by the app tools of every DIRECT-exposure app.
-   * Tools of apps with `toolExposure: 'proxy'` are omitted here — they stay in
-   * `cachedTools`/`toolToAppId` so the proxy (and direct calls by remembered
-   * name) resolve and gate them normally.
+   * Returns directly exposed app tools (sorted by name), then built-ins, then
+   * the proxy meta-tools. Proxied apps' tools are omitted here — they stay in
+   * `cachedTools`/`toolToAppId` so execute-tool (and a remembered namespaced
+   * name) still resolves and gates them. The meta-tools are last so a new
+   * proxied app changes only the execute-tool summary (FFC-REQ-2).
    *
    * Note: initialize() must be called first
    */
@@ -926,9 +900,8 @@ export class McaToolExecutor implements IToolExecutor {
       console.warn('[McaToolExecutor] getTools called before initialization, returning empty');
       return [];
     }
-    // Built-in request-user-input tool (tools.user-forms flag) — injected
-    // ahead of app tools, orthogonal to the proxy.
-    const builtinTools = this.formsEnabled ? [buildFormToolDefinition()] : [];
+    // Built-in request-user-input tool. Always injected (FFC-REQ-3).
+    const builtinTools: ToolDefinition[] = [buildFormToolDefinition()];
     // Built-in voice mode tools (Voice Mode v2, F2b, REQ-8) — session-scoped:
     // injected only while a native voice session is active for this
     // channel+agent (the adapter is pushed per turn by getToolExecutor).
@@ -943,65 +916,23 @@ export class McaToolExecutor implements IToolExecutor {
       ? this.cachedTools
       : this.cachedTools.filter((tool) => !this.isFlowsTool(tool.name));
 
-    if (!this.proxyEnabled) {
-      return builtinTools.length ? [...builtinTools, ...tools] : tools;
-    }
-    const directTools =
-      this.proxiedAppIds.size === 0
-        ? tools
-        : tools.filter((tool) => {
-            const appId = this.toolToAppId.get(tool.name);
-            return !appId || !this.proxiedAppIds.has(appId);
-          });
-    // Generate flat tools for proxied apps when enabled
-    let flatTools: ToolDefinition[] = [];
-    if (this.flatToolsEnabled && this.proxiedAppIds.size > 0) {
-      this.flatToolRegistry.clear();
-      for (const appId of this.proxiedAppIds) {
-        const appInfo = this.appInfoById.get(appId);
-        if (!appInfo) continue;
-        
-        // Get tools for this app from cachedTools
-        const appTools = this.cachedTools.filter(t => this.toolToAppId.get(t.name) === appId);
-        if (appTools.length === 0) continue;
-        
-        // cachedTools stores proxied tools NAMESPACED (e.g. 'remote-raw_bash').
-        // Strip the app prefix so the flat name is single-level
-        // ('remote_raw_bash', not 'remote_raw_remote_raw_bash') — the LLM sees
-        // one app segment + one tool segment, and the registry maps the flat
-        // name back to the ORIGINAL namespaced tool for execution/presentation.
-        const appPrefix = `${appInfo.name}_`;
-        for (const t of appTools) {
-          const shortName = t.name.startsWith(appPrefix) ? t.name.slice(appPrefix.length) : t.name;
-          const [flatDef] = buildFlatToolDefinitions({
-            appId,
-            appName: appInfo.name,
-            mcaId: appInfo.mcaId,
-            tools: [{
-              name: shortName,
-              description: t.description || '',
-              inputSchema: t.input_schema || {},
-            }],
-          });
-          if (!flatDef) continue;
-          // Registry maps flat name → ORIGINAL namespaced tool name
-          this.flatToolRegistry.register(flatDef.name, appId, appInfo.name, t.name);
-          flatTools.push(flatDef);
-        }
-      }
-    }
+    const directTools = tools
+      .filter((tool) => {
+        const appId = this.toolToAppId.get(tool.name);
+        return !appId || !this.proxiedAppIds.has(appId);
+      })
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
     return [
+      ...directTools,
       ...builtinTools,
       ...buildProxyToolDefinitions(this.buildInstalledAppsSummary()),
-      ...directTools,
-      ...flatTools,
     ];
   }
 
   /**
    * All executable tool names, INCLUDING proxied apps' tools that getTools()
-   * hides behind the execute-tool meta-tool (tools.execution-proxy).
+   * hides behind the execute-tool meta-tool.
    *
    * Consumed by core's TurnDriver to build the maxSteps block message: in
    * proxy mode the LLM-facing toolset is just the meta-tools, so a
@@ -1040,13 +971,11 @@ export class McaToolExecutor implements IToolExecutor {
    * apps included (apps with none are dropped by buildInstalledAppsSummary): the
    * executor only holds the apps the agent was granted, so a capability turned
    * off or a workspace app not granted never reaches this list. Until TCR the
-   * system capabilities were skipped on the assumption that their tools were
-   * flat tools, which only holds with `tools.flat-toolcalls` on; with the proxy
-   * on and flat tools off they were invisible to the agent.
+   * system capabilities were skipped. Hybrid exposure lists them with the
+   * direct marker, because their tools are in the tool list (FFC-REQ-1).
    *
    * An app counts as listed directly when its tools are individually in the
-   * tool list: pinned `toolExposure: 'direct'` (not proxied), or proxied with
-   * flat tools on (getTools() then emits a flat tool for each of them).
+   * tool list (a system capability, or the frequently-used set).
    *
    * @spec TCR-REQ-12
    * @spec TCR-REQ-2
@@ -1057,7 +986,7 @@ export class McaToolExecutor implements IToolExecutor {
       apps.push({
         name: info.name,
         description: info.description,
-        listedDirectly: !this.proxiedAppIds.has(appId) || this.flatToolsEnabled,
+        listedDirectly: !this.proxiedAppIds.has(appId),
         tools: this.runnableAppTools(appId, info.name),
       });
     }
@@ -1252,7 +1181,9 @@ export class McaToolExecutor implements IToolExecutor {
     // (force_ask → the ask flow above / block → deny) — never upgrade. Flag OFF
     // (global flag or workspace settings) or unwatched app → zero change.
     if (permCheck.permission === 'allow' && permCheck.appId) {
-      const guardResult = await this.applyTerosGuard(toolName, input, permCheck);
+      const preview = options?.toolCallId ? this.guardPreview.get(options.toolCallId) : undefined;
+      if (options?.toolCallId) this.guardPreview.delete(options.toolCallId);
+      const guardResult = preview ?? (await this.applyTerosGuard(toolName, input, permCheck));
       if (guardResult.result) return { permCheck, result: guardResult.result };
       if (guardResult.permission === 'ask') {
         // Guard forced the ask: same flow as a configured 'ask', but the
@@ -1763,12 +1694,10 @@ export class McaToolExecutor implements IToolExecutor {
     // Intercepted before the permission gate: the two list tools are local reads
     // (always allowed, like private tools); execute-tool re-enters this method
     // with the TARGET tool name, so the target runs through the full gate.
-    // With the flag off the names fall through to the normal path and get the
-    // standard "does not exist" rejection.
     // Built-in inline-form tool (docs/specs/20260705_inline-user-forms.md).
     // Intercepted before the permission gate — it IS user interaction, there
     // is nothing to protect. Flag off: falls through to "does not exist".
-    if (this.formsEnabled && isFormTool(toolName)) {
+    if (isFormTool(toolName)) {
       return this.executeFormRequest(input, options);
     }
 
@@ -1782,37 +1711,7 @@ export class McaToolExecutor implements IToolExecutor {
       return this.executeVoiceModeTool(toolName, input);
     }
 
-    // Flat tool-call format: intercept flat virtual tools and translate to execute-tool
-    if (this.flatToolsEnabled && this.flatToolRegistry.has(toolName)) {
-      const resolved = this.flatToolRegistry.resolve(toolName);
-      if (!resolved) {
-        return {
-          output: `Error: Flat tool '${toolName}' not found in registry`,
-          isError: true,
-        };
-      }
-      // Flat-name collision guard: when the flat name equals the original
-      // namespaced tool name (app 'bash' + tool 'bash' → flat 'bash_bash' ===
-      // namespaced 'bash_bash'), translating to execute-tool resolves back to
-      // the SAME tool name and re-enters this intercept forever → stack
-      // overflow on every call (incident task_9489fb0ae1682990, 2026-10-22).
-      // In that case fall through to the normal execution path below: the
-      // tool is real (toolToAppId has it), so the permission gate +
-      // mcaManager.executeTool run exactly once, with no flat translation.
-      if (resolved.toolName !== toolName) {
-        // Translate flat call to execute-tool format
-        const executeToolInput = {
-          app: resolved.appName,
-          tool: resolved.toolName,
-          input: input, // The flat input becomes the nested input
-        };
-        // Re-enter executeTool with execute-tool
-        return this.executeTool(PROXY_TOOL_EXECUTE, executeToolInput, options);
-      }
-      // Collision: fall through — execute directly via the standard path.
-    }
-
-    if (this.proxyEnabled && isProxyTool(toolName)) {
+    if (isProxyTool(toolName)) {
       if (toolName === PROXY_TOOL_EXECUTE) {
         return this.executeProxiedTool(input, options);
       }
@@ -1834,8 +1733,8 @@ export class McaToolExecutor implements IToolExecutor {
     }
 
     // TCR-REQ-7: quoted primitives become the type the schema declares. Every
-    // real tool call passes here — direct ones, and flat and proxied ones when
-    // they re-enter with the target name — so one conversion covers all paths.
+    // real tool call passes here — direct ones, and proxied ones when they
+    // re-enter with the target name — so one conversion covers both paths.
     const toolSchema = this.cachedTools.find((t) => t.name === toolName)?.input_schema;
     input = coercePrimitiveArgs(input, toolSchema);
 
@@ -2125,8 +2024,8 @@ export class McaToolExecutor implements IToolExecutor {
    * name, mcaId and inner input so the chat message renders exactly like a
    * direct call (rich renderer, real name in the permission modal).
    *
-   * Returns null when not applicable (proxy disabled, not execute-tool,
-   * malformed input, unknown app/tool) — the caller presents the call as-is,
+   * Returns null when not applicable (not execute-tool, malformed input,
+   * unknown app/tool) — the caller presents the call as-is,
    * which for a failed resolution means a visible execute-tool error block.
    * Read-only: never refreshes caches (the execution path does that).
    */
@@ -2134,7 +2033,7 @@ export class McaToolExecutor implements IToolExecutor {
     toolName: string,
     input: Record<string, any> | undefined,
   ): { toolName: string; mcaId?: string; input: Record<string, any> } | null {
-    if (!this.proxyEnabled || toolName !== PROXY_TOOL_EXECUTE) return null;
+    if (toolName !== PROXY_TOOL_EXECUTE) return null;
     const appRef = input?.app;
     // C1: same nested-tool fallback as executeProxiedTool, so the UI
     // tunneling path resolves the same calls the execution path accepts.
@@ -2154,36 +2053,6 @@ export class McaToolExecutor implements IToolExecutor {
       toolName: targetName,
       mcaId: this.mcaManager.getMcaIdForTool(targetName),
       input: coerced.value,
-    };
-  }
-
-  /**
-   * Presentation-time resolution for FLAT virtual tools (tools.flat-toolcalls
-   * flag): when `toolName` is a registered flat tool (e.g. 'remote_raw_bash'),
-   * returns the TARGET's namespaced tool name, mcaId and inner input so the
-   * chat message renders exactly like a direct call (rich renderer, real name
-   * in the permission modal) — same tunneling contract as resolveProxyExecution
-   * for execute-tool. Returns null when not a flat tool (caller presents as-is).
-   * Read-only: never refreshes caches.
-   */
-  resolveFlatToolExecution(
-    toolName: string,
-    input: Record<string, any> | undefined,
-  ): { toolName: string; mcaId?: string; input: Record<string, any> } | null {
-    if (!this.flatToolsEnabled) return null;
-    const resolved = this.flatToolRegistry.resolve(toolName);
-    if (!resolved) return null;
-    const targetName = this.proxyTargetName(resolved.appName, resolved.toolName);
-    if (this.toolToAppId.get(targetName) !== resolved.appId) return null;
-    // Flat-name collision (flat name === namespaced original, e.g. app 'bash' +
-    // tool 'bash' → both 'bash_bash'): the mapping is the identity, so there is
-    // no distinct flat name to translate — present the call as-is so it executes
-    // once under its real name (incident task_9489fb0ae1682990, 2026-10-22).
-    if (targetName === toolName) return null;
-    return {
-      toolName: targetName,
-      mcaId: this.mcaManager.getMcaIdForTool(targetName),
-      input: input ?? {},
     };
   }
 
@@ -2563,6 +2432,46 @@ export class McaToolExecutor implements IToolExecutor {
    */
   startTurn(): void {
     this.unavailableApps.clear();
+    this.guardPreview.clear();
+  }
+
+  /**
+   * Whether this call may overlap other concurrency-safe calls (FFC-REQ-4).
+   * Read-only tools run together. A permission ask, an inline form, or a
+   * guard force_ask runs alone. Anything not declared read-only is serial.
+   *
+   * @spec FFC-REQ-4
+   */
+  async classifyDispatch(
+    toolName: string,
+    input: Record<string, any>,
+    toolCallId: string,
+  ): Promise<'concurrent' | 'serial'> {
+    if (isFormTool(toolName)) return 'serial';
+    if (toolName === PROXY_TOOL_LIST_APPS || toolName === PROXY_TOOL_LIST_APP_TOOLS) {
+      return 'concurrent';
+    }
+
+    let targetName = toolName;
+    let targetInput = input;
+    if (toolName === PROXY_TOOL_EXECUTE) {
+      const resolved = this.resolveProxyExecution(toolName, input);
+      if (!resolved) return 'serial';
+      targetName = resolved.toolName;
+      targetInput = resolved.input;
+    }
+
+    const def = this.cachedTools.find((tool) => tool.name === targetName);
+    if (def?.annotations?.readOnlyHint !== true) return 'serial';
+
+    const perm = await this.checkToolPermission(targetName);
+    if (perm.permission === 'ask') return 'serial';
+    if (perm.permission !== 'allow' || !perm.appId) return 'concurrent';
+
+    const guard = await this.applyTerosGuard(targetName, targetInput, perm);
+    this.guardPreview.set(toolCallId, guard);
+    if (guard.permission === 'ask') return 'serial';
+    return 'concurrent';
   }
 
   /**

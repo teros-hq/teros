@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.filesystem",
+  "network": "none",
   "name": "Filesystem",
   "version": "2.4.0",
   "description": "Filesystem operations within the workspace volume (/workspace paths): read-file (with batch), create-file, edit-file (exact-match + patch-file), navigate (list-files/tree-view/file-info), search (find-files/search-in-files with ripgrep + context), and manage files. Strict /workspace prefix (canonical form shared with mca.teros.bash), path-traversal safe, shell-injection safe, gitignore aware.",
@@ -56,7 +57,7 @@
     {
       "version": "2.3.0",
       "date": "2026-09-26",
-      "notes": "Strict /workspace prefix: paths must start with /workspace (exact segment match) — anything else fails with a Forbidden hint so agents self-correct. Outputs now emit /workspace-prefixed paths so they round-trip with bash. find-files/search-in-files resolve the local root from MCA_VOLUME_MOUNT_PATH || MCA_WORKSPACE_PATH (fixes cross-workspace searches hitting the global /workspace symlink). Admin role support: MCA_FS_ROLE=admin switches to native node:fs over the whole host (dead code since mca.teros.admin.filesystem was retired on 2026-10-19 — pending removal)."
+      "notes": "Strict /workspace prefix: paths must start with /workspace (exact segment match) — anything else fails with a Forbidden hint so agents self-correct. Outputs now emit /workspace-prefixed paths so they round-trip with bash. find-files/search-in-files resolve the local root from MCA_WORKSPACE_PATH only. Spawn sets that variable or does not start. There is no host-root role: MCA_FS_ROLE is ignored. Host access is Teros Remote."
     },
     {
       "version": "2.1.0",

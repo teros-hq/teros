@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.todo-list",
+  "network": "none",
   "name": "Tasks",
   "version": "2.0.0",
   "description": "Workflowy-style hierarchical outliner. Single-tree architecture — no lists, every node is part of one tree. Nodes have text, description, instructions (markdown), and a chronological log. Toggle complete (cascades to descendants), collapse/expand, move subtrees, and search. All data stored in MongoDB with per-user isolation. Fully independent — no backend WebSocket required.",
@@ -408,6 +409,37 @@
           "type": "string",
           "operator": "equals",
           "description": "Only events where the waiting task is assigned to this agent/user."
+        },
+        "workspaceId": {
+          "type": "string",
+          "operator": "equals",
+          "description": "Only events of this workspace."
+        }
+      }
+    },
+    {
+      "topic": "todo.node_changed",
+      "description": "A todo node was written. One event per write, the same dispatch other MCAs use. The Tasks window refreshes from this payload.",
+      "payload": {
+        "workspaceId": "string",
+        "appId": "mca.teros.todo-list",
+        "occurredAt": "ISO date",
+        "eventType": "todo.node_changed",
+        "action": "string (the write, e.g. add-node)",
+        "nodeId": "string",
+        "parentId": "string | null",
+        "node": "object | absent (node summary or the tool's node)"
+      },
+      "filters": {
+        "nodeId": {
+          "type": "string",
+          "operator": "equals",
+          "description": "Only writes of this task."
+        },
+        "action": {
+          "type": "string",
+          "operator": "equals",
+          "description": "Only this write (add-node, set-state, …)."
         },
         "workspaceId": {
           "type": "string",

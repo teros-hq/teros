@@ -27,7 +27,6 @@ export interface Model {
   /**
    * LLM Provider
    * - 'anthropic': Uses API key authentication
-   * - 'anthropic-oauth': Uses OAuth (Claude Max subscription)
    * - 'openai': OpenAI API
    * - 'openrouter': OpenRouter unified API (400+ models)
    * - 'google': Google AI (Gemini models)
@@ -36,7 +35,6 @@ export interface Model {
    * - 'zhipu-coding': Z.ai coding API endpoint (GLM models optimized for coding)
    * - 'ollama': Local Ollama models
    * - 'ollama-cloud': Ollama Cloud hosted models (https://ollama.com/v1, requires API key)
-   * - 'openai-codex-oauth': Uses OAuth (ChatGPT Pro/Plus subscription via Codex)
    * - 'openai-compatible': Generic OpenAI-compatible endpoint (Tower, LM Studio, vLLM, etc.)
    * - 'minimax': MiniMax Token Plan (Anthropic-compatible API)
    * - 'teros': Teros official provider via Fireworks AI (Zero Data Retention, OpenAI-compatible API, system secret)
@@ -47,9 +45,7 @@ export interface Model {
    */
   provider:
     | 'anthropic'
-    | 'anthropic-oauth'
     | 'openai'
-    | 'openai-codex-oauth'
     | 'openrouter'
     | 'google'
     | 'groq'
@@ -98,7 +94,7 @@ export interface Model {
    * - 'subscription': Token quota (OAuth/Claude Max) - track against limit
    *
    * Optional for backward compatibility. If not set, inferred from provider:
-   * - 'anthropic-oauth' → 'subscription'
+   * a provider id containing "oauth" is treated as subscription.
    * - All others → 'usage'
    */
   billingType?: 'usage' | 'subscription';
@@ -702,6 +698,13 @@ export interface McpCatalogEntry {
   verified?: boolean;
   /** Homepage / docs URL */
   homepage?: string;
+
+  /** Manifest `network`. Required on synced rows. @spec APPFLG-REQ-1 */
+  network?: 'none' | 'internal' | 'egress';
+  /** Manifest `onGrant`. Absent means no grant hook. @spec APPFLG-REQ-2 */
+  onGrant?: 'mailbox';
+  /** Manifest `installByDefault`. Pins tool exposure to direct on install. @spec APPFLG-REQ-3 */
+  installByDefault?: boolean;
 
   /**
    * Runtime configuration for containerized MCAs
@@ -1726,7 +1729,7 @@ export interface ConversationUsage {
   agentId?: string;
   workspaceId?: string;
 
-  /** Provider for grouping (e.g., 'anthropic', 'anthropic-oauth') */
+  /** Provider for grouping (e.g., 'anthropic', 'openai') */
   provider?: string;
 
   /** Model's context limit (cached for quick access) */
@@ -1776,7 +1779,7 @@ export interface ConversationUsage {
  * against quota limits. Windows are rolling (e.g., 5 hours for Claude Max).
  */
 export interface UsageWindow {
-  /** Provider account identifier (e.g., 'anthropic-oauth-default') */
+  /** Provider account identifier (e.g., 'openai-default') */
   accountId: string;
 
   /** Window identifier (accountId + windowStart) */
@@ -1993,7 +1996,6 @@ export interface LLMUsage {
   /** LLM Provider (anthropic, openrouter, openai, ollama, etc.) */
   provider:
     | 'anthropic'
-    | 'anthropic-oauth'
     | 'openai'
     | 'openrouter'
     | 'google'
@@ -2057,11 +2059,11 @@ export interface LLMUsage {
   // COST TRACKING
   // ============================================================================
 
-  /** Cost for input tokens (USD) */
-  costInput: number;
+  /** Cost for input tokens (USD). Null when the model has no price. */
+  costInput: number | null;
 
-  /** Cost for output tokens (USD) */
-  costOutput: number;
+  /** Cost for output tokens (USD). Null when the model has no price. */
+  costOutput: number | null;
 
   /** Cost for cache reads (USD) */
   costCacheRead?: number;
@@ -2075,8 +2077,8 @@ export interface LLMUsage {
   /** Fixed cost per request (USD, if applicable) */
   costRequest?: number;
 
-  /** Total cost for this generation (USD) */
-  costTotal: number;
+  /** Total cost for this generation (USD). Null when the model has no price. */
+  costTotal: number | null;
 
   /** Currency (always USD for now) */
   currency: 'USD';
@@ -2955,7 +2957,8 @@ export interface SessionDeltaPayload {
   cachedReadTokens: number;
   cachedWriteTokens: number;
   reasoningTokens: number;
-  costUsd: number;
+  /** Null when this turn has no price. Not stored as 0. */
+  costUsd: number | null;
   llmCallCount: number;
   toolCallCount: number;
   actualModel?: string;
@@ -3263,7 +3266,10 @@ export interface AgentUsageSession {
   reasoningTokens: number;
   /** input + output (without cache, to avoid double counting). */
   totalTokens: number;
+  /** Sum of turns that had a price. Unpriced turns are not added as 0. */
   costUsd: number;
+  /** True once a turn on this session had no price. A $0 sum then means unknown, not free. */
+  costUnpriced?: boolean;
 
   // Descendant tokens (delegation: aggregated from child sessions)
   descendantInputTokens: number;

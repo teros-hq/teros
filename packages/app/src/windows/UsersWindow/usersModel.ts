@@ -110,8 +110,8 @@ export function lastAccessSortValue(iso?: string): number {
 // ─── Numeric formatting (detail KPIs) ─────────────────────────────────────────
 
 /** USD currency, max 2 decimals — the detail "total cost" KPI (kept from UserCard). */
-export function formatCost(cost: number): string {
-  if (!Number.isFinite(cost)) return "—"
+export function formatCost(cost: number | null | undefined): string {
+  if (cost == null || !Number.isFinite(cost)) return "—"
   return cost.toLocaleString("en-US", {
     style: "currency",
     currency: "USD",

@@ -27,8 +27,6 @@
  * Deliberate exclusions (see CLAUDE.md / fase 1 notes):
  * - `teros` (own-margin pricing), `groq` (disabled, no adapter), `ollama`
  *   (runtime discovery via /api/tags) are not mapped to any upstream source.
- * - OAuth providers (`anthropic-oauth`, `openai-codex-oauth`) have PLAN limits,
- *   deliberately different from the API model limits — context is not compared.
  * - `google` models carry `thinking: false` on purpose (adapter limitation) —
  *   thinking is not compared for that provider.
  * - `ollama-cloud` ids in models.dev don't carry the real tags; matching strips
@@ -161,9 +159,7 @@ export interface Report {
 /** Teros provider → models.dev provider key */
 export const PROVIDER_MAP: Record<string, string> = {
   anthropic: "anthropic",
-  "anthropic-oauth": "anthropic",
   openai: "openai",
-  "openai-codex-oauth": "openai",
   google: "google",
   zhipu: "zai",
   "zhipu-coding": "zai-coding-plan",
@@ -181,9 +177,6 @@ export const EXCLUDED_PROVIDERS: Record<string, string> = {
   groq: "disabled, no adapter",
   ollama: "local models, runtime discovery via /api/tags",
 }
-
-/** Plan-level limits, deliberately different from the API model limits */
-const OAUTH_PROVIDERS = new Set(["anthropic-oauth", "openai-codex-oauth"])
 
 /** modelId prefix convention per Teros provider (for generated snippets) */
 const MODEL_ID_PREFIX: Record<string, string> = {
@@ -220,9 +213,7 @@ const SNIPPET_PROVIDER: Record<string, string> = {
 /** LiteLLM lookup key prefixes per Teros provider */
 const LITELLM_PREFIXES: Record<string, string[]> = {
   anthropic: [""],
-  "anthropic-oauth": [""],
   openai: [""],
-  "openai-codex-oauth": [""],
   google: ["gemini/", ""],
   zhipu: ["", "zhipu/"],
   "zhipu-coding": ["", "zhipu/"],
@@ -265,7 +256,7 @@ export function stripCloudSuffix(id: string): string {
 /** Lookup candidates for a Teros model against a models.dev provider index */
 export function lookupCandidates(provider: string, modelString: string): string[] {
   const candidates = [modelString]
-  if (provider === "anthropic" || provider === "anthropic-oauth") {
+  if (provider === "anthropic") {
     const stripped = stripDateSuffix(modelString)
     if (stripped !== modelString) candidates.push(stripped)
   }
@@ -321,7 +312,6 @@ function contextDiffers(ours: number, upstream: number): boolean {
 }
 
 function diffContext(model: ModelDefinition, upstream: UpstreamModel): FieldDrift[] {
-  if (OAUTH_PROVIDERS.has(model.provider)) return []
   const fields: FieldDrift[] = []
   const limit = upstream.limit
   if (
@@ -822,7 +812,7 @@ function checkOneModel(
 
 /**
  * NEW models are computed once per models.dev key (the "anthropic" key covers
- * both the anthropic and anthropic-oauth catalogs, etc.)
+ * both catalogs of one upstream, etc.)
  */
 function collectNewModels(
   catalog: ModelDefinition[],

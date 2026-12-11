@@ -63,7 +63,7 @@ import { SuggestedPromptsService } from "../services/suggested-prompts-service"
 import { InternalLLMService } from "../services/internal-llm-service"
 import { getChannelWorkerRegistry } from "../services/channel-worker-host"
 import { McaMemoryHooks } from "../services/mca-memory-hooks"
-import { McaService } from "../services/mca-service"
+import { McaService, TASKS_MCA_ID } from "../services/mca-service"
 import { McaToolExecutor, type IToolExecutor } from "../services/mca-tool-executor"
 import { actingAgentOf, ToolExecutorCache } from "../services/tool-executor-cache"
 import { SkillService, type SkillInterpolationContext } from "../services/skill-service"
@@ -113,7 +113,15 @@ import {
   type StreamingState,
 } from "./message"
 import type { AwaitingAuthRegistry } from "./message/awaiting-auth-registry"
-import { isTaskConversation, updateTodoNodeRunning } from "./message/todo-running"
+import {
+  blockTaskForApproval,
+  conversationTurnPolicy,
+  isTaskConversation,
+  isTaskWorkConversation,
+  resumeBlockedTask,
+  settleTaskApproval,
+  updateTodoNodeRunning,
+} from "./message/todo-running"
 import { broadcastAboutMessage, type OwnerEvent, withoutToolResult } from "./message/streaming-state"
 import type { TodoAutoplayService } from "../services/todo-autoplay-service"
 import { createLogger } from '../lib/logger'
@@ -347,7 +355,7 @@ export class MessageHandler {
     // request never expires by age (only explicit cancellation resolves it).
     this.permissionManager.startOrphanedPermissionSweeper()
 
-    // Inline user forms (tools.user-forms). Content-driven — no dedicated WS
+    // Inline user forms. Content-driven — no dedicated WS
     // event, so the only deps are the broadcast + field-level persist.
     // v2 (interactions.non-blocking): onFormResolved saves the synthetic
     // form_response user message + wakes the agent in a NEW turn.
@@ -553,6 +561,13 @@ export class MessageHandler {
       return this.mockToolExecutor
     }
 
+    const channelUserId = userId?.trim() ?? ''
+    if (!channelUserId) {
+      throw new Error(
+        `Channel ${channelId} has no userId. An agent turn cannot run without the channel's user.`,
+      )
+    }
+
     const cacheKey = `${channelId}:${agentId}`
     log.debug({ cacheKey, agentId, workspaceId }, "getToolExecutor")
     if (!this.mcaManager) {
@@ -560,58 +575,7 @@ export class MessageHandler {
       return null
     }
 
-    // Tool-execution proxy gate, resolved fresh on every lookup (also for cached
-    // executors) so flag flips take effect on the next turn. This is the shared
-    // chokepoint for every agent loop — normal chat turns AND the headless worker
-    // channels spawned by voice mode — so the proxy applies uniformly.
-    // Fail-safe to OFF: a resolution error (e.g. a stale @teros/shared dist whose
-    // registry lacks the flag makes resolve() throw) must degrade to current
-    // behavior, never break the turn.
-    const resolveProxyEnabled = async (): Promise<boolean> => {
-      try {
-        return (
-          (await this.featureFlagService?.resolve("tools.execution-proxy", {
-            userId,
-            workspaceId,
-          })) === true
-        )
-      } catch (error) {
-        log.warn({ err: error }, "tools.execution-proxy flag resolution failed — proxy disabled")
-        return false
-      }
-    }
-
-    // Inline user forms gate — same lifecycle and fail-safe-to-OFF as the proxy.
-    const resolveFormsEnabled = async (): Promise<boolean> => {
-      try {
-        return (
-          (await this.featureFlagService?.resolve("tools.user-forms", {
-            userId,
-            workspaceId,
-          })) === true
-        )
-      } catch (error) {
-        log.warn({ err: error }, "tools.user-forms flag resolution failed — forms disabled")
-        return false
-      }
-    }
-
-    // Flat tool-call format gate — same lifecycle and fail-safe-to-OFF as the proxy.
-    const resolveFlatToolsEnabled = async (): Promise<boolean> => {
-      try {
-        return (
-          (await this.featureFlagService?.resolve("tools.flat-toolcalls", {
-            userId,
-            workspaceId,
-          })) === true
-        )
-      } catch (error) {
-        log.warn({ err: error }, "tools.flat-toolcalls flag resolution failed — flat tools disabled")
-        return false
-      }
-    }
-
-    // Flows/workflows gate — same lifecycle and fail-safe-to-OFF as the proxy.
+    // Flows/workflows gate — fail-safe to OFF.
     // When disabled, mca.teros.workflows tools are filtered from the tool list
     // and blocked at execution time.
     const resolveFlowsEnabled = async (): Promise<boolean> => {
@@ -633,10 +597,7 @@ export class MessageHandler {
     if (cached) {
       {
         log.debug({ cacheKey }, "Using cached tool executor")
-        cached.executor.setProxyEnabled(await resolveProxyEnabled())
-        cached.executor.setFormsEnabled(await resolveFormsEnabled())
         cached.executor.setFlowsEnabled(await resolveFlowsEnabled())
-        cached.executor.setFlatToolsEnabled(await resolveFlatToolsEnabled())
         // Voice mode tools (F2b, REQ-8): session-scoped — pushed fresh on
         // every lookup so a session that started/ended between turns adds/
         // removes the tools on the very next turn (no restart, no re-init).
@@ -654,6 +615,7 @@ export class MessageHandler {
 
     // Create tool executor for this conversation (channelId is baked in)
     const executor = new McaToolExecutor(this.mcaManager, this.mcaService, agentId, channelId, {
+      userId: channelUserId,
       workspaceId,
       skillService,
       skillInterpolationCtx,
@@ -666,10 +628,7 @@ export class MessageHandler {
       executor.setToolExecutionService(this.toolExecutionService)
     }
 
-    executor.setProxyEnabled(await resolveProxyEnabled())
-    executor.setFormsEnabled(await resolveFormsEnabled())
     executor.setFlowsEnabled(await resolveFlowsEnabled())
-    executor.setFlatToolsEnabled(await resolveFlatToolsEnabled())
     // 🛡️ Teros Guard: wire service + flag + context/telemetry deps. Unwired
     // (service null) = guard off — same fail-open as a flag OFF.
     if (this.terosGuardService && this.terosGuardFlag) {
@@ -807,6 +766,12 @@ export class MessageHandler {
       },
     )
 
+    if (result?.channelId && this.todoAutoplayService) {
+      await settleTaskApproval(this.db, this.todoAutoplayService, result.channelId, requestId).catch((err) => {
+        log.error({ err, requestId }, "Failed to settle the To Do task approval")
+      })
+    }
+
     // If the permission came from an observed channel, notify observer channels
     if (result && this.eventHandler) {
       try {
@@ -903,7 +868,13 @@ export class MessageHandler {
     // Get the tool executor for this conversation (channelId is baked in)
 // load_skill not available in user-direct restored-tool path — only LLM path
     const actingAgentId = actingAgentOf(await this.channelManager.getMessage(messageId), channel.agentId)
-    const toolExecutor = await this.getToolExecutor(actingAgentId, channelId, resolvedWorkspaceId, channel.userId, undefined, undefined)
+    const restoredUserId = channel.userId?.trim() ?? '';
+    if (!restoredUserId) {
+      throw new Error(
+        `Channel ${channelId} has no userId. An agent turn cannot run without the channel's user.`,
+      );
+    }
+    const toolExecutor = await this.getToolExecutor(actingAgentId, channelId, resolvedWorkspaceId, restoredUserId, undefined, undefined)
     if (!toolExecutor) {
       throw new Error("Tool executor not available")
     }
@@ -2122,6 +2093,13 @@ export class MessageHandler {
         `All channels must belong to a workspace (ENGINEERING-PRINCIPLES.md).`
       );
     }
+    // @spec TUSER-REQ-2
+    const channelUserId = channel.userId?.trim() ?? '';
+    if (!channelUserId) {
+      throw new Error(
+        `Channel ${channelId} has no userId. An agent turn cannot run without the channel's user.`,
+      );
+    }
     const workspaceId = channel.workspaceId;
 
     // Get agent and workspace data BEFORE creating the tool executor so we can
@@ -2189,7 +2167,7 @@ export class MessageHandler {
       agentId,
       channelId,
       workspaceId,
-      channel.userId,
+      channelUserId,
       skillService,
       skillInterpolationCtx,
     )
@@ -2203,11 +2181,13 @@ export class MessageHandler {
       this.typingHeartbeats,
     )
 
+    const taskRun = await isTaskWorkConversation(this.db, workspaceId, channelId)
+
     // Mark task as running (no-op if channel is not linked to a task)
     this.updateTaskRunning(channelId, true).catch((err) => {
       log.error({ err, channelId }, "Failed to mark task running")
     })
-    this.updateTodoRunning(channelId, true)
+    this.startTodoTurn(channelId, taskRun)
 
     this.channelRunningTracker.registerTypingContext(channelId, {
       agentId,
@@ -2291,7 +2271,7 @@ export class MessageHandler {
       // TER-157: pass `hasObserverChannel` so the executor distinguishes truly unattended
       // headless (auto-deny) from headless-with-observer (route via TER-338 dual-broadcast).
       if (toolExecutor && channel.userId) {
-        const hasObserverChannel = (channel.originChannelId ?? null) !== null
+        const hasObserverChannel = conversationTurnPolicy(channel as { headless?: boolean }, taskRun).canAskLater
         toolExecutor.setUserContext(
           channel.userId,
           workspaceId,
@@ -2322,7 +2302,7 @@ export class MessageHandler {
       let effectiveLlmClient: ILLMClient = llmClient
       let effectiveClientKey = clientKey
       let effectiveSystemPrompt = agentConfig.systemPrompt
-      let effectiveSystemPromptVolatile = agentConfig.systemPromptVolatile
+      let effectiveTurnContext = agentConfig.turnContext
       let voiceHistoryLimit: number | undefined
       let voiceLlmLeg: "agent" | "fast" = "agent"
       let voiceToolCountForTrace = 0
@@ -2368,7 +2348,7 @@ export class MessageHandler {
               // this turn's client (same mechanism as a provider switch).
               effectiveClientKey = `${clientKey}:voice-fast:${plan.modelId}`
               effectiveSystemPrompt = plan.systemPrompt
-              effectiveSystemPromptVolatile = undefined
+              effectiveTurnContext = undefined
               voiceHistoryLimit = plan.historyLimit
               voiceLlmLeg = "fast"
               log.info(
@@ -2425,7 +2405,7 @@ export class MessageHandler {
       if (toolExecutor) {
         // Permission callback for tools that require user confirmation
         toolExecutor.setAskPermissionCallback(
-          this.permissionManager.createAskPermissionCallback(
+          this.withTaskApproval(channelId, taskRun, this.permissionManager.createAskPermissionCallback(
             channelId,
             channel.userId ?? 'unknown',
             // Executor's stable map is the only resolution path — a missing
@@ -2473,7 +2453,7 @@ export class MessageHandler {
               },
             },
             channel.workspaceId,
-          ),
+          )),
         )
 
         // Inline user forms (request-user-input) — same shape as the permission
@@ -2512,7 +2492,8 @@ export class MessageHandler {
         // Before execute callback - update status to 'running' for tools with 'allow' permission
         // The callback is only invoked when permission is 'allow' (see mca-tool-executor.ts)
         // The toolCallId is now passed from the executor for proper concurrent tool tracking
-        toolExecutor.setBeforeExecuteCallback(async (_toolName: string, toolCallId?: string) => {
+        toolExecutor.setBeforeExecuteCallback(async (toolName: string, toolCallId?: string) => {
+          if (taskRun) this.resumeWhenWorking(channelId, toolExecutor, toolName)
           // Missing toolCallId → originated outside this turn; do not broadcast.
           if (!toolCallId) return
           const ctx = toolExecutor.getToolCallContext(toolCallId)
@@ -2526,9 +2507,7 @@ export class MessageHandler {
       }
 
       // Headless channels must not be interrupted mid-turn (autonomous runs).
-      const turnStrategy = (channel as { headless?: boolean }).headless
-        ? resolveStrategy('post_turn_fifo')
-        : resolveStrategy('boundary_aware')
+      const turnStrategy = resolveStrategy(conversationTurnPolicy(channel as { headless?: boolean }, taskRun).strategy)
 
       const memoryAppInstalled = !!boundExecutor && boundExecutor.hasMca('mca.teros.memory')
       const memoryHooksEnabled = memoryAppInstalled && (isCloudEdition() || isMemoryConfigured(this.secretsManager))
@@ -2556,13 +2535,6 @@ export class MessageHandler {
               ? new McaMemoryHooks(boundExecutor, agentId)
               : undefined,
           interruptStrategy: turnStrategy,
-          // Tool execution mode (TER-386): resolved from the `tools.parallel-execution` feature
-          // flag (default false → sequential). Switching it on revives the grouped-permission
-          // panel from TER-375. Fallback to 'sequential' if the service isn't wired yet.
-          toolExecutionMode: (await this.featureFlagService?.resolve('tools.parallel-execution', {
-            userId: channel.userId,
-            workspaceId,
-          })) === true ? 'parallel' : 'sequential',
           billingGate:
             resolvedProviderType === 'teros'
               ? (userId: string) => assertTerosHoursAvailable(this.db, userId)
@@ -2736,7 +2708,7 @@ export class MessageHandler {
         // compaction) runs on the turn's lane.
         lane,
         systemPrompt: effectiveSystemPrompt,
-        systemPromptVolatile: effectiveSystemPromptVolatile,
+        turnContext: effectiveTurnContext,
         // Voice fast leg (F5a): the trimmed voice context — only the last N
         // history lines ride the prompt (the compaction summary still rides
         // it). Undefined (every other turn) = full history.
@@ -3138,6 +3110,45 @@ export class MessageHandler {
    * Set the running flag of the To Do task linked to a channel (TODOAP-REQ-8).
    * Fire and forget; a no-op when autoplay is not wired or no task is linked.
    */
+  private startTodoTurn(channelId: string, taskRun: boolean): void {
+    if (!this.todoAutoplayService) return
+    const autoplay = this.todoAutoplayService
+    void (async () => {
+      if (taskRun) await resumeBlockedTask(this.db, autoplay, channelId, "Unblocked: the conversation continued")
+      await updateTodoNodeRunning(this.db, autoplay, channelId, true)
+    })().catch((err) => {
+      log.error({ err, channelId }, "Failed to update To Do task running state")
+    })
+  }
+
+  private resumeWhenWorking(channelId: string, executor: McaToolExecutor, toolName: string): void {
+    if (!this.todoAutoplayService) return
+    if (executor.getTool(toolName)?.annotations?.readOnlyHint === true) return
+    if (this.mcaManager?.getMcaIdForTool(toolName) === TASKS_MCA_ID) return
+    const autoplay = this.todoAutoplayService
+    void (async () => {
+      const resumed = await resumeBlockedTask(this.db, autoplay, channelId, `Unblocked: the agent kept working (${toolName})`)
+      if (resumed) await updateTodoNodeRunning(this.db, autoplay, channelId, true)
+    })().catch((err) => {
+      log.error({ err, channelId }, "Failed to resume the blocked To Do task")
+    })
+  }
+
+  private withTaskApproval<A extends (...args: any[]) => Promise<unknown>>(channelId: string, taskRun: boolean, ask: A): A {
+    if (!taskRun || !this.todoAutoplayService) return ask
+    const autoplay = this.todoAutoplayService
+    return (async (...args: Parameters<A>) => {
+      const resolution = await ask(...args)
+      if (resolution && typeof resolution === "object" && (resolution as { kind?: string }).kind === "requested") {
+        const requestId = (resolution as { requestId: string }).requestId
+        await blockTaskForApproval(this.db, autoplay, channelId, { requestId, toolName: args[0] as string }).catch((err) => {
+          log.error({ err, channelId }, "Failed to block the To Do task for an approval")
+        })
+      }
+      return resolution
+    }) as A
+  }
+
   private updateTodoRunning(channelId: string, running: boolean): void {
     if (!this.todoAutoplayService) return
     updateTodoNodeRunning(this.db, this.todoAutoplayService, channelId, running).catch((err) => {

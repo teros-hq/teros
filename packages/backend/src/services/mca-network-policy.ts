@@ -24,25 +24,8 @@
  * INTERNAL/EGRESS layers are additive on top, and remain disjoint from each other.
  */
 
+import { readAppNetwork, type AppNetwork } from '@teros/shared';
 import { networkNamespace } from './install-scope';
-
-/** Platform MCAs that legitimately reach internal services (Mongo/Qdrant). */
-export const MCAS_WITH_INTERNAL_ACCESS: readonly string[] = [
-  'mca.teros.feedback',
-];
-
-/**
- * MCAs that reach arbitrary public APIs / SaaS — isolated on the egress network.
- * mca.teros.bash is here so its shell (apt-get, curl, ...) has internet while the
- * prod egress firewall still blocks cloud metadata + RFC1918. Left on the default
- * bridge it would reach internal hosts/ports, contradicting the default-deny above.
- */
-export const MCAS_WITH_EGRESS: readonly string[] = [
-  'mca.teros.http',
-  'mca.netlify',
-  'mca.make',
-  'mca.teros.bash',
-];
 
 export const TEROS_INTERNAL_NETWORK = `${networkNamespace()}_teros-network`;
 export const TEROS_EGRESS_NETWORK = `${networkNamespace()}_egress`;
@@ -88,42 +71,30 @@ export function workspaceNetworkName(workspaceId: string): string {
  * Returns an empty array only if workspaceId is empty (which should never happen
  * in the unified model — every app has an ownerId that is a workspaceId).
  *
- * @param mcaId       The MCA catalog ID (e.g. 'mca.teros.bash')
+ * @param network     Manifest `network`. Missing or unknown throws.
  * @param workspaceId The owner workspace ID (e.g. 'work_c327394b4cfb0661')
+ *
+ * @spec APPFLG-REQ-1
  */
-export function resolveDockerNetworks(mcaId: string, workspaceId: string): string[] {
+export function resolveDockerNetworks(network: AppNetwork | unknown, workspaceId: string): string[] {
+  const mode = readAppNetwork(network);
   const networks: string[] = [];
 
-  // Every MCA belongs to a workspace → always join the workspace network.
+  // Every app belongs to a workspace → always join the workspace network.
   if (workspaceId) {
     networks.push(workspaceNetworkName(workspaceId));
   }
 
-  // Internal MCAs also join the platform network (Mongo/Qdrant access).
-  if (MCAS_WITH_INTERNAL_ACCESS.includes(mcaId)) {
+  // Internal apps also join the platform network (Mongo/Qdrant access).
+  if (mode === 'internal') {
     networks.push(TEROS_INTERNAL_NETWORK);
   }
 
-  // Egress MCAs also join the isolated egress network (outbound internet,
-  // no internal services reachable).
-  if (MCAS_WITH_EGRESS.includes(mcaId)) {
+  // Egress apps also join the isolated egress network (outbound internet,
+  // no internal services reachable). One field cannot select both.
+  if (mode === 'egress') {
     networks.push(TEROS_EGRESS_NETWORK);
   }
 
   return networks;
-}
-
-/**
- * Structural invariant (lint-as-test): no MCA may be in BOTH lists. If one were, it
- * would join the internal network and the egress isolation would be silently void
- * for it. Called from a test so a future edit that puts an MCA in both fails the
- * build instead of shipping a hole.
- */
-export function assertDisjointNetworkPolicy(): void {
-  const overlap = MCAS_WITH_EGRESS.filter((m) => MCAS_WITH_INTERNAL_ACCESS.includes(m));
-  if (overlap.length > 0) {
-    throw new Error(
-      `[NETWORK_POLICY] MCA(s) in both INTERNAL and EGRESS lists — egress isolation is void for them: ${overlap.join(', ')}`,
-    );
-  }
 }

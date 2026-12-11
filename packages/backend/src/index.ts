@@ -14,11 +14,14 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { MongoClient } from 'mongodb'
 import { editionAtStart } from '@teros/shared'
+import { setEmbeddingBatchReporter } from '@teros/shared/memory/embeddings'
+import { setCompactionTruncationReporter, setMissingPriceReporter } from '@teros/core'
 
 import { AuthManager } from './auth/auth-manager'
 import { initMcaOAuth } from './auth/mca-oauth'
 import { config } from './config'
 import { createContainer } from './container'
+import { resolveMongoTarget } from './db/mongo-target'
 import { getSchemaWriteMode, withSchemaValidation } from './db/validated'
 import { adaptersLine, flush as flushReports, reportError } from './lib/observability'
 import { registerCloudObservability } from './lib/observability-cloud'
@@ -50,6 +53,55 @@ async function main() {
     environment: process.env.NODE_ENV || 'production',
   })
   log.info(adaptersLine())
+  // PRICE-REQ-2: an unpriced model is reported once. With a cloud adapter this
+  // reaches Sentry; with none, reportError writes the backend log.
+  setMissingPriceReporter(({ provider, modelId }) => {
+    reportError(new Error(`No price for model ${modelId ?? "?"} (${provider ?? "?"})`), {
+      area: "pricing",
+      extra: { provider, modelId },
+    })
+  })
+  // TPROV-REQ-15: a failed compaction summary keeps the truncation and is
+  // reported here. With a cloud adapter this reaches Sentry; with none,
+  // reportError writes the backend log. The user is not shown the failure.
+  // EMBED-REQ-2: a failed embeddings batch is reported with its class.
+  // With a cloud adapter this reaches Sentry; with none, reportError writes
+  // the backend log. Auth, quota, rate limit, and provider-down are not retried.
+  setEmbeddingBatchReporter((failure) => {
+    reportError(
+      new Error(
+        `Embedding batch ${failure.errorClass} for ${failure.provider}/${failure.model} (${failure.batchSize} texts)`,
+      ),
+      {
+        area: 'embeddings',
+        extra: {
+          provider: failure.provider,
+          model: failure.model,
+          batchSize: failure.batchSize,
+          errorClass: failure.errorClass,
+        },
+      },
+    )
+  })
+  setCompactionTruncationReporter((notice) => {
+    reportError(
+      new Error(
+        `Compaction summary ${notice.reason} for channel ${notice.channelId}; kept ${notice.messagesAfter} of ${notice.messagesBefore} messages`,
+      ),
+      {
+        area: "compaction",
+        channelId: notice.channelId,
+        extra: {
+          channelId: notice.channelId,
+          sessionId: notice.sessionId,
+          reason: notice.reason,
+          messagesBefore: notice.messagesBefore,
+          messagesAfter: notice.messagesAfter,
+          detail: notice.detail,
+        },
+      },
+    )
+  })
 
   // -------------------------------------------------------------------------
   // SECRETS
@@ -86,13 +138,25 @@ async function main() {
 
   // -------------------------------------------------------------------------
   // DATABASE
-  // Priority: env var (for Docker/infra overrides) > SecretsManager > defaults
+  // Priority: env var (for Docker/infra overrides) > SecretsManager.
+  // A missing URI or database name refuses startup (MONGO-REQ-1).
   // -------------------------------------------------------------------------
 
   log.info('Connecting to MongoDB...')
-  const dbSecret = secretsManager.system('database')
-  const mongoUri = process.env.MONGODB_URI || dbSecret?.uri || 'mongodb://localhost:27017'
-  const mongoDatabase = process.env.MONGODB_DATABASE || dbSecret?.database || 'teros'
+  let dbSecret: { uri?: string; database?: string } | undefined
+  let secretError: string | undefined
+  try {
+    dbSecret = secretsManager.system('database')
+  } catch (error) {
+    secretError = error instanceof Error ? error.message : String(error)
+  }
+  const { uri: mongoUri, database: mongoDatabase } = resolveMongoTarget({
+    envUri: process.env.MONGODB_URI,
+    envDatabase: process.env.MONGODB_DATABASE,
+    secretUri: dbSecret?.uri,
+    secretDatabase: dbSecret?.database,
+    secretError,
+  })
   // serverSelectionTimeoutMS caps how long an op waits for a reachable server
   // (default 30s). 5s lets the shutdown flush fail fast to the dead-letter within
   // PM2's kill_timeout when Mongo is down, instead of stacking 30s waits (A1.9).

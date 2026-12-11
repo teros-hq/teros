@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.postiz",
+  "network": "none",
   "name": "Postiz",
   "version": "1.0.0",
   "description": "Postiz social media scheduler - upload media, create and schedule posts across X, LinkedIn, Instagram, Facebook, TikTok, YouTube and more, and check channels, media, posts and notifications.",

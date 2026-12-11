@@ -72,7 +72,7 @@ describe('executeTool: cached health vs wake-on-demand', () => {
     const ctx = makeCtx({ getOrSpawn });
     ctx.mcas.set('app_x', makeManaged({ status: 'standby' })); // registrado tras restart, sin health
 
-    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(getOrSpawn).toHaveBeenCalledWith('app_x');
     expect(result.isError).toBe(false);
     expect(result.output).toBe('ok');
@@ -97,7 +97,7 @@ describe('executeTool: cached health vs wake-on-demand', () => {
       }),
     );
 
-    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(getOrSpawn).toHaveBeenCalledWith('app_x');
     expect(result.isError).toBe(false);
     expect(result.output).toBe('ok');
@@ -143,7 +143,7 @@ describe('executeTool: cached health vs wake-on-demand', () => {
       }),
     );
 
-    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x' });
+    const result = await executeTool(ctx, 'testapp_read-file', {}, { appId: 'app_x', userId: 'user_1' });
     expect(getOrSpawn).toHaveBeenCalledWith('app_x');
     expect(result.isError).toBe(false);
   });

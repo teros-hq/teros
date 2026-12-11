@@ -11,6 +11,7 @@
  * invalidated Google's refresh_token when it rotated.
  */
 
+import { requireRedirectUri } from "@teros/mca-sdk"
 import type { OAuth2Client } from "google-auth-library"
 import { type calendar_v3, google } from "googleapis"
 
@@ -186,14 +187,7 @@ export async function validateCredentials(context: SecretsContext): Promise<void
 }
 
 function parseRedirectUri(raw?: string): string {
-  const fallback = "https://be.teros.ai/auth/callback"
-  if (!raw) return fallback
-  try {
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed[0] : raw
-  } catch {
-    return raw
-  }
+  return requireRedirectUri(raw)
 }
 
 function deriveDisplayName(email?: string): string | undefined {

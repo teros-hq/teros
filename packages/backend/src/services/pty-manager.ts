@@ -175,6 +175,8 @@ export interface SessionMeta {
   kind: string
   /** userId of the creator, or `agent:<appId>` for agent-created sessions. */
   createdBy: string
+  /** Agent whose pinned provider supplies the session key. Empty for a person's session. */
+  credentialAgentId?: string
   /** Bash app the session runs in (terminal-host sessions). */
   appId?: string
   /** How a coding agent in it signs in (chip text: "via Teros", "API key ····abcd"), never a secret. */
@@ -209,6 +211,8 @@ export interface SleepRecord {
   title: string
   kind: string
   createdBy: string
+  /** Agent whose pinned provider supplies the session key, when the opener was an agent. */
+  credentialAgentId?: string
   createdAt: Date
   /** Chip text of the coding agent's sign-in ("API key ····abcd"), never a secret. */
   auth: string
@@ -764,6 +768,7 @@ export class PtyManager {
           title: win.title,
           kind: win.kind,
           createdBy: win.createdBy,
+          ...(win.credentialAgentId ? { credentialAgentId: win.credentialAgentId } : {}),
           appId: win.appId,
           auth: win.auth,
           ...(win.relaunch ? { relaunch: win.relaunch } : {}),
@@ -921,6 +926,7 @@ export class PtyManager {
       title: meta.title,
       kind: meta.kind,
       createdBy: meta.createdBy,
+      ...(meta.credentialAgentId ? { credentialAgentId: meta.credentialAgentId } : {}),
       createdAt: sleeping?.createdAt.getTime() ?? Date.now(),
       auth: meta.auth,
       ...(meta.relaunch ? { relaunch: meta.relaunch } : {}),
@@ -1910,6 +1916,7 @@ export class PtyManager {
         title: s.meta.title,
         kind: s.meta.kind,
         createdBy: s.meta.createdBy,
+        ...(s.meta.credentialAgentId ? { credentialAgentId: s.meta.credentialAgentId } : {}),
         createdAt: s.createdAt,
         auth: s.meta.auth ?? "",
         cwd: info.cwd,
@@ -2000,7 +2007,14 @@ export class PtyManager {
         new SleepingPty(),
         termHosts.containerName(r.workspaceId),
         r.workspaceId,
-        { title: r.title, kind: r.kind, createdBy: r.createdBy, appId: r.appId, auth: r.auth },
+        {
+          title: r.title,
+          kind: r.kind,
+          createdBy: r.createdBy,
+          ...(r.credentialAgentId ? { credentialAgentId: r.credentialAgentId } : {}),
+          appId: r.appId,
+          auth: r.auth,
+        },
         false,
       )
       const s = this.sessions.get(r.terminalId)!

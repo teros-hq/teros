@@ -24,6 +24,9 @@ import { config } from '../../src/config';
 // The capability registry first: todo.ts imports McaActionError from it, so
 // loading todo.ts on its own would hit the registry's circular import.
 import { handleMcaAction, type McaActionCtx } from '../../src/mca-actions';
+import { registerBuiltinAppCapabilities } from '../../src/mca-actions/register-builtin';
+
+registerBuiltinAppCapabilities();
 import {
   MAX_IO_FILE_BYTES,
   NODE_STATES,

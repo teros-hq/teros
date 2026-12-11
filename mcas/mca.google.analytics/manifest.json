@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.analytics",
+  "network": "none",
   "name": "Google Analytics",
   "version": "1.0.0",
   "description": "Google Analytics 4 (GA4) — run reports, query realtime data, and manage properties and data streams",

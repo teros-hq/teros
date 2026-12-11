@@ -30,7 +30,7 @@ import {
 import { discoveryErrorText } from "../../components/onboarding/steps/ModelStep"
 import { hasProviderIcon, ProviderIcon } from "../../components/providers/ProviderIcons"
 import { matchesModelQuery, ModelOptionRow, ModelSearchField } from "../../components/providers/ModelOptions"
-import { resolveRetention } from "@teros/shared"
+import { isRemovedProviderType, resolveRetention } from "@teros/shared"
 import {
   RetentionBadge,
   RetentionConfirmModal,
@@ -253,6 +253,7 @@ export function ProviderCard({
   const otherKinds = Array.from(new Set(otherModels.map((m) => m.kind ?? "other")))
     .map((k) => t(`onboarding.endpointModels.kinds.${k}`))
     .join(", ")
+  const removed = isRemovedProviderType(provider.providerType)
   const typeInfo = PROVIDER_TYPES.find((pt) => pt.id === provider.providerType)
   const answered = provider.models.length > 0 && !!provider.lastTestedAt
   const silent = selfHosted && !answered && provider.status === "active"
@@ -270,6 +271,7 @@ export function ProviderCard({
   onTestRef.current = onTest
   const autoTestedRef = useRef(false)
   useEffect(() => {
+    if (removed) return
     if (expanded && !readOnly) {
       if (!autoTestedRef.current) {
         autoTestedRef.current = true
@@ -278,17 +280,19 @@ export function ProviderCard({
     } else {
       autoTestedRef.current = false
     }
-  }, [expanded, readOnly])
+  }, [expanded, readOnly, removed])
 
-  const meta = [
-    typeInfo?.name || provider.providerType,
-    t("providers.modelCount", { count: provider.models.length }),
-    (discovered
-      ? provider.models.find((m) => m.modelId === provider.defaultModelId)?.modelString
-      : provider.defaultModelId) || null,
-  ]
-    .filter(Boolean)
-    .join(" · ")
+  const meta = removed
+    ? (provider.errorMessage ?? "")
+    : [
+        typeInfo?.name || provider.providerType,
+        t("providers.modelCount", { count: provider.models.length }),
+        (discovered
+          ? provider.models.find((m) => m.modelId === provider.defaultModelId)?.modelString
+          : provider.defaultModelId) || null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
 
   return (
     <View>
@@ -351,7 +355,7 @@ export function ProviderCard({
           <View style={{ marginTop: 8 }}>
             <RetentionNotice info={retention} />
           </View>
-          {provider.status === "error" && provider.errorMessage && (
+          {provider.errorMessage && (
             <View
               style={{
                 flexDirection: "row",

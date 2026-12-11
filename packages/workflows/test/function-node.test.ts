@@ -195,6 +195,51 @@ describe('Function Node Handler — integration with WorkflowEngine', () => {
     expect(result.execution.error).toContain('sandbox explosion');
   });
 
+  it('[TUSER-AC-3] a function node tool call carries flow.createdBy', async () => {
+    let seen: string | undefined
+    const executor: ToolExecutor = {
+      async call(_toolName, _args, context) {
+        seen = context.userId
+        return { output: 'ok', isError: false, mcaId: 'mock' }
+      },
+      async listTools() {
+        return ['mock_tool']
+      },
+    }
+    const flow = makeFlow([
+      makeNode('start', 'start', { outputs: [makeSignalGate('g_out')] }),
+      makeNode('func', 'function', {
+        inputs: [makeSignalGate('g_in')],
+        outputs: [makeSignalGate('g_func_out')],
+        data: {
+          code: `
+            const result = await tools.mock_tool({ test: true });
+            return result.output;
+          `,
+        },
+      }),
+      makeNode('end', 'end', { inputs: [makeSignalGate('g_end_in')] }),
+    ], [
+      makeEdge('e1', 'start', 'g_out', 'func', 'g_in'),
+      makeEdge('e2', 'func', 'g_func_out', 'end', 'g_end_in'),
+    ], { createdBy: 'user_flow_owner' })
+
+    const store = new InMemoryWorkflowStore()
+    store.addFlow(flow)
+    const engine = new WorkflowEngine({
+      store,
+      bridge: new InMemoryBoardBridge(),
+      projectId: 'proj_test',
+      toolExecutor: executor,
+      availableTools: ['mock_tool'],
+      userId: 'user_not_used',
+    })
+
+    const result = await engine.startExecution(flow.flowId, 'webhook')
+    expect(result.execution.status).toBe('completed')
+    expect(seen).toBe('user_flow_owner')
+  })
+
   it('can call MCA tools from function node code', async () => {
     const executor = new MockToolExecutor();
     const flow = makeFlow([

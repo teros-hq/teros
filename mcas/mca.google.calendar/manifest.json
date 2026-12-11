@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.calendar",
+  "network": "none",
   "name": "Google Calendar",
   "version": "2.0.0",
   "description": "Manage Google Calendar: discover calendars, list/get/search events, create/update/delete events with recurrence + Meet + reminders + RSVP notifications, check availability",

@@ -7,8 +7,9 @@
  * cadence and hands back a sync getter (the plan's "flag resolved once per
  * batch", generalized to a fixed interval so it is independent of batch size).
  *
- * Fail-safe: the initial value is `false` until the first refresh resolves; on a
- * resolve error the last known value is kept (never flips the flag on a blip).
+ * The getter starts at the registry default so a flag that ships on (the Teros
+ * Guard) is on before the first refresh. On a resolve error the last known
+ * value is kept (never flips the flag on a blip).
  * The timer is `unref`'d so it never keeps the process alive.
  *
  * Reused by F3b for `observability.latitude-export-content`.
@@ -29,8 +30,9 @@ export function createCachedGlobalFlag(
   key: string,
   opts: { intervalMs?: number; onError?: (err: unknown) => void } = {},
 ): CachedFlag {
-  if (!getFeatureFlagDefinition(key)) return { get: () => false, stop: () => {} }
-  let value = false
+  const definition = getFeatureFlagDefinition(key)
+  if (!definition) return { get: () => false, stop: () => {} }
+  let value = definition.type === "boolean" && definition.defaultValue === true
 
   const refresh = async (): Promise<void> => {
     try {

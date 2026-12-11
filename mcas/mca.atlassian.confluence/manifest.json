@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.atlassian.confluence",
+  "network": "none",
   "name": "Confluence",
   "version": "1.0.0",
   "description": "Confluence Cloud integration \u2014 spaces, pages (create, update with automatic version bump, children, ancestors), blogposts, footer and inline comments, labels, attachments (upload), CQL search and users, via the Atlassian OAuth 2.0 (3LO) API gateway. REST v2 first; REST v1 only where v2 has no equivalent. Supports several Atlassian sites per account.",

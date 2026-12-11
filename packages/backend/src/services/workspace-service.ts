@@ -345,6 +345,16 @@ export class WorkspaceService {
   }
 
   /**
+   * The owner's existing private workspace, or null. Spawn uses this for a
+   * user-owned app. It does not create one.
+   *
+   * @spec MCAWS-REQ-3
+   */
+  async findPrivateWorkspace(ownerId: string): Promise<Workspace | null> {
+    return this.collection.findOne({ ownerId, type: 'private' });
+  }
+
+  /**
    * Get workspace by ID
    */
   async getWorkspace(workspaceId: string): Promise<Workspace | null> {

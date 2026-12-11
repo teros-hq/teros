@@ -74,7 +74,7 @@ describe('visibility — MUW-REQ-13', () => {
 describe('the per-conversation app set — MUW-REQ-12', () => {
   const stores = () => ({
     workspaces: [{ workspaceId: WS, ownerId: OWNER }],
-    agents: [{ agentId: AGENT, workspaceId: WS }],
+    agents: [{ agentId: AGENT, workspaceId: WS, ownerId: OWNER }],
     apps: apps(),
     agent_app_access: apps().map((a) => ({ agentId: AGENT, appId: a.appId })),
     mca_catalog: [mcaEntry('mca.google.gmail'), mcaEntry('mca.teros.datetime')],

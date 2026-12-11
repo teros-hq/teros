@@ -18,6 +18,7 @@ import type { Db } from 'mongodb'
 import { generateAppId } from '@teros/core'
 import type { McaService } from '../../../services/mca-service'
 import type { AuthManager } from '../../../auth/auth-manager'
+import { requireOwnerId } from './require-owner'
 
 async function requireAdmin(db: Db, userId: string): Promise<void> {
   const user = await db.collection('users').findOne({ userId })
@@ -74,6 +75,9 @@ export function createAppsGetHandler(db: Db, mcaService: McaService) {
   }
 }
 
+/**
+ * @spec SYSOWN-REQ-1
+ */
 export function createAppsCreateHandler(db: Db, mcaService: McaService) {
   return async function appsCreate(ctx: WsHandlerContext, rawData: unknown) {
     await requireAdmin(db, ctx.userId)
@@ -81,9 +85,15 @@ export function createAppsCreateHandler(db: Db, mcaService: McaService) {
 
     if (!data.mcaId) throw new HandlerError('VALIDATION_ERROR', 'Missing required field: mcaId')
 
-    const effectiveOwnerId = data.workspaceId || data.ownerId || 'system'
+    const ownerId = requireOwnerId(data.ownerId)
+    if (typeof data.workspaceId === 'string' && data.workspaceId.trim() !== '' && data.workspaceId.trim() !== ownerId) {
+      throw new HandlerError(
+        'VALIDATION_ERROR',
+        'workspaceId and ownerId name different owners. Pass ownerId only.',
+      )
+    }
     const ownerType = 'workspace'
-    const appName = data.name || (await mcaService.generateDefaultAppName(data.mcaId, effectiveOwnerId))
+    const appName = data.name || (await mcaService.generateDefaultAppName(data.mcaId, ownerId))
 
     const validation = mcaService.validateAppName(appName)
     if (!validation.valid) throw new HandlerError('VALIDATION_ERROR', validation.error!)
@@ -91,7 +101,7 @@ export function createAppsCreateHandler(db: Db, mcaService: McaService) {
     const newApp = await mcaService.createApp({
       appId: generateAppId(),
       mcaId: data.mcaId,
-      ownerId: effectiveOwnerId,
+      ownerId,
       ownerType,
       // MUW-REQ-10/11: admin-provisioned for a workspace → owned by the admin, shared with the workspace.
       installedBy: ctx.userId,

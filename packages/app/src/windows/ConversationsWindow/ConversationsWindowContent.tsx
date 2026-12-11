@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Platform, Pressable, View } from "react-native"
 import { useTranslation } from "react-i18next"
 import { Dialog, Popover } from "tamagui"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useConversationMeta } from "../../cloud/ChannelExtras"
 import { getDateLocale } from "../../i18n"
@@ -106,6 +107,7 @@ export function ConversationsWindowContent({
   const c = useColors()
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [listBlock, setListBlock] = useState<null | "workspace" | "error">(null)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
@@ -172,7 +174,7 @@ export function ConversationsWindowContent({
   useEffect(() => {
     if (!connected) return
     loadConversations()
-  }, [connected])
+  }, [connected, activeWorkspaceId])
 
   // Debounced search
   useEffect(() => {
@@ -304,13 +306,21 @@ export function ConversationsWindowContent({
     }
   }
 
+  /** @spec CHATWS-REQ-1 @spec CHATWS-REQ-2 */
   const loadConversations = async () => {
+    const scope = workspaceForCall(activeWorkspaceId)
+    if (!scope) {
+      setListBlock("workspace")
+      setIsLoading(false)
+      return
+    }
     setIsLoading(true)
+    setListBlock(null)
     try {
       const [{ channels, nextCursor: cursor, hasMore: more }, { agents: agentList }] =
         await Promise.all([
-          client.channel.list(activeWorkspaceId ?? undefined),
-          client.agent.listAgents(activeWorkspaceId ?? undefined),
+          client.channel.list(scope),
+          client.agent.listAgents(scope),
         ])
 
       const convs: Conversation[] = channels
@@ -320,21 +330,24 @@ export function ConversationsWindowContent({
       setConversations(convs)
       setNextCursor(cursor ?? null)
       setHasMore(more ?? false)
+      setListBlock(null)
     } catch (err) {
       console.error("[ConversationsWindow] Error loading conversations:", err)
+      setListBlock("error")
     } finally {
       setIsLoading(false)
     }
   }
 
   const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || !nextCursor) return
+    const scope = workspaceForCall(activeWorkspaceId)
+    if (isLoadingMore || !hasMore || !nextCursor || !scope) return
     setIsLoadingMore(true)
     try {
       const [{ channels, nextCursor: cursor, hasMore: more }, { agents: agentList }] =
         await Promise.all([
-          client.channel.list(activeWorkspaceId ?? undefined, undefined, 30, nextCursor),
-          client.agent.listAgents(activeWorkspaceId ?? undefined),
+          client.channel.list(scope, undefined, 30, nextCursor),
+          client.agent.listAgents(scope),
         ])
 
       const newConvs: Conversation[] = channels
@@ -839,6 +852,21 @@ export function ConversationsWindowContent({
             </>
           )}
         </View>
+      ) : listBlock === "workspace" ? (
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      ) : listBlock === "error" ? (
+        <EmptyState
+          icon="warning-circle"
+          title={t("conversations.loadFailed", { defaultValue: "Could not load conversations" })}
+          action={
+            <Btn variant="sec" icon="arrows-clockwise" onPress={() => void loadConversations()}>
+              {t("common.retry")}
+            </Btn>
+          }
+        />
       ) : visibleConvs.length === 0 ? (
         /* Empty state */
         <LGroup>

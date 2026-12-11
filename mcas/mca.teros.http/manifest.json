@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.http",
+  "network": "egress",
   "name": "HTTP Request",
   "version": "1.0.0",
   "description": "Call any public REST API (GET/POST/PUT/PATCH/DELETE) from your agent. Reference stored API keys as {{PLACEHOLDER}} so they never reach the model. Private/internal addresses are blocked (SSRF-safe).",

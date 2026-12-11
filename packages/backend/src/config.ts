@@ -11,7 +11,7 @@
  * .secrets/system/*.json and is accessed via SecretsManager at runtime.
  */
 
-import { isCloudEdition } from "@teros/shared"
+import { isCloudEdition, parseAgentAppsStations } from "@teros/shared"
 import { config as dotenvConfig } from "dotenv"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
@@ -100,8 +100,11 @@ export const config = {
     basePath: optionalEnv("UPLOADS_PATH") || "./uploads",
   },
   mca: {
-    // Base path where MCAs are installed
-    basePath: requireEnv("MCA_BASE_PATH"),
+    // Base path where MCAs are installed. A relative value is resolved from
+    // the backend package (the directory of the .env file that set it), so
+    // `.env.test`'s `../../mcas` is the repo `mcas/` whatever the shell cwd
+    // is. An absolute path is unchanged.
+    basePath: resolve(resolve(__dirname, ".."), requireEnv("MCA_BASE_PATH")),
     // Container provider: 'remote' (default — the container agent daemon,
     // src/container-agent.ts; the core needs no Docker socket) or 'kubernetes'
     // (parked for a possible GKE future). The direct 'docker' provider was
@@ -127,11 +130,8 @@ export const config = {
     stationToken: optionalEnv("AGENT_APPS_STATION_TOKEN"),
     // JSON map of mcaId → { url, token? } for per-app station overrides.
     // Example: '{"mca.github":{"url":"http://github-station:3000"}}'
-    stations: (() => {
-      const raw = optionalEnv("AGENT_APPS_STATIONS")
-      if (!raw) return {}
-      try { return JSON.parse(raw) } catch { return {} }
-    })(),
+    // @spec ASTAT-REQ-1 — invalid JSON throws at load; it is not replaced with {}.
+    stations: parseAgentAppsStations(optionalEnv("AGENT_APPS_STATIONS")),
     // Tool call timeout (ms)
     toolCallTimeoutMs: parseInt(optionalEnv("AGENT_APPS_TOOL_TIMEOUT_MS") || "60000", 10),
     // Base path for object storage (used by CallbackHandlers for filesystem objects).

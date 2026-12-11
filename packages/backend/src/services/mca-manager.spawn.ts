@@ -33,6 +33,9 @@ export interface SpawnContext {
   performInitialHealthCheck: (appId: string) => Promise<void>;
 }
 
+/**
+ * @spec MBX-REQ-2
+ */
 export async function spawn(ctx: SpawnContext, appId: string, restartCount: number): Promise<ManagedMca> {
 log.info({ appId, restartCount }, 'Spawning MCA');
 
@@ -45,6 +48,12 @@ if (!app) {
 const mca = await ctx.mcaService.getMcaFromCatalog(app.mcaId);
 if (!mca) {
   throw new Error(`MCA not found in catalog: ${app.mcaId}`);
+}
+
+// A catalog entry marked unavailable (availability.enabled false, which sync
+// stores as status disabled) must not start. Existing app rows stay.
+if (mca.availability?.enabled === false || mca.status === 'disabled') {
+  throw new Error(`MCA ${mca.mcaId} is not available and cannot be spawned.`);
 }
 
 // Check if this MCA should run in a container

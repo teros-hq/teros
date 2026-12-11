@@ -113,7 +113,10 @@ jobs:
           case "${{ matrix.image }}" in
             backend)  echo "file=packages/backend/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             frontend) echo "file=packages/app/Dockerfile" >> "$GITHUB_OUTPUT" ;;
-            mca-runtime*|updater) echo "file=docker/${{ matrix.image }}/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            mca-runtime) echo "file=docker/images/mca-runtime/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            mca-runtime-bash) echo "file=mcas/mca.teros.bash/docker/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            mca-runtime-playwright) echo "file=mcas/mca.teros.browser/docker/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            updater) echo "file=docker/updater/Dockerfile" >> "$GITHUB_OUTPUT" ;;
           esac
 
       # The runtime images bake the union of the MCAs' dependencies from a

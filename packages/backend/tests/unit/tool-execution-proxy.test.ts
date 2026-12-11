@@ -151,49 +151,38 @@ async function buildExecutor(
   opts: {
     granolaOverrides?: Record<string, any>
     onAskPermission?: ReturnType<typeof mock>
-    proxyEnabled?: boolean
   } = {},
 ) {
   const { mcaManager, mcaService } = makeMocks(opts)
   const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: "work_test",
     onAskPermission: opts.onAskPermission as any,
   })
   await exec.initialize()
   exec.setUserContext("user_human", "work_test", "human")
-  // The `tools.execution-proxy` flag is pushed by MessageHandler.getToolExecutor
-  // in production; tests enable it directly unless testing the off state.
-  exec.setProxyEnabled(opts.proxyEnabled ?? true)
   return { exec, mcaManager, mcaService }
 }
 
 describe("tool-execution proxy — getTools() exposure", () => {
-  it("injects the three meta-tools ahead of app tools", async () => {
+  it("lists direct tools first and the three meta-tools last", async () => {
     const { exec } = await buildExecutor()
     const names = exec.getTools().map((t) => t.name)
 
-    expect(names.slice(0, 3)).toEqual([
+    expect(names.slice(0, 1)).toEqual(["fs_read-file"])
+    expect(names.slice(-3)).toEqual([
       PROXY_TOOL_LIST_APPS,
       PROXY_TOOL_LIST_APP_TOOLS,
       PROXY_TOOL_EXECUTE,
     ])
   })
 
-  it("proxies apps by default (no toolExposure field) and honors the 'direct' opt-out pin", async () => {
-    const { exec } = await buildExecutor()
-    const names = exec.getTools().map((t) => t.name)
-
-    expect(names).toContain("fs_read-file") // pinned 'direct'
-    expect(names.some((n) => n.startsWith("granola_"))).toBe(false) // default → proxied
-  })
-
-  it("an app pinned 'direct' lists everything alongside the meta-tools", async () => {
+  it("exposes system capabilities directly and proxies every other app, pin ignored", async () => {
     const { exec } = await buildExecutor({ granolaOverrides: { toolExposure: "direct" } })
     const names = exec.getTools().map((t) => t.name)
 
-    expect(names).toContain("granola_list-meetings")
-    expect(names).toContain("fs_read-file")
-    expect(names).toContain(PROXY_TOOL_EXECUTE)
+    expect(names).toContain("fs_read-file") // system capability
+    expect(names.some((n) => n.startsWith("granola_"))).toBe(false) // pin does not opt out
   })
 
   it("bakes the installed-apps summary into the execute-tool description (stable data only)", async () => {
@@ -207,8 +196,8 @@ describe("tool-execution proxy — getTools() exposure", () => {
     expect(executeTool!.description).toContain(
       "- granola — Meeting notes: delete-meeting(meetingId*), export-notes, list-meetings",
     )
-    // TCR-REQ-12: system capability apps are listed too; fs is pinned direct, so
-    // it carries the marker instead of its tool names.
+    // TCR-REQ-12 / FFC-REQ-1: the filesystem system capability is listed with
+    // the direct marker instead of its tool names.
     expect(executeTool!.description).toContain("- fs (1 tools) [tools listed directly]")
     // No volatile status in the summary — it would bust the prompt cache.
     expect(executeTool!.description).not.toContain("standby")
@@ -221,38 +210,6 @@ describe("tool-execution proxy — getTools() exposure", () => {
 
     expect(r.isError).toBe(false)
     expect((mcaManager.executeTool as any).mock.calls[0][0]).toBe("granola_list-meetings")
-  })
-})
-
-describe("tool-execution proxy — feature flag off (tools.execution-proxy=false)", () => {
-  it("injects no meta-tools and ignores toolExposure (everything direct)", async () => {
-    const { exec } = await buildExecutor({ proxyEnabled: false })
-    const names = exec.getTools().map((t) => t.name)
-
-    expect(names).not.toContain(PROXY_TOOL_LIST_APPS)
-    expect(names).not.toContain(PROXY_TOOL_EXECUTE)
-    expect(names).toContain("granola_list-meetings") // proxy exposure ignored
-    expect(names).toContain("fs_read-file")
-  })
-
-  it("meta-tool calls fall through to the standard does-not-exist rejection", async () => {
-    const { exec, mcaManager } = await buildExecutor({ proxyEnabled: false })
-
-    const r = await exec.executeTool(PROXY_TOOL_EXECUTE, { app: "granola", tool: "list-meetings" })
-
-    expect(r.isError).toBe(true)
-    expect(r.output).toContain("does not exist")
-    expect((mcaManager.executeTool as any).mock.calls).toHaveLength(0)
-  })
-
-  it("setProxyEnabled(true) on a live executor turns the proxy on without reinitializing", async () => {
-    const { exec } = await buildExecutor({ proxyEnabled: false })
-
-    exec.setProxyEnabled(true)
-    const names = exec.getTools().map((t) => t.name)
-
-    expect(names).toContain(PROXY_TOOL_EXECUTE)
-    expect(names.some((n) => n.startsWith("granola_"))).toBe(false)
   })
 })
 
@@ -556,18 +513,13 @@ describe("tool-execution proxy — execute-tool resolution", () => {
     })
   })
 
-  it("resolveProxyExecution returns null for non-execute tools, unknown targets and proxy off", async () => {
+  it("resolveProxyExecution returns null for non-execute tools and unknown targets", async () => {
     const { exec } = await buildExecutor()
 
     expect(exec.resolveProxyExecution("granola_list-meetings", {})).toBeNull()
     expect(exec.resolveProxyExecution(PROXY_TOOL_EXECUTE, { app: "granola", tool: "nope" })).toBeNull()
     expect(exec.resolveProxyExecution(PROXY_TOOL_EXECUTE, { app: "slack", tool: "x" })).toBeNull()
     expect(exec.resolveProxyExecution(PROXY_TOOL_EXECUTE, { app: "granola" })).toBeNull()
-
-    exec.setProxyEnabled(false)
-    expect(
-      exec.resolveProxyExecution(PROXY_TOOL_EXECUTE, { app: "granola", tool: "list-meetings" }),
-    ).toBeNull()
   })
 
   it("meta-tools cannot be proxied into themselves (no recursion)", async () => {
@@ -858,11 +810,11 @@ describe("tool-execution proxy — execute-tool pre-flight required-param valida
       status: "standby" as const,
     }))
     const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
       workspaceId: "work_test",
     })
     await exec.initialize()
     exec.setUserContext("user_human", "work_test", "human")
-    exec.setProxyEnabled(true)
 
     const r = await exec.executeTool(PROXY_TOOL_EXECUTE, {
       app: "granola",
@@ -1007,11 +959,11 @@ describe("tool-execution proxy — explicit null on a nullable required param", 
   async function buildTodoExecutor() {
     const { mcaManager, mcaService } = makeTodoMocks()
     const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
       workspaceId: "work_test",
     })
     await exec.initialize()
     exec.setUserContext("user_human", "work_test", "human")
-    exec.setProxyEnabled(true)
     return { exec, mcaManager }
   }
 

@@ -17,6 +17,7 @@
  * All `git` binaries are inherited from `teros/mca-runtime`.
  */
 
+import { requireWorkspacePath } from '@teros/mca-sdk';
 import { type ChildProcess, spawn } from 'child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { isAbsolute, join, resolve, sep } from 'path';
@@ -60,14 +61,12 @@ export class GitPathError extends Error {
 }
 
 /**
- * Resolve the workspace root for this MCA process. Mirrors the convention used
- * by `mca.teros.filesystem` (`MCA_WORKSPACE_PATH || /workspace || cwd`).
+ * Workspace root for this process. Spawn sets `MCA_WORKSPACE_PATH`.
+ *
+ * @spec WPATH-REQ-1
  */
 export function getWorkspacePath(): string {
-  const fromEnv = process.env.MCA_WORKSPACE_PATH;
-  if (fromEnv && existsSync(fromEnv)) return fromEnv;
-  if (existsSync('/workspace')) return '/workspace';
-  return process.cwd();
+  return requireWorkspacePath();
 }
 
 /**
