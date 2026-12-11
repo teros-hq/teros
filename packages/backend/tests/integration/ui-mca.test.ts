@@ -220,11 +220,25 @@ describe('mca.teros.ui E2E (real MCA process + bridge WS + real ui domain)', () 
       createdAt: new Date(),
       updatedAt: new Date(),
     })
-    await db.collection('projects').insertOne({
-      projectId: 'proj_mca_1',
-      name: 'Platform Development',
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    // Board enrichment reads a project node of this workspace (UTT-REQ-1),
+    // not the retired projects collection.
+    await db.collection('todo_nodes').insertOne({
+      nodeId: 'proj_mca_1',
+      parentId: null,
+      workspaceId: WORKSPACE_ID,
+      text: 'Platform Development',
+      description: '',
+      instructions: '',
+      completed: false,
+      collapsed: false,
+      position: 0,
+      log: [],
+      createdAt: 1,
+      updatedAt: 1,
+      kind: 'project',
+      context: '',
+      input: null,
+      unarchivedAt: null,
     })
     await db.collection('apps').insertOne({
       appId: UI_APP_ID,

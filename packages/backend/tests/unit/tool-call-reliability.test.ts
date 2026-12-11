@@ -61,7 +61,7 @@ function toolDefs(app: TestApp) {
 /** The McaManager mock behind the last executor built, to inspect what reached the MCA. */
 let lastMcaManager: McaManager
 
-async function buildExecutor(apps: TestApp[], opts: { flat?: boolean; flows?: boolean } = {}) {
+async function buildExecutor(apps: TestApp[], opts: { flows?: boolean } = {}) {
   const byId = Object.fromEntries(apps.map((app) => [app.appId, app]))
   const mcaManager = {
     registerApp: mock(async () => undefined),
@@ -98,12 +98,11 @@ async function buildExecutor(apps: TestApp[], opts: { flat?: boolean; flows?: bo
     getChannelViewer: mock(async () => null),
   } as unknown as McaService
   const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: "work_tcr",
   })
   await exec.initialize()
   exec.setUserContext("user_human", "work_tcr", "human")
-  exec.setProxyEnabled(true)
-  exec.setFlatToolsEnabled(opts.flat ?? false)
   exec.setFlowsEnabled(opts.flows ?? false)
   lastMcaManager = mcaManager
   return exec
@@ -162,35 +161,30 @@ describe("TCR — installed-apps summary", () => {
     const exec = await buildExecutor([FILESYSTEM, MEMORY, GITHUB])
     const description = executeToolDescription(exec)
 
-    expect(description).toContain("- filesystem — Workspace files:")
-    expect(description).toContain("- memory:")
+    expect(description).toContain("- filesystem — Workspace files (3 tools) [tools listed directly]")
+    expect(description).toContain("- memory (1 tools) [tools listed directly]")
     expect(description).toContain("- github — GitHub repositories:")
     // Not granted to the agent / capability off: never in getAgentApps, never in the summary.
     expect(description).not.toContain("- bash")
     expect(description).not.toContain("- slack")
   })
 
-  it("[TCR-AC-2] a proxied app lists its runnable tools by name with required parameters; direct and flat apps keep the marker", async () => {
-    const exec = await buildExecutor([FILESYSTEM, WORKFLOWS, CORE])
+  it("[TCR-AC-2] a proxied app lists its runnable tools by name with required parameters; direct apps keep the marker", async () => {
+    const exec = await buildExecutor([FILESYSTEM, WORKFLOWS, CORE, GITHUB])
     const description = executeToolDescription(exec)
 
     expect(description).toContain(
-      "- filesystem — Workspace files: create-file(filePath*, content*), list-files, read-file(filePath*)",
+      "- github — GitHub repositories: list-pulls(repo*), list-repos",
     )
     expect(description).not.toContain("health-check")
     // flows.enabled off: Workflows tools cannot run, so the app is not listed (TCR-REQ-12).
     expect(description).not.toContain("- workflows")
     expect(description).not.toContain("create-flow")
-    // Pinned direct: marker, no tool names repeated.
+    // System capability and frequently-used core: marker, no tool names repeated.
+    expect(description).toContain("- filesystem — Workspace files (3 tools) [tools listed directly]")
     expect(description).toContain("- core (2 tools) [tools listed directly]")
     expect(description).not.toContain("grant-app-access(")
-
-    const flat = await buildExecutor([FILESYSTEM, CORE], { flat: true })
-    const flatDescription = executeToolDescription(flat)
-    expect(flatDescription).toContain(
-      "- filesystem — Workspace files (3 tools) [tools listed directly]",
-    )
-    expect(flatDescription).not.toContain("read-file(")
+    expect(description).not.toContain("read-file(")
   })
 
   it("[TCR-AC-2] tools are sorted by name and apps by name, whatever the input order", () => {
@@ -449,7 +443,10 @@ describe("TCR — apps without runnable tools", () => {
     expect(executeToolDescription(off)).not.toContain("- workflows")
 
     const on = await buildExecutor([FILESYSTEM, WORKFLOWS], { flows: true })
-    expect(executeToolDescription(on)).toContain("- workflows: create-flow(name*)")
+    // Workflows is a system capability, so its tool is in the tool list and the
+    // summary carries the direct marker instead of repeating the name.
+    expect(executeToolDescription(on)).toContain("- workflows (1 tools) [tools listed directly]")
+    expect(on.getTools().some((tool) => tool.name === "workflows_create-flow")).toBe(true)
   })
 
   it("[TCR-AC-13] an app whose only tool is private is not listed", () => {
@@ -462,22 +459,29 @@ describe("TCR — apps without runnable tools", () => {
 })
 
 describe("TCR — health checks are internal", () => {
-  it("[TCR-AC-14] filesystem, memory, telegram and whatsapp declare -health-check and no public health check", () => {
-    for (const mcaId of [
-      "mca.teros.filesystem",
-      "mca.teros.memory",
-      "mca.telegram",
-      "mca.whatsapp",
-    ]) {
-      const raw = JSON.parse(readFileSync(join(REPO_ROOT, "mcas", mcaId, "tools.json"), "utf8"))
-      const names: string[] = (Array.isArray(raw) ? raw : raw.tools).map(
-        (tool: { name: string }) => tool.name,
-      )
-      expect(names).toContain("-health-check")
-      expect(names).not.toContain("health-check")
-      expect(names).not.toContain("memory-health-check")
+  function expectInternalHealthCheck(mcaId: string) {
+    const raw = JSON.parse(readFileSync(join(REPO_ROOT, "mcas", mcaId, "tools.json"), "utf8"))
+    const names: string[] = (Array.isArray(raw) ? raw : raw.tools).map(
+      (tool: { name: string }) => tool.name,
+    )
+    expect(names).toContain("-health-check")
+    expect(names).not.toContain("health-check")
+    expect(names).not.toContain("memory-health-check")
+  }
+
+  it("[TCR-AC-14] filesystem, memory and telegram declare -health-check and no public health check", () => {
+    for (const mcaId of ["mca.teros.filesystem", "mca.teros.memory", "mca.telegram"]) {
+      expectInternalHealthCheck(mcaId)
     }
   })
+
+  // mca.whatsapp is not part of every tree (publish.allowlist leaves it out of the public one).
+  it.skipIf(!existsSync(join(REPO_ROOT, "mcas", "mca.whatsapp")))(
+    "[TCR-AC-14] whatsapp declares -health-check and no public health check",
+    () => {
+      expectInternalHealthCheck("mca.whatsapp")
+    },
+  )
 })
 
 describe("TCR — an app that cannot run here is not called again in the turn", () => {

@@ -235,7 +235,7 @@ describe('provider.complete-oauth — binding de sesión al userId', () => {
     oauthSessions.set(verifier, {
       verifier,
       userId: 'u_owner',
-      providerType: 'anthropic-oauth',
+      providerType: 'openai-codex-oauth',
       createdAt: Date.now(),
     } as any);
     try {
@@ -249,11 +249,9 @@ describe('provider.complete-oauth — binding de sesión al userId', () => {
   });
 });
 
-// The WRITER half of the session→userId binding. complete-oauth (above) READS
-// session.userId to reject another user; if start-oauth did NOT record
-// ctx.userId, that gate would have nothing to compare. The loop tested the read,
-// not the write (TER-468 #171). anthropic-oauth uses local PKCE (no network), so
-// the binding is verified without mocking @teros/core.
+// The writer half of the session→userId binding. complete-oauth (above) READS
+// session.userId to reject another user. A removed subscription provider is
+// rejected and stores no session (PCRED-REQ-4, PCRED-REQ-7).
 describe('provider.start-oauth — graba el binding sesión→userId', () => {
   it('INVALID_PROVIDER si el providerType no está soportado', async () => {
     const handler = createStartOAuthHandler();
@@ -262,27 +260,13 @@ describe('provider.start-oauth — graba el binding sesión→userId', () => {
     });
   });
 
-  it('anthropic-oauth: persiste userId=ctx.userId bajo el verifier devuelto', async () => {
+  it('[PCRED-AC-3] the removed subscription provider is rejected and stores no session', async () => {
+    const { REMOVED_ANTHROPIC_OAUTH_TYPE } = await import('@teros/shared');
     const handler = createStartOAuthHandler();
-    const res: any = await handler(ctx('u_owner'), { providerType: 'anthropic-oauth' });
-    expect(res.verifier).toBeTruthy();
-    try {
-      const session = oauthSessions.get(res.verifier);
-      expect(session?.userId).toBe('u_owner');
-      expect(session?.providerType).toBe('anthropic-oauth');
-    } finally {
-      oauthSessions.delete(res.verifier);
-    }
-  });
-
-  it('el verifier devuelto al cliente ES la clave de la sesión (no se desincronizan)', async () => {
-    const handler = createStartOAuthHandler();
-    const res: any = await handler(ctx('u1'), { providerType: 'anthropic-oauth' });
-    try {
-      expect(oauthSessions.has(res.verifier)).toBe(true);
-    } finally {
-      oauthSessions.delete(res.verifier);
-    }
+    await expect(handler(ctx('u_owner'), { providerType: REMOVED_ANTHROPIC_OAUTH_TYPE })).rejects.toMatchObject({
+      code: 'PROVIDER_REMOVED',
+    });
+    expect(oauthSessions.size).toBe(0);
   });
 });
 

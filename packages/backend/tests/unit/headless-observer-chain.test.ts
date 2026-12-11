@@ -60,6 +60,7 @@ async function buildExecutor(opts: {
   onAskPermission?: ReturnType<typeof mock>
 }) {
   const exec = new McaToolExecutor(makeMcaManager(), makeMcaService(), AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: 'work_x',
     onAskPermission: opts.onAskPermission as any,
   })

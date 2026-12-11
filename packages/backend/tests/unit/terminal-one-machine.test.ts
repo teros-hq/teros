@@ -86,11 +86,16 @@ function makeHost(key: string, appId: string, container: string): FakeHost {
   }
 }
 
+/** Provider the agent fixture is pinned to. setup() sets it from the key under test. */
+let pinnedProviderId: string | null = null
+
 const db = {
   collection: (name: string) => ({
     findOne: async (filter: any) => {
       if (name === "workspaces")
         return { workspaceId: filter.workspaceId, ownerId: "u_ada", status: "active" }
+      if (name === "agents")
+        return { agentId: filter.agentId, selectedProviderId: pinnedProviderId }
       if (name !== "workspace_members") return null
       if (filter.userId === "u_quinn")
         return { workspaceId: WORKSPACE, userId: "u_quinn", role: "write", status: "active" }
@@ -119,6 +124,7 @@ async function setup(
   opts: { idleTakeoverMs?: number; providerKey?: string; bashApps?: BashApp[]; nanKey?: string } = {},
 ) {
   const bashApps = opts.bashApps ?? [ADAS_PERSONAL_BASH]
+  pinnedProviderId = opts.providerKey ? "p1" : opts.nanKey ? "p_nan" : null
   const manager = new PtyManager({ broadcastToTopic() {} } as any, {
     lease: { idleTakeoverMs: opts.idleTakeoverMs ?? 60_000 },
   })
@@ -221,7 +227,13 @@ async function setup(
     return handler(ctx, data)
   }
   const open = (ctx: WsHandlerContext, terminalId: string, data: Record<string, unknown> = {}) =>
-    call("terminal.create", ctx, { terminalId, appId: "app_bash_a", subscribe: false, ...data })
+    call("terminal.create", ctx, {
+      terminalId,
+      appId: "app_bash_a",
+      subscribe: false,
+      ...(String(ctx.sessionId).startsWith("mca:") ? { agentId: "agent_rex" } : {}),
+      ...data,
+    })
   const ids = async (ctx: WsHandlerContext) =>
     (await call("terminal.list", ctx)).sessions.filter((s: any) => !s.closed).map((s: any) => s.terminalId).sort()
   return { manager, call, open, ids, sent, subscriptions, asked, hosts, hostOf, handlers, startingNow }
@@ -638,7 +650,7 @@ describe("the Bash tool runs in its own container again (TOM-REQ-30)", () => {
     expect(await code(call("terminal.exec", bash(), { command: "hostname", cwd: "/workspace" }))).toBe("UNKNOWN_ACTION")
   })
 
-  it("[TOM-AC-21] a provider key never comes back to an agent in a terminal result, even when the screen shows it", async () => {
+  it("[TOM-AC-32] a provider key never comes back to an agent in a terminal result, even when the screen shows it", async () => {
     const { call, open, hosts } = await setup({ nanKey: "sk-nan-secret-0123456789" })
     await open(agent(), "t_agent")
     const host = hosts.get(WORKSPACE)!
@@ -778,9 +790,10 @@ describe("an agent's session runs on the workspace's Teros providers, whatever i
     agentSession: "",
     lease: "",
     sleptAt: new Date(),
+    ...(createdBy.startsWith("agent:") ? { credentialAgentId: "agent_rex" } : {}),
   })
 
-  it("[TOM-AC-21] a session an agent opens gets the OpenAI-compatible provider as standard environment variables, with its models", async () => {
+  it("[TOM-AC-32] a session an agent opens gets the OpenAI-compatible provider as standard environment variables, with its models", async () => {
     const { open, hosts } = await setup({ nanKey: "sk-nan-secret" })
     await open(agent(), "t_a", { cwd: "/workspace/repo" })
     const host = hosts.get(WORKSPACE)!
@@ -793,13 +806,13 @@ describe("an agent's session runs on the workspace's Teros providers, whatever i
     expect(host.scripts.join("\n")).not.toContain("sk-nan-secret")
   })
 
-  it("[TOM-AC-21] a person's session gets no provider key", async () => {
+  it("[TOM-AC-32] a person's session gets no provider key", async () => {
     const { open, hosts } = await setup({ nanKey: "sk-nan-secret" })
     await open(ada(), "t_mine")
     expect(hosts.get(WORKSPACE)!.windows.find((w) => w.meta.terminalId === "t_mine")!.opts.env).toBeUndefined()
   })
 
-  it("[TOM-AC-21] the terminal starts no coding agent of its own: no CLI presets, and a task or model types nothing", async () => {
+  it("[TOM-AC-32] the terminal starts no coding agent of its own: no CLI presets, and a task or model types nothing", async () => {
     const { open, hosts } = await setup({ nanKey: "sk-nan-secret" })
     for (const preset of ["pi", "codex", "opencode"])
       expect(await code(open(agent(), `t_${preset}`, { preset }))).toBe("INVALID_PRESET")
@@ -812,7 +825,7 @@ describe("an agent's session runs on the workspace's Teros providers, whatever i
     )
   })
 
-  it("[TOM-AC-21] a session an agent opened wakes from sleep with the provider keys again, whatever ran in it", async () => {
+  it("[TOM-AC-32] a session an agent opened wakes from sleep with the provider keys again, whatever ran in it", async () => {
     const { manager, hosts } = await setup({ nanKey: "sk-nan-secret" })
     await (manager as any).waker(slept("agent:app_term_a", "pi"), { userId: "u_quinn" })
     const woken = hosts.get(WORKSPACE)!.windows.at(-1)!
@@ -834,8 +847,8 @@ describe("an agent's session runs on the workspace's Teros providers, whatever i
 
   it("[TOM-AC-28] the machine has no sudo of its own: commands run as root and the texts say so", () => {
     const repo = join(import.meta.dir, "..", "..", "..", "..")
-    expect(readFileSync(join(repo, "docker/mca-runtime-bash/Dockerfile"), "utf8")).not.toMatch(/sudo/)
-    expect(readdirSync(join(repo, "docker/mca-runtime-bash")).filter((f) => /sudo/.test(f))).toEqual([])
+    expect(readFileSync(join(repo, "mcas/mca.teros.bash/docker/Dockerfile"), "utf8")).not.toMatch(/sudo/)
+    expect(readdirSync(join(repo, "mcas/mca.teros.bash/docker")).filter((f) => /sudo/.test(f))).toEqual([])
   })
 
   it("[TOM-AC-27] the terminal starts no program of its own: the Claude preset is refused too", async () => {
@@ -898,7 +911,7 @@ describe("an agent's session runs on the workspace's Teros providers, whatever i
     }
   })
 
-  it("[TOM-AC-21] a person's session wakes with no key", async () => {
+  it("[TOM-AC-32] a person's session wakes with no key", async () => {
     const { manager, hosts } = await setup({ nanKey: "sk-nan-secret" })
     await (manager as any).waker(slept("u_ada", "bash"), { userId: "u_ada" })
     expect(hosts.get(WORKSPACE)!.windows.at(-1)!.opts.env).toBeUndefined()

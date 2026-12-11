@@ -1,6 +1,8 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.core",
+  "network": "none",
+  "installByDefault": true,
   "name": "Teros Core",
   "version": "1.0.0",
   "description": "Manage Teros platform resources: agents, workspaces, apps, and access control. Provides tools to create, update, and configure the platform.",

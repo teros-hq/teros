@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.kelify",
+  "network": "none",
   "name": "Kelify AI Property Search",
   "description": "AI-powered conversational property search API for real estate listings",
   "version": "1.0.0",

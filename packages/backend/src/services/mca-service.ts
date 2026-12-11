@@ -34,7 +34,7 @@
 
 import { generateAppId } from '@teros/core';
 import { COLLECTIONS, collection, ensureCollectionIndexes } from '../db';
-import { type McaToolAnnotations, McaToolAnnotationsSchema } from '@teros/shared';
+import { type McaToolAnnotations, McaToolAnnotationsSchema, readGrantHook } from '@teros/shared';
 import { readFileSync } from 'fs';
 import * as fs from 'fs/promises';
 import type { Db } from 'mongodb';
@@ -45,11 +45,10 @@ import type { SecretsManager } from '../secrets/secrets-manager';
 import { installSetupGap } from './setup/setup-service';
 import { createInstallPermissions, installSeedPermission, isPrivateTool } from '../types/permissions';
 import { capabilityGroup, followCapability } from './agent-capabilities';
-import { AgentMailboxService } from './agent-mailbox-service';
+import { runGrantHook } from './grant-hooks';
 import type {
   AgentAppAccess,
   AgentInstance,
-  AgentMailbox,
   AgentApps,
   AppViewer,
   App,
@@ -529,11 +528,8 @@ export class McaService {
       // decided them. Permissions are pure data from here on — no runtime
       // policy upgrades anything.
       permissions: app.permissions ?? createInstallPermissions(this.loadStaticToolDefs(app.mcaId)),
-      // Core platform tools (messages, tasks, agent management) are used on
-      // nearly every turn — pin them out of the tool-execution proxy so they
-      // stay individually listed and skip the discovery round-trip.
-      // Migration 20260704_003 applies the same pin to existing installs.
-      toolExposure: app.toolExposure ?? (app.mcaId === 'mca.teros.core' ? 'direct' : undefined),
+      // @spec APPFLG-REQ-3 — the manifest pins direct exposure. The caller wins when it set one.
+      toolExposure: app.toolExposure ?? (mca.installByDefault === true ? 'direct' : undefined),
       createdAt: now,
       updatedAt: now,
     };
@@ -773,8 +769,8 @@ export class McaService {
       // (allow for read-only, ask for mutations) — same as createApp.
       // Without this, read-only tools default to 'ask' instead of 'allow'.
       permissions: createInstallPermissions(this.loadStaticToolDefs(mcaId)),
-      // Core platform tools are pinned to 'direct' exposure — same as createApp.
-      toolExposure: mcaId === 'mca.teros.core' ? 'direct' : undefined,
+      // @spec APPFLG-REQ-3
+      toolExposure: mca.installByDefault === true ? 'direct' : undefined,
       createdAt: now,
       updatedAt: now,
     };
@@ -1125,25 +1121,16 @@ export class McaService {
       await this.onToolCacheInvalidate(access.agentId);
     }
 
-    // EMAIL MAILBOX HOOK (tn_PcquTN30AawbK8uE): granting the email app to an
-    // agent provisions its mailbox — "el grant ES el interruptor". Fail-soft
-    // by design: a provisioning error NEVER breaks the grant (the mailbox
-    // doc is stored pending and the lazy safety-net retries).
-    if (app.mcaId === 'mca.teros.email') {
-      try {
-        const mailboxService = new AgentMailboxService(this.db);
-        const result = await mailboxService.ensureMailbox(agent as unknown as AgentInstance, {
-          preferredName: opts?.preferredName,
-        });
-        console.log(
-          `[McaService] Mailbox hook: ${access.agentId} → ${result.address} (${result.status}${result.reason ? `, ${result.reason}` : ''})`,
-        );
-      } catch (error) {
-        console.error(
-          `[McaService] Mailbox hook FAILED for ${access.agentId} (grant NOT affected):`,
-          error,
-        );
-      }
+    // @spec APPFLG-REQ-2 — the manifest names the grant hook. Fail-soft:
+    // a provisioning error never breaks the grant.
+    const catalog = await this.getMcaFromCatalog(app.mcaId);
+    const grantHook = readGrantHook(catalog?.onGrant);
+    if (grantHook) {
+      await runGrantHook(this.db, grantHook, agent as unknown as AgentInstance, {
+        preferredName: opts?.preferredName,
+        logPrefix: '[McaService] Mailbox hook:',
+        agentId: access.agentId,
+      });
     }
 
     return newAccess;
@@ -1306,6 +1293,8 @@ export class McaService {
    * tools. Removing a core default from existing agents is an explicit admin
    * action. System-capability toggles are the ONE exception: they are an
    * explicit per-agent admin action, so they DO reconcile removals.
+   *
+   * @spec SYSOWN-REQ-3
    */
   async ensureProvisionedApps(agentId: string, workspaceId?: string): Promise<void> {
     console.log(`[McaService] ensureProvisionedApps called for agent: ${agentId}`);
@@ -1317,12 +1306,12 @@ export class McaService {
     const agentsCollection = this.db.collection('agents');
     const agent = await agentsCollection.findOne({ agentId });
 
-    if (!agent?.ownerId) {
-      console.error(`[McaService] Agent ${agentId} has no ownerId, cannot ensure system apps`);
-      return;
+    const ownerId = typeof agent?.ownerId === 'string' ? agent.ownerId.trim() : '';
+    if (!agent || !ownerId) {
+      throw new Error(`agent ${agentId} has no ownerId`);
     }
 
-    const userId = agent.ownerId;
+    const userId = ownerId;
     const agentWorkspaceId = agent.workspaceId as string | undefined;
 
     // System-capability toggles (v1.4.4): per-agent opt-out for default-ON
@@ -1710,28 +1699,42 @@ export class McaService {
   // ============================================================================
 
   /**
-   * Get all apps an agent has access to
+   * Apps an agent may use in one workspace: the channel's.
    *
-   * Only includes apps with explicit access grants (agent_app_access).
-   * System apps are auto-provisioned via ensureSystemApps().
-   * Other apps (workspace or global) must be granted explicitly.
+   * The channel workspace is the only scope (principle 6). A workspace agent
+   * whose own workspace differs from the channel is refused. A superagent
+   * (`workspaceId` null) uses the channel's workspace. The agent's workspace
+   * is not a substitute when the channel workspace is missing.
    *
-   * Automatically ensures system apps are provisioned before resolving.
-   *
-   * Resolution strategy:
-   * - If the agent has a workspaceId: resolve apps filtered by workspaceId
-   *   (ownerId = workspaceId, ownerType = 'workspace') + agent_app_access grants.
-   *   This is the primary path for workspace agents.
-   * - If the agent has no workspaceId (Superagent or legacy global agent):
-   *   resolve apps by appId from agent_app_access only (legacy behaviour preserved).
+   * @spec AGWS-REQ-1
    */
   async getAgentApps(agentId: string, workspaceId?: string, viewer?: AppViewer): Promise<AgentApps> {
+    const channelWorkspaceId = typeof workspaceId === 'string' ? workspaceId.trim() : '';
+    if (!channelWorkspaceId) {
+      throw new Error(
+        `[McaService.getAgentApps] workspaceId is required for agent ${agentId}. ` +
+        `Apps are resolved in the channel's workspace, not the agent's.`,
+      );
+    }
+
+    const agent = await this.db.collection('agents').findOne(
+      { agentId },
+      { projection: { workspaceId: 1 } },
+    );
+    const agentWorkspaceId = typeof agent?.workspaceId === 'string' ? agent.workspaceId.trim() : '';
+    if (agentWorkspaceId && agentWorkspaceId !== channelWorkspaceId) {
+      throw new Error(
+        `[McaService.getAgentApps] Agent ${agentId} belongs to workspace ${agentWorkspaceId}, ` +
+        `not channel workspace ${channelWorkspaceId}. A non-superagent is not resolved in another workspace.`,
+      );
+    }
+
     // Auto-provision system apps — throttled to once every 5 minutes per agent+workspace
     // to avoid running the full provisioning logic on every agent.get-apps call.
-    const provisioningCacheKey = `${agentId}:${workspaceId ?? 'global'}`;
+    const provisioningCacheKey = `${agentId}:${channelWorkspaceId}`;
     const lastRun = this.ensureProvisionedAppsCache.get(provisioningCacheKey) ?? 0;
     if (Date.now() - lastRun > this.ENSURE_PROVISIONED_APPS_TTL_MS) {
-      await this.ensureProvisionedApps(agentId, workspaceId);
+      await this.ensureProvisionedApps(agentId, channelWorkspaceId);
       this.ensureProvisionedAppsCache.set(provisioningCacheKey, Date.now());
     }
 
@@ -1740,22 +1743,7 @@ export class McaService {
     if (accessList.length === 0) return { agentId, apps: [] };
 
     const appIds = accessList.map((a) => a.appId);
-
-    // Resolve the agent's workspaceId to determine resolution strategy
-    const agentsCollection = this.db.collection('agents');
-    const agent = await agentsCollection.findOne({ agentId }, { projection: { workspaceId: 1 } });
-    const agentWorkspaceId = agent?.workspaceId as string | undefined | null;
-
-    // Workspace always comes from the channel — no fallbacks (ENGINEERING-PRINCIPLES.md)
-    // For Superagents (agentWorkspaceId = null): use the channel's workspaceId
-    // For workspace agents (agentWorkspaceId = string): use their own workspaceId
-    const effectiveWorkspaceId = agentWorkspaceId ?? workspaceId;
-    if (!effectiveWorkspaceId) {
-      throw new Error(
-        `[McaService.getAgentApps] No workspaceId available for agent ${agentId}. ` +
-        `All tool executions must be scoped to a workspace.`
-      );
-    }
+    const effectiveWorkspaceId = channelWorkspaceId;
     const appsFilter: Record<string, any> = {
       appId: { $in: appIds },
       status: 'active',

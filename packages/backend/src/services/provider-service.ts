@@ -7,9 +7,17 @@
 
 import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
-import { LLMClientFactory } from '@teros/core';
+import { getProviderAdapterRegistry, LLMClientFactory, type ILLMClient } from '@teros/core';
 import type { ToolDefinition } from '@teros/core';
-import { isCloudEdition, isProviderTypeAllowedInEdition, resolveRetention } from '@teros/shared';
+import {
+  isCloudEdition,
+  isProviderTypeAllowedInEdition,
+  isRemovedProviderType,
+  removedProviderMessage,
+  PROVIDER_TYPES_WITHOUT_STORED_SECRET,
+  resolveRetention,
+  type ProviderTypeId,
+} from '@teros/shared';
 import { HttpClient } from '../lib/HttpClient';
 import { assertProviderUrlAllowed } from './provider-url-guard';
 import { getActiveModelsByProvider } from '../models/definitions';
@@ -45,38 +53,15 @@ const noRedirectDiscoveryClient = new HttpClient(providerDiscoveryClientConfig).
 // TYPES
 // ============================================================================
 
-export type ProviderType =
-  | 'anthropic'
-  | 'anthropic-oauth'
-  | 'openai'
-  | 'openai-codex-oauth'
-  | 'openrouter'
-  | 'google'
-  | 'zhipu'
-  | 'zhipu-coding'
-  | 'ollama'
-  | 'ollama-cloud'
-  | 'openai-compatible'
-  | 'minimax'
-  | 'teros'
-  | 'cloudflare'
-  | 'fireworks'
-  | 'together'
-  | 'helmcode'
-  | 'nan-builders';
+/** @spec PREG-REQ-1 */
+export type ProviderType = ProviderTypeId;
 
 /**
- * Provider types that do not require user-supplied secrets (no API key, no OAuth).
- * Credentials are either absent (local Ollama) or managed server-side (teros).
- * Add new credential-free providers here — this is the single source of truth
- * consumed by add.ts, provider-commands.ts, llm-client-manager.ts, and
- * resolveModelFromProviders.
+ * Provider types that do not require a secret on the provider record.
+ * The list lives in `@teros/shared` (PREG-REQ-3). This export keeps the
+ * existing import path.
  */
-export const PROVIDER_TYPES_WITHOUT_SECRETS: readonly ProviderType[] = [
-  'ollama',
-  'openai-compatible',
-  'teros',
-] as const;
+export const PROVIDER_TYPES_WITHOUT_SECRETS: readonly ProviderType[] = PROVIDER_TYPES_WITHOUT_STORED_SECRET;
 
 export interface ProviderCapabilities {
   streaming: boolean;
@@ -253,6 +238,23 @@ function shouldWarnOrphan(agentId: string): boolean {
   return true;
 }
 
+/**
+ * A leftover subscription row is listed as disconnected, with no secret material
+ * in the object handed to callers. The database row is cleaned by the migration.
+ * @spec PCRED-REQ-5
+ */
+export function presentRemovedProvider<T extends UserProviderRecord>(provider: T): T {
+  if (!isRemovedProviderType(provider.providerType)) return provider;
+  const { encryptedData: _data, encryptionIv: _iv, encryptionTag: _tag, encryptionFormat: _fmt, ...rest } = provider;
+  return {
+    ...(rest as T),
+    status: 'disabled',
+    isDefault: false,
+    errorMessage: removedProviderMessage(provider.providerType),
+    models: [],
+  };
+}
+
 export class ProviderService {
   /**
    * Optional hook fired after a provider's credentials are rotated
@@ -273,7 +275,8 @@ export class ProviderService {
    */
   async listUserProviders(userId: string): Promise<UserProviderRecord[]> {
     const coll = this.db.collection<UserProviderRecord>('user_providers');
-    return coll.find(await providerOwnerFilter(this.db, userId)).toArray();
+    const rows = await coll.find(await providerOwnerFilter(this.db, userId)).toArray();
+    return rows.map((row) => presentRemovedProvider(row));
   }
 
   /**
@@ -281,7 +284,8 @@ export class ProviderService {
    */
   async getProvider(providerId: string): Promise<UserProviderRecord | null> {
     const coll = this.db.collection<UserProviderRecord>('user_providers');
-    return coll.findOne({ providerId });
+    const row = await coll.findOne({ providerId });
+    return row ? presentRemovedProvider(row) : null;
   }
 
   /**
@@ -484,8 +488,11 @@ export class ProviderService {
    * Get decrypted secrets for a provider
    */
   async getProviderSecrets(userId: string, providerId: string): Promise<ProviderSecrets | null> {
-    const provider = await this.getProvider(providerId);
+    const coll = this.db.collection<UserProviderRecord>('user_providers');
+    const provider = await coll.findOne({ providerId });
     if (!provider || provider.userId !== userId) return null;
+    // Never decrypt a removed subscription provider (PCRED-REQ-5).
+    if (isRemovedProviderType(provider.providerType)) return null;
     if (!provider.encryptedData || !provider.encryptionIv || !provider.encryptionTag) return null;
 
     try {
@@ -518,12 +525,15 @@ export class ProviderService {
     if (!provider) {
       return { ok: false, error: 'Provider not found' };
     }
+    if (isRemovedProviderType(provider.providerType)) {
+      return { ok: false, error: removedProviderMessage(provider.providerType) };
+    }
 
     // Credential-free providers don't store user secrets — credentials come
     // from config (ollama: baseUrl) or from system secrets (teros: cloudflare).
     // An optional key (openai-compatible endpoints such as NaN Builders) is still used when one was stored.
-    const isCredentialFree =
-      PROVIDER_TYPES_WITHOUT_SECRETS.includes(provider.providerType as ProviderType) && !provider.encryptedData;
+    const testedAdapter = getProviderAdapterRegistry().get(provider.providerType);
+    const isCredentialFree = !!testedAdapter && !testedAdapter.requiresStoredSecret && !provider.encryptedData;
 
     // Get decrypted secrets (not required for credential-free providers)
     const secretsData = isCredentialFree ? {} : await this.getProviderSecrets(provider.userId, providerId);
@@ -534,7 +544,7 @@ export class ProviderService {
     // Discover candidate models (static probe or live API for Ollama)
     let discoveredModels: ProviderModel[];
     let otherModels: ProviderModel[] | undefined;
-    const isCompatibleType = provider.providerType === 'openai-compatible';
+    const isCompatibleType = testedAdapter?.discovery === 'openai-compatible';
     const isCompatible = isCompatibleType && !isCloudEdition();
     const pinnedModel = isCompatible && typeof provider.config?.model === 'string' ? provider.config.model.trim() : '';
     try {
@@ -595,162 +605,30 @@ export class ProviderService {
     const modelToTest = probeCandidates[0];
 
     try {
-
-      // Build factory config depending on provider type
-      const cfg: any = { provider: provider.providerType };
-      let terosClient: TerosRouterClient | null = null;
-      switch (provider.providerType) {
-        case 'anthropic':
-          cfg.anthropic = { apiKey: secretsData!.apiKey, model: modelToTest.modelString };
-          break;
-        case 'openai':
-          cfg.openai = { apiKey: secretsData!.apiKey, model: modelToTest.modelString };
-          break;
-        case 'openrouter':
-          cfg.openrouter = { apiKey: secretsData!.apiKey, model: modelToTest.modelString };
-          break;
-        case 'google':
-          cfg.google = { apiKey: secretsData!.apiKey, model: modelToTest.modelString };
-          break;
-        case 'zhipu':
-        case 'zhipu-coding':
-          cfg.zhipu = { apiKey: secretsData!.apiKey, model: modelToTest.modelString };
-          break;
-        case 'anthropic-oauth':
-          // For oauth we attempt to use the oauth adapter if tokens are present
-          cfg.provider = 'anthropic-oauth';
-          cfg.anthropic = { model: modelToTest.modelString };
-          break;
-        case 'openai-codex-oauth':
-          // Validate that OAuth tokens exist
-          if (!secretsData!.accessToken) {
-            return { ok: false, error: 'No OAuth tokens found. Please connect your ChatGPT account first.' };
-          }
-          cfg.provider = 'openai-codex-oauth';
-          cfg['openai-codex-oauth'] = {
-            model: modelToTest.modelString,
-            tokens: {
-              accessToken: secretsData!.accessToken,
-              refreshToken: secretsData!.refreshToken ?? '',
-              expiresAt: secretsData!.expiresAt ?? 0,
-              accountId: secretsData!.accountId,
-            },
-          };
-          break;
-        case 'ollama':
-          cfg.ollama = {
-            baseUrl: provider.config?.baseUrl || 'http://localhost:11434',
-            model: modelToTest.modelString,
-          };
-          break;
-        case 'ollama-cloud':
-          cfg['ollama-cloud'] = {
-            apiKey: secretsData!.apiKey!,
-            model: modelToTest.modelString,
-          };
-          break;
-        case 'openai-compatible':
-          cfg['openai-compatible'] = {
-            baseUrl: provider.config?.baseUrl,
-            model: modelToTest.modelString,
+      // The adapter names how to test. This method does not branch on the id.
+      const plan = testedAdapter
+        ? testedAdapter.testPlan({
             apiKey: secretsData?.apiKey,
-            customHeaders: provider.config?.customHeaders,
-          };
-          break;
-        case 'minimax':
-          cfg.minimax = { apiKey: secretsData!.apiKey, model: modelToTest.modelString };
-          break;
-        case 'teros': {
-          // TPROV: the test runs through the same size router as a turn — the
-          // user's config (sizes + failover) and the system secrets, never a
-          // per-user upstream key.
-          const terosConfig = await getUserTerosProviderConfig(this.db, provider.userId);
-          if (!terosConfig?.sizes || !terosConfig.failover) {
-            return { ok: false, error: 'Teros provider not configured (no size routes — run migration 20261103_001_teros_sizes)' };
-          }
-          const size = sizeForLegacyModelId(modelToTest.modelId);
-          terosClient = new TerosRouterClient({
-            size,
-            config: { sizes: terosConfig.sizes, failover: terosConfig.failover },
-            secrets,
-            maxTokens: 64,
-          });
-          // Both lanes must be able to serve (TLANE-REQ-5).
-          for (const lane of TEROS_LANES) {
-            if (!terosClient.primaryRoute(lane)) {
-              return {
-                ok: false,
-                error: `Teros size ${size.toUpperCase()} (${lane}) cannot run on ${terosConfig.sizes[size][lane].upstream}: missing system secret, unknown model or non-ZDR upstream`,
-              };
-            }
-          }
-          break;
-        }
-        case 'cloudflare': {
-          // User-owned Cloudflare: apiKey from user secrets, accountId from config
-          if (!secretsData?.apiKey) {
-            return { ok: false, error: 'No API key configured for Cloudflare provider' };
-          }
-          if (!provider.config?.accountId) {
-            return { ok: false, error: 'Cloudflare accountId is required in provider config' };
-          }
-          cfg.cloudflare = {
-            apiKey: secretsData.apiKey,
-            accountId: provider.config.accountId,
-            model: modelToTest.modelString,
-          };
-          break;
-        }
-        case 'fireworks': {
-          // Fireworks AI: apiKey from user secrets, fixed base URL
-          if (!secretsData?.apiKey) {
-            return { ok: false, error: 'No API key configured for Fireworks AI provider' };
-          }
-          cfg.fireworks = {
-            apiKey: secretsData.apiKey,
-            model: modelToTest.modelString,
-          };
-          break;
-        }
-        case 'together': {
-          // Together AI: apiKey from user secrets, fixed base URL
-          if (!secretsData?.apiKey) {
-            return { ok: false, error: 'No API key configured for Together AI provider' };
-          }
-          cfg.together = {
-            apiKey: secretsData.apiKey,
-            model: modelToTest.modelString,
-          };
-          break;
-        }
-        case 'helmcode': {
-          // Helmcode: apiKey from user secrets, fixed base URL (BYOK)
-          if (!secretsData?.apiKey) {
-            return { ok: false, error: 'No API key configured for Helmcode provider' };
-          }
-          cfg.helmcode = {
-            apiKey: secretsData.apiKey,
-            model: modelToTest.modelString,
-          };
-          break;
-        }
-        case 'nan-builders': {
-          // NaN Builders: apiKey from user secrets, fixed base URL (BYOK)
-          if (!secretsData?.apiKey) {
-            return { ok: false, error: 'No API key configured for NaN Builders provider' };
-          }
-          cfg['nan-builders'] = {
-            apiKey: secretsData.apiKey,
-            model: modelToTest.modelString,
-          };
-          break;
-        }
-        default:
-          break;
-      }
+            accessToken: secretsData?.accessToken,
+            refreshToken: secretsData?.refreshToken,
+            expiresAt: secretsData?.expiresAt,
+            accountId: secretsData?.accountId,
+            config: provider.config,
+            modelId: modelToTest.modelId,
+            modelString: modelToTest.modelString,
+          })
+        : { kind: 'factory' as const, config: { provider: provider.providerType } as any };
 
-      // Create the client
-      const client = terosClient ?? (await LLMClientFactory.create(cfg));
+      if (plan.kind === 'error') return { ok: false, error: plan.error };
+
+      let client: ILLMClient;
+      if (plan.kind === 'teros-router') {
+        const built = await this.buildTerosTestClient(provider, modelToTest);
+        if ('error' in built) return { ok: false, error: built.error };
+        client = built.client;
+      } else {
+        client = await LLMClientFactory.create(plan.config);
+      }
 
       // Validate by calling getProviderInfo (should be synchronous and cheap)
       const info = client.getProviderInfo();
@@ -814,13 +692,28 @@ export class ProviderService {
       for (const candidate of probeCandidates) {
         tried.push(candidate.modelString);
         try {
-          const probeClient =
-            candidate === modelToTest
-              ? client
-              : await LLMClientFactory.create({
-                  ...cfg,
-                  'openai-compatible': { ...cfg['openai-compatible'], model: candidate.modelString },
-                });
+          let probeClient = client;
+          if (candidate !== modelToTest) {
+            // The switch that used to copy `cfg` is gone. Ask the adapter again
+            // for this candidate's model. This loop only runs for openai-compatible.
+            const candidatePlan = testedAdapter
+              ? testedAdapter.testPlan({
+                  apiKey: secretsData?.apiKey,
+                  accessToken: secretsData?.accessToken,
+                  refreshToken: secretsData?.refreshToken,
+                  expiresAt: secretsData?.expiresAt,
+                  accountId: secretsData?.accountId,
+                  config: provider.config,
+                  modelId: candidate.modelId,
+                  modelString: candidate.modelString,
+                })
+              : plan;
+            if (candidatePlan.kind !== 'factory') {
+              lastError = new Error(candidatePlan.kind === 'error' ? candidatePlan.error : 'Cannot probe this provider');
+              continue;
+            }
+            probeClient = await LLMClientFactory.create(candidatePlan.config);
+          }
           if (!(await answers(probeClient))) {
             lastError = new Error('The model returned an empty answer');
             continue;
@@ -888,17 +781,47 @@ export class ProviderService {
   }
 
   /**
-   * Discover available models for a provider type
-   * Uses centralized model definitions for most providers,
-   * but queries the Ollama API live for Ollama providers.
+   * Teros connection test: the size router, both lanes, system secrets.
+   * Same checks the old `teros` arm of testProvider ran.
+   */
+  private async buildTerosTestClient(
+    provider: UserProviderRecord,
+    modelToTest: ProviderModel,
+  ): Promise<{ error: string } | { client: TerosRouterClient }> {
+    const terosConfig = await getUserTerosProviderConfig(this.db, provider.userId);
+    if (!terosConfig?.sizes || !terosConfig.failover) {
+      return { error: 'Teros provider not configured (no size routes — run migration 20261103_001_teros_sizes)' };
+    }
+    const size = sizeForLegacyModelId(modelToTest.modelId);
+    const terosClient = new TerosRouterClient({
+      size,
+      config: { sizes: terosConfig.sizes, failover: terosConfig.failover },
+      secrets,
+      maxTokens: 64,
+    });
+    // Both lanes must be able to serve (TLANE-REQ-5).
+    for (const lane of TEROS_LANES) {
+      if (!terosClient.primaryRoute(lane)) {
+        return {
+          error: `Teros size ${size.toUpperCase()} (${lane}) cannot run on ${terosConfig.sizes[size][lane].upstream}: missing system secret, unknown model or non-ZDR upstream`,
+        };
+      }
+    }
+    return { client: terosClient };
+  }
+
+  /**
+   * Discover available models for a provider type.
+   * The adapter says catalog, live Ollama, or OpenAI-compatible discovery.
    */
   private async discoverModels(
     providerType: ProviderType,
     _secrets: ProviderSecrets,
     config?: Record<string, any>,
   ): Promise<ProviderModel[]> {
+    const adapter = getProviderAdapterRegistry().get(providerType);
     // For local Ollama, query the live API to discover installed models
-    if (providerType === 'ollama') {
+    if (adapter?.discovery === 'ollama') {
       return this.discoverOllamaModels(config?.baseUrl || 'http://localhost:11434');
     }
 
@@ -909,7 +832,7 @@ export class ProviderService {
     // Falls back to a single static entry when the caller forced a specific
     // model via config.model (useful for endpoints that don't expose /models
     // or when the user wants to pin a specific model).
-    if (providerType === 'openai-compatible') {
+    if (adapter?.discovery === 'openai-compatible') {
       if (!config?.baseUrl) {
         throw new Error('openai-compatible: baseUrl is required in config');
       }
@@ -949,8 +872,9 @@ export class ProviderService {
       context: m.context,
     }));
 
-    // For OpenRouter, Ollama Cloud, Ollama Local: append custom model string if configured
-    if (['openrouter', 'ollama-cloud', 'ollama'].includes(providerType) && config?.customModel) {
+    // OpenRouter and Ollama Cloud append a custom model string when one is configured.
+    // Local Ollama returns from live discovery above, so it never reaches this.
+    if (adapter?.acceptsCustomModel && config?.customModel) {
       const slug = (config.customModel as string).replace(/\//g, '-').replace(/:/g, '-');
       providerModels.push({
         modelId: `${providerType}-custom-${slug}`,
@@ -1323,6 +1247,10 @@ export class ProviderService {
         .collection<UserProviderRecord>('user_providers')
         .findOne({ providerId: pinnedProviderId, ...owners });
 
+      if (pinnedAnyStatus && isRemovedProviderType(pinnedAnyStatus.providerType)) {
+        throw new Error(removedProviderMessage(pinnedAnyStatus.providerType));
+      }
+
       if (
         pinnedAnyStatus &&
         !isProviderTypeAllowedInEdition(pinnedAnyStatus.providerType)
@@ -1413,6 +1341,10 @@ export class ProviderService {
     // pin gate — a cloud deployment must not resolve turns onto a local-Ollama
     // provider, even when it is the user's default (e.g. a self-hosted import
     // or a legacy record). Loud error, never a silent swap to another provider.
+    if (isRemovedProviderType(defaultProvider.providerType)) {
+      throw new Error(removedProviderMessage(defaultProvider.providerType));
+    }
+
     if (!isProviderTypeAllowedInEdition(defaultProvider.providerType)) {
       throw new Error(
         `Edition violation: agent ${agentId} (no pin) falls back to the user's default provider ` +

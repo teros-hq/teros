@@ -29,6 +29,7 @@ import type {
   WsStreamViewers,
 } from '@teros/shared';
 import { EventEmitter } from 'events';
+import { requireNonEmptyId } from './workspace-scope';
 import WebSocket from 'ws';
 
 // ============================================================================
@@ -125,9 +126,9 @@ export class McaWebSocketClient extends EventEmitter {
       maxReconnectDelayMs: config.maxReconnectDelayMs ?? 30000,
     };
 
-    // Extract appId from URL
+    // Extract appId from URL. A missing appId is a misconfigured connection.
     const url = new URL(config.url);
-    this.appId = url.searchParams.get('appId') || 'unknown';
+    this.appId = requireNonEmptyId('appId', url.searchParams.get('appId'));
   }
 
   /**
@@ -408,6 +409,15 @@ export class McaWebSocketClient extends EventEmitter {
 
     if (wasConnected) {
       this.emit('disconnected', code, reason);
+    }
+
+    // 4005: the backend accepted a newer connection for this app; 4003: our
+    // token was retired because the app was spawned again. Either way another
+    // process owns the app now — reconnecting would only fight it.
+    // @spec MCACONN-REQ-3
+    if (code === 4003 || code === 4005) {
+      console.log(`[McaWsClient:${this.appId}] Superseded by another connection, not reconnecting`);
+      return;
     }
 
     // Attempt reconnection if enabled

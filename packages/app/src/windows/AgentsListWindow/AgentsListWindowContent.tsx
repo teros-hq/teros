@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
@@ -31,10 +32,12 @@ export function AgentsListWindowContent({ windowId, workspaceId }: AgentsListWin
   const client = getTerosClient()
   const { openWindow } = useTilingStore()
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
-  const wsId = workspaceId ?? activeWorkspaceId ?? undefined
+  const wsId = workspaceForCall(workspaceId, activeWorkspaceId)
   const wsName = useNavbarStore((s) => s.workspaces.find((w) => w.workspaceId === wsId)?.name)
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [needsWorkspace, setNeedsWorkspace] = useState(false)
   const states = useAgentStates()
   const stateColor = useAgentStateColor()
   // Most urgent first ("Te necesita", then "Trabajando"); the order is otherwise the list's.
@@ -46,12 +49,24 @@ export function AgentsListWindowContent({ windowId, workspaceId }: AgentsListWin
     [rows, states],
   )
 
+  /** @spec CHATWS-REQ-1 @spec CHATWS-REQ-2 */
   const load = async () => {
+    if (!wsId) {
+      setNeedsWorkspace(true)
+      setLoadError(false)
+      setRows([])
+      setLoading(false)
+      return
+    }
+    setNeedsWorkspace(false)
+    setLoading(true)
     try {
       const { agents } = await client.agent.listAgents(wsId)
       setRows(agents.map((a: any) => ({ agentId: a.agentId, name: a.fullName || a.name, role: a.role, avatarUrl: a.avatarUrl })))
+      setLoadError(false)
     } catch (err) {
       console.warn("[AgentsList] load failed:", err)
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
@@ -71,6 +86,33 @@ export function AgentsListWindowContent({ windowId, workspaceId }: AgentsListWin
   }, [wsId])
 
   if (loading) return <FullscreenLoader />
+
+  if (needsWorkspace) {
+    return (
+      <Page>
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      </Page>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <Page>
+        <EmptyState
+          icon="warning-circle"
+          title={t("conversation.failedToLoadAgents")}
+          action={
+            <Btn variant="sec" icon="arrows-clockwise" onPress={() => void load()}>
+              {t("common.retry")}
+            </Btn>
+          }
+        />
+      </Page>
+    )
+  }
 
   return (
     <Page>

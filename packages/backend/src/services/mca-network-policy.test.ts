@@ -8,9 +8,6 @@
  */
 import { describe, expect, it } from 'bun:test';
 import {
-  assertDisjointNetworkPolicy,
-  MCAS_WITH_EGRESS,
-  MCAS_WITH_INTERNAL_ACCESS,
   resolveDockerNetworks,
   TEROS_EGRESS_NETWORK,
   TEROS_INTERNAL_NETWORK,
@@ -70,45 +67,38 @@ describe('resolveDockerNetworks (workspace-aware)', () => {
   const WS_NET_B = workspaceNetworkName(WS_B);
 
   it('always includes the workspace network as the first entry', () => {
-    for (const mca of [
-      'mca.teros.feedback',
-      'mca.teros.http',
-      'mca.teros.filesystem',
-      'mca.unknown',
-    ]) {
-      const nets = resolveDockerNetworks(mca, WS_A);
+    for (const network of ['internal', 'egress', 'none'] as const) {
+      const nets = resolveDockerNetworks(network, WS_A);
       expect(nets[0]).toBe(WS_NET_A);
     }
   });
 
-  it('internal MCAs get workspace + internal network', () => {
-    for (const mca of MCAS_WITH_INTERNAL_ACCESS) {
-      const nets = resolveDockerNetworks(mca, WS_A);
-      expect(nets).toContain(WS_NET_A);
-      expect(nets).toContain(TEROS_INTERNAL_NETWORK);
-      expect(nets).not.toContain(TEROS_EGRESS_NETWORK);
-    }
+  it('internal gets workspace + internal network', () => {
+    const nets = resolveDockerNetworks('internal', WS_A);
+    expect(nets).toContain(WS_NET_A);
+    expect(nets).toContain(TEROS_INTERNAL_NETWORK);
+    expect(nets).not.toContain(TEROS_EGRESS_NETWORK);
   });
 
-  it('egress MCAs get workspace + egress network (never internal)', () => {
-    for (const mca of MCAS_WITH_EGRESS) {
-      const nets = resolveDockerNetworks(mca, WS_A);
-      expect(nets).toContain(WS_NET_A);
-      expect(nets).toContain(TEROS_EGRESS_NETWORK);
-      expect(nets).not.toContain(TEROS_INTERNAL_NETWORK);
-    }
+  it('egress gets workspace + egress network (never internal)', () => {
+    const nets = resolveDockerNetworks('egress', WS_A);
+    expect(nets).toContain(WS_NET_A);
+    expect(nets).toContain(TEROS_EGRESS_NETWORK);
+    expect(nets).not.toContain(TEROS_INTERNAL_NETWORK);
   });
 
-  it('unlisted MCAs get ONLY the workspace network', () => {
-    for (const mca of ['mca.teros.filesystem', 'mca.unknown', '']) {
-      const nets = resolveDockerNetworks(mca, WS_A);
-      expect(nets).toEqual([WS_NET_A]);
-    }
+  it('none gets ONLY the workspace network', () => {
+    expect(resolveDockerNetworks('none', WS_A)).toEqual([WS_NET_A]);
+  });
+
+  it('[APPFLG-AC-2] a missing or unknown network throws and does not grant egress', () => {
+    expect(() => resolveDockerNetworks(undefined, WS_A)).toThrow(/does not grant/);
+    expect(() => resolveDockerNetworks('open', WS_A)).toThrow(/Unknown|must be none/);
   });
 
   it('different workspaces produce different workspace networks', () => {
-    const netsA = resolveDockerNetworks('mca.teros.bash', WS_A);
-    const netsB = resolveDockerNetworks('mca.teros.bash', WS_B);
+    const netsA = resolveDockerNetworks('egress', WS_A);
+    const netsB = resolveDockerNetworks('egress', WS_B);
     expect(netsA[0]).toBe(WS_NET_A);
     expect(netsB[0]).toBe(WS_NET_B);
     expect(netsA[0]).not.toBe(netsB[0]);
@@ -117,11 +107,11 @@ describe('resolveDockerNetworks (workspace-aware)', () => {
   it('workspace network is always first (primary), internal/egress are secondary', () => {
     // The first network is the primary (--network on docker run).
     // The container's DNS name resolves on this network.
-    const internalNets = resolveDockerNetworks('mca.teros.feedback', WS_A);
+    const internalNets = resolveDockerNetworks('internal', WS_A);
     expect(internalNets[0]).toBe(WS_NET_A);
     expect(internalNets[1]).toBe(TEROS_INTERNAL_NETWORK);
 
-    const egressNets = resolveDockerNetworks('mca.teros.http', WS_A);
+    const egressNets = resolveDockerNetworks('egress', WS_A);
     expect(egressNets[0]).toBe(WS_NET_A);
     expect(egressNets[1]).toBe(TEROS_EGRESS_NETWORK);
   });
@@ -129,21 +119,8 @@ describe('resolveDockerNetworks (workspace-aware)', () => {
   it('empty workspaceId → no workspace network, but egress/internal still apply', () => {
     // Edge case: should not happen in practice (every app has an ownerId).
     // The egress network is still returned — only the workspace network is skipped.
-    expect(resolveDockerNetworks('mca.teros.bash', '')).toEqual([TEROS_EGRESS_NETWORK]);
-    expect(resolveDockerNetworks('mca.teros.feedback', '')).toEqual([TEROS_INTERNAL_NETWORK]);
-    expect(resolveDockerNetworks('mca.teros.filesystem', '')).toEqual([]);
-  });
-});
-
-// ─── Structural invariants ───────────────────────────────────────────────────
-
-describe('assertDisjointNetworkPolicy (structural invariant)', () => {
-  it('passes for the current lists (no MCA in both)', () => {
-    expect(() => assertDisjointNetworkPolicy()).not.toThrow();
-  });
-
-  it('the lists are actually disjoint', () => {
-    const overlap = MCAS_WITH_EGRESS.filter((m) => MCAS_WITH_INTERNAL_ACCESS.includes(m));
-    expect(overlap).toEqual([]);
+    expect(resolveDockerNetworks('egress', '')).toEqual([TEROS_EGRESS_NETWORK]);
+    expect(resolveDockerNetworks('internal', '')).toEqual([TEROS_INTERNAL_NETWORK]);
+    expect(resolveDockerNetworks('none', '')).toEqual([]);
   });
 });

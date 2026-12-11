@@ -10,7 +10,7 @@ export interface OAuthSession {
   userId: string
   providerType: string
   createdAt: number
-  // Device Flow fields (openai-codex-oauth)
+  // Leftover device-flow fields. No live flow writes them (PCRED-REQ-7).
   deviceAuthId?: string
   userCode?: string
   interval?: number

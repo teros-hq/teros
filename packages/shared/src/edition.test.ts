@@ -4,8 +4,7 @@
  * Guards the invariants that matter:
  *   - the default edition is self-hosted (an OSS user who never sets the env
  *     var gets the full experience, local Ollama included);
- *   - 'cloud' is the only value that turns the gate on (typos fail safe to
- *     self-hosted, with a warning — never a crash);
+ *   - 'cloud' is the only value that turns the gate on (an unknown value throws);
  *   - 'ollama' (local daemon) is the self-hosted-only provider type;
  *   - 'ollama-cloud' is allowed in EVERY edition (the supported Ollama path
  *     in cloud);
@@ -44,9 +43,12 @@ describe('resolveTerosEdition', () => {
     expect(resolveTerosEdition('  CLOUD  ')).toBe('cloud');
   });
 
-  it('falls back to the tree default on unknown values (warn, never crash)', () => {
-    expect(resolveTerosEdition('production')).toBe(DEFAULT_TEROS_EDITION);
-    expect(resolveTerosEdition('cluod')).toBe(DEFAULT_TEROS_EDITION);
+  it('[EDN-AC-4] an unknown non-empty value throws and names the accepted editions', () => {
+    expect(() => resolveTerosEdition('production')).toThrow(/production/);
+    expect(() => resolveTerosEdition('cluod')).toThrow(/cloud/);
+    expect(() => resolveTerosEdition('enterprise')).toThrow(/self-hosted/);
+    expect(() => resolveTerosEdition('   ')).not.toThrow();
+    expect(resolveTerosEdition('   ')).toBe(DEFAULT_TEROS_EDITION);
   });
 });
 

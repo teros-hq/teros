@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.holded",
+  "network": "none",
   "name": "Holded",
   "version": "2.0.0",
   "description": "Full Holded ERP integration \u2014 manage contacts, CRM leads, invoices, estimates, proformas, credit notes, recurring invoices, products, inventory, accounting, payments, treasury, banking, projects, tasks, team/HR, calendar events, inbox documents, and developer tools via Holded REST API v2 with Bearer token authentication",

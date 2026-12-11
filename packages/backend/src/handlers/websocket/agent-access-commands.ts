@@ -16,11 +16,20 @@ export function createAgentAccessCommands(deps: CommandDeps) {
      */
     async handleGetAgentApps(ws: WebSocket, message: any): Promise<void> {
       try {
-        const { agentId } = message;
+        const { agentId, workspaceId } = message;
         console.log(`[AgentAccess] handleGetAgentApps called for agent: ${agentId}`);
 
-        // Get all apps the agent has access to
-        const agentApps = await mcaService.getAgentApps(agentId);
+        if (typeof workspaceId !== 'string' || workspaceId.trim() === '') {
+          sendError(
+            ws,
+            'MISSING_WORKSPACE_ID',
+            'workspaceId is required. Apps are resolved in the channel workspace, not the agent\'s.',
+          );
+          return;
+        }
+
+        // Channel workspace only. The agent's own workspace is not a substitute.
+        const agentApps = await mcaService.getAgentApps(agentId, workspaceId.trim());
         console.log(`[AgentAccess] Got ${agentApps.apps.length} apps for agent ${agentId}`);
 
         // Format response with app details

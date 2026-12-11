@@ -8,7 +8,7 @@
  * invalidated Google's refresh_token when it rotated.
  */
 
-import type { HttpToolContext as ToolContext } from '@teros/mca-sdk';
+import { requireRedirectUri, type HttpToolContext as ToolContext } from '@teros/mca-sdk';
 import type { OAuth2Client } from 'google-auth-library';
 import { google } from 'googleapis';
 
@@ -62,15 +62,7 @@ export async function createAnalyticsClients(
     );
   }
 
-  let redirectUri = 'https://be.teros.ai/auth/callback';
-  if (redirectUrisRaw) {
-    try {
-      const uris = JSON.parse(redirectUrisRaw);
-      redirectUri = Array.isArray(uris) ? uris[0] : redirectUrisRaw;
-    } catch {
-      redirectUri = redirectUrisRaw;
-    }
-  }
+  const redirectUri = requireRedirectUri(redirectUrisRaw);
 
   const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
   oauth2Client.setCredentials({ access_token: secrets.ACCESS_TOKEN });

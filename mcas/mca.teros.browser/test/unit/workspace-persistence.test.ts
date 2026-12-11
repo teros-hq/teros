@@ -56,9 +56,9 @@ describe("resolveWorkspacePath — política de rutas", () => {
     )
   })
 
-  it("root por defecto /workspace cuando no hay env", () => {
+  it("[WPATH-AC-1] refuses when MCA_WORKSPACE_PATH is missing", () => {
     delete process.env.MCA_WORKSPACE_PATH
-    expect(workspaceRoot()).toBe("/workspace")
+    expect(() => workspaceRoot()).toThrow(/MCA_WORKSPACE_PATH/)
     process.env.MCA_WORKSPACE_PATH = WS
   })
 })

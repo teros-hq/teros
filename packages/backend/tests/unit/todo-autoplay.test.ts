@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { rm } from 'node:fs/promises';
 import { type Db, MongoClient } from 'mongodb';
+import { AgentRunnerRegistry } from '../../src/services/agent-runner';
 import { config } from '../../src/config';
 import { getMcaActionDeps, setMcaActionDeps, type McaActionCtx } from '../../src/mca-actions';
 import { todoCapability } from '../../src/mca-actions/todo';
@@ -1206,7 +1207,19 @@ describe('TodoAutoplayService — Claude Code runner tasks (specs/014-runner-sta
       hasWatch: (id: string) => watched.has(id),
       holds: (_ws: string, id: string) => opening.has(id) || watched.has(id),
     };
-    svc.setClaudeCodeRunner(fake as Any);
+    const registry = new AgentRunnerRegistry();
+    registry.register({
+      id: 'claude-code',
+      credentialProviderTypes: ['anthropic', 'minimax'],
+      results: { kind: 'tasks-mcp', tokenScope: 'tasks:run' },
+      startTask,
+      startReview: async (_ws: string, node: Any) => node,
+      stop: async () => {},
+      resume: async () => ({ sessionRef: 't', resumed: false }),
+      holds: (_ws: string, id: string) => opening.has(id) || watched.has(id),
+      hasWatch: (id: string) => watched.has(id),
+    });
+    svc.setAgentRunners(registry);
     return { startTask, watched, release };
   }
 
@@ -1214,7 +1227,7 @@ describe('TodoAutoplayService — Claude Code runner tasks (specs/014-runner-sta
     await db.collection('agents').updateOne({ agentId: ATLAS }, { $set: { runner: 'claude-code' } });
   });
 
-  it('[CCR-AC-1] two cycles over an orphaned runner task start it once: one "Autoplay: started", one failure counted', async () => {
+  it('[CCR-AC-1] [CCR-AC-11] two cycles over an orphaned runner task start it once through the registry: one "Autoplay: started", one failure counted', async () => {
     await runner(ATLAS, 1, true);
     await agentTask('t_cc_orphan', ATLAS, day(0), { state: 'working' });
     const r = fakeRunner();
@@ -1255,17 +1268,29 @@ describe('TodoAutoplayService — Claude Code runner tasks (specs/014-runner-sta
         state: from,
         runner: { kind: 'claude-code', terminalId: 'term_ccr_a', reviewTerminalId: 'term_ccr_b' },
       });
-      const closeSessions = mock(async () => {});
-      setMcaActionDeps({ claudeCodeRunner: { closeSessions } as Any });
+      const stop = mock(async () => {});
+      const registry = new AgentRunnerRegistry();
+      registry.register({
+        id: 'claude-code',
+        credentialProviderTypes: ['anthropic'],
+        results: { kind: 'tasks-mcp', tokenScope: 'tasks:run' },
+        startTask: async (_ws: string, node: Any) => node,
+        startReview: async (_ws: string, node: Any) => node,
+        stop,
+        resume: async () => ({ sessionRef: 't', resumed: false }),
+        holds: () => false,
+        hasWatch: () => false,
+      });
+      setMcaActionDeps({ agentRunners: registry });
       try {
         await call('set-state', { nodeId: 't_cc_close', state: to, callerUserId: OWNER });
         await settle();
       } finally {
-        setMcaActionDeps({ claudeCodeRunner: undefined });
+        setMcaActionDeps({ agentRunners: undefined });
       }
-      expect(closeSessions).toHaveBeenCalledTimes(closes ? 1 : 0);
+      expect(stop).toHaveBeenCalledTimes(closes ? 1 : 0);
       if (closes) {
-        const [ws, node, agentId, billing] = closeSessions.mock.calls[0] as Any[];
+        const [ws, node, agentId, billing] = stop.mock.calls[0] as Any[];
         expect([ws, node.nodeId, agentId, billing]).toEqual([WS, 't_cc_close', ATLAS, OWNER]);
       }
     });
@@ -1280,16 +1305,28 @@ describe('TodoAutoplayService — Claude Code runner tasks (specs/014-runner-sta
         state: 'review',
         runner: { kind: 'claude-code', terminalId: 'term_ccr_a', reviewTerminalId: 'term_ccr_b' },
       });
-      const closeSessions = mock(async () => {});
-      setMcaActionDeps({ claudeCodeRunner: { closeSessions } as Any });
+      const stop = mock(async () => {});
+      const registry = new AgentRunnerRegistry();
+      registry.register({
+        id: 'claude-code',
+        credentialProviderTypes: ['anthropic'],
+        results: { kind: 'tasks-mcp', tokenScope: 'tasks:run' },
+        startTask: async (_ws: string, node: Any) => node,
+        startReview: async (_ws: string, node: Any) => node,
+        stop,
+        resume: async () => ({ sessionRef: 't', resumed: false }),
+        holds: () => false,
+        hasWatch: () => false,
+      });
+      setMcaActionDeps({ agentRunners: registry });
       try {
         await act();
         await settle();
       } finally {
-        setMcaActionDeps({ claudeCodeRunner: undefined });
+        setMcaActionDeps({ agentRunners: undefined });
       }
-      expect(closeSessions).toHaveBeenCalledTimes(1);
-      expect((closeSessions.mock.calls[0] as Any[])[1].runner.terminalId).toBe('term_ccr_a');
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect((stop.mock.calls[0] as Any[])[1].runner.terminalId).toBe('term_ccr_a');
     });
   }
 
@@ -1359,7 +1396,19 @@ describe('TodoAutoplayService — idle working sweep', () => {
   it('[TODOAP-AC-51] a task the Claude Code runner holds between turns is never swept', async () => {
     await agentTask('t_held', ATLAS, day(0), { state: 'working', running: false });
     await age('t_held', 6 * MIN);
-    svc.setClaudeCodeRunner({ hasWatch: () => true, holds: (_ws: string, id: string) => id === 't_held' } as Any);
+    const registry = new AgentRunnerRegistry();
+    registry.register({
+      id: 'claude-code',
+      credentialProviderTypes: ['anthropic'],
+      results: { kind: 'tasks-mcp', tokenScope: 'tasks:run' },
+      startTask: async (_ws: string, node: Any) => node,
+      startReview: async (_ws: string, node: Any) => node,
+      stop: async () => {},
+      resume: async () => ({ sessionRef: 't', resumed: false }),
+      holds: (_ws: string, id: string) => id === 't_held',
+      hasWatch: () => true,
+    });
+    svc.setAgentRunners(registry);
 
     await (svc as Any)._runPeriodicSchedule();
 

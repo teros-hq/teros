@@ -147,6 +147,7 @@ describe('MUW-5: App scoping + tool execution gate', () => {
     appIds: string[] = [PERSONAL_APP_ID, SHARED_APP_ID],
   ): Promise<McaToolExecutor> {
     const executor = new McaToolExecutor(mcaManager, mcaService, AGENT_ID, CHANNEL_ID, {
+      userId: "user_1",
       workspaceId: WORKSPACE_ID,
     })
     executor.setUserContext(USER_ID, WORKSPACE_ID, 'Test User', undefined, false, false, visibility)

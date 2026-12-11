@@ -14,6 +14,7 @@ import { createInterface } from 'readline';
 import { fileURLToPath } from 'url';
 import type { Readable } from 'stream';
 import type { App, McpCatalogEntry } from '../types/database';
+import { resolveMongoTarget } from '../db/mongo-target';
 import { reportError } from '../lib/observability';
 import { createLogger } from '../lib/logger';
 import { McaHttpClient } from './mca-http-client';
@@ -32,6 +33,26 @@ const ENV_VAR_PATTERN = /\$\{([^}]+)\}|\$([A-Z_][A-Z0-9_]*)/g;
 
 /** Loopback hosts that resolve to the container itself and must be rewritten. */
 const MONGO_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Origin injected as `MCA_BACKEND_URL` for both process and container spawn.
+ * A configured `STATIC_BASE_URL` is this backend's public origin (a trailing
+ * `/static` suffix is stripped). Otherwise the process is reached on its own
+ * port. This never substitutes a Teros production host.
+ *
+ * @spec BURL-REQ-2
+ */
+export function backendUrlForMca(serverPort: number): string {
+  const configured = process.env.STATIC_BASE_URL?.trim();
+  const staticBaseUrl = configured ? configured : `http://localhost:${serverPort}/static`;
+  const backendUrl = staticBaseUrl.replace('/static', '').trim();
+  if (!backendUrl) {
+    throw new Error(
+      'MCA_BACKEND_URL could not be derived. Set STATIC_BASE_URL to this backend origin. Spawn does not default to a Teros host.',
+    );
+  }
+  return backendUrl;
+}
 
 /**
  * Rewrite loopback hosts in a Mongo URI to a container-reachable host, touching
@@ -73,28 +94,81 @@ function rewriteMongoUriHost(uri: string, host: string): string {
  *
  * Returns undefined if the volume cannot be resolved (logs a warning).
  */
-async function resolveWorkspaceHostPath(
-  ctx: SpawnContext,
-  app: App,
-): Promise<string | undefined> {
-  if (!ctx.config.volumeService) return undefined;
+/**
+ * Host path of the workspace volume for this app. The workspace is the same
+ * one `MCA_WORKSPACE_ID` names, including a user-owned app's private workspace.
+ * A failed lookup refuses the spawn.
+ *
+ * @spec WPATH-REQ-2
+ */
+async function requireWorkspaceHostPath(ctx: SpawnContext, app: App): Promise<string> {
+  const label = `${app.mcaId} (${app.appId})`;
+  const workspaceId = await resolveSpawnWorkspaceId(ctx, app);
+  if (!ctx.config.volumeService) {
+    throw new Error(
+      `Cannot spawn ${label}: VolumeService is not available. MCA_WORKSPACE_PATH is required.`,
+    );
+  }
+  const db = (ctx.config.volumeService as unknown as { db?: import('mongodb').Db }).db;
+  const workspace = await db?.collection('workspaces').findOne({ workspaceId });
+  const volumeId = typeof workspace?.volumeId === 'string' ? workspace.volumeId : '';
+  if (!volumeId) {
+    throw new Error(
+      `Cannot spawn ${label}: workspace ${workspaceId} has no volume. MCA_WORKSPACE_PATH is required.`,
+    );
+  }
+  const volume = await ctx.config.volumeService.getVolume(volumeId);
+  const hostPath = volume?.hostPath?.trim() ?? '';
+  if (!hostPath) {
+    throw new Error(
+      `Cannot spawn ${label}: volume ${volumeId} has no host path. MCA_WORKSPACE_PATH is required.`,
+    );
+  }
+  return hostPath;
+}
 
-  if (app.ownerId.startsWith('work_') || app.ownerId.startsWith('ws_')) {
-    const db = (ctx.config.volumeService as any).db as import('mongodb').Db;
-    const workspace = await db
-      .collection('workspaces')
-      .findOne({ workspaceId: app.ownerId });
-    if (workspace?.volumeId) {
-      const vol = await ctx.config.volumeService.getVolume(workspace.volumeId);
-      return vol?.hostPath;
-    }
-    log.warn({ appId: app.appId, ownerId: app.ownerId }, 'resolveWorkspaceHostPath: workspace has no volumeId');
-    return undefined;
+/**
+ * Workspace id written to `MCA_WORKSPACE_ID`.
+ * A workspace owner id is used as-is. A user owner resolves that user's
+ * existing private workspace. Anything else fails the spawn.
+ *
+ * @spec MCAWS-REQ-3
+ */
+export async function resolveSpawnWorkspaceId(ctx: SpawnContext, app: App): Promise<string> {
+  const ownerId = typeof app.ownerId === 'string' ? app.ownerId.trim() : '';
+  const label = `${app.mcaId} (${app.appId})`;
+  if (!ownerId) {
+    throw new Error(
+      `Cannot spawn ${label}: no workspace can be determined because ownerId is empty. MCA_WORKSPACE_ID is required.`,
+    );
   }
 
-  // Non-workspace owner — should not happen in the unified model
-  log.warn({ appId: app.appId, ownerId: app.ownerId }, 'resolveWorkspaceHostPath: ownerId has no recognized workspace prefix (expected work_ or ws_)');
-  return undefined;
+  const ownerType = app.ownerType as string | undefined;
+  const idIsWorkspace = ownerId.startsWith('work_') || ownerId.startsWith('ws_');
+  if (!ownerType || ownerType === 'workspace' || idIsWorkspace) {
+    return ownerId;
+  }
+
+  const workspaceService = (
+    ctx.mcaService as unknown as {
+      workspaceService?: {
+        findPrivateWorkspace(ownerId: string): Promise<{ workspaceId: string } | null>;
+      };
+    }
+  ).workspaceService;
+  if (!workspaceService?.findPrivateWorkspace) {
+    throw new Error(
+      `Cannot spawn ${label}: owner ${ownerId} is not a workspace and the private workspace cannot be looked up. MCA_WORKSPACE_ID is required.`,
+    );
+  }
+  const found = await workspaceService.findPrivateWorkspace(ownerId);
+  const workspaceId = found?.workspaceId?.trim() ?? '';
+  if (!workspaceId) {
+    throw new Error(
+      `Cannot spawn ${label}: owner ${ownerId} has no private workspace. MCA_WORKSPACE_ID is required and is not the user id.`,
+    );
+  }
+  return workspaceId;
 }
 
 export async function spawnContainer(
@@ -138,12 +212,15 @@ export async function spawnContainer(
     }
 
     // Build environment variables for the container
+    const workspaceId = await resolveSpawnWorkspaceId(ctx, app);
+
     const environment: Record<string, string> = {
       MCA_APP_ID: appId,
       MCA_APP_NAME: app.name,
       MCA_MCP_ID: app.mcaId,
       MCA_OWNER_ID: app.ownerId,
       MCA_OWNER_TYPE: app.ownerType || 'workspace',
+      MCA_WORKSPACE_ID: workspaceId,
     };
 
     // Add MongoDB connection info (for MCAs that need direct DB access).
@@ -159,32 +236,35 @@ export async function spawnContainer(
     // `teros_teros-network`, where Mongo resolves as the compose service DNS
     // `mongodb` — the correct default (ctx.containerMongoHost). In a real compose/k8s
     // deploy the backend URI already targets a service name (no localhost) so the
-    // rewrite is a no-op. We always inject — even when the backend has no MONGODB_URI
-    // set — so containerized MCAs never silently fall back to their own localhost.
+    // rewrite is a no-op. The URI and database name come from the same place as
+    // the backend (MONGO-REQ-1): the environment, then the database secret.
+    // Spawn does not invent mongodb://localhost:27017 or the database name teros.
     //
     // MCA_MONGODB_URI is an explicit override for remote-execution machines whose
     // containers reach Mongo over a private network the backend's own URI can't
     // describe (documented in .env.example / TWO-HOST-SEPARATION-PLAN). It is used
     // VERBATIM — no loopback rewrite — since it already targets the reachable host.
-    if (process.env.MCA_MONGODB_URI) {
-      environment.MONGODB_URI = process.env.MCA_MONGODB_URI;
-    } else {
-      const backendMongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
-      environment.MONGODB_URI = rewriteMongoUriHost(backendMongoUri, ctx.containerMongoHost);
+    let databaseSecret: { uri?: string; database?: string } | undefined
+    let secretError: string | undefined
+    try {
+      databaseSecret = ctx.config.secretsManager?.system?.('database')
+    } catch (error) {
+      secretError = error instanceof Error ? error.message : String(error)
     }
-    // Inject the DB name under both env names MCAs read in the wild (MONGODB_DATABASE
-    // and the legacy MONGODB_DB_NAME) so the injected value is honored regardless of
-    // which name a given MCA expects — no per-MCA change required. Resolution mirrors
-    // the backend's own connection (index.ts): env var > `database` system secret >
-    // 'teros', so a secrets-only deploy (env unset) injects the SAME db the backend uses
-    // instead of silently forcing MCAs onto 'teros'.
-    const mongoDbName =
-      process.env.MONGODB_DATABASE ||
-      process.env.MONGODB_DB_NAME ||
-      ctx.config.secretsManager?.system?.('database')?.database ||
-      'teros';
-    environment.MONGODB_DATABASE = mongoDbName;
-    environment.MONGODB_DB_NAME = mongoDbName;
+    const mongoTarget = resolveMongoTarget({
+      envUri: process.env.MCA_MONGODB_URI || process.env.MONGODB_URI,
+      envDatabase: process.env.MONGODB_DATABASE || process.env.MONGODB_DB_NAME,
+      secretUri: databaseSecret?.uri,
+      secretDatabase: databaseSecret?.database,
+      secretError,
+    })
+    const mongoOverride = process.env.MCA_MONGODB_URI?.trim()
+    environment.MONGODB_URI = mongoOverride
+      ? mongoOverride
+      : rewriteMongoUriHost(mongoTarget.uri, ctx.containerMongoHost)
+    // Both names MCAs read. Same database the backend resolved.
+    environment.MONGODB_DATABASE = mongoTarget.database
+    environment.MONGODB_DB_NAME = mongoTarget.database
 
     // Add WebSocket connection info if connection manager is available
     if (ctx.connectionManager) {
@@ -199,10 +279,7 @@ export async function spawnContainer(
     }
 
     // Add backend URL for OAuth redirects
-    const staticBaseUrl =
-      process.env.STATIC_BASE_URL || `http://localhost:${ctx.config.serverPort}/static`;
-    const backendUrl = staticBaseUrl.replace('/static', '');
-    environment.MCA_BACKEND_URL = backendUrl;
+    environment.MCA_BACKEND_URL = backendUrlForMca(ctx.config.serverPort);
 
     // Callback URL for containerized (HTTP) MCAs so they can reach the backend
     // at boot, not just during tool calls (per-call callbackUrl still arrives in
@@ -248,17 +325,7 @@ export async function spawnContainer(
     // The directory lives at {workspaceHostPath}/.apps/{app.name}/ on the host.
     // This allows MCAs like WhatsApp (WAHA) to persist session state across container restarts.
     if (mca.runtime?.appDataMount === true) {
-      if (!ctx.config.volumeService) {
-        throw new Error(
-          `Cannot mount app-data for ${app.mcaId}: VolumeService is not available.`,
-        );
-      }
-      const workspaceHostPath = await resolveWorkspaceHostPath(ctx, app);
-      if (!workspaceHostPath) {
-        throw new Error(
-          `Cannot mount app-data for ${app.mcaId}: failed to resolve workspace host path for owner ${app.ownerId}`,
-        );
-      }
+      const workspaceHostPath = await requireWorkspaceHostPath(ctx, app);
       const appDataHostPath = `${workspaceHostPath}/.apps/${app.name}`;
       mkdirSync(appDataHostPath, { recursive: true });
       volumes.push({
@@ -274,17 +341,7 @@ export async function spawnContainer(
     // user's workspace files — which, unlike the container FS, persist. Paired
     // with appDataMount, whose .apps/{name} dir also lives under this volume.
     if (mca.runtime?.workspaceMount === true) {
-      if (!ctx.config.volumeService) {
-        throw new Error(
-          `Cannot mount workspace for ${app.mcaId}: VolumeService is not available.`,
-        );
-      }
-      const workspaceHostPath = await resolveWorkspaceHostPath(ctx, app);
-      if (!workspaceHostPath) {
-        throw new Error(
-          `Cannot mount workspace for ${app.mcaId}: failed to resolve workspace host path for owner ${app.ownerId}`,
-        );
-      }
+      const workspaceHostPath = await requireWorkspaceHostPath(ctx, app);
       volumes.push({
         hostPath: workspaceHostPath,
         containerPath: '/workspace',
@@ -318,7 +375,7 @@ export async function spawnContainer(
     // app SSRF guard). Everything else gets only the workspace network. In prod,
     // host iptables on the egress subnet also drop metadata + RFC1918. See
     // mca-network-policy.ts + scripts/setup-egress-firewall.sh.
-    const dockerNetworks = resolveDockerNetworks(app.mcaId, app.ownerId);
+    const dockerNetworks = resolveDockerNetworks(mca.network, app.ownerId);
 
     // Start container with resolved volumes, container mode, custom image, and environment
     let containerInfo = await ctx.containerManager.getOrStart(app.mcaId, {
@@ -581,6 +638,12 @@ export async function spawnStdio(
   }
 }
 
+/**
+ * Stdio spawn environment. Shared-app user credentials come from the secure
+ * store. `app.auth` is not read (MCAWS-REQ-4).
+ *
+ * @spec MCAWS-REQ-4
+ */
 export async function buildExecutionConfig(
   ctx: SpawnContext,
   app: App,
@@ -603,6 +666,9 @@ export async function buildExecutionConfig(
     MCA_OWNER_ID: app.ownerId,
     MCA_OWNER_TYPE: app.ownerType || 'workspace',
   };
+  // A parent process may have leaked the retired mount variable. The child
+  // must not see it: readers use MCA_WORKSPACE_PATH only.
+  delete environment.MCA_VOLUME_MOUNT_PATH;
 
   // ── Callback token for stdio MCAs (401 storm fix, 2026-09-20..24) ────────
   //
@@ -633,13 +699,9 @@ export async function buildExecutionConfig(
   }
   environment.MCA_CALLBACK_TOKEN = callbackToken;
 
-  // The SDK resolves the workspace scope for volume/storage callbacks from
-  // MCA_WORKSPACE_ID || MCA_USER_ID (stdio-server.ts). Neither was set for
-  // stdio MCAs, so ctx.volume would resolve 'unknown' even with valid auth.
-  // In the unified model app.ownerId IS the workspaceId.
-  if (app.ownerType === 'workspace' || !app.ownerType) {
-    environment.MCA_WORKSPACE_ID = app.ownerId;
-  }
+  // The SDK reads MCA_WORKSPACE_ID and throws if it is missing. It does not
+  // fall back to a user id. HTTP containers set the same variable in spawnContainer.
+  environment.MCA_WORKSPACE_ID = await resolveSpawnWorkspaceId(ctx, app);
 
   // Catalog commands are bare names (`tsx`) resolved via PATH. Runners like
   // `bun run`/`pnpm` prepend node_modules/.bin automatically, but a directly
@@ -651,35 +713,9 @@ export async function buildExecutionConfig(
   ];
   environment.PATH = [...binDirs, environment.PATH].filter(Boolean).join(delimiter);
 
-  // Resolve and pass the workspace/user volume path as MCA_WORKSPACE_PATH
-  // This allows stdio MCAs to access the correct filesystem for both user and workspace apps
-  if (ctx.config.volumeService) {
-    try {
-      let volumePath: string | undefined;
-
-      if (app.ownerType === 'workspace') {
-        // Workspace app: get workspace's volume
-        const workspaceService = ctx.mcaService['workspaceService'];
-        if (workspaceService) {
-          const workspace = await workspaceService.getWorkspace(app.ownerId);
-          if (workspace?.volumeId) {
-            const volume = await ctx.config.volumeService.getVolume(workspace.volumeId);
-            volumePath = volume?.hostPath;
-          }
-        }
-      } else {
-        // Fallback for legacy/unknown ownerType — should not happen in unified model
-        log.warn({ appId: app.appId, ownerType: (app as any).ownerType }, "MCA_WORKSPACE_PATH: ownerType is not 'workspace', skipping volume resolution");
-      }
-
-      if (volumePath) {
-        environment.MCA_WORKSPACE_PATH = volumePath;
-        log.debug({ appId: app.appId }, 'Volume mount resolved');
-      }
-    } catch (error) {
-      log.warn({ err: error, appId: app.appId }, 'Failed to resolve workspace path');
-    }
-  }
+  // Every stdio process gets the host path of its workspace volume, including
+  // a user-owned app. A failed lookup refuses the spawn (WPATH-REQ-2).
+  environment.MCA_WORKSPACE_PATH = await requireWorkspaceHostPath(ctx, app);
 
   // Add WebSocket connection info if connection manager is available
   if (ctx.connectionManager) {
@@ -693,11 +729,7 @@ export async function buildExecutionConfig(
   }
 
   // Add backend URL for OAuth redirects (MCAs use this to build auth URLs)
-  // Derive from STATIC_BASE_URL or use localhost as fallback
-  const staticBaseUrl =
-    process.env.STATIC_BASE_URL || `http://localhost:${ctx.config.serverPort}/static`;
-  const backendUrl = staticBaseUrl.replace('/static', '');
-  environment.MCA_BACKEND_URL = backendUrl;
+  environment.MCA_BACKEND_URL = backendUrlForMca(ctx.config.serverPort);
 
   // Add callback URL for stdio MCAs to access secrets via HTTP
   environment.MCA_CALLBACK_URL = `http://localhost:${ctx.config.serverPort}/mca/callback/${app.appId}`;
@@ -714,28 +746,31 @@ export async function buildExecutionConfig(
     }
   }
 
-  // Add user auth as SECRET_USER_* (loaded from AuthManager or fallback to app.auth)
-  // REQ-11: For personal apps, skip workspace-level credential loading here —
-  // per-user credentials are resolved at tool execution time from `app_user_auth`.
-  let userAuth = app.auth; // Fallback to legacy app.auth
-
-  // Try to load from AuthManager if available (shared apps only). Personal
-  // apps skip this: their credentials are resolved per user at tool execution
-  // time from app_user_auth (MUW-REQ-11).
+  // User credentials for a shared app come only from the secure store
+  // (MCAWS-REQ-4). app.auth is not read, including when the store returns
+  // empty. A store error aborts spawn. Personal apps skip this load: their
+  // credentials are resolved per user at tool execution time (MUW-REQ-11).
   const authManager = ctx.mcaService['authManager'];
   log.debug({ appId: app.appId }, 'Loading credentials');
 
   const isPersonalApp = app.scope === 'personal';
+  let userAuth: Record<string, unknown> | null = null;
 
-  if (authManager && app.ownerId && !isPersonalApp) {
+  if (!isPersonalApp && app.ownerId) {
+    if (!authManager) {
+      throw new Error(
+        `[McaManager.buildExecutionConfig] Cannot load credentials for app ${app.appId}: the secure store is not available. Spawn is aborted. app.auth is not used.`,
+      );
+    }
     try {
       const credentials = await authManager.get(app.ownerId, app.appId);
       log.debug({ appId: app.appId, ownerId: app.ownerId, keys: credentials ? Object.keys(credentials) : null }, 'Loaded credentials');
-      if (credentials) {
-        userAuth = credentials; // Override with decrypted user credentials
-      }
+      userAuth = credentials && typeof credentials === 'object' ? credentials : null;
     } catch (error) {
-      log.warn({ err: error, appId: app.appId, ownerId: app.ownerId }, 'Failed to load user credentials');
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `[McaManager.buildExecutionConfig] Failed to load credentials for app ${app.appId} from the secure store: ${detail}. Spawn is aborted. app.auth is not used.`,
+      );
     }
   }
 

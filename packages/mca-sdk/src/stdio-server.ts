@@ -8,6 +8,7 @@
  */
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { requireNonEmptyId, requireWorkspaceId } from './workspace-scope';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { McaExecutionContext } from '@teros/shared';
@@ -144,7 +145,8 @@ export type RendererDispatchFn = (
 // BUILD CONTEXT METHODS
 // ============================================================================
 
-function buildContextMethods(
+/** @spec MCAWS-REQ-1 */
+export function buildContextMethods(
   backendClient: McaBackendClient | null,
 ): Pick<ToolContext, 'getSystemSecrets' | 'getUserSecrets' | 'volume' | 'share' | 'storage' | 'objects'> {
   const requireClient = () => {
@@ -154,9 +156,7 @@ function buildContextMethods(
     return backendClient;
   };
 
-  // Workspace scope for volume/share calls
-  const workspaceId = process.env.MCA_WORKSPACE_ID || process.env.MCA_USER_ID || 'unknown';
-  const sessionId = process.env.MCA_REQUEST_ID || process.env.MCA_USER_ID || 'unknown';
+  const workspaceId = () => requireWorkspaceId(process.env.MCA_WORKSPACE_ID);
 
   return {
     getSystemSecrets: async () => {
@@ -174,30 +174,38 @@ function buildContextMethods(
       return response.secrets;
     },
 
-    // Volume Storage
+    // Volume Storage. Workspace is checked before the client so a missing
+    // MCA_WORKSPACE_ID is the error, not a missing callback.
     volume: {
       list: async (path: string): Promise<VolumeEntry[]> => {
-        const res = await requireClient().volumeList(path, workspaceId);
+        const scope = workspaceId();
+        const res = await requireClient().volumeList(path, scope);
         return res.entries;
       },
       read: async (path: string): Promise<string | null> => {
-        const res = await requireClient().volumeRead(path, workspaceId);
+        const scope = workspaceId();
+        const res = await requireClient().volumeRead(path, scope);
         return res.data;
       },
       write: async (path: string, data: string): Promise<void> => {
-        await requireClient().volumeWrite(path, data, workspaceId);
+        const scope = workspaceId();
+        await requireClient().volumeWrite(path, data, scope);
       },
       delete: async (path: string, options?: { recursive?: boolean }): Promise<void> => {
-        await requireClient().volumeDelete(path, workspaceId, options?.recursive);
+        const scope = workspaceId();
+        await requireClient().volumeDelete(path, scope, options?.recursive);
       },
       stat: async (path: string): Promise<VolumeStat | null> => {
-        const res = await requireClient().volumeStat(path, workspaceId);
+        const scope = workspaceId();
+        const res = await requireClient().volumeStat(path, scope);
         return res.stat;
       },
       mkdir: async (path: string): Promise<void> => {
-        await requireClient().volumeMkdir(path, workspaceId);
+        const scope = workspaceId();
+        await requireClient().volumeMkdir(path, scope);
       },
       getTempPath: (filename: string): string => {
+        const sessionId = requireNonEmptyId('MCA_REQUEST_ID', process.env.MCA_REQUEST_ID);
         return `/tmp/${sessionId}/${filename}`;
       },
     },
@@ -205,7 +213,8 @@ function buildContextMethods(
     // Share
     share: {
       share: async (path: string, options?: { mutable?: boolean; expiresIn?: number }): Promise<ShareResult> => {
-        return requireClient().fileShare(path, workspaceId, options);
+        const scope = workspaceId();
+        return requireClient().fileShare(path, scope, options);
       },
       revoke: async (url: string): Promise<void> => {
         await requireClient().fileRevoke(url);
@@ -214,16 +223,26 @@ function buildContextMethods(
 
     // Document Storage — MongoDB-backed document store
     storage: {
-      put: (collection: string, documentId: string, document: Record<string, unknown>) =>
-        requireClient().storagePut(collection, documentId, document),
-      get: (collection: string, documentId: string) =>
-        requireClient().storageGet(collection, documentId),
-      query: (collection: string, filter?: Record<string, unknown>, limit?: number) =>
-        requireClient().storageQuery(collection, filter, limit),
-      update: (collection: string, documentId: string, patch: Record<string, unknown>) =>
-        requireClient().storageUpdate(collection, documentId, patch),
-      delete: (collection: string, documentId: string) =>
-        requireClient().storageDelete(collection, documentId),
+      put: (collection: string, documentId: string, document: Record<string, unknown>) => {
+        workspaceId();
+        return requireClient().storagePut(collection, documentId, document);
+      },
+      get: (collection: string, documentId: string) => {
+        workspaceId();
+        return requireClient().storageGet(collection, documentId);
+      },
+      query: (collection: string, filter?: Record<string, unknown>, limit?: number) => {
+        workspaceId();
+        return requireClient().storageQuery(collection, filter, limit);
+      },
+      update: (collection: string, documentId: string, patch: Record<string, unknown>) => {
+        workspaceId();
+        return requireClient().storageUpdate(collection, documentId, patch);
+      },
+      delete: (collection: string, documentId: string) => {
+        workspaceId();
+        return requireClient().storageDelete(collection, documentId);
+      },
     },
 
     // Object Storage — filesystem-backed blob store
@@ -340,10 +359,23 @@ export class McaStdioServer {
         };
       }
 
-      // Build execution context from environment
+      // Build execution context from environment. Missing user or app id is
+      // a tool error, not the string "unknown". The process itself still starts.
+      let userId: string;
+      let appId: string;
+      try {
+        userId = requireNonEmptyId('MCA_USER_ID', process.env.MCA_USER_ID);
+        appId = requireNonEmptyId('MCA_APP_ID', process.env.MCA_APP_ID);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          content: [{ type: 'text', text: `Error: ${message}` }],
+          isError: true,
+        };
+      }
       const execution: McaExecutionContext = {
-        userId: process.env.MCA_USER_ID || 'unknown',
-        appId: process.env.MCA_APP_ID || 'unknown',
+        userId,
+        appId,
         mcaId: this.config.id,
         channelId: process.env.MCA_CHANNEL_ID,
         agentId: process.env.MCA_AGENT_ID,

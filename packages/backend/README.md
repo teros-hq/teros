@@ -56,6 +56,18 @@ pnpm dev:backend
 pnpm start:backend
 ```
 
+## Tests that need Mongo
+
+Todo autoplay, task review, system-prompt assembly, and every other backend test that opens a `MongoClient` run against a real server. From the repo root:
+
+```bash
+pnpm test:mongo
+# one file, from this package:
+bash ../../scripts/with-test-mongo.sh bun test tests/unit/todo-autoplay.test.ts
+```
+
+The script starts MongoDB 7.0 as a single-node replica set on `127.0.0.1:27019` when `MONGODB_URI` is unset, and uses the server CI already started when the variable is set. Details: `docs/standards/TESTING-STRATEGY.md` (Running the Mongo-backed suites).
+
 ## Protocol
 
 Uses `@teros/shared` protocol definitions. Requests are typed actions

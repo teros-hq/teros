@@ -214,14 +214,14 @@ describe('Cross-session permission requests (FASE 3)', () => {
       mockMcaService,
       AGENT_ID,
       CHANNEL_A,
-      { workspaceId: WORKSPACE_ID },
+      { userId: "user_1", workspaceId: WORKSPACE_ID },
     );
     const executorB = new McaToolExecutor(
       mockMcaManager,
       mockMcaService,
       AGENT_ID,
       CHANNEL_B,
-      { workspaceId: WORKSPACE_ID },
+      { userId: "user_1", workspaceId: WORKSPACE_ID },
     );
 
     // Both must initialize successfully
@@ -271,6 +271,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       AGENT_ID,
       CHANNEL_A,
       {
+      userId: "user_1",
         workspaceId: WORKSPACE_ID,
         onAskPermission: createAskPermissionCallback(
           CHANNEL_A,
@@ -286,6 +287,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       AGENT_ID,
       CHANNEL_B,
       {
+      userId: "user_1",
         workspaceId: WORKSPACE_ID,
         onAskPermission: createAskPermissionCallback(
           CHANNEL_B,
@@ -368,6 +370,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       AGENT_ID,
       CHANNEL_A,
       {
+      userId: "user_1",
         workspaceId: WORKSPACE_ID,
         onAskPermission: createAskPermissionCallback(
           CHANNEL_A,
@@ -383,6 +386,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       AGENT_ID,
       CHANNEL_B,
       {
+      userId: "user_1",
         workspaceId: WORKSPACE_ID,
         onAskPermission: createAskPermissionCallback(
           CHANNEL_B,
@@ -440,6 +444,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       AGENT_ID,
       CHANNEL_A,
       {
+      userId: "user_1",
         workspaceId: WORKSPACE_ID,
         onAskPermission: createAskPermissionCallback(
           CHANNEL_A,
@@ -473,7 +478,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       mockMcaService,
       AGENT_ID,
       CHANNEL_A,
-      { workspaceId: WORKSPACE_ID },
+      { userId: "user_1", workspaceId: WORKSPACE_ID },
     );
 
     // The channelId is a private field; we verify it indirectly by checking
@@ -484,7 +489,7 @@ describe('Cross-session permission requests (FASE 3)', () => {
       mockMcaService,
       AGENT_ID,
       CHANNEL_B,
-      { workspaceId: WORKSPACE_ID },
+      { userId: "user_1", workspaceId: WORKSPACE_ID },
     );
 
     expect(executorA).not.toBe(executorB);

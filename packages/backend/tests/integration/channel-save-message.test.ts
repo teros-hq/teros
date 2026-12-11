@@ -44,6 +44,7 @@ beforeEach(async () => {
   await db.dropDatabase()
   await db.collection("channels").insertOne({
     channelId: "ch_1",
+    workspaceId: "work_1",
     updatedAt: "2026-10-17T09:00:00.000Z",
     lastMessageAt: "2026-10-17T09:00:00.000Z",
   })

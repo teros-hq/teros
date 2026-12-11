@@ -2,7 +2,7 @@
  * Smoke suite config. Everything overridable by env so the same suite runs
  * against local dev, a worktree, or CI.
  */
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 
 export type Creds = { email: string; password: string }
 
@@ -42,3 +42,23 @@ export function loadFixtures(): Fixtures {
     )
   }
 }
+
+export type Edition = "cloud" | "self-hosted"
+
+const editionPath = () => `${CONFIG.authDir}/edition.json`
+
+export function saveEdition(edition: Edition): void {
+  writeFileSync(editionPath(), JSON.stringify({ edition }))
+}
+
+export function loadEdition(): Edition {
+  try {
+    const { edition } = JSON.parse(readFileSync(editionPath(), "utf8"))
+    return edition === "self-hosted" ? "self-hosted" : "cloud"
+  } catch {
+    throw new Error(`No edition at ${editionPath()}: the setup project writes it`)
+  }
+}
+
+export const NO_MODEL_ON_SELF_HOSTED =
+  "self-hosted: the instance admin connects the models and the public tree has no teros provider"

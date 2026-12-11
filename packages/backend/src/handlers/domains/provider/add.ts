@@ -4,7 +4,7 @@
 
 import type { Db } from "mongodb"
 import type { WsHandlerContext } from "@teros/shared"
-import { isProviderTypeAllowedInEdition } from "@teros/shared"
+import { isProviderTypeAllowedInEdition, PROVIDER_TYPE_IDS } from "@teros/shared"
 import { terosProviderAvailable } from "../../../models/providers/teros"
 import { claimInstanceDefaultIfNone, instanceEdition } from "../../../services/instance-providers"
 import type { ProviderService, TestResult, UserProviderRecord } from "../../../services/provider-service"
@@ -32,30 +32,14 @@ interface AddProviderData {
 }
 
 /**
- * All provider types accepted by the add handler.
- * Exported so other handlers (e.g. provider-commands.ts) can reuse this list
- * instead of maintaining their own copy.
+ * Provider ids the add handler accepts.
+ * The ids come from `PROVIDER_TYPE_IDS` (PREG-REQ-1). `teros` is dropped when
+ * this build has no Teros provider (`terosProviderAvailable`), which is the
+ * community overlay, not a second list.
  */
-export const VALID_PROVIDER_TYPES = [
-  'anthropic',
-  'anthropic-oauth',
-  'openai',
-  'openai-codex-oauth',
-  'openrouter',
-  'google',
-  'zhipu',
-  'zhipu-coding',
-  'ollama',
-  'ollama-cloud',
-  'minimax',
-  'openai-compatible',
-  'teros',
-  'cloudflare',
-  'fireworks',
-  'together',
-  'helmcode',
-  'nan-builders',
-].filter((type) => type !== 'teros' || terosProviderAvailable())
+export const VALID_PROVIDER_TYPES = PROVIDER_TYPE_IDS.filter(
+  (type) => type !== 'teros' || terosProviderAvailable(),
+)
 
 function sameAddress(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\/+$/, "").toLowerCase() : "")

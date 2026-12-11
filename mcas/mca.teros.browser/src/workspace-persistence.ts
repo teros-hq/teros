@@ -18,15 +18,18 @@
  * (ctx.objects.put).
  */
 
+import { requireWorkspacePath } from "@teros/mca-sdk"
 import { mkdir, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join } from "node:path"
 
 /**
- * Root of the workspace volume inside the MCA container. Read per call (not
- * at import time) so tests can point it at a tmpdir via MCA_WORKSPACE_PATH.
+ * Root of the workspace volume for this process. Read per call (not at
+ * import time) so tests can point it at a tmpdir via MCA_WORKSPACE_PATH.
+ *
+ * @spec WPATH-REQ-1
  */
 export function workspaceRoot(): string {
-  return process.env.MCA_WORKSPACE_PATH || "/workspace"
+  return requireWorkspacePath()
 }
 
 export interface WorkspaceWriteResult {

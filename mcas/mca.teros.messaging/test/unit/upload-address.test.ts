@@ -50,6 +50,14 @@ describe("messaging media upload address", () => {
     expect(requests).toEqual(["https://teros.example.com/api/media/upload"])
   })
 
+  it("[BURL-AC-1] refuses to upload when MCA_BACKEND_URL is missing", async () => {
+    delete process.env.MCA_BACKEND_URL
+    delete process.env.MCA_CALLBACK_URL
+    const lib = await import(`../../src/lib/index.ts?missing=${Date.now()}`)
+    expect(() => lib.uploadBackendUrl()).toThrow(/MCA_BACKEND_URL/)
+    expect(() => lib.objectUrlFor("obj_abc")).toThrow(/does not default to a Teros host/)
+  })
+
   it("keeps the backend address when there is no callback address", async () => {
     const lib = await load("http://localhost:10001", undefined)
     await lib.resolveUrl(undefined, await sampleFile())

@@ -19,6 +19,7 @@ import RawWebView from "react-native-webview"
 import type { WebViewMessageEvent } from "react-native-webview"
 // Cast to accept props on all platforms (RN-web type resolution issue)
 const WebView = RawWebView as any
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { AppSpinner } from "../../components/ui"
 import { useTilingStore } from "../../store/tilingStore"
@@ -71,6 +72,7 @@ const VIM_MODE_TONE: Record<string, BadgeTone> = {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function CodeEditorWindowContent({ windowId, filePath, workspaceId, channelId }: Props) {
+  const { t } = useTranslation()
   const webViewRef = useRef<any>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const contentRef = useRef<string>("")
@@ -197,8 +199,17 @@ export function CodeEditorWindowContent({ windowId, filePath, workspaceId, chann
   const handleSave = useCallback(async () => {
     if (isSaving || !client) return
     setIsSaving(true)
+    const scope = workspaceForCall(workspaceId)
+    // @spec CHATWS-REQ-2
+    if (!scope) {
+      const msg = t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })
+      setErrorMsg(msg)
+      injectJS(`window.terosEditor && window.terosEditor.onSaveError(${JSON.stringify(msg)})`)
+      setIsSaving(false)
+      return
+    }
     try {
-      await client.fileBrowser.write(workspaceId ?? "", filePath, contentRef.current)
+      await client.fileBrowser.write(scope, filePath, contentRef.current)
       setIsDirty(false)
       setLastSaved(new Date().toLocaleTimeString())
       injectJS("window.terosEditor && window.terosEditor.onSaved()")
@@ -208,14 +219,12 @@ export function CodeEditorWindowContent({ windowId, filePath, workspaceId, chann
     } finally {
       setIsSaving(false)
     }
-  }, [isSaving, client, workspaceId, filePath, injectJS])
+  }, [isSaving, client, workspaceId, filePath, injectJS, t])
 
   const handleSaveAndClose = useCallback(async () => {
     await handleSave()
     closeWindow(windowId)
   }, [handleSave, closeWindow, windowId])
-
-  const { t } = useTranslation()
 
   const handleClose = useCallback(
     (force: boolean) => {

@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.trello",
+  "network": "none",
   "name": "Trello",
   "version": "1.0.0",
   "description": "Trello project management - boards, lists, cards, labels, members",

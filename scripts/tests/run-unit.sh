@@ -4,4 +4,4 @@ set -e
 
 cd "$(dirname "$0")/../.."
 
-docker compose -f docker-compose.test.yml exec backend bun test tests/unit/
+docker compose -f docker/compose/test.yml exec backend bun test tests/unit/

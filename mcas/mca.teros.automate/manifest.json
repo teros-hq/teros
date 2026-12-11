@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.automate",
+  "network": "none",
   "name": "Automate",
   "version": "1.0.0",
   "description": "Automations for agents: reminders, schedules, webhooks and event triggers that create tasks, message a channel or start a flow. Same engine as the Automate window.",

@@ -86,6 +86,7 @@ function buildExecutor(opts: {
   toolInCache?: boolean
 }) {
   const exec = new McaToolExecutor(makeMcaManager(), makeMcaService(opts), AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: 'work_test',
     onAskPermission: opts.onAskPermission as any,
   })

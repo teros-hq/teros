@@ -66,6 +66,7 @@
  */
 
 import {
+  credentialTypesForRunner,
   type AccessAction,
   type Principal,
   type TerminalDriver,
@@ -74,7 +75,7 @@ import {
   type WsHandlerContext,
 } from "@teros/shared"
 import { type LaunchOptions, appendLaunchArgs, parseLaunchOptions } from "../../../services/terminal/launch-options"
-import { redactKeys, secretsOf } from "../../../services/terminal/redact-keys"
+import { redactKeys } from "../../../services/terminal/redact-keys"
 import { execSync } from "child_process"
 import { randomBytes } from "crypto"
 import type { Db } from "mongodb"
@@ -95,7 +96,12 @@ import type {
   WakeResult,
 } from "../../../services/pty-manager"
 import type { PubSubService } from "../../../services/pubsub-service"
-import { agentSessionEnv } from "../../../services/terminal/agent-provider-key"
+import {
+  apiKeysForRedaction,
+  envForPinnedProvider,
+  ProviderKeyError,
+  SESSION_PROVIDER_TYPES,
+} from "../../../services/terminal/agent-provider-key"
 import { detectBlocked, detectMenu } from "../../../services/terminal/agent-heuristics"
 import {
   resumeHistoryScript,
@@ -475,8 +481,51 @@ export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
     )
   }
 
-  async function agentEnv(workspaceId: string): Promise<Record<string, string> | undefined> {
-    return (await agentSessionEnv(deps.providerService, await workspaceOwner(workspaceId))) ?? undefined
+  /**
+   * Environment of the single provider pinned on `hintedAgentId`.
+   * No pin and not a runner → no variables. A runner with no usable pin throws.
+   * @spec PCRED-REQ-2
+   * @spec TW-REQ-30
+   */
+  async function sessionEnv(
+    workspaceId: string,
+    hintedAgentId: unknown,
+  ): Promise<Record<string, string> | undefined> {
+    if (!deps.providerService) return undefined
+    const ownerId = await workspaceOwner(workspaceId)
+    const agentId = typeof hintedAgentId === "string" ? hintedAgentId.trim() : ""
+    if (!ownerId || !agentId) return undefined
+    const agent = await collection(db, COLLECTIONS.agents).findOne(
+      { agentId },
+      { projection: { selectedProviderId: 1, runner: 1 } },
+    )
+    if (!agent) return undefined
+    const providerId = typeof agent.selectedProviderId === "string" ? agent.selectedProviderId : ""
+    const runner = typeof agent.runner === "string" ? agent.runner : ""
+    if (!providerId) {
+      if (runner) {
+        throw new HandlerError(
+          "NO_PROVIDER",
+          `Agent ${agentId} is a ${runner} runner but has no provider pinned. Pin an Anthropic or MiniMax API-key provider on the agent.`,
+        )
+      }
+      return undefined
+    }
+    const runnerTypes = runner ? credentialTypesForRunner(runner) : null
+    if (runner && !runnerTypes) {
+      throw new HandlerError("NO_PROVIDER", `Agent ${agentId} uses a runner that is not registered.`)
+    }
+    try {
+      return await envForPinnedProvider(deps.providerService, ownerId, providerId, {
+        allowedTypes: runnerTypes ?? SESSION_PROVIDER_TYPES,
+        missingProviderMessage: `Agent ${agentId} has no provider pinned.`,
+      })
+    } catch (err) {
+      if (err instanceof ProviderKeyError || err instanceof HandlerError) {
+        throw new HandlerError("NO_PROVIDER", err.message)
+      }
+      throw err
+    }
   }
 
   const keyCache = new Map<string, { at: number; secrets: string[] }>()
@@ -484,7 +533,9 @@ export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
   async function workspaceSecrets(workspaceId: string): Promise<string[]> {
     const cached = keyCache.get(workspaceId)
     if (cached && Date.now() - cached.at < 30_000) return cached.secrets
-    const secrets = secretsOf(await agentEnv(workspaceId).catch(() => undefined))
+    const secrets = await apiKeysForRedaction(deps.providerService, await workspaceOwner(workspaceId)).catch(
+      () => [] as string[],
+    )
     keyCache.set(workspaceId, { at: Date.now(), secrets })
     return secrets
   }
@@ -502,7 +553,9 @@ export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
   }
 
   async function wakeEnv(record: SleepRecord, relaunched: boolean): Promise<Record<string, string> | undefined> {
-    const env = record.createdBy.startsWith("agent:") ? await agentEnv(record.workspaceId) : undefined
+    const env = record.createdBy.startsWith("agent:")
+      ? await sessionEnv(record.workspaceId, record.credentialAgentId)
+      : undefined
     if (!relaunched || !record.agentSession) return env
     return { ...(env ?? {}), TEROS_AGENT_SESSION: record.agentSession }
   }
@@ -758,7 +811,8 @@ export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
         const host = await hostFor(workspaceId, ctx.userId, isBash(app) ? app.appId : undefined)
         const cwd = data.cwd ?? "/workspace"
         await runSetup(host, launchOptions?.setup, data.terminalId)
-        const env = bridge ? await agentEnv(workspaceId) : undefined
+        const hintedAgent = (rawData as { agentId?: unknown }).agentId
+        const env = bridge ? await sessionEnv(workspaceId, hintedAgent) : undefined
         const relaunch =
           launchOptions?.setup || launchOptions?.wake
             ? { setup: launchOptions.setup, wake: launchOptions.wake, cwd }
@@ -773,6 +827,7 @@ export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
             title: (data.title ?? "").slice(0, 200),
             kind: (data.kind ?? (bridge ? "agent" : "shell")).slice(0, 32),
             createdBy: bridge ? agentId(ctx) : ctx.userId,
+            credentialAgentId: bridge && typeof hintedAgent === "string" ? hintedAgent : undefined,
             appId: host.appId,
             auth: env ? "API key" : "",
             ...(relaunch ? { relaunch } : {}),
@@ -796,6 +851,9 @@ export function register(baseRouter: WsRouter, deps: TerminalDomainDeps): void {
         )
         return { terminalId: data.terminalId, cols, rows, persistent: true }
       } catch (err) {
+        // A missing pin is the answer, not a reason to fall through to a PTY
+        // that would start the session with no key.
+        if (err instanceof HandlerError) throw err
         // Images without the terminal host (no tmux / teros-term-host) keep
         // working on the legacy PTY below.
         console.warn(

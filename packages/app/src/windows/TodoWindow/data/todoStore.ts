@@ -13,7 +13,7 @@
  *     tree highlights it) and focus-mode requests from the detail's eye.
  *
  * Realtime: one `todo:<user>` subscription for the session; every
- * `todo_node_changed` (agent or window writes) schedules a debounced refresh
+ * `todo_node_changed` (the session delivery of `todo.node_changed`) schedules a debounced refresh
  * of each subscribed app. A visible-tab poll is the safety net.
  */
 import { create } from "zustand"

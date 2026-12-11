@@ -155,11 +155,7 @@ export class ProviderApi {
   }
 
   /**
-   * Start OAuth flow for a provider.
-   *
-   * Returns different shapes depending on the provider:
-   * - anthropic-oauth: { method: 'callback-url', authUrl, verifier }
-   * - openai-codex-oauth: { method: 'device-flow', authUrl, verifier, userCode, interval }
+   * Start OAuth for a provider. Subscription flows answer that they were removed.
    */
   startOAuth(providerType: string): Promise<{
     providerType: string
@@ -167,7 +163,6 @@ export class ProviderApi {
     authUrl: string
     verifier: string
     instructions: string
-    // Device Flow only (openai-codex-oauth)
     userCode?: string
     interval?: number
   }> {
@@ -175,9 +170,7 @@ export class ProviderApi {
   }
 
   /**
-   * Complete OAuth flow.
-   * - For callback-url (Anthropic): pass callbackUrl + verifier
-   * - For device-flow (Codex): pass only verifier (poll is done server-side)
+   * Complete an OAuth session. Subscription flows answer that they were removed.
    */
   completeOAuth(
     verifier: string,

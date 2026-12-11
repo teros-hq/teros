@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.microsoft.word",
+  "network": "none",
   "name": "Word",
   "version": "1.0.0",
   "description": "Microsoft Word document automation — create documents, read their text and structure, and make surgical edits that leave the rest of the file untouched",

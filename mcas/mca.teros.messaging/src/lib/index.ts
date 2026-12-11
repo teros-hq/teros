@@ -1,18 +1,22 @@
+import { requireBackendUrl } from '@teros/mca-sdk';
 import { readFile, stat } from 'fs/promises';
 import { basename, extname } from 'path';
 
-// Backend URL for media uploads (from environment or default)
-const BACKEND_URL = process.env.MCA_BACKEND_URL || 'https://be.teros.ai';
-
+/**
+ * Origin used for media uploads. Spawn sets `MCA_BACKEND_URL`.
+ *
+ * @spec BURL-REQ-1
+ */
 export function uploadBackendUrl(): string {
+  const backendUrl = requireBackendUrl();
   const callback = process.env.MCA_CALLBACK_URL;
   try {
-    const host = new URL(BACKEND_URL).hostname;
+    const host = new URL(backendUrl).hostname;
     if (callback && ['localhost', '127.0.0.1', '[::1]'].includes(host)) return new URL(callback).origin;
   } catch {
-    return BACKEND_URL;
+    return backendUrl;
   }
-  return BACKEND_URL;
+  return backendUrl;
 }
 
 // Extension to MIME type mapping — shared by uploadLocalFile and send-file
@@ -117,7 +121,7 @@ const OBJECT_ID_RE = /^obj_[A-Za-z0-9]+$/;
 
 /**
  * Regex matching a public objects URL on any backend host
- * (e.g. `https://be.teros.ai/objects/obj_abc123`,
+ * (e.g. `https://example.com/objects/obj_abc123`,
  *       `http://localhost:10001/objects/obj_abc123`).
  */
 const OBJECT_URL_RE = /\/objects\/(obj_[A-Za-z0-9]+)(?:[/?#]|$)/;
@@ -140,7 +144,7 @@ export function isObjectUrl(value: unknown): value is string {
  * Build the public URL for an objectId on the current backend.
  */
 export function objectUrlFor(objectId: string): string {
-  return `${BACKEND_URL}/objects/${objectId}`;
+  return `${requireBackendUrl()}/objects/${objectId}`;
 }
 
 /**

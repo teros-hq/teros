@@ -16,7 +16,7 @@ import type {
   ResolvedAgentCore,
   Workspace,
 } from '../types/database';
-import { SkillService, interpolateSkill } from './skill-service';
+import { SKILL_WORKSPACE_REQUIRED, SkillService, interpolateSkill } from './skill-service';
 import { escapePromptBlockAttr, neutralizePromptTags } from './prompt-safety';
 // The capability registry before todo.ts (see todo-autoplay-service.ts): loading
 // todo.ts first would hand the registry an uninitialised capability.
@@ -31,7 +31,6 @@ export interface EffectiveLLMConfig {
   /**
    * Provider type:
    * - 'anthropic': Uses API key
-   * - 'anthropic-oauth': Uses OAuth (Claude Max)
    * - 'openai': OpenAI API
    * - 'openrouter': OpenRouter unified API (400+ models)
    * - 'google': Google AI (Gemini)
@@ -39,14 +38,11 @@ export interface EffectiveLLMConfig {
    * - 'zhipu': Z.ai / ZhipuAI (GLM models)
    * - 'zhipu-coding': Z.ai coding API (GLM models optimized for coding)
    * - 'ollama': Local Ollama models
-   * - 'openai-codex-oauth': Uses OAuth (ChatGPT Pro/Plus subscription via Codex)
    * - 'helmcode': Helmcode (EU private inference, open-weight, flat-rate, BYOK, OpenAI-compatible)
    */
   provider:
     | 'anthropic'
-    | 'anthropic-oauth'
     | 'openai'
-    | 'openai-codex-oauth'
     | 'openrouter'
     | 'google'
     | 'groq'
@@ -94,7 +90,7 @@ export interface EffectiveLLMConfig {
    * Cache block size for the mod-N breakpoint strategy.
    * When set, the cache breakpoint snaps to multiples of this value,
    * keeping it stable within each block and improving cache hit rate.
-   * 0 = disabled (legacy moving breakpoint). Default (undefined) = 20.
+   * 0 = disabled (legacy moving breakpoint). Default (undefined) = 10.
    */
   cacheBlockSize?: number;
   /** Provider-specific configuration (e.g., OpenRouter routingStrategy) */
@@ -108,14 +104,13 @@ export interface EffectiveLLMConfig {
 export interface EffectiveAgentConfig {
   /** LLM configuration */
   llm: EffectiveLLMConfig;
-  /** Combined system prompt (core + agent customization). Full text = stable + volatile. */
+  /** Stable system prompt (core + agent customization). No per-request text. */
   systemPrompt: string;
   /**
-   * The trailing, per-request portion of `systemPrompt` (loaded skills + <context>
-   * timestamp). When present, `systemPrompt.endsWith(systemPromptVolatile)` holds.
-   * Cache-aware LLM adapters slice this off so only the stable prefix is cached.
+   * Per-request text (loaded skills, volatile environment, the <context> block).
+   * Inserted as a message after the cache breakpoint, not into the system prompt.
    */
-  systemPromptVolatile?: string;
+  turnContext?: string;
   /** Agent metadata */
   agent: {
     agentId: string;
@@ -411,7 +406,7 @@ export class ModelService {
     }
 
     // Build system prompt: core prompt + agent context + skills + workspace context + project context + <context> block
-    const { systemPrompt, systemPromptVolatile } = await this.buildSystemPrompt(
+    const { systemPrompt, turnContext } = await this.buildSystemPrompt(
       resolvedCore,
       agent,
       workspaceContext,
@@ -427,7 +422,7 @@ export class ModelService {
     return {
       llm: llmConfig,
       systemPrompt,
-      systemPromptVolatile,
+      turnContext,
       agent: {
         agentId: agent.agentId,
         name: agent.name,
@@ -457,7 +452,7 @@ export class ModelService {
     },
     loadedSkillsContent?: Array<{ name: string; content: string }>,
     environmentContext?: EnvironmentContextResult,
-  ): Promise<{ systemPrompt: string; systemPromptVolatile?: string }> {
+  ): Promise<{ systemPrompt: string; turnContext?: string }> {
     let prompt = core.systemPrompt;
 
     // Add agent identity (first, right after core prompt)
@@ -470,15 +465,31 @@ export class ModelService {
       prompt += agent.context;
     }
 
-    // Inject active agent skills scoped to the current workspace.
-    // Skills belong to a workspace, so only skills from the active workspace
-    // are injected — this ensures superagents get the right skills per workspace.
-    const effectiveWorkspaceId = contextData?.workspaceId ?? agent.workspaceId;
+    // Skills come from the execution workspace, then from the channel.
+    // The agent's workspace is not a fallback (SKWS-REQ-2): a superagent, or
+    // the same agent opened from another workspace, would otherwise receive
+    // skills that do not belong to this conversation.
+    let skillWorkspaceId =
+      typeof contextData?.workspaceId === 'string' ? contextData.workspaceId.trim() : '';
+    if (!skillWorkspaceId && channelId) {
+      const channel = await this.db.collection('channels').findOne(
+        { channelId },
+        { projection: { workspaceId: 1 } },
+      );
+      if (typeof channel?.workspaceId === 'string') {
+        skillWorkspaceId = channel.workspaceId.trim();
+      }
+    }
+    if (!skillWorkspaceId) {
+      throw new Error(
+        `[ModelService.buildSystemPrompt] ${SKILL_WORKSPACE_REQUIRED} Agent ${agent.agentId}.`,
+      );
+    }
 
     // Single query partitions the agent's skills into always-on + on-demand index,
     // instead of two separate getAgentSkills round-trips on this hot path.
     const { alwaysOn: alwaysOnSkills, onDemandIndex } =
-      await this.skillService.getPartitionedAgentSkills(agent.agentId, effectiveWorkspaceId ?? undefined);
+      await this.skillService.getPartitionedAgentSkills(agent.agentId, skillWorkspaceId);
 
     // Inject always-on skills with full content (cached block)
     if (alwaysOnSkills.length > 0) {
@@ -538,7 +549,7 @@ export class ModelService {
       const viewer = channelId ? await this.mcaService.getChannelViewer(channelId) : null;
       const { apps: agentApps } = await this.mcaService.getAgentApps(
         agent.agentId,
-        effectiveWorkspaceId ?? undefined,
+        skillWorkspaceId,
         viewer ?? undefined,
       );
       for (const { app } of agentApps) {
@@ -549,6 +560,11 @@ export class ModelService {
         prompt += `\n\n<app_instructions app="${appName}"${mcaId ? ` mca="${mcaId}"` : ''}>\n${appContext}\n</app_instructions>`;
       }
     } catch (err) {
+      // A workspace mismatch is an isolation failure. It is not swallowed
+      // into "no app instructions" (AGWS-REQ-1).
+      if (err instanceof Error && err.message.includes('not channel workspace')) {
+        throw err;
+      }
       console.error('[ModelService] Failed to inject app instructions:', err);
     }
 
@@ -616,8 +632,8 @@ export class ModelService {
     }
 
     return {
-      systemPrompt: prompt + volatile,
-      systemPromptVolatile: volatile || undefined,
+      systemPrompt: prompt,
+      turnContext: volatile || undefined,
     };
   }
 
@@ -635,9 +651,7 @@ export class ModelService {
   async getModelsByProvider(
     provider:
       | 'anthropic'
-      | 'anthropic-oauth'
       | 'openai'
-      | 'openai-codex-oauth'
       | 'openrouter'
       | 'google'
       | 'groq'

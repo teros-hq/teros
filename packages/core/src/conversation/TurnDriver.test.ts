@@ -25,6 +25,7 @@ import type { StreamEvent } from '../streaming/types';
 import type { ToolExecutionOptions, ToolExecutionResult } from '../tools/IToolExecutor';
 import type { PromptInput } from './ConversationManager';
 import { boundaryAware } from './InterruptStrategy';
+import { setCompactionTruncationReporter } from './compaction-truncation-report';
 import { TurnAccumulator, TurnDriver, type TurnDriverDeps } from './TurnDriver';
 import { OperationTimeoutError } from '../util/operationTimeout';
 
@@ -197,82 +198,75 @@ describe('TurnDriver.runTurn — happy path', () => {
   });
 });
 
-describe('TurnDriver — TER-386 per-turn dispatch mode', () => {
-  it('input.toolExecutionMode=sequential WINS over deps parallel (worker-reuse regression)', async () => {
-    const t = mkDeps({ toolExecutionMode: 'parallel' });
+describe('TurnDriver — manifest concurrency (FFC-REQ-4)', () => {
+  it('[FFC-AC-3] consecutive read-only calls overlap; an ask waits until the previous call finishes and the next call waits for the ask', async () => {
+    const t = mkDeps();
     t.store.seedUserMessage('message_u01', 'hola');
-    const alpha = deferred<ToolExecutionResult>();
-    t.executor.behave('alpha', () => alpha.promise);
-    t.executor.behave('beta', async () => ({ output: 'b', isError: false }));
+    t.executor.concurrent.add('read_a');
+    t.executor.concurrent.add('read_b');
+    const readA = deferred<ToolExecutionResult>();
+    const readB = deferred<ToolExecutionResult>();
+    const ask = deferred<ToolExecutionResult>();
+    t.executor.behave('read_a', () => readA.promise);
+    t.executor.behave('read_b', () => readB.promise);
+    t.executor.behave('ask', () => ask.promise);
+    t.executor.behave('after', async () => ({ output: 'after', isError: false }));
     t.llm.scripts = [
       {
-        toolCalls: [tc('call_a', 'alpha', {}), tc('call_b', 'beta', {})],
+        toolCalls: [
+          tc('call_a', 'read_a', {}),
+          tc('call_b', 'read_b', {}),
+          tc('call_ask', 'ask', {}),
+          tc('call_after', 'after', {}),
+        ],
         response: r('tool_calls', 10, 1),
       },
       { onText: ['fin'], response: r('end_turn', 10, 1) },
     ];
 
-    const run = new TurnDriver(t.deps).runTurn(mkInput({ toolExecutionMode: 'sequential' }), {
+    const run = new TurnDriver(t.deps).runTurn(mkInput(), {
       signal: new AbortController().signal,
     });
-    await until(() => t.executor.executions.length === 1);
-    await sleep(20); // give a wrongly-parallel dispatch the chance to start beta
-    expect(t.executor.executions.map((e) => e.name)).toEqual(['alpha']);
-
-    alpha.resolve({ output: 'a', isError: false });
-    await run;
-    expect(t.executor.executions.map((e) => e.name)).toEqual(['alpha', 'beta']);
-  });
-
-  it('input.toolExecutionMode=parallel WINS over deps sequential (both tools in flight)', async () => {
-    const t = mkDeps({ toolExecutionMode: 'sequential' });
-    t.store.seedUserMessage('message_u01', 'hola');
-    const alpha = deferred<ToolExecutionResult>();
-    const beta = deferred<ToolExecutionResult>();
-    t.executor.behave('alpha', () => alpha.promise);
-    t.executor.behave('beta', () => beta.promise);
-    t.llm.scripts = [
-      {
-        toolCalls: [tc('call_a', 'alpha', {}), tc('call_b', 'beta', {})],
-        response: r('tool_calls', 10, 1),
-      },
-      { onText: ['fin'], response: r('end_turn', 10, 1) },
-    ];
-
-    const run = new TurnDriver(t.deps).runTurn(mkInput({ toolExecutionMode: 'parallel' }), {
-      signal: new AbortController().signal,
-    });
-    // Both must start WITHOUT either resolving — that's concurrency.
     await until(() => t.executor.executions.length === 2);
-    expect(t.executor.executions.map((e) => e.name)).toEqual(['alpha', 'beta']);
+    await sleep(20);
+    expect(t.executor.executions.map((e) => e.name)).toEqual(['read_a', 'read_b']);
 
-    alpha.resolve({ output: 'a', isError: false });
-    beta.resolve({ output: 'b', isError: false });
+    readA.resolve({ output: 'a', isError: false });
+    readB.resolve({ output: 'b', isError: false });
+    await until(() => t.executor.executions.some((e) => e.name === 'ask'));
+    await sleep(20);
+    expect(t.executor.executions.map((e) => e.name)).toEqual(['read_a', 'read_b', 'ask']);
+
+    ask.resolve({ output: 'asked', isError: false });
     await run;
+    expect(t.executor.executions.map((e) => e.name)).toEqual(['read_a', 'read_b', 'ask', 'after']);
   });
 
-  it('falls back to the construction-time dep when the input carries no mode', async () => {
-    const t = mkDeps({ toolExecutionMode: 'parallel' });
+  it('[FFC-AC-3] a form runs alone and the tools after it are not executed', async () => {
+    const t = mkDeps();
     t.store.seedUserMessage('message_u01', 'hola');
-    const alpha = deferred<ToolExecutionResult>();
-    const beta = deferred<ToolExecutionResult>();
-    t.executor.behave('alpha', () => alpha.promise);
-    t.executor.behave('beta', () => beta.promise);
+    t.executor.concurrent.add('read_a');
+    t.executor.behave('read_a', async () => ({ output: 'a', isError: false }));
+    t.executor.behave('form', async () => ({
+      output: 'form',
+      isError: false,
+      endsTurn: true,
+      awaiting: 'form',
+    }));
+    t.executor.behave('after', async () => ({ output: 'after', isError: false }));
     t.llm.scripts = [
       {
-        toolCalls: [tc('call_a', 'alpha', {}), tc('call_b', 'beta', {})],
+        toolCalls: [
+          tc('call_a', 'read_a', {}),
+          tc('call_form', 'form', {}),
+          tc('call_after', 'after', {}),
+        ],
         response: r('tool_calls', 10, 1),
       },
-      { onText: ['fin'], response: r('end_turn', 10, 1) },
     ];
 
-    const run = new TurnDriver(t.deps).runTurn(mkInput({ toolExecutionMode: undefined }), {
-      signal: new AbortController().signal,
-    });
-    await until(() => t.executor.executions.length === 2); // parallel dep honored
-    alpha.resolve({ output: 'a', isError: false });
-    beta.resolve({ output: 'b', isError: false });
-    await run;
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+    expect(t.executor.executions.map((e) => e.name)).toEqual(['read_a', 'form']);
   });
 });
 
@@ -1195,7 +1189,7 @@ describe('TurnDriver — emergency compaction (prompt too long)', () => {
     expect(compaction.compactOpts[0]?.lane).toBe('background');
   });
 
-  it('falls back to aggressive truncation when compaction fails (keeps last 10, no summary)', async () => {
+  it('[TPROV-AC-10] falls back to aggressive truncation when compaction fails (keeps last 10, no summary) and reports it', async () => {
     const t = mkDeps();
     seedMany(t.store, 12);
     const compaction = mkCompaction({
@@ -1212,11 +1206,27 @@ describe('TurnDriver — emergency compaction (prompt too long)', () => {
       { onText: ['recuperado'], response: r('end_turn', 10, 1) },
     ];
 
-    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+    const reports: Array<{ channelId: string; reason: string; messagesBefore: number; messagesAfter: number }> = [];
+    setCompactionTruncationReporter((notice) => {
+      reports.push(notice);
+    });
+    try {
+      await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+    } finally {
+      setCompactionTruncationReporter(null);
+    }
 
     expect(t.llm.calls.length).toBe(2);
     // 12 messages → slice(-max(floor(12*0.3),10)) = last 10 → exactly 2 fewer.
     expect(t.llm.calls[1]!.messages.length).toBe(t.llm.calls[0]!.messages.length - 2);
+    expect(reports).toEqual([
+      expect.objectContaining({
+        channelId: 'ch_1',
+        reason: 'error',
+        messagesBefore: 12,
+        messagesAfter: 10,
+      }),
+    ]);
     // No summary persisted on the truncation path.
     expect(t.store.compactionUpdates).toEqual([]);
     expect(t.deps.sessionSummaries.has(SESSION)).toBe(false);
@@ -1255,7 +1265,7 @@ describe('TurnDriver — emergency compaction (prompt too long)', () => {
     expect(t.llm.calls.length).toBe(1);
   });
 
-  it('CTX-020: compaction timeout in the normal path degrades to truncation instead of killing the turn', async () => {
+  it('[TPROV-AC-10] CTX-020: compaction timeout in the normal path degrades to truncation instead of killing the turn and reports it', async () => {
     // 2026-09-30 M6 incident regression: a slow summarizer (thinking model on a
     // ~200K-token prompt) blew the 120s compaction timeout; the error propagated
     // and killed the turn, and every retry looped to death. The fix: the normal
@@ -1283,14 +1293,32 @@ describe('TurnDriver — emergency compaction (prompt too long)', () => {
       { onText: ['recuperado'], response: r('end_turn', 10, 1) },
     ];
 
-    const result = await new TurnDriver(t.deps).runTurn(mkInput(), {
-      signal: new AbortController().signal,
+    const reports: Array<{ channelId: string; reason: string; messagesBefore: number; messagesAfter: number }> = [];
+    setCompactionTruncationReporter((notice) => {
+      reports.push(notice);
     });
+    let result: Awaited<ReturnType<TurnDriver['runTurn']>>;
+    try {
+      result = await new TurnDriver(t.deps).runTurn(mkInput(), {
+        signal: new AbortController().signal,
+      });
+    } finally {
+      setCompactionTruncationReporter(null);
+    }
 
     // The turn SURVIVED: compaction was attempted once, timed out, and the
     // turn continued with the truncated window instead of throwing.
     expect(compactAttempts).toBe(1);
     expect(result.parts.some((p) => p.type === 'text')).toBe(true);
+    expect(result.parts.some((p) => p.type === 'text' && /truncat|timed out/i.test((p as { text?: string }).text ?? ''))).toBe(false);
+    expect(reports).toEqual([
+      expect.objectContaining({
+        channelId: 'ch_1',
+        reason: 'timeout',
+        messagesAfter: 10,
+      }),
+    ]);
+    expect(reports[0]!.messagesBefore).toBeGreaterThan(reports[0]!.messagesAfter);
     // No summary persisted on the truncation path.
     expect(t.store.compactionUpdates).toEqual([]);
     expect(t.deps.sessionSummaries.has(SESSION)).toBe(false);
@@ -2007,9 +2035,15 @@ class FakeToolExecutor {
     options: ToolExecutionOptions;
   }> = [];
   private behaviors = new Map<string, ToolBehavior>();
+  /** Tools the manifest marks concurrency-safe. Everything else is serial. */
+  concurrent = new Set<string>();
 
   behave(name: string, behavior: ToolBehavior): void {
     this.behaviors.set(name, behavior);
+  }
+
+  async classifyDispatch(name: string): Promise<'concurrent' | 'serial'> {
+    return this.concurrent.has(name) ? 'concurrent' : 'serial';
   }
 
   getTools() {

@@ -191,7 +191,26 @@ describe('buildPrompt — synthetic pairs', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('buildPrompt — block order and split', () => {
-  it('assembles blocks in exact order: summary pair → previous → memory pair → context pair → latest', () => {
+  it('[FFC-AC-4] turn context is the first message after the cache breakpoint and is not in the system prompt', () => {
+    const built = buildPrompt(
+      {
+        system: 'STABLE',
+        turnContext: '<context>\nCurrent time: T\n</context>',
+        context: { channelId: 'ch_1' },
+        memory: 'mem',
+        messages: mkMessages(45),
+      },
+      { latestMessageCount: 20, cacheBlockSize: 20, includeTimestamp: false },
+    );
+    expect(built.systemPrompt).toBe('STABLE');
+    expect(built.systemPromptVolatile).toBeUndefined();
+    const turnIndex = built.messages.findIndex((message) => textOf(message).includes('Current time: T'));
+    expect(turnIndex).toBeGreaterThan(built.metadata.cacheBreakpointIndex);
+    expect(textOf(built.messages[turnIndex + 2])).toBe('[Current Context]\n\nChannel: ch_1');
+    expect(textOf(built.messages[turnIndex + 4])).toBe('[Relevant Memory]\n\nmem');
+  });
+
+  it('assembles blocks in exact order: summary pair → previous → context pair → memory pair → latest', () => {
     const built = buildPrompt(
       {
         system: 'S',
@@ -203,7 +222,7 @@ describe('buildPrompt — block order and split', () => {
       { latestMessageCount: 20, cacheBlockSize: 20, includeTimestamp: false },
     );
 
-    // 2 (summary) + 5 (previous) + 2 (memory) + 2 (context) + 20 (latest) = 31
+    // 2 (summary) + 5 (previous) + 2 (context) + 2 (memory) + 20 (latest) = 31
     expect(built.messages.length).toBe(31);
     expect(built.metadata.messageCounts).toEqual({
       synthetic: 6,
@@ -222,9 +241,10 @@ describe('buildPrompt — block order and split', () => {
       'msg-3',
       'msg-4',
     ]);
-    expect(textOf(built.messages[7])).toBe('[Relevant Memory]\n\nmem');
-    expect(textOf(built.messages[9])).toBe('[Current Context]\n\nChannel: ch_1');
-    expect(textOf(built.messages[10])).toBe('Understood.');
+    expect(textOf(built.messages[7])).toBe('[Current Context]\n\nChannel: ch_1');
+    expect(textOf(built.messages[8])).toBe('Understood.');
+    expect(textOf(built.messages[9])).toBe('[Relevant Memory]\n\nmem');
+    expect(textOf(built.messages[10])).toBe("I'll take this context into account.");
     // latest = msg-5..msg-24
     expect(built.messages.slice(11).map((m) => m.info.id)).toEqual(
       Array.from({ length: 20 }, (_, i) => `msg-${i + 5}`),

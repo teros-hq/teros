@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.gmail",
+  "network": "none",
   "name": "Gmail",
   "version": "1.0.0",
   "description": "Gmail email management - send, read, search, label, and filter emails via Google Gmail API",

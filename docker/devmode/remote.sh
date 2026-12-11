@@ -9,7 +9,7 @@
 set -eu
 apk add -q --no-cache bash ripgrep python3 make g++ git su-exec >/dev/null
 command -v pnpm >/dev/null 2>&1 || npm install -g --silent pnpm@12.23.0 >/dev/null 2>&1
-# The install's data/ is hidden behind an empty tmpfs (docker-compose.dev.yml); put
+# The install's data/ is hidden behind an empty tmpfs (docker/compose/dev.yml); put
 # back the few files git tracks there, so git status shows no deletion an agent
 # could commit. Only the tmpfs is written.
 SRC=${TEROS_DEVMODE_SOURCE:?TEROS_DEVMODE_SOURCE is the source copy}

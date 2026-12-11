@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { getDateLocale } from "../../i18n"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
@@ -54,6 +55,7 @@ export function ArchivedConversationsWindowContent({
   const { t } = useTranslation()
   const [conversations, setConversations] = useState<ArchivedConversation[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [listBlock, setListBlock] = useState<null | "workspace" | "error">(null)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
@@ -85,7 +87,7 @@ export function ArchivedConversationsWindowContent({
   useEffect(() => {
     if (!connected) return
     loadData()
-  }, [connected])
+  }, [connected, activeWorkspaceId])
 
   const mapChannelToArchived = (ch: any, agentList: any[]): ArchivedConversation => {
     const agent = agentList.find((a: any) => a.agentId === ch.agentId)
@@ -100,13 +102,21 @@ export function ArchivedConversationsWindowContent({
     }
   }
 
+  /** @spec CHATWS-REQ-1 @spec CHATWS-REQ-2 */
   const loadData = async () => {
+    const scope = workspaceForCall(activeWorkspaceId)
+    if (!scope) {
+      setListBlock("workspace")
+      setIsLoading(false)
+      return
+    }
     setIsLoading(true)
+    setListBlock(null)
     try {
       const [{ channels, nextCursor: cursor, hasMore: more }, { agents: agentList }] =
         await Promise.all([
-          client.channel.list(activeWorkspaceId ?? undefined, "closed"),
-          client.agent.listAgents(activeWorkspaceId ?? undefined),
+          client.channel.list(scope, "closed"),
+          client.agent.listAgents(scope),
         ])
 
       const archived: ArchivedConversation[] = channels.map((ch: any) =>
@@ -116,21 +126,24 @@ export function ArchivedConversationsWindowContent({
       setConversations(archived)
       setNextCursor(cursor ?? null)
       setHasMore(more ?? false)
+      setListBlock(null)
     } catch (err) {
       console.error("[ArchivedConversationsWindow] Error loading data:", err)
+      setListBlock("error")
     } finally {
       setIsLoading(false)
     }
   }
 
   const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || !nextCursor) return
+    const scope = workspaceForCall(activeWorkspaceId)
+    if (isLoadingMore || !hasMore || !nextCursor || !scope) return
     setIsLoadingMore(true)
     try {
       const [{ channels, nextCursor: cursor, hasMore: more }, { agents: agentList }] =
         await Promise.all([
-          client.channel.list(activeWorkspaceId ?? undefined, "closed", 30, nextCursor),
-          client.agent.listAgents(activeWorkspaceId ?? undefined),
+          client.channel.list(scope, "closed", 30, nextCursor),
+          client.agent.listAgents(scope),
         ])
 
       const newArchived: ArchivedConversation[] = channels.map((ch: any) =>
@@ -255,6 +268,23 @@ export function ArchivedConversationsWindowContent({
         <View style={{ alignItems: "center", paddingVertical: 48 }}>
           <AppSpinner variant="brand" />
         </View>
+      ) : listBlock === "workspace" ? (
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      ) : listBlock === "error" ? (
+        <EmptyState
+          icon="warning-circle"
+          title={t("archivedConversations.loadFailed", {
+            defaultValue: "Could not load archived conversations",
+          })}
+          action={
+            <Btn variant="sec" icon="arrows-clockwise" onPress={() => void loadData()}>
+              {t("common.retry")}
+            </Btn>
+          }
+        />
       ) : filteredConvs.length === 0 ? (
         <LGroup>
           <EmptyState

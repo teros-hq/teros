@@ -26,11 +26,10 @@ afterAll(() => {
 
 describe('UTT-REQ-13 — tool calls of the removed board apps', () => {
   it('[UTT-AC-14] a stored board-manager create-task call renders its card', () => {
-    // registerMcas.ts (whose imports need the app shell) keeps both removed apps
-    // on the board renderer; register them here the way it does.
-    const registerSource = readFileSync(resolve(__dirname, '../registerMcas.ts'), 'utf8');
+    // board/register.ts keeps both removed apps on the board renderer.
+    const registerSource = readFileSync(resolve(__dirname, 'board/register.ts'), 'utf8');
     for (const mcaId of ['mca.teros.board-manager', 'mca.teros.board-runner']) {
-      expect(registerSource).toMatch(new RegExp(`mcaId: '${mcaId.replace(/\./g, '\\.')}',[\\s\\S]{0,120}ToolCallRenderer: BoardToolCallRenderer`));
+      expect(registerSource).toMatch(new RegExp(`mcaId: '${mcaId.replace(/\./g, '\\.')}',[\\s\\S]{0,240}ToolCallRenderer: BoardToolCallRenderer`));
       McaRegistry.register({ mcaId, name: mcaId, toolNames: [], ToolCallRenderer: BoardToolCallRenderer });
     }
     const Renderer = McaRegistry.getToolCallRendererByMcpId('mca.teros.board-manager');

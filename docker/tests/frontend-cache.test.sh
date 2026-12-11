@@ -8,7 +8,7 @@ set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CONF="$ROOT/packages/app/nginx.conf"
 # The nginx image the frontend's Dockerfile serves with, digest included.
-IMAGE=$(sed -n 's/^FROM \(nginx:[^ ]*\).*/\1/p' "$ROOT/packages/app/Dockerfile" | head -1)
+IMAGE=$(sed -n 's/^FROM \(nginx:[^ ]*\).*/\1/p' "$ROOT/packages/app/Dockerfile" | tail -1)
 SCRATCH=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/teros-frontend-cache.XXXXXX")" && pwd)
 NAME="teros-frontend-cache-test-$$"
 cleanup() {

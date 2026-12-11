@@ -119,35 +119,18 @@ describe('admin-api.feature-flags-set-rollout — gating y validación E10', () 
     }
   });
 
-  it('E10: CORE_NOT_FOUND / CORE_INACTIVE / CORE_TYPE_MISMATCH para flags core.*', async () => {
-    // Core inexistente
-    let h = createFeatureFlagsSetRolloutHandler(makeDb({ role: 'super', core: null }), ffService());
-    await expect(h(ctx('s'), PAYLOAD)).rejects.toMatchObject({ code: 'CORE_NOT_FOUND' });
-
-    // Core inactivo
-    h = createFeatureFlagsSetRolloutHandler(
-      makeDb({ role: 'super', core: { coreId: 'agent-exp', coreType: 'agent', status: 'inactive' } }),
-      ffService(),
-    );
-    await expect(h(ctx('s'), PAYLOAD)).rejects.toMatchObject({ code: 'CORE_INACTIVE' });
-
-    // coreType inconsistent with the flag (core.agent pointing to a super-agent)
-    h = createFeatureFlagsSetRolloutHandler(
-      makeDb({ role: 'super', core: { coreId: 'agent-exp', coreType: 'super-agent', status: 'active' } }),
-      ffService(),
-    );
-    await expect(h(ctx('s'), PAYLOAD)).rejects.toMatchObject({ code: 'CORE_TYPE_MISMATCH' });
+  it('core.* is refused: agent cores are constants', async () => {
+    const h = createFeatureFlagsSetRolloutHandler(makeDb({ role: 'super' }), ffService());
+    await expect(h(ctx('s'), PAYLOAD)).rejects.toMatchObject({ code: 'INVALID_CORE_FLAG' });
   });
 
   it('camino feliz: delega en ffService.setRollout con los args exactos', async () => {
     const svc = ffService();
-    const h = createFeatureFlagsSetRolloutHandler(
-      makeDb({ role: 'super', core: { coreId: 'agent-exp', coreType: 'agent', status: 'active' } }),
-      svc,
-    );
-    const res: any = await h(ctx('s'), PAYLOAD);
-    expect(svc.setRollout).toHaveBeenCalledWith('core.agent', 'agent-exp', 25, 's', undefined);
-    expect(res).toEqual({ success: true, key: 'core.agent', value: 'agent-exp', percentage: 25 });
+    const h = createFeatureFlagsSetRolloutHandler(makeDb({ role: 'super' }), svc);
+    const payload = { key: 'flows.enabled', value: true, percentage: 25 };
+    const res: any = await h(ctx('s'), payload);
+    expect(svc.setRollout).toHaveBeenCalledWith('flows.enabled', true, 25, 's', undefined);
+    expect(res).toEqual({ success: true, key: 'flows.enabled', value: true, percentage: 25 });
   });
 });
 

@@ -72,6 +72,8 @@ export interface TermWindowMeta {
   kind: string
   /** userId of the creator, or `agent:<appId>` for sessions opened by a Teros agent. */
   createdBy: string
+  /** Agent whose pinned provider supplies the session key. */
+  credentialAgentId?: string
   createdAt: number
   /** How a coding agent in it signs in (chip text, never a secret), "" for none. */
   auth?: string
@@ -114,6 +116,7 @@ const META_FIELDS = [
   "#{@teros_auth}",
   "#{@teros_driver}",
   "#{@teros_relaunch}",
+  "#{@teros_agent}",
   "#{@teros_title}",
 ].join("\u001f")
 
@@ -152,7 +155,8 @@ function parseWindow(line: string): TermWindow | null {
     auth: f[16] ?? "",
     lease: f[17] ?? "",
     ...(parseRelaunch(f[18]) ? { relaunch: parseRelaunch(f[18]) } : {}),
-    title: f.slice(19).join("\u001f"),
+    ...(f[19] ? { credentialAgentId: f[19] } : {}),
+    title: f.slice(20).join("\u001f"),
   }
 }
 
@@ -453,6 +457,7 @@ export class TermHost {
       control.command(`set -w ${target} @teros_app ${tmuxQuote(meta.appId)}`),
       control.command(`set -w ${target} @teros_kind ${tmuxQuote(clean(meta.kind))}`),
       control.command(`set -w ${target} @teros_by ${tmuxQuote(clean(meta.createdBy))}`),
+      control.command(`set -w ${target} @teros_agent ${tmuxQuote(clean(meta.credentialAgentId ?? ""))}`),
       control.command(`set -w ${target} @teros_created ${meta.createdAt}`),
       control.command(`set -w ${target} @teros_title ${tmuxQuote(clean(meta.title))}`),
       control.command(`set -w ${target} @teros_auth ${tmuxQuote(clean(meta.auth ?? ""))}`),

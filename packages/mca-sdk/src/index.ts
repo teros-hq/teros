@@ -208,6 +208,8 @@ export {
   type StreamSocket,
   type StreamViewer,
 } from './streams';
+export { requireBackendUrl, requireRedirectUri } from './backend-url';
+export { requireNonEmptyId, requireWorkspaceId, requireWorkspacePath } from './workspace-scope';
 export {
   createWebSocketClient,
   McaWebSocketClient,

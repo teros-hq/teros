@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Platform, Pressable, View } from "react-native"
 import { useTranslation } from "react-i18next"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useToast } from "../../components/Toast"
 import { useWorkspaceStore } from "../../store/workspaceStore"
@@ -190,10 +191,14 @@ export function SkillsWindowContent({
   const client = getTerosClient()
   const toast = useToast()
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId)
-  const workspaceId = propWorkspaceId ?? activeWorkspaceId ?? ""
+  const workspaceId = workspaceForCall(propWorkspaceId, activeWorkspaceId)
 
   const loadSkills = useCallback(async () => {
-    if (!workspaceId) return
+    if (!workspaceId) {
+      setIsLoading(false)
+      setSkills([])
+      return
+    }
     setIsLoading(true)
     try {
       const result = await client.skillRequest("skill.list", { workspaceId })
@@ -455,6 +460,17 @@ export function SkillsWindowContent({
           </View>
         ) : null}
       </Card>
+    )
+  }
+
+  if (!workspaceId) {
+    return (
+      <Page>
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      </Page>
     )
   }
 

@@ -4,14 +4,14 @@
 # CI wrapper: brings the test environment up, runs all suites, tears it down.
 # For local iterative development, manage the environment manually instead:
 #
-#   docker compose -f docker-compose.test.yml up -d --build
-#   docker compose -f docker-compose.test.yml exec backend pnpm test
-#   docker compose -f docker-compose.test.yml exec backend pnpm test:integration
-#   docker compose -f docker-compose.test.yml down -v
+#   docker compose -f docker/compose/test.yml up -d --build
+#   docker compose -f docker/compose/test.yml exec backend pnpm test
+#   docker compose -f docker/compose/test.yml exec backend pnpm test:integration
+#   docker compose -f docker/compose/test.yml down -v
 
 set -euo pipefail
 
-COMPOSE_FILE="docker-compose.test.yml"
+COMPOSE_FILE="docker/compose/test.yml"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 

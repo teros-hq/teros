@@ -142,7 +142,7 @@ afterAll(async () => {
   setMcaActionDeps({
     todoAutoplay: previousDeps.todoAutoplay,
     todoSubscriptions: previousDeps.todoSubscriptions,
-    claudeCodeRunner: previousDeps.claudeCodeRunner,
+    agentRunners: previousDeps.agentRunners,
   });
   await db.dropDatabase();
   await client.close();
@@ -168,7 +168,7 @@ beforeEach(async () => {
   channelManager.saveMessage.mockClear();
   svc = new TodoAutoplayService(db, pubSub as Any, channelManager as Any, 5);
   svc.setWakeUpCallback(wake);
-  setMcaActionDeps({ todoAutoplay: svc, todoSubscriptions: todoSubs as Any, claudeCodeRunner: undefined });
+  setMcaActionDeps({ todoAutoplay: svc, todoSubscriptions: todoSubs as Any, agentRunners: undefined });
 });
 
 describe('APO-REQ-8 — a review can be blocked', () => {

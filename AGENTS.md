@@ -46,5 +46,5 @@ itself:
   tools.
 - The **container agent is not restarted** by a reload: a change to it needs a manual
   `docker compose restart container-agent`.
-- See `docker-compose.dev.yml` and `docker/devmode/`, and the Developer Mode section of
+- See `docker/compose/dev.yml` and `docker/devmode/`, and the Developer Mode section of
   `CODEBASE.md`.

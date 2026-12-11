@@ -364,7 +364,7 @@ describe('MessageHandler — grant and deny rewrite the history, never wake (PER
     const executeTool = mock(async () => ({ output: '{"ok":true}', isError: false }))
     const stub: any = {
       channelManager: {
-        getChannel: async () => ({ agentId: 'agent_1', workspaceId: 'work_1', userId: undefined }),
+        getChannel: async () => ({ agentId: 'agent_1', workspaceId: 'work_1', userId: 'user_1' }),
         getMessage: async () => null,
       },
       getToolExecutor: async () => ({ getAppIdForTool: () => 'app_x' }),

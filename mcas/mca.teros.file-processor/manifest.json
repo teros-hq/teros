@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.file-processor",
+  "network": "none",
   "name": "File Processor",
   "version": "1.0.0",
   "description": "Convert files to Markdown with local OCR (PDF, images, DOCX), transcribe audio, convert SVG to PNG",

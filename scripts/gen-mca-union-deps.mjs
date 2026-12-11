@@ -10,9 +10,9 @@
 //   dependency actually changes.
 //
 // Two flavours are emitted:
-//   docker/mca-runtime/deps.generated.json             → generic image, EXCLUDES
+//   docker/images/mca-runtime/deps.generated.json             → generic image, EXCLUDES
 //                                                         the heavy browser stack
-//   docker/mca-runtime-playwright/deps.generated.json  → playwright image, the
+//   mcas/mca.teros.browser/docker/deps.generated.json  → playwright image, the
 //                                                         FULL union incl. browsers
 //
 // Run from repo root (build.sh / deploy-server.sh do this before `docker build`):
@@ -50,7 +50,7 @@ for (const dir of readdirSync(MCAS_DIR)) {
   }
 }
 
-const PLAYWRIGHT_DOCKERFILE = 'docker/mca-runtime-playwright/Dockerfile';
+const PLAYWRIGHT_DOCKERFILE = 'mcas/mca.teros.browser/docker/Dockerfile';
 const baseMatch = readFileSync(join(ROOT, PLAYWRIGHT_DOCKERFILE), 'utf8').match(
   /^FROM mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-/m,
 );
@@ -78,5 +78,5 @@ function emit(outPath, includeBrowser) {
   console.log(`[gen-mca-union-deps] ${picked.length} deps -> ${outPath}${pin}`);
 }
 
-emit('docker/mca-runtime/deps.generated.json', false);
-emit('docker/mca-runtime-playwright/deps.generated.json', true);
+emit('docker/images/mca-runtime/deps.generated.json', false);
+emit('mcas/mca.teros.browser/docker/deps.generated.json', true);

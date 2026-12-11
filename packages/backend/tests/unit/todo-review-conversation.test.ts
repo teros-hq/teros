@@ -12,6 +12,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { type Db, MongoClient } from 'mongodb';
+import { AgentRunnerRegistry } from '../../src/services/agent-runner';
 import { getMcaActionDeps, setMcaActionDeps, type McaActionCtx } from '../../src/mca-actions';
 import { todoCapability } from '../../src/mca-actions/todo';
 import { updateTodoNodeRunning } from '../../src/handlers/message/todo-running';
@@ -137,7 +138,7 @@ afterAll(async () => {
   setMcaActionDeps({
     todoAutoplay: previousDeps.todoAutoplay,
     todoSubscriptions: previousDeps.todoSubscriptions,
-    claudeCodeRunner: previousDeps.claudeCodeRunner,
+    agentRunners: previousDeps.agentRunners,
   });
   await db.dropDatabase();
   await client.close();
@@ -171,7 +172,7 @@ beforeEach(async () => {
   channelManager.saveMessage.mockClear();
   svc = new TodoAutoplayService(db, pubSub as Any, channelManager as Any, 5);
   svc.setWakeUpCallback(wake);
-  setMcaActionDeps({ todoAutoplay: svc, todoSubscriptions: todoSubs as Any, claudeCodeRunner: undefined });
+  setMcaActionDeps({ todoAutoplay: svc, todoSubscriptions: todoSubs as Any, agentRunners: undefined });
 });
 
 describe('APO-REQ-6 — the review conversation', () => {
@@ -415,8 +416,20 @@ describe('APO-REQ-6 — the review conversation', () => {
     await db.collection('agents').updateOne({ agentId: BEA }, { $set: { runner: 'claude-code' } });
     await runner(BEA, 1, true);
     const startReview = mock(async (_ws: string, node: Any) => node);
-    setMcaActionDeps({ claudeCodeRunner: { startReview, holds: () => false, closeSessions: async () => {} } as Any });
-    svc.setClaudeCodeRunner({ holds: () => false } as Any);
+    const registry = new AgentRunnerRegistry();
+    registry.register({
+      id: 'claude-code',
+      credentialProviderTypes: ['anthropic'],
+      results: { kind: 'tasks-mcp', tokenScope: 'tasks:run' },
+      startTask: async (_ws: string, node: Any) => node,
+      startReview,
+      stop: async () => {},
+      resume: async () => ({ sessionRef: 't', resumed: false }),
+      holds: () => false,
+      hasWatch: () => false,
+    });
+    setMcaActionDeps({ agentRunners: registry });
+    svc.setAgentRunners(registry);
     await reviewedTask('t_7', { kind: 'agent', id: BEA });
     await call('set-state', { nodeId: 't_7', state: 'review' });
     await settle();

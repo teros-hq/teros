@@ -279,30 +279,12 @@ export function createFeatureFlagsSetRolloutHandler(
       throw new HandlerError('INVALID_PERCENTAGE', 'percentage must be an integer in [0, 100]')
     }
 
-    // For agent-core rollout flags, the value is a coreId — validate it exists,
-    // is active, and matches the flag's coreType (so we never roll out onto a
-    // missing/inactive/mismatched core). Generic flags skip this.
+    // Agent cores are constants (FFC-REQ-6). There is no percentage rollout.
     if (data.key.startsWith('core.')) {
-      const coreType = data.key.slice('core.'.length)
-      if (coreType !== 'agent' && coreType !== 'super-agent') {
-        throw new HandlerError('INVALID_CORE_FLAG', `'${data.key}' is not a valid core rollout flag`)
-      }
-      if (typeof data.value !== 'string') {
-        throw new HandlerError('INVALID_ROLLOUT_VALUE', 'core rollout value must be a coreId string')
-      }
-      const core = await db.collection('agent_cores').findOne({ coreId: String(data.value) })
-      if (!core) {
-        throw new HandlerError('CORE_NOT_FOUND', `Rollout target core '${String(data.value)}' not found`)
-      }
-      if (core.status !== 'active') {
-        throw new HandlerError('CORE_INACTIVE', `Rollout target core '${String(data.value)}' is inactive — activate it first`)
-      }
-      if (core.coreType !== coreType) {
-        throw new HandlerError(
-          'CORE_TYPE_MISMATCH',
-          `Core '${String(data.value)}' is coreType '${core.coreType}', expected '${coreType}' for flag ${data.key}`,
-        )
-      }
+      throw new HandlerError(
+        'INVALID_CORE_FLAG',
+        'Agent cores are constants (agent / super-agent); there is no rollout flag',
+      )
     }
 
     await withFlagValidation(() => featureFlagService.setRollout(data.key!, coerceFlagValue(data.key!, data.value!) as FeatureFlagValue, data.percentage!, ctx.userId, data.note))

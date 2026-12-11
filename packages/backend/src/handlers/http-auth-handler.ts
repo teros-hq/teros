@@ -26,6 +26,7 @@ export class HttpAuthHandler {
 
   constructor(sessionManager: SessionManager, secretsManager?: SecretsManager) {
     this.authHandler = new AuthHandler(sessionManager)
+    this.authHandler.installAuthMethods()
     this.secretsManager = secretsManager
   }
 

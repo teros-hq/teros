@@ -89,12 +89,10 @@ describe("ChannelManager.saveMessage workspaceId", () => {
     expect(await wsOf("m1")).toBe("ws_1")
   })
 
-  it("saves the message without workspaceId when the channel has none", async () => {
+  it("[CHAN-AC-14] a channel with no workspaceId throws and the message is not inserted", async () => {
     if (!available) return
-    await manager.saveMessage(msg("m2", "ch_legacy"))
-    const doc = await db.collection("channel_messages").findOne({ messageId: "m2" })
-    expect(doc).not.toBeNull()
-    expect(doc && "workspaceId" in doc).toBe(false)
+    await expect(manager.saveMessage(msg("m2", "ch_legacy"))).rejects.toThrow(/workspaceId/)
+    expect(await db.collection("channel_messages").countDocuments({ messageId: "m2" })).toBe(0)
   })
 })
 

@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.google.docs",
+  "network": "none",
   "name": "Google Docs",
   "version": "1.1.0",
   "description": "Create, read, and edit Google Docs documents - create, read content, insert text, append text, find & replace, batch updates. To delete a document, use the Google Drive MCA.",

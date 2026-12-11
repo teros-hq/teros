@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.splitwise",
+  "network": "none",
   "name": "Splitwise",
   "version": "1.0.0",
   "description": "Splitwise integration for shared expenses — manage groups, friends, expenses (equal or custom splits), comments, notifications, currencies and categories via the Splitwise API v3.0 with a personal API key (Bearer). Personal, non-commercial use only: Splitwise's self-serve API is not licensed for commercial or fee-based use.",

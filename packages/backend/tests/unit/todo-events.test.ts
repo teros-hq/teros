@@ -18,6 +18,9 @@
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'bun:test';
 import { type Db, MongoClient } from 'mongodb';
 import { handleMcaAction, setMcaActionDeps, getMcaActionDeps, type McaActionCtx } from '../../src/mca-actions';
+import { registerBuiltinAppCapabilities } from '../../src/mca-actions/register-builtin';
+
+registerBuiltinAppCapabilities();
 import { todoCapability } from '../../src/mca-actions/todo';
 import { TodoSubscriptionService, type ScheduledEventLike } from '../../src/services/todo-subscription-service';
 import { setTodoBusDispatch, type TodoBusDispatchFn } from '../../src/services/todo-event-emitters';

@@ -11,7 +11,14 @@
  *  - capturedErrors(page): read the captured errors for assertions.
  */
 import { type Browser, test as base, type Page } from "@playwright/test"
-import { CONFIG, type Creds, type Fixtures, loadFixtures } from "./helpers/config"
+import {
+  CONFIG,
+  type Creds,
+  type Edition,
+  type Fixtures,
+  loadEdition,
+  loadFixtures,
+} from "./helpers/config"
 import { dismissWhatsNew, login } from "./helpers/login"
 import { type CapturedErrors, getClientState, installEventRecorder } from "./helpers/teros"
 
@@ -69,6 +76,7 @@ async function openSession(browser: Browser, storageState: string, creds: Creds,
 
 export const test = base.extend<{
   seed: Fixtures
+  edition: Edition
   terosPage: Page
   secondUser1Page: Page
   user2Page: Page
@@ -77,6 +85,11 @@ export const test = base.extend<{
   // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture without dependencies
   seed: async ({}, use) => {
     await use(loadFixtures())
+  },
+
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture without dependencies
+  edition: async ({}, use) => {
+    await use(loadEdition())
   },
 
   // Primary session — uses the project-level storageState (user1.json).

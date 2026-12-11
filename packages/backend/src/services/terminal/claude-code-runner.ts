@@ -15,7 +15,7 @@
  * @spec CCR-REQ-7
  */
 import { randomBytes } from "node:crypto"
-import type { WsHandlerContext } from "@teros/shared"
+import { CLAUDE_CODE_CREDENTIAL_TYPES, CLAUDE_CODE_RUNNER_ID, type WsHandlerContext } from "@teros/shared"
 import type { Db } from "mongodb"
 import type { WebSocket } from "ws"
 import { createApiToken } from "../../auth/api-tokens"
@@ -32,6 +32,7 @@ import {
 import type { LogActor, LogEntry } from "../../mca-actions/todo-log"
 import type { WsRouter } from "../../ws-framework/WsRouter"
 import { buildTodoInitialMessage } from "../todo-autoplay-service"
+import type { AgentRunner, AgentRunnerSession } from "../agent-runner"
 import { claudeLaunchCommand, claudeSetupScript, claudeWakeLine } from "./claude-code-setup"
 import { isProgramCommand } from "./agent-wait"
 import type { LaunchOptions } from "./launch-options"
@@ -347,6 +348,12 @@ export interface ClaudeCodeRunnerDeps {
   mcpUrl: string
   /** Broadcast a node write to the workspace (`todo_node_changed`). */
   broadcast: (workspaceId: string, node: TodoNode, action: string) => Promise<void>
+  /**
+   * Session key from the provider pinned on the agent (PCRED-REQ-3).
+   * Wired in production. Unit tests that stub the terminal omit it; the
+   * terminal host still injects the key when a real session is created.
+   */
+  resolveCredentials?: (agentId: string, billingUserId: string) => Promise<Record<string, string>>
 }
 
 interface WaitResult {
@@ -413,8 +420,31 @@ interface Watch {
   held?: string
 }
 
-export class ClaudeCodeRunner {
+export class ClaudeCodeRunner implements AgentRunner {
+  /** @spec CCR-REQ-11 */
+  readonly id = CLAUDE_CODE_RUNNER_ID
+  /** @spec PCRED-REQ-3 */
+  readonly credentialProviderTypes = CLAUDE_CODE_CREDENTIAL_TYPES
+  /** @spec CCR-REQ-4 */
+  readonly results = { kind: "tasks-mcp" as const, tokenScope: "tasks:run" as const }
+
   constructor(private readonly deps: ClaudeCodeRunnerDeps) {}
+
+  /** @spec CCR-REQ-9 */
+  async stop(workspaceId: string, node: TodoNode, agentId: string, billingUserId: string): Promise<void> {
+    await this.closeSessions(workspaceId, node, agentId, billingUserId)
+  }
+
+  /** @spec CCR-REQ-8 */
+  async resume(
+    workspaceId: string,
+    node: TodoNode,
+    agentId: string,
+    billingUserId: string,
+  ): Promise<AgentRunnerSession> {
+    const opened = await this.reopenTerminal(workspaceId, node, agentId, billingUserId)
+    return { sessionRef: opened.terminalId, resumed: opened.resumed }
+  }
 
   /**
    * Opens in progress, keyed by `workspaceId:nodeId:kind`. `runner.terminalId`
@@ -568,6 +598,11 @@ export class ClaudeCodeRunner {
     const bashAppId = await this.bashAppOf(workspaceId)
     const ctx = bridgeContext(bashAppId, workspaceId, agentId, billingUserId)
     const actor: LogActor = { kind: "agent", id: agentId }
+
+    // PCRED-REQ-3: fail before minting a token or opening a session when the
+    // agent has no usable pinned provider. The terminal host injects the key;
+    // launch.env cannot carry it (TEROS_* only).
+    if (this.deps.resolveCredentials) await this.deps.resolveCredentials(agentId, billingUserId)
 
     // (CCR-REQ-8) resume-on-restart: a task that already has a session gets
     // the SAME conversation back. The existing terminal still alive → reuse

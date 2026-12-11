@@ -87,20 +87,8 @@ export {
 export { type Clock, SystemClock, FixedClock } from './runtime/Clock';
 export { type IdGenerator, RandomIdGenerator, SeededIdGenerator } from './runtime/IdGenerator';
 export { AnthropicLLMAdapter } from './llm/AnthropicLLMAdapter';
-export { AnthropicOAuthAdapter } from './llm/AnthropicOAuthAdapter';
 export type { GeminiConfig } from './llm/GeminiLLMAdapter';
 export { GeminiLLMAdapter } from './llm/GeminiLLMAdapter';
-// Codex OAuth (for ChatGPT Pro/Plus subscription)
-export type { CodexOAuthTokens, CodexDeviceCodeResponse } from './llm/CodexOAuth';
-export {
-  requestDeviceCode,
-  pollForDeviceToken,
-  refreshCodexTokens,
-  codexTokensNeedRefresh,
-  extractAccountId as extractCodexAccountId,
-  CODEX_OAUTH_CONFIG,
-} from './llm/CodexOAuth';
-export { OpenAICodexOAuthAdapter } from './llm/OpenAICodexOAuthAdapter';
 export {
   buildOpenAIChatParams,
   recoverChatParams,
@@ -111,34 +99,12 @@ export {
   type OpenAIChatParamsPlan,
   type ToolReasoningPolicy,
 } from './llm/openai-model-capabilities';
-export type { ClaudeCodeCredentials } from './llm/ClaudeCodeCredentials';
 export type { OllamaConfig } from './llm/OllamaLLMAdapter';
 export { OllamaLLMAdapter } from './llm/OllamaLLMAdapter';
 export type { OpenAICompatibleConfig } from './llm/OpenAICompatibleLLMAdapter';
 export { OpenAICompatibleLLMAdapter } from './llm/OpenAICompatibleLLMAdapter';
 export type { OpenAIConfig } from './llm/OpenAILLMAdapter';
 export { OpenAILLMAdapter } from './llm/OpenAILLMAdapter';
-// Claude Code Credentials (from Claude Code CLI)
-export {
-  getClaudeCodeAccessToken,
-  hasClaudeCodeCredentials,
-  loadClaudeCodeCredentials,
-  refreshClaudeCodeToken,
-} from './llm/ClaudeCodeCredentials';
-export type { ClaudeOAuthTokens } from './llm/ClaudeOAuth';
-// Claude OAuth (for Claude Max subscription)
-export {
-  exchangeCodeForTokens,
-  generateAuthorizationUrl,
-  getOAuthAccessToken,
-  getOAuthBetaHeaders,
-  hasOAuthTokens,
-  loadOAuthTokens,
-  oauthConfig,
-  refreshOAuthTokens,
-  saveOAuthTokens,
-  tokensNeedRefresh,
-} from './llm/ClaudeOAuth';
 // LLM
 export type {
   ILLMClient,
@@ -164,16 +130,35 @@ export {
   incInflight,
 } from './llm/inflight-gauge';
 export {
+  reportCompactionTruncation,
+  setCompactionTruncationReporter,
+} from './conversation/compaction-truncation-report';
+export type { CompactionTruncationNotice } from './conversation/compaction-truncation-report';
+export {
   countTokensForProvider,
   encodingForProvider,
   estimateCostUsd,
   estimateCostBreakdownUsd,
+  setMissingPriceReporter,
+  clearMissingPriceReports,
+  catalogPriceOrNull,
 } from './llm/token-counter';
 export type { CostBreakdownInput, CostBreakdownUsd } from './llm/token-counter';
 export { lookupModelPrice, lookupModelPriceAt } from './llm/model-pricing';
 export type { ModelPrice } from './llm/model-pricing';
 export type { LLMConfig } from './llm/LLMClientFactory';
 export { LLMClientFactory } from './llm/LLMClientFactory';
+export {
+  fillBuiltinProviderAdapters,
+  getProviderAdapterRegistry,
+  ProviderAdapterRegistry,
+} from './llm/provider-registry';
+export type {
+  ProviderAdapter,
+  ProviderCacheInput,
+  ProviderTestPlan,
+  ProviderTurnInput,
+} from './llm/provider-registry';
 export type { Claude45Model, ModelId, Provider } from './llm/models';
 
 // Model IDs and constants

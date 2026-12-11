@@ -95,25 +95,26 @@ describe('PromptBuilder — mod-N cache breakpoint strategy', () => {
       expect(result10.metadata.cacheBreakpointIndex).toBeGreaterThanOrEqual(0);
     });
 
-    it('should NOT move the breakpoint as messages accumulate within a block (default blockSize=20)', () => {
+    it('should NOT move the breakpoint as messages accumulate within a block', () => {
       const LATEST = 20;
+      const BLOCK = 20;
 
       // At 40 messages: previous=20, snapped=20 → breakpoint at index 19
       const at40 = buildPrompt(
         { ...BASE_COMPONENTS, messages: makeMessages(40) },
-        { latestMessageCount: LATEST },
+        { latestMessageCount: LATEST, cacheBlockSize: BLOCK },
       );
 
       // At 45 messages: previous=25, snapped=floor(25/20)*20=20 → same breakpoint
       const at45 = buildPrompt(
         { ...BASE_COMPONENTS, messages: makeMessages(45) },
-        { latestMessageCount: LATEST },
+        { latestMessageCount: LATEST, cacheBlockSize: BLOCK },
       );
 
       // At 59 messages: previous=39, snapped=floor(39/20)*20=20 → same breakpoint
       const at59 = buildPrompt(
         { ...BASE_COMPONENTS, messages: makeMessages(59) },
-        { latestMessageCount: LATEST },
+        { latestMessageCount: LATEST, cacheBlockSize: BLOCK },
       );
 
       expect(at40.metadata.cacheBreakpointIndex).toBe(at45.metadata.cacheBreakpointIndex);
@@ -265,14 +266,14 @@ describe('PromptBuilder — mod-N cache breakpoint strategy', () => {
       expect(result.metadata.cacheBlockSize).toBe(20);
     });
 
-    it('should default to cacheBlockSize=20 when not specified', () => {
+    it('should default to cacheBlockSize=10 when not specified', () => {
       const result = buildPrompt(
         { ...BASE_COMPONENTS, messages: makeMessages(40) },
         { latestMessageCount: 20 },
       );
 
-      // When mod-N fires, effectiveCacheBlockSize = blockSize (20)
-      expect(result.metadata.cacheBlockSize).toBe(20);
+      // When mod-N fires, effectiveCacheBlockSize is the default window (10).
+      expect(result.metadata.cacheBlockSize).toBe(10);
     });
   });
 });

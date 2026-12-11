@@ -65,6 +65,8 @@ const ZDR: RetentionInfo = { tier: 'zdr', noticeSlug: 'zdr' };
  * Per-provider retention posture. Keys are the `provider` field of the model
  * catalog (see packages/backend/src/types/database.ts → Model.provider).
  */
+import { REMOVED_ANTHROPIC_OAUTH_TYPE, REMOVED_OPENAI_CODEX_OAUTH_TYPE } from './removed-providers';
+
 export const PROVIDER_RETENTION: Record<string, RetentionInfo> = {
   // 🟢 Zero Data Retention by default — no training, nothing stored.
   teros: ZDR, // Teros official provider (Kimi via Fireworks AI, ZDR by default)
@@ -111,8 +113,9 @@ export const PROVIDER_RETENTION: Record<string, RetentionInfo> = {
 
   // 🔴 Trained on by default, or opaque policy / risky jurisdiction.
   // Consumer subscriptions train on your conversations by default (opt-out only).
-  'anthropic-oauth': { tier: 'trains', noticeSlug: 'anthropicConsumer' },
-  'openai-codex-oauth': { tier: 'trains', noticeSlug: 'openaiConsumer' },
+  // The Claude subscription provider was removed (PCRED). Historical rows keep the notice.
+  [REMOVED_ANTHROPIC_OAUTH_TYPE]: { tier: 'trains', noticeSlug: 'anthropicConsumer' },
+  [REMOVED_OPENAI_CODEX_OAUTH_TYPE]: { tier: 'trains', noticeSlug: 'openaiConsumer' },
   // MiniMax: policy does not address training at all; storage location undeclared, PRC parent.
   minimax: { tier: 'trains', noticeSlug: 'minimax' },
 };

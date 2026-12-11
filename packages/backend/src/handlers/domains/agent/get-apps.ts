@@ -13,6 +13,9 @@ interface GetAppsData {
   workspaceId?: string
 }
 
+/**
+ * @spec AGWS-REQ-1
+ */
 export function createGetAppsHandler(mcaService: McaService, db: Db) {
   return async function getApps(ctx: WsHandlerContext, rawData: unknown) {
     const data = rawData as GetAppsData
@@ -22,10 +25,17 @@ export function createGetAppsHandler(mcaService: McaService, db: Db) {
       throw new HandlerError('FORBIDDEN', 'No access to this agent')
     }
 
+    if (typeof workspaceId !== 'string' || workspaceId.trim() === '') {
+      throw new HandlerError(
+        'MISSING_WORKSPACE_ID',
+        'workspaceId is required. Apps are resolved in the channel workspace, not the agent\'s.',
+      )
+    }
+
     console.log(`[agent.get-apps] Getting apps for agent: ${agentId}`)
 
     // MUW-REQ-13: the caller sees shared apps plus their own personal apps.
-    const agentApps = await mcaService.getAgentApps(agentId, workspaceId, { userId: ctx.userId })
+    const agentApps = await mcaService.getAgentApps(agentId, workspaceId.trim(), { userId: ctx.userId })
     console.log(`[agent.get-apps] Got ${agentApps.apps.length} apps for agent ${agentId}`)
 
     const apps = await Promise.all(

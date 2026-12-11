@@ -120,6 +120,12 @@ import migration_20261126_008 from './20261126_008_blocked_from.js';
 import migration_20261126_009 from './20261126_009_drop_delegation_subscriptions.js';
 import migration_20261130_001 from './20261130_001_rename_third_party_mcas.js';
 import migration_20261201_001 from './20261201_001_channel_reads_per_person.js';
+import migration_20261207_001 from './20261207_001_collapse_feature_flags.js';
+import migration_20261207_002 from './20261207_002_disconnect_anthropic_oauth.js';
+import migration_20261207_003 from './20261207_003_skill_workspace_id.js';
+import migration_20261207_004 from './20261207_004_disconnect_openai_codex_oauth.js';
+import migration_20261207_005 from './20261207_005_drop_navbar_v2_flag.js';
+import migration_20261207_006 from './20261207_006_backfill_app_network.js';
 
 export interface MigrationEntry {
   name: string;
@@ -522,6 +528,36 @@ export const MIGRATIONS: MigrationEntry[] = [
     // Read state per person: channels.lastReadAt moves to channel_reads (CHAN-REQ-5).
     name: '20261201_001_channel_reads_per_person',
     migration: migration_20261201_001,
+  },
+  {
+    // Retired flags leave Mongo; tools.teros-guard stored default becomes true (FFC-REQ-5, FFC-REQ-9).
+    name: '20261207_001_collapse_feature_flags',
+    migration: migration_20261207_001,
+  },
+  {
+    // Claude subscription providers lose their stored tokens and stay disconnected (PCRED-REQ-5).
+    name: '20261207_002_disconnect_anthropic_oauth',
+    migration: migration_20261207_002,
+  },
+  {
+    // Skill rows gain a workspace only when one value is unambiguous (SKWS-REQ-3).
+    name: '20261207_003_skill_workspace_id',
+    migration: migration_20261207_003,
+  },
+  {
+    // ChatGPT Codex subscription providers lose their stored tokens and stay disconnected (PCRED-REQ-7).
+    name: '20261207_004_disconnect_openai_codex_oauth',
+    migration: migration_20261207_004,
+  },
+  {
+    // Leftover navbar_v2 document: the registry no longer defines it (FFUI-REQ-1).
+    name: '20261207_005_drop_navbar_v2_flag',
+    migration: migration_20261207_005,
+  },
+  {
+    // Catalog rows from before network existed get the manifest value (APPFLG-REQ-4).
+    name: '20261207_006_backfill_app_network',
+    migration: migration_20261207_006,
   },
 ];
 

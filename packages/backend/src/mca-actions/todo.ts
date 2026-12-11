@@ -171,6 +171,13 @@ import {
   emitTaskUpdated,
 } from '../services/todo-event-emitters';
 
+import { TodoActionRegistry } from './todo-actions/registry';
+import { registerReadActions } from './todo-actions/read';
+import { registerPolicyActions } from './todo-actions/policy';
+import { registerScheduleActions } from './todo-actions/schedule';
+import { registerReviewActions } from './todo-actions/review';
+import { registerWriteActions } from './todo-actions/write';
+
 const MCA_ID = 'mca.teros.todo-list';
 const COLLECTION = 'todo_nodes';
 
@@ -296,6 +303,11 @@ export interface ExpectedOutput {
  * A single bullet/node in the outliner tree, as stored in `todo_nodes`.
  * @spec TODOAP-REQ-5
  */
+export interface PendingApproval {
+  requestId: string;
+  toolName: string;
+}
+
 export interface TodoNode {
   nodeId: string;
   parentId: string | null;
@@ -398,6 +410,7 @@ export interface TodoNode {
   runner?: TaskRunnerRecord | null;
   /** True while an agent turn runs in `channelId` (TODOAP-REQ-8). */
   running?: boolean;
+  pendingApprovals?: PendingApproval[];
   /** Re-wakes since the last progress/state change (TODOAP-REQ-7). */
   autoWakeCount?: number;
   /** Consecutive failed autoplay starts (TODOAP-REQ-32); any state transition, progress note or successful start resets it. */
@@ -492,8 +505,11 @@ export interface ProjectRef {
   name: string;
 }
 
-/** Lightweight node for get-tree responses (no instructions/log/input/output). */
-interface FormattedNode {
+/**
+ * Lightweight node for get-tree responses (no instructions/log/input/output).
+ * @spec UTT-REQ-1
+ */
+export interface FormattedNode {
   nodeId: string;
   parentId: string | null;
   text: string;
@@ -552,7 +568,7 @@ interface FormattedNode {
 /** The nodes collection name, for scoped readers outside the capability (CCR-REQ-5). @spec CCR-REQ-5 */
 export const TODO_NODES_COLLECTION: string = COLLECTION;
 
-function nodes(db: Db): Collection<TodoNode> {
+export function nodes(db: Db): Collection<TodoNode> {
   return db.collection<TodoNode>(COLLECTION);
 }
 
@@ -561,15 +577,15 @@ function nodes(db: Db): Collection<TodoNode> {
 // =============================================================================
 
 /** Domain error (400 unless stated) with the same code/message/suggestion the MCA tools used. */
-function fail(code: string, message: string, suggestion?: string, status = 400): never {
+export function fail(code: string, message: string, suggestion?: string, status = 400): never {
   throw new McaActionError(code, message, status, suggestion);
 }
 
-function notFound(message: string, suggestion?: string): never {
+export function notFound(message: string, suggestion?: string): never {
   return fail('NOT_FOUND', message, suggestion, 404);
 }
 
-function nodeNotFound(nodeId: string): never {
+export function nodeNotFound(nodeId: string): never {
   return notFound(`Node "${nodeId}" not found.`);
 }
 
@@ -584,7 +600,7 @@ function forbidden(): never {
 // =============================================================================
 
 /** Generate a short random ID: `<prefix>_<16 base62 chars>`. */
-function generateId(prefix: string): string {
+export function generateId(prefix: string): string {
   const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   const bytes = randomBytes(16);
   let id = '';
@@ -606,7 +622,7 @@ let indexesReady: Promise<void> | null = null;
  * per backend process (and concurrent first calls share it). A failure clears
  * the cache so the next action retries instead of staying broken.
  */
-function ensureTodoIndexes(db: Db): Promise<void> {
+export function ensureTodoIndexes(db: Db): Promise<void> {
   if (!indexesReady) {
     // Declared in src/db/indexes.ts (GOV-4); boot applies them too, this lazy
     // call only covers a process that skipped boot (tests, scripts).
@@ -622,7 +638,7 @@ function ensureTodoIndexes(db: Db): Promise<void> {
 // Input validation (same zod schemas the MCA tools validated with)
 // =============================================================================
 
-function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
+export function validateInput<T extends ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
   const parsed = schema.safeParse(input ?? {});
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -663,7 +679,7 @@ const ExpectedOutputSchema = z
     }
   });
 
-const AddNodeSchema = z.object({
+export const AddNodeSchema = z.object({
   parentId: z.string().min(1).nullable().optional(),
   text: z.string().min(1).max(2000),
   description: z.string().max(2000).optional(),
@@ -677,11 +693,11 @@ const AddNodeSchema = z.object({
   tags: TagsSchema.optional(),
 });
 
-const NodeIdSchema = z.object({
+export const NodeIdSchema = z.object({
   nodeId: z.string().min(1),
 });
 
-const GetTreeSchema = z.object({
+export const GetTreeSchema = z.object({
   nodeId: z.string().min(1).optional(),
   depth: z.number().int().min(-1).max(100).default(-1),
   /** Only tasks with this assignee, plus their ancestors (the path to them). */
@@ -700,7 +716,7 @@ const GetTreeSchema = z.object({
   tagsAll: TagsSchema.optional(),
 });
 
-const UpdateNodeSchema = z
+export const UpdateNodeSchema = z
   .object({
     nodeId: z.string().min(1),
     text: z.string().min(1).max(2000).optional(),
@@ -731,13 +747,13 @@ const UpdateNodeSchema = z
  * reorder only) from explicit `null` (move to root). JSON keeps that
  * distinction (a missing key vs. `null`), and so does zod's `.nullable().optional()`.
  */
-const MoveNodeSchema = z.object({
+export const MoveNodeSchema = z.object({
   nodeId: z.string().min(1),
   newParentId: z.string().min(1).nullable().optional(),
   newPosition: z.number().int().min(0).default(0),
 });
 
-const SearchNodesSchema = z.object({
+export const SearchNodesSchema = z.object({
   query: z.string().min(1).max(500),
   /** Include archived nodes in the results. Default false. */
   includeArchived: z.boolean().optional(),
@@ -747,12 +763,12 @@ const SearchNodesSchema = z.object({
   tagsAll: TagsSchema.optional(),
 });
 
-const AddLogEntrySchema = z.object({
+export const AddLogEntrySchema = z.object({
   nodeId: z.string().min(1),
   text: z.string().min(1).max(2000),
 });
 
-const SetStateSchema = z.object({
+export const SetStateSchema = z.object({
   nodeId: z.string().min(1),
   state: StateSchema,
   reason: z.string().max(2000).optional(),
@@ -762,7 +778,7 @@ const SetStateSchema = z.object({
 });
 
 /** A project by its node id (get-project-status). @spec UTT-REQ-12 */
-const ProjectIdSchema = z.object({
+export const ProjectIdSchema = z.object({
   projectId: z.string().min(1),
 });
 
@@ -772,7 +788,7 @@ export const PROJECT_ACTIVITY_EVENTS = 50;
 export const PROJECT_ACTIVITY_DAYS = 7;
 
 /** The counters of a day's statistics that get-project-activity adds up. @spec UTTV-REQ-10 */
-const PROJECT_DAY_COUNTERS = [
+export const PROJECT_DAY_COUNTERS = [
   'tasksCreated',
   'tasksMoved',
   'tasksCompleted',
@@ -787,19 +803,19 @@ const PROJECT_DAY_COUNTERS = [
 ] as const;
 
 /** list-projects. @spec UTT-REQ-12 */
-const ListProjectsSchema = z.object({
+export const ListProjectsSchema = z.object({
   /** Include archived projects (and those under an archived ancestor). Default false. */
   includeArchived: z.boolean().optional(),
 });
 
 /** Archive / unarchive one node (set-archived). */
-const SetArchivedSchema = z.object({
+export const SetArchivedSchema = z.object({
   nodeId: z.string().min(1),
   archived: z.boolean(),
 });
 
 /** Bulk-archive finished tasks (archive-finished). */
-const ArchiveFinishedSchema = z.object({
+export const ArchiveFinishedSchema = z.object({
   /** Also archive cancelled tasks (default true). */
   includeCancelled: z.boolean().optional(),
   /** Only archive tasks finished (done/cancelled) at least this many days ago. */
@@ -807,34 +823,34 @@ const ArchiveFinishedSchema = z.object({
 });
 
 /** Who a person-scoped action acts for (filled by the thin client from the execution context). */
-const CallerSchema = z.object({
+export const CallerSchema = z.object({
   callerUserId: z.string().min(1).optional(),
   /** The calling agent and its conversation, when an agent calls (TODOLG-REQ-1). */
   callerAgentId: z.string().min(1).optional(),
   callerChannelId: z.string().min(1).optional(),
 });
 
-const AgentIdSchema = CallerSchema.extend({ agentId: z.string().min(1).max(200) });
+export const AgentIdSchema = CallerSchema.extend({ agentId: z.string().min(1).max(200) });
 
-const SetAgentSlotsSchema = AgentIdSchema.extend({ slots: z.number().int().min(0) });
+export const SetAgentSlotsSchema = AgentIdSchema.extend({ slots: z.number().int().min(0) });
 
-const SetAgentPlaySchema = AgentIdSchema.extend({ enabled: z.boolean() });
+export const SetAgentPlaySchema = AgentIdSchema.extend({ enabled: z.boolean() });
 
 /** @spec TODOAP-REQ-30 — the workspace's global play/pause (no agentId). */
-const SetGlobalPlaySchema = CallerSchema.extend({ playing: z.boolean() });
+export const SetGlobalPlaySchema = CallerSchema.extend({ playing: z.boolean() });
 
 /** @spec TODOAP-REQ-22 @spec TODOAP-REQ-33 — `pickUnplanned` left out keeps the runner's value. */
-const SetAgentScopeSchema = AgentIdSchema.extend({
+export const SetAgentScopeSchema = AgentIdSchema.extend({
   scopeNodeId: z.string().min(1).nullable(),
   pickUnassigned: z.boolean(),
   pickUnplanned: z.boolean().optional(),
 });
 
-const OpenRunnerTerminalSchema = CallerSchema.extend({ nodeId: z.string().min(1) });
+export const OpenRunnerTerminalSchema = CallerSchema.extend({ nodeId: z.string().min(1) });
 
-const IoShareSchema = CallerSchema.extend({ nodeId: z.string().min(1), io: z.enum(['output', 'input']) });
+export const IoShareSchema = CallerSchema.extend({ nodeId: z.string().min(1), io: z.enum(['output', 'input']) });
 
-const UnshareIoSchema = CallerSchema.extend({ shareId: z.string().min(1) });
+export const UnshareIoSchema = CallerSchema.extend({ shareId: z.string().min(1) });
 
 // ─── Event subscriptions (todo/events spec — board parity) ──────────────────
 
@@ -875,31 +891,31 @@ const SubscriptionFilterSchema = z
   })
   .strict();
 
-const SubscribeSchema = CallerSchema.extend({
+export const SubscribeSchema = CallerSchema.extend({
   /** The conversation that receives the events. Defaults to the calling agent's channel. */
   channelId: z.string().min(1).optional(),
   filter: SubscriptionFilterSchema.optional(),
 });
 
-const UnsubscribeSchema = CallerSchema.extend({
+export const UnsubscribeSchema = CallerSchema.extend({
   channelId: z.string().min(1).optional(),
 });
 
-const ListSubscriptionsSchema = CallerSchema.extend({
+export const ListSubscriptionsSchema = CallerSchema.extend({
   channelId: z.string().min(1).optional(),
 });
 
-const SetKindSchema = z.object({
+export const SetKindSchema = z.object({
   nodeId: z.string().min(1),
   kind: KindSchema,
 });
 
-const SetProgressSchema = z.object({
+export const SetProgressSchema = z.object({
   nodeId: z.string().min(1),
   progress: z.number().int().min(0).max(100).nullable(),
 });
 
-const ToggleInstructionItemSchema = z.object({
+export const ToggleInstructionItemSchema = z.object({
   nodeId: z.string().min(1),
   index: z.number().int().min(0),
 });
@@ -973,7 +989,7 @@ const TimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be H
  * (clear it). `index` omitted = append at the end of the day (or keep the
  * current slot when the day does not change).
  */
-const PlanNodeSchema = z.object({
+export const PlanNodeSchema = z.object({
   nodeId: z.string().min(1),
   day: DaySchema.nullable(),
   index: z.number().int().min(0).optional(),
@@ -985,7 +1001,7 @@ const AssigneeSchema = z.object({
   id: z.string().min(1).max(200),
 });
 
-const AssignNodeSchema = z.object({
+export const AssignNodeSchema = z.object({
   nodeId: z.string().min(1),
   assignee: AssigneeSchema.nullable(),
 });
@@ -994,36 +1010,36 @@ const AssignNodeSchema = z.object({
  * `set-reviewer` (TODORV): same shape as assign-node, for the reviewer role.
  * `reviewer: null` clears it (back to manual validation — nobody evaluates).
  */
-const SetReviewerSchema = z.object({
+export const SetReviewerSchema = z.object({
   nodeId: z.string().min(1),
   reviewer: AssigneeSchema.nullable(),
 });
 
 /** TODODEP — make `nodeId` wait on `blockerNodeId`. */
-const AddDependencySchema = z.object({
+export const AddDependencySchema = z.object({
   nodeId: z.string().min(1),
   blockerNodeId: z.string().min(1),
 });
 
 /** TODODEP — `nodeId` stops waiting on `blockerNodeId`. */
-const RemoveDependencySchema = z.object({
+export const RemoveDependencySchema = z.object({
   nodeId: z.string().min(1),
   blockerNodeId: z.string().min(1),
 });
 
-const GetDaySchema = z.object({
+export const GetDaySchema = z.object({
   day: DaySchema,
   today: DaySchema.optional(),
 });
 
-const SetInputSchema = z.object({
+export const SetInputSchema = z.object({
   nodeId: z.string().min(1),
   input: IOInputSchema.nullable(),
   /** Required to replace an existing input that would actually change (see requireOverwrite). */
   overwrite: z.boolean().optional(),
 });
 
-const SetOutputSchema = z.object({
+export const SetOutputSchema = z.object({
   nodeId: z.string().min(1),
   output: IOInputSchema.nullable(),
   /** Required to replace an existing output that would actually change (see requireOverwrite). */
@@ -1049,7 +1065,7 @@ interface Tenant {
  *   3. Otherwise `app.ownerId` (today's window-path keying); must be a
  *      non-empty string (403).
  */
-async function requireTenant(db: Db, ctx: McaActionCtx): Promise<Tenant> {
+export async function requireTenant(db: Db, ctx: McaActionCtx): Promise<Tenant> {
   if (!ctx.appId) return forbidden();
   const app = await db.collection('apps').findOne({ appId: ctx.appId, mcaId: MCA_ID });
   if (!app) return forbidden();
@@ -1072,7 +1088,7 @@ async function requireTenant(db: Db, ctx: McaActionCtx): Promise<Tenant> {
 // =============================================================================
 
 /** Escape a user string so it matches literally inside a `$regex`. */
-function escapeRegex(input: string): string {
+export function escapeRegex(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
@@ -1080,7 +1096,7 @@ function escapeRegex(input: string): string {
  * Load every node of the workspace (optionally sorted / projected), refusing
  * to load more than MAX_WORKSPACE_NODES. Scope: { workspaceId }.
  */
-async function loadWorkspaceNodes(
+export async function loadWorkspaceNodes(
   db: Db,
   wsId: string,
   options: { sort?: Document; projection?: Document } = {},
@@ -1100,7 +1116,7 @@ async function loadWorkspaceNodes(
 }
 
 /** Collect all descendant node IDs of a node (not including the node itself). BFS, one query per level node. */
-async function collectSubtree(db: Db, wsId: string, nodeId: string): Promise<string[]> {
+export async function collectSubtree(db: Db, wsId: string, nodeId: string): Promise<string[]> {
   const result: string[] = [];
   const queue = [nodeId];
   while (queue.length > 0) {
@@ -1118,7 +1134,7 @@ async function collectSubtree(db: Db, wsId: string, nodeId: string): Promise<str
 }
 
 /** Reindex sibling positions to be contiguous 0..N-1 (after a delete / cross-parent move). Does NOT touch updatedAt. */
-async function reindexSiblings(db: Db, wsId: string, parentId: string | null): Promise<void> {
+export async function reindexSiblings(db: Db, wsId: string, parentId: string | null): Promise<void> {
   const siblings = await nodes(db)
     .find({ workspaceId: wsId, parentId: parentId ?? null })
     .sort({ position: 1 })
@@ -1138,7 +1154,7 @@ async function reindexSiblings(db: Db, wsId: string, parentId: string | null): P
 }
 
 /** Reorder a node within its siblings (same parent). Touches updatedAt on ALL siblings, as before. */
-async function reorderSiblings(
+export async function reorderSiblings(
   db: Db,
   wsId: string,
   parentId: string | null,
@@ -1179,7 +1195,7 @@ async function reorderSiblings(
 type NodeCore = Pick<TodoNode, 'nodeId' | 'parentId' | 'completed'> &
   Partial<Pick<TodoNode, 'kind' | 'state' | 'progress'>>;
 
-function kindOf(node: Pick<TodoNode, 'kind'>): NodeKind {
+export function kindOf(node: Pick<TodoNode, 'kind'>): NodeKind {
   return node.kind === 'group' || node.kind === 'project' ? node.kind : 'task';
 }
 
@@ -1188,7 +1204,7 @@ function kindOf(node: Pick<TodoNode, 'kind'>): NodeKind {
  * assignee, reviewer, planned day or output of its own.
  * @spec UTT-REQ-2
  */
-function isContainer(node: Pick<TodoNode, 'kind'>): boolean {
+export function isContainer(node: Pick<TodoNode, 'kind'>): boolean {
   return kindOf(node) !== 'task';
 }
 
@@ -1207,7 +1223,7 @@ export function normalizeTags(tags: readonly string[]): string[] {
 }
 
 /** The tags of a node for readers: a task's stored list; a group or a project has none. @spec UTT-REQ-6 */
-function tagsOf(node: Pick<TodoNode, 'kind' | 'tags'>): string[] {
+export function tagsOf(node: Pick<TodoNode, 'kind' | 'tags'>): string[] {
   return isContainer(node) ? [] : (node.tags as string[]);
 }
 
@@ -1217,7 +1233,7 @@ function tagsOf(node: Pick<TodoNode, 'kind' | 'tags'>): string[] {
  * project never matches (it has no tags).
  * @spec UTT-REQ-6
  */
-function matchesTags(node: Pick<TodoNode, 'kind' | 'tags'>, any: string[] | null, all: string[] | null): boolean {
+export function matchesTags(node: Pick<TodoNode, 'kind' | 'tags'>, any: string[] | null, all: string[] | null): boolean {
   if (isContainer(node)) return false;
   const tags = tagsOf(node);
   if (any !== null && !any.some((t) => tags.includes(t))) return false;
@@ -1226,7 +1242,7 @@ function matchesTags(node: Pick<TodoNode, 'kind' | 'tags'>, any: string[] | null
 }
 
 /** A caller's tag filter, normalised; null when it was not sent or holds no tag. @spec UTT-REQ-6 */
-function tagFilterOf(tags: string[] | undefined): string[] | null {
+export function tagFilterOf(tags: string[] | undefined): string[] | null {
   if (tags === undefined) return null;
   const normalized = normalizeTags(tags);
   return normalized.length > 0 ? normalized : null;
@@ -1237,7 +1253,7 @@ function tagFilterOf(tags: string[] | undefined): string[] | null {
  * ancestor of kind project, null without one. Memoised walk up the parents.
  * @spec UTT-REQ-4
  */
-function projectMapOf(
+export function projectMapOf(
   all: Pick<TodoNode, 'nodeId' | 'parentId' | 'kind' | 'text'>[],
 ): Map<string, ProjectRef | null> {
   const byId = new Map(all.map((n) => [n.nodeId, n]));
@@ -1328,13 +1344,13 @@ export async function projectContextForChannel(
 }
 
 /** A task's state (legacy nodes without `state` read from `completed`); null for a group. */
-function stateOf(node: Pick<TodoNode, 'kind' | 'state' | 'completed'>): NodeState | null {
+export function stateOf(node: Pick<TodoNode, 'kind' | 'state' | 'completed'>): NodeState | null {
   if (isContainer(node)) return null;
   return node.state ?? (node.completed ? 'done' : 'pending');
 }
 
 /** Whether the node is archived (absent = false — nodes written before the field). */
-function archivedOf(node: Pick<TodoNode, 'archived'>): boolean {
+export function archivedOf(node: Pick<TodoNode, 'archived'>): boolean {
   return node.archived === true;
 }
 
@@ -1345,7 +1361,7 @@ function archivedOf(node: Pick<TodoNode, 'archived'>): boolean {
  * "… → done" / "… → cancelled" entry) or, failing that, its updatedAt.
  * Groups and open tasks have none (null).
  */
-function completedAtOf(node: TodoNode): number | null {
+export function completedAtOf(node: TodoNode): number | null {
   if (isContainer(node)) return null;
   const state = stateOf(node);
   if (state !== 'done' && state !== 'cancelled') return null;
@@ -1367,7 +1383,7 @@ function completedAtOf(node: TodoNode): number | null {
  * depth below it. Null when there is none.
  * @spec UTT-REQ-26
  */
-async function workingTaskIn(
+export async function workingTaskIn(
   db: Db,
   wsId: string,
   node: Pick<TodoNode, 'nodeId' | 'text' | 'kind' | 'state' | 'completed'>,
@@ -1403,7 +1419,7 @@ async function workingTaskIn(
  * (archive cascades down at read time — a node is hidden when it or any
  * ancestor is archived). `all` must be the full workspace load.
  */
-function archiveHiddenIds(all: Pick<TodoNode, 'nodeId' | 'parentId' | 'archived'>[]): Set<string> {
+export function archiveHiddenIds(all: Pick<TodoNode, 'nodeId' | 'parentId' | 'archived'>[]): Set<string> {
   const childrenMap = new Map<string | null, string[]>();
   for (const n of all) {
     const key = n.parentId ?? null;
@@ -1423,7 +1439,7 @@ function archiveHiddenIds(all: Pick<TodoNode, 'nodeId' | 'parentId' | 'archived'
 }
 
 /** Reported progress of a task (null for groups and when unreported). */
-function reportedProgressOf(node: NodeCore): number | null {
+export function reportedProgressOf(node: NodeCore): number | null {
   return kindOf(node) === 'task' && typeof node.progress === 'number' ? node.progress : null;
 }
 
@@ -1433,7 +1449,7 @@ function reportedProgressOf(node: NodeCore): number | null {
  * contributes its effective progress, an open task without one counts 0, and
  * an empty group is ignored; null when nothing contributes.
  */
-function effectiveProgressMap(all: NodeCore[]): Map<string, number | null> {
+export function effectiveProgressMap(all: NodeCore[]): Map<string, number | null> {
   const childrenMap = new Map<string | null, NodeCore[]>();
   for (const n of all) {
     const key = n.parentId ?? null;
@@ -1484,7 +1500,7 @@ function effectiveProgressMap(all: NodeCore[]): Map<string, number | null> {
  * Load a node's descendants (projection: what progress math needs), one query
  * per tree level, capped at MAX_WORKSPACE_NODES. Scope: { workspaceId }.
  */
-async function loadDescendantCores(db: Db, wsId: string, nodeId: string): Promise<NodeCore[]> {
+export async function loadDescendantCores(db: Db, wsId: string, nodeId: string): Promise<NodeCore[]> {
   const result: NodeCore[] = [];
   let level = [nodeId];
   while (level.length > 0 && result.length <= MAX_WORKSPACE_NODES) {
@@ -1546,10 +1562,11 @@ export function nodeSummary(n: TodoNode) {
  * @spec TODOAP-REQ-14, TODOAP-REQ-17
  * @spec APO-REQ-6
  */
-function autoplayOf(
-  n: Pick<TodoNode, 'kind' | 'channelId' | 'reviewChannelId' | 'running' | 'reviewRunning' | 'autoWakeCount' | 'startFailCount' | 'expectedOutput' | 'outputUpdatedAt' | 'runner'>,
+export function autoplayOf(
+  n: Pick<TodoNode, 'kind' | 'channelId' | 'reviewChannelId' | 'running' | 'reviewRunning' | 'autoWakeCount' | 'startFailCount' | 'expectedOutput' | 'outputUpdatedAt' | 'runner' | 'pendingApprovals'>,
 ): {
   channelId: string | null;
+  pendingApprovals: PendingApproval[];
   reviewChannelId: string | null;
   runner: TaskRunnerRecord | null;
   running: boolean;
@@ -1561,6 +1578,7 @@ function autoplayOf(
 } {
   return {
     channelId: n.channelId ?? null,
+    pendingApprovals: n.pendingApprovals ?? [],
     // APO-REQ-6: the review conversation, read as required (migration 20261126_007).
     reviewChannelId: n.reviewChannelId,
     // CCR-REQ-8: the pluggable engine working the task (tasks only).
@@ -1575,7 +1593,7 @@ function autoplayOf(
 }
 
 /** The day-planning fields of a node, normalised (groups are never planned). */
-function planOf(n: Pick<TodoNode, 'kind' | 'plannedFor' | 'dayOrder' | 'plannedTime'>): {
+export function planOf(n: Pick<TodoNode, 'kind' | 'plannedFor' | 'dayOrder' | 'plannedTime'>): {
   plannedFor: string | null;
   dayOrder: number | null;
   plannedTime: string | null;
@@ -1589,7 +1607,7 @@ function planOf(n: Pick<TodoNode, 'kind' | 'plannedFor' | 'dayOrder' | 'plannedT
 }
 
 /** The assignee of a node, normalised (groups are never assigned). */
-function assigneeOf(n: Pick<TodoNode, 'kind' | 'assignee'>): Assignee | null {
+export function assigneeOf(n: Pick<TodoNode, 'kind' | 'assignee'>): Assignee | null {
   if (isContainer(n) || !n.assignee || !n.assignee.id) return null;
   return { kind: n.assignee.kind === 'agent' ? 'agent' : 'user', id: n.assignee.id };
 }
@@ -1599,7 +1617,7 @@ function assigneeOf(n: Pick<TodoNode, 'kind' | 'assignee'>): Assignee | null {
  * Absent/empty on every node written before the field existed — the owner
  * evaluates, exactly the previous behaviour.
  */
-function reviewerOf(n: Pick<TodoNode, 'kind' | 'reviewer'>): Assignee | null {
+export function reviewerOf(n: Pick<TodoNode, 'kind' | 'reviewer'>): Assignee | null {
   if (isContainer(n) || !n.reviewer || !n.reviewer.id) return null;
   return { kind: n.reviewer.kind === 'agent' ? 'agent' : 'user', id: n.reviewer.id };
 }
@@ -1612,7 +1630,7 @@ function reviewerOf(n: Pick<TodoNode, 'kind' | 'reviewer'>): Assignee | null {
  * The dependency list of a node, normalised (groups never wait; a non-array
  * or non-string entries read as none).
  */
-function dependenciesOf(n: Pick<TodoNode, 'kind' | 'dependencies'> | null | undefined): string[] {
+export function dependenciesOf(n: Pick<TodoNode, 'kind' | 'dependencies'> | null | undefined): string[] {
   if (!n || isContainer(n) || !Array.isArray(n.dependencies)) return [];
   return n.dependencies.filter((id): id is string => typeof id === 'string' && id !== '');
 }
@@ -1723,7 +1741,7 @@ export function dependencyStatusMap(all: TodoNode[]): Map<string, BlockStatus> {
 }
 
 /** The inverse dependency edges of `all`: blocker nodeId → the tasks waiting on it. */
-function dependentsMapOf(all: TodoNode[]): Map<string, TodoNode[]> {
+export function dependentsMapOf(all: TodoNode[]): Map<string, TodoNode[]> {
   const dependents = new Map<string, TodoNode[]>();
   for (const n of all) {
     for (const depId of dependenciesOf(n)) {
@@ -1744,7 +1762,7 @@ function dependencyRefOf(
 }
 
 /** The dependency fields of a node from precomputed maps (get-tree / get-day). */
-function dependencyFieldsOf(
+export function dependencyFieldsOf(
   n: TodoNode,
   byId: Map<string, TodoNode>,
   depStatus: Map<string, BlockStatus>,
@@ -1790,7 +1808,7 @@ async function dependencyReachable(db: Db, wsId: string, sources: string[], targ
 }
 
 /** Would `nodeId` → `blockerId` close a dependency cycle (self or transitive)? */
-async function wouldCreateCycle(db: Db, wsId: string, nodeId: string, blockerId: string): Promise<boolean> {
+export async function wouldCreateCycle(db: Db, wsId: string, nodeId: string, blockerId: string): Promise<boolean> {
   return nodeId === blockerId || (await dependencyReachable(db, wsId, [blockerId], nodeId));
 }
 
@@ -1800,7 +1818,7 @@ async function wouldCreateCycle(db: Db, wsId: string, nodeId: string, blockerId:
  * node — zero orphans ($pull on a missing field is a no-op). The gone nodes'
  * own arrays die with their documents.
  */
-async function purgeDependencyReferences(db: Db, wsId: string, goneIds: string[]): Promise<void> {
+export async function purgeDependencyReferences(db: Db, wsId: string, goneIds: string[]): Promise<void> {
   if (goneIds.length === 0) return;
   await nodes(db).updateMany({ workspaceId: wsId }, { $pull: { dependencies: { $in: goneIds } } });
 }
@@ -1812,7 +1830,7 @@ async function purgeDependencyReferences(db: Db, wsId: string, goneIds: string[]
  * created a cycle, which add-dependency prevents).
  * Scope: two { workspaceId } finds + the reachability walk when it has deps.
  */
-async function loadDependencyFields(
+export async function loadDependencyFields(
   db: Db,
   wsId: string,
   node: TodoNode,
@@ -1895,7 +1913,7 @@ export async function startableTasks<T extends TodoNode>(
  * task starts on the next cycle (≤ the 60 s safety net when the trigger
  * races). Fire-and-forget per dependent, like every scheduling trigger.
  */
-async function scheduleDependentsOf(db: Db, wsId: string, finishedIds: string[]): Promise<void> {
+export async function scheduleDependentsOf(db: Db, wsId: string, finishedIds: string[]): Promise<void> {
   if (finishedIds.length === 0) return;
   const dependents = await nodes(db)
     .find(
@@ -1908,11 +1926,11 @@ async function scheduleDependentsOf(db: Db, wsId: string, finishedIds: string[])
 }
 
 /** Today's calendar day in UTC — only a fallback; callers should send their own `today`. */
-function utcToday(): string {
+export function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function notATask(nodeId: string, what: string, kind: NodeKind = 'group'): never {
+export function notATask(nodeId: string, what: string, kind: NodeKind = 'group'): never {
   return fail(
     'NOT_A_TASK',
     `Node "${nodeId}" is a ${kind}; ${kind}s have no ${what}.`,
@@ -1921,7 +1939,7 @@ function notATask(nodeId: string, what: string, kind: NodeKind = 'group'): never
 }
 
 /** @spec UTT-REQ-3 */
-function projectInTask(): never {
+export function projectInTask(): never {
   return fail(
     'PROJECT_IN_TASK',
     'A task cannot contain projects.',
@@ -1930,7 +1948,7 @@ function projectInTask(): never {
 }
 
 /** @spec UTT-REQ-2 */
-function notAProject(nodeId: string): never {
+export function notAProject(nodeId: string): never {
   return fail(
     'NOT_A_PROJECT',
     `Node "${nodeId}" is not a project; only a project has a context.`,
@@ -1938,7 +1956,7 @@ function notAProject(nodeId: string): never {
   );
 }
 
-function groupInTask(): never {
+export function groupInTask(): never {
   return fail(
     'GROUP_IN_TASK',
     'A task cannot contain groups.',
@@ -2061,7 +2079,7 @@ export async function writeStateTransition(
   // runner record must not grow one.
   // A task waiting at the head of its agent's queue (APO-REQ-2) leaves it on
   // any transition: its start, or any other state change.
-  const $unset = [...(from === 'blocked' && to !== 'blocked' ? ['runner.sessionQuestion'] : []), 'queueHeadAt'];
+  const $unset = [...(from === 'blocked' && to !== 'blocked' ? ['runner.sessionQuestion', 'pendingApprovals'] : []), 'queueHeadAt'];
   // review/done mean "work finished": entering them sets 100%. Leaving them
   // for an open state clears a stored 100 (taken as the automatic value)
   // and keeps any other value a human or agent set.
@@ -2212,11 +2230,11 @@ export async function autoArchiveDoneTasks(db: Db, now: number = Date.now()): Pr
 }
 
 /** The autoplay service, when the backend wired it (McaActionDeps). */
-function autoplay(): TodoAutoplayService | undefined {
+export function autoplay(): TodoAutoplayService | undefined {
   return getMcaActionDeps().todoAutoplay;
 }
 
-function requireAutoplay(): TodoAutoplayService {
+export function requireAutoplay(): TodoAutoplayService {
   const svc = autoplay();
   if (!svc) return fail('UNAVAILABLE', 'Tasks autoplay is not available.', undefined, 503);
   return svc;
@@ -2227,12 +2245,12 @@ function requireAutoplay(): TodoAutoplayService {
  * Event emission is best-effort: when the service is missing (tests, partial
  * boot) the mutations still succeed, they just emit nothing.
  */
-function subscriptions(): TodoSubscriptionService | undefined {
+export function subscriptions(): TodoSubscriptionService | undefined {
   return getMcaActionDeps().todoSubscriptions;
 }
 
 /** Output reference for completion events: format + file name/url when set. */
-function outputRefOf(
+export function outputRefOf(
   node: Pick<TodoNode, 'output'>,
 ): { format: string; name?: string; url?: string } | null {
   const o = node.output;
@@ -2247,7 +2265,7 @@ function outputRefOf(
  * without the subscription service. `node` is the post-mutation document
  * (or a summary carrying the fields the emitters read).
  */
-function emitFor(
+export function emitFor(
   wsId: string,
   node: Pick<TodoNode, 'nodeId' | 'text' | 'parentId' | 'state' | 'assignee' | 'channelId'> | null | undefined,
   emit: (svc: TodoSubscriptionService, wsId: string) => void,
@@ -2267,20 +2285,23 @@ function emitFor(
  * agent (TODOAP-REQ-18). Fire and forget: the write that triggered it never
  * waits for or fails on scheduling.
  */
-function scheduleFor(wsId: string, node: Pick<TodoNode, 'kind' | 'assignee'>): void {
+export function scheduleFor(wsId: string, node: Pick<TodoNode, 'kind' | 'assignee'>): void {
   const a = assigneeOf(node);
   if (!a || a.kind !== 'agent') return;
   void autoplay()?.scheduleAgentTasks(wsId, a.id);
 }
 
-async function closeRunnerSessions(db: Db, wsId: string, node: TodoNode): Promise<void> {
-  const runner = getMcaActionDeps().claudeCodeRunner;
+export async function closeRunnerSessions(db: Db, wsId: string, node: TodoNode): Promise<void> {
+  const registry = getMcaActionDeps().agentRunners;
   const a = assigneeOf(node);
-  if (!runner || !a || a.kind !== 'agent') return;
+  if (!registry || !a || a.kind !== 'agent') return;
+  const kind = (node as TodoNode & { runner?: { kind?: string } }).runner?.kind;
+  const runner = (kind ? registry.get(kind) : null) ?? registry.forAgent({ runner: kind });
+  if (!runner) return;
   const ws = await collection(db, COLLECTIONS.workspaces).findOne({ workspaceId: wsId }, { projection: { ownerId: 1 } });
   if (typeof ws?.ownerId !== 'string' || ws.ownerId === '') return;
-  await runner.closeSessions(wsId, node, a.id, ws.ownerId).catch((err) => {
-    console.error(`[todo] CCR: closing the sessions of task ${node.nodeId} failed:`, err);
+  await runner.stop(wsId, node, a.id, ws.ownerId).catch((err) => {
+    console.error(`[todo] runner: closing the sessions of task ${node.nodeId} failed:`, err);
   });
 }
 
@@ -2299,24 +2320,27 @@ async function closeRunnerSessions(db: Db, wsId: string, node: TodoNode): Promis
  * @spec APO-REQ-6
  * @spec TODORV-REQ-3
  */
-async function notifyReviewer(db: Db, wsId: string, node: TodoNode): Promise<void> {
+export async function notifyReviewer(db: Db, wsId: string, node: TodoNode): Promise<void> {
   const reviewer = reviewerOf(node);
   if (!reviewer || reviewer.kind !== 'agent') return;
-  // CCR-REQ-7: a Claude Code runner reviews in a terminal session of its own,
+  // CCR-REQ-7 / CCR-REQ-10: a registered runner reviews in its own session,
   // not in a conversation — there is none to inject into.
   const reviewerAgent = await db
     .collection('agents')
     .findOne({ agentId: reviewer.id }, { projection: { runner: 1 } });
-  if (reviewerAgent?.runner === 'claude-code') {
-    const runner = getMcaActionDeps().claudeCodeRunner;
+  const runnerId = typeof reviewerAgent?.runner === 'string' ? reviewerAgent.runner : '';
+  if (runnerId) {
+    const runner = getMcaActionDeps().agentRunners?.forAgent(
+      reviewerAgent as { runner?: string | null } | null,
+    );
     if (!runner) {
-      console.warn(`[todo] CCR: reviewer ${reviewer.id} is a Claude Code runner but no runner is wired`);
+      console.warn(`[todo] reviewer ${reviewer.id} is a ${runnerId} runner but no runner is wired`);
       return;
     }
     const ws = await db.collection('workspaces').findOne({ workspaceId: wsId }, { projection: { ownerId: 1 } });
     if (typeof ws?.ownerId !== 'string' || ws.ownerId === '') return;
     runner.startReview(wsId, node, reviewer.id, ws.ownerId).catch((err) => {
-      console.error(`[todo] CCR: review session for task ${node.nodeId} failed:`, err);
+      console.error(`[todo] runner ${runnerId}: review session for task ${node.nodeId} failed:`, err);
     });
     return;
   }
@@ -2340,7 +2364,7 @@ async function notifyReviewer(db: Db, wsId: string, node: TodoNode): Promise<voi
  * runner of the workspace that picks up unassigned tasks (TODOAP-REQ-22).
  * Fire and forget, like scheduleFor.
  */
-function scheduleUnassigned(wsId: string, node: Pick<TodoNode, 'kind' | 'assignee'>): void {
+export function scheduleUnassigned(wsId: string, node: Pick<TodoNode, 'kind' | 'assignee'>): void {
   if (isContainer(node) || assigneeOf(node)) return;
   void autoplay()?.scheduleUnassignedPickers(wsId);
 }
@@ -2350,7 +2374,7 @@ function scheduleUnassigned(wsId: string, node: Pick<TodoNode, 'kind' | 'assigne
  * from the execution context): must be the owner or an active member of the
  * workspace, else FORBIDDEN. Returns the userId and the workspace role.
  */
-async function requireCaller(
+export async function requireCaller(
   db: Db,
   wsId: string,
   callerUserId: string | undefined,
@@ -2485,7 +2509,7 @@ async function readVolumeFile(
  * any file delivery over an existing io counts as a change and requires the
  * flag; identical markdown text and identical form field-id sets do not.
  */
-function requireOverwrite(
+export function requireOverwrite(
   slot: 'input' | 'output',
   previous: NodeIO | null,
   next: NormalizedIO,
@@ -2522,7 +2546,7 @@ function requireOverwrite(
  * filesystem access. A data-delivered file still needs explicit name and mime
  * (the pre-path contract); only a path can infer them.
  */
-function normalizeFileIO(io: IOInput): NormalizedIO {
+export function normalizeFileIO(io: IOInput): NormalizedIO {
   if (io.format !== 'file') return io;
   // Fail fast on a malformed file io — before the overwrite guard, so a bad
   // shape never masquerades as a refusal to overwrite.
@@ -2548,7 +2572,7 @@ function normalizeFileIO(io: IOInput): NormalizedIO {
  * agent-apps object storage (the `file_object_put` implementation, namespaced
  * by the todo app id as installationId) and replaced by its reference.
  */
-async function storeIO(
+export async function storeIO(
   db: Db,
   ctx: McaActionCtx,
   wsId: string,
@@ -2626,7 +2650,7 @@ const FILE_TYPE_MATCH: Record<Exclude<OutputFileType, 'other'>, { ext: string[];
  * (optional fields may be omitted).
  * @spec TODOAP-REQ-15
  */
-function outputMismatch(expected: ExpectedOutput, output: NormalizedIO): string | null {
+export function outputMismatch(expected: ExpectedOutput, output: NormalizedIO): string | null {
   if (output.format !== expected.format) {
     return `expected format "${expected.format}", got "${output.format}"`;
   }
@@ -2660,7 +2684,7 @@ function outputMismatch(expected: ExpectedOutput, output: NormalizedIO): string 
  * changes, or the task is in review/done.
  * @spec TODOAP-REQ-17
  */
-function outputLogEntry(previous: NodeIO | null, next: NodeIO | null, state: NodeState | null): string | null {
+export function outputLogEntry(previous: NodeIO | null, next: NodeIO | null, state: NodeState | null): string | null {
   if (!next) return 'Output cleared';
   const entry = `Output delivered · ${describeIO(next)}`;
   if (!previous || previous.format !== next.format || state === 'review' || state === 'done') return entry;
@@ -2673,7 +2697,7 @@ function outputLogEntry(previous: NodeIO | null, next: NodeIO | null, state: Nod
   return entry;
 }
 
-function describeIO(io: NodeIO): string {
+export function describeIO(io: NodeIO): string {
   return io.format === 'file' ? `file ${io.name}` : io.format;
 }
 
@@ -2685,7 +2709,7 @@ const FENCE_LINE = /^\s*(`{3,}|~{3,})/;
  * Toggle the `index`-th (0-based) markdown checkbox of `markdown`, skipping
  * fenced code blocks. Returns null when there is no such item.
  */
-function toggleChecklistItem(
+export function toggleChecklistItem(
   markdown: string,
   index: number,
 ): { markdown: string; checked: boolean; text: string } | null {
@@ -2727,7 +2751,7 @@ async function isWorkspaceMember(db: Db, wsId: string, userId: string): Promise<
  * Anything else fails with INVALID_ASSIGNEE (existence of other workspaces'
  * agents/users is not revealed).
  */
-async function resolveAssignee(db: Db, wsId: string, a: Assignee): Promise<string> {
+export async function resolveAssignee(db: Db, wsId: string, a: Assignee): Promise<string> {
   const invalid = (): never =>
     fail(
       'INVALID_ASSIGNEE',
@@ -2759,7 +2783,7 @@ async function resolveAssignee(db: Db, wsId: string, a: Assignee): Promise<strin
  * order (ties by tree position). Does NOT touch updatedAt.
  * Scope: { workspaceId, plannedFor }.
  */
-async function renumberDay(db: Db, wsId: string, day: string): Promise<void> {
+export async function renumberDay(db: Db, wsId: string, day: string): Promise<void> {
   const list = await nodes(db)
     .find({ workspaceId: wsId, plannedFor: day })
     .sort({ dayOrder: 1, position: 1 })
@@ -2772,7 +2796,7 @@ async function renumberDay(db: Db, wsId: string, day: string): Promise<void> {
 }
 
 /** A task as the day view lists it: the row fields plus its ancestors' titles. */
-interface DayTask {
+export interface DayTask {
   nodeId: string;
   parentId: string | null;
   text: string;
@@ -2815,7 +2839,7 @@ interface DayTask {
 }
 
 /** parentId (null = root) → children, in the order of `all`. */
-function childrenMapOf(all: TodoNode[]): Map<string | null, TodoNode[]> {
+export function childrenMapOf(all: TodoNode[]): Map<string | null, TodoNode[]> {
   const map = new Map<string | null, TodoNode[]>();
   for (const n of all) {
     const key = n.parentId ?? null;
@@ -2830,7 +2854,7 @@ function childrenMapOf(all: TodoNode[]): Map<string | null, TodoNode[]> {
  * and how many there are per state.
  * @spec UTT-REQ-12
  */
-function projectStatusOf(
+export function projectStatusOf(
   project: TodoNode,
   childrenMap: Map<string | null, TodoNode[]>,
   hidden: Set<string>,
@@ -2858,7 +2882,7 @@ function projectStatusOf(
  * position). depth = -1: unlimited; 0: root level only (children omitted);
  * N: N levels below. With rootId, returns `[root]` or `[]` (no error).
  */
-function buildFormattedTree(
+export function buildFormattedTree(
   allNodes: TodoNode[],
   rootId: string | null,
   depth: number,
@@ -2942,2334 +2966,20 @@ function buildFormattedTree(
 // Capability
 // =============================================================================
 
+const todoActionRegistry = new TodoActionRegistry();
+registerReadActions(todoActionRegistry);
+registerPolicyActions(todoActionRegistry);
+registerScheduleActions(todoActionRegistry);
+registerReviewActions(todoActionRegistry);
+registerWriteActions(todoActionRegistry);
+
 export const todoCapability: McaActionCapability = {
   mcaId: MCA_ID,
-  actions: {
-    /**
-     * Liveness of the action channel. Touches no tenant data, so it is the one
-     * action that does not resolve the workspace (a container's health check
-     * must not flip to not_ready over tenancy).
-     */
-    async ping() {
-      return { ok: true };
-    },
-
-    /**
-     * Former add-node. Scope: parent check { workspaceId, nodeId: parentId };
-     * position = countDocuments({ workspaceId, parentId }) (non-atomic append,
-     * as before); insertOne with workspaceId.
-     * `kind` defaults to task, a task's `state` to pending. A group cannot go
-     * inside a task, has no state, and `blocked` needs a reason (set-state).
-     */
-    async 'add-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(AddNodeSchema, body);
-      const parentId = input.parentId ?? null;
-      const kind: NodeKind = input.kind ?? 'task';
-      if (kind !== 'task' && input.state !== undefined) {
-        return fail('INVALID_INPUT', `A ${kind} has no state.`, `Omit "state" when kind is "${kind}".`);
-      }
-      if (kind !== 'task' && input.expectedOutput !== undefined) {
-        return fail('INVALID_INPUT', `A ${kind} has no output.`, `Omit "expectedOutput" when kind is "${kind}".`);
-      }
-      // UTT-REQ-2 / UTT-REQ-6: only a project has a context, only a task has tags.
-      if (kind !== 'project' && input.context !== undefined) {
-        return fail('INVALID_INPUT', `A ${kind} has no context.`, 'Pass "context" only with kind "project".');
-      }
-      if (kind !== 'task' && input.tags !== undefined) {
-        return fail('INVALID_INPUT', `A ${kind} has no tags.`, `Omit "tags" when kind is "${kind}".`);
-      }
-      if (input.state === 'blocked') {
-        return fail(
-          'REASON_REQUIRED',
-          'A task cannot be created blocked.',
-          'Create it, then call set-state with state "blocked" and a reason.',
-        );
-      }
-
-      // Validate parent exists in this workspace — a wrong or truncated parentId
-      // must fail loudly instead of silently creating an invisible orphan node.
-      let parent: { text?: string; kind?: NodeKind } | null = null;
-      if (parentId !== null) {
-        parent = await nodes(db).findOne(
-          { workspaceId: wsId, nodeId: parentId },
-          { projection: { _id: 1, text: 1, kind: 1 } },
-        );
-        if (!parent) {
-          return notFound(
-            `Parent node not found: ${parentId}`,
-            'The parentId does not exist in this workspace. Get valid IDs with get-tree or search-nodes — the ID may be truncated or belong to another workspace.',
-          );
-        }
-        if (kind === 'group' && kindOf(parent) === 'task') return groupInTask();
-        // UTT-REQ-3: a project sits at the root, in a group or in a project.
-        if (kind === 'project' && kindOf(parent) === 'task') return projectInTask();
-      }
-
-      // Determine position: append at end of siblings
-      const siblingCount = await nodes(db).countDocuments({ workspaceId: wsId, parentId });
-
-      const now = Date.now();
-      const state: NodeState | null = kind === 'task' ? (input.state ?? 'planning') : null;
-      const node: TodoNode = {
-        nodeId: generateId('tn'),
-        parentId,
-        workspaceId: wsId,
-        text: input.text,
-        description: input.description ?? '',
-        instructions: input.instructions ?? '',
-        completed: state === 'done',
-        collapsed: false,
-        position: siblingCount,
-        log: [],
-        createdAt: now,
-        updatedAt: now,
-        kind,
-        input: null,
-        unarchivedAt: null,
-        // APO-REQ-6: written on every node (no review conversation yet).
-        reviewChannelId: null,
-        reviewPending: false,
-        // APO-REQ-8: written on every node (a task cannot be created blocked).
-        blockedFrom: null,
-        ...(state !== null
-          ? {
-              state,
-              blockedReason: null,
-              progress: state === 'done' ? 100 : null,
-              output: null,
-              tags: normalizeTags(input.tags ?? []),
-            }
-          : {}),
-        ...(kind === 'project' ? { context: input.context ?? '' } : {}),
-        ...(input.expectedOutput !== undefined ? { expectedOutput: input.expectedOutput } : {}),
-      };
-      await nodes(db).insertOne(node);
-
-      // todo.task_created (todo/events spec — board parity with task_created).
-      const createdActor = actorFromLogActor(await resolveActor(db, wsId, ctx, body));
-      emitFor(wsId, node, (svc, ws) =>
-        emitTaskCreated(svc, ws, node, parent?.text ?? null, createdActor),
-      );
-
-      return {
-        node: {
-          nodeId: node.nodeId,
-          parentId: node.parentId,
-          text: node.text,
-          description: node.description,
-          instructions: node.instructions,
-          kind,
-          state,
-          blockedReason: null,
-          reportedProgress: reportedProgressOf(node),
-          expectedOutput: kind === 'task' ? (node.expectedOutput ?? null) : null,
-          context: kind === 'project' ? (node.context as string) : null,
-          tags: tagsOf(node),
-          completed: node.completed,
-          collapsed: node.collapsed,
-          position: node.position,
-          createdAt: node.createdAt,
-          updatedAt: node.updatedAt,
-        },
-        parentText: parent?.text ?? null,
-      };
-    },
-
-    /**
-     * Former get-node, plus kind/state/progress and the full input/output.
-     * Scope: { workspaceId, nodeId }; the effective progress reads the
-     * subtree level by level ({ workspaceId, parentId: { $in } }).
-     */
-    async 'get-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(NodeIdSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      const descendants = await loadDescendantCores(db, wsId, node.nodeId);
-      const progress = effectiveProgressMap([node, ...descendants]).get(node.nodeId) ?? null;
-      const state = stateOf(node);
-      // TODODEP: blockers with their state, the inverse (dependents) and the semáforo.
-      const depFields = await loadDependencyFields(db, wsId, node);
-      // UTT-REQ-4: the nearest ancestor of kind project.
-      const project = await projectOfNode(db, wsId, node);
-      return {
-        node: {
-          nodeId: node.nodeId,
-          parentId: node.parentId,
-          text: node.text,
-          description: node.description,
-          instructions: node.instructions,
-          kind: kindOf(node),
-          project: project ? { nodeId: project.nodeId, name: project.name } : null,
-          context: kindOf(node) === 'project' ? (node.context as string) : null,
-          tags: tagsOf(node),
-          state,
-          blockedReason: node.blockedReason ?? null,
-          blockedFrom: node.blockedFrom,
-          allowedTransitions: state ? allowedTransitionsOf(node) : [],
-          progress,
-          reportedProgress: reportedProgressOf(node),
-          input: node.input ?? null,
-          output: kindOf(node) === 'task' ? (node.output ?? null) : null,
-          hasInput: Boolean(node.input),
-          hasOutput: kindOf(node) === 'task' && Boolean(node.output),
-          ...planOf(node),
-          assignee: assigneeOf(node),
-          assignedAt: assigneeOf(node) ? (node.assignedAt ?? null) : null,
-          reviewer: reviewerOf(node),
-          reviewedAt: reviewerOf(node) ? (node.reviewedAt ?? null) : null,
-          ...autoplayOf(node),
-          ...depFields,
-          completed: node.completed,
-          collapsed: node.collapsed,
-          position: node.position,
-          archived: archivedOf(node),
-          archivedAt: node.archivedAt ?? null,
-          completedAt: completedAtOf(node),
-          log: node.log ?? [],
-          createdAt: node.createdAt,
-          updatedAt: node.updatedAt,
-        },
-      };
-    },
-
-    /**
-     * Former get-tree. Scope: find({ workspaceId }).sort({ position: 1 }),
-     * capped at MAX_WORKSPACE_NODES; projected to the tree fields (no
-     * instructions, log or input/output bodies). Archived nodes (and the
-     * subtrees under archived ancestors) are hidden unless includeArchived.
-     */
-    async 'get-tree'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(GetTreeSchema, body);
-      const allNodes = await loadWorkspaceNodes(db, wsId, {
-        sort: { position: 1 },
-        projection: {
-          _id: 0,
-          nodeId: 1,
-          parentId: 1,
-          text: 1,
-          description: 1,
-          completed: 1,
-          collapsed: 1,
-          position: 1,
-          kind: 1,
-          state: 1,
-          blockedReason: 1,
-          blockedFrom: 1,
-          progress: 1,
-          'input.format': 1,
-          'output.format': 1,
-          plannedFor: 1,
-          dayOrder: 1,
-          plannedTime: 1,
-          assignee: 1,
-          reviewer: 1,
-          channelId: 1,
-          reviewChannelId: 1,
-          runner: 1,
-          running: 1,
-          reviewRunning: 1,
-          autoWakeCount: 1,
-          startFailCount: 1,
-          expectedOutput: 1,
-          outputUpdatedAt: 1,
-          dependencies: 1,
-          archived: 1,
-          archivedAt: 1,
-          completedAt: 1,
-          tags: 1,
-          updatedAt: 1,
-        },
-      });
-      let scoped = allNodes;
-      // Archive: a node is hidden when it or any ancestor is archived (the
-      // cascade is computed at read time, over the whole load).
-      if (!input.includeArchived) {
-        const hidden = archiveHiddenIds(allNodes);
-        scoped = scoped.filter((n) => !hidden.has(n.nodeId));
-      }
-      if (input.assignee) {
-        const byId = new Map(allNodes.map((n) => [n.nodeId, n]));
-        const keep = new Set<string>();
-        for (const n of allNodes) {
-          const a = assigneeOf(n);
-          if (!a || a.kind !== input.assignee.kind || a.id !== input.assignee.id) continue;
-          let cur: TodoNode | undefined = n;
-          while (cur && !keep.has(cur.nodeId)) {
-            keep.add(cur.nodeId);
-            cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-          }
-        }
-        scoped = scoped.filter((n) => keep.has(n.nodeId));
-      }
-      // Reviewer filter (TODORV): same keep-set shape as the assignee filter —
-      // the matching tasks plus the path to them.
-      if (input.reviewer) {
-        const byId = new Map(allNodes.map((n) => [n.nodeId, n]));
-        const keep = new Set<string>();
-        for (const n of allNodes) {
-          const r = reviewerOf(n);
-          if (!r || r.kind !== input.reviewer.kind || r.id !== input.reviewer.id) continue;
-          let cur: TodoNode | undefined = n;
-          while (cur && !keep.has(cur.nodeId)) {
-            keep.add(cur.nodeId);
-            cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-          }
-        }
-        scoped = scoped.filter((n) => keep.has(n.nodeId));
-      }
-      // Tag filter (UTT-REQ-6): same keep-set shape — the matching tasks plus
-      // the path to them.
-      const tagsAny = tagFilterOf(input.tagsAny);
-      const tagsAll = tagFilterOf(input.tagsAll);
-      if (tagsAny !== null || tagsAll !== null) {
-        const byId = new Map(allNodes.map((n) => [n.nodeId, n]));
-        const keep = new Set<string>();
-        for (const n of allNodes) {
-          if (!matchesTags(n, tagsAny, tagsAll)) continue;
-          let cur: TodoNode | undefined = n;
-          while (cur && !keep.has(cur.nodeId)) {
-            keep.add(cur.nodeId);
-            cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-          }
-        }
-        scoped = scoped.filter((n) => keep.has(n.nodeId));
-      }
-      // UTT-REQ-4: the project of every node, from the WHOLE load (scoping
-      // must not change which project a node belongs to).
-      const tree = buildFormattedTree(scoped, input.nodeId ?? null, input.depth, projectMapOf(allNodes));
-      return { tree };
-    },
-
-    /**
-     * Former update-node. Scope: findOneAndUpdate({ workspaceId, nodeId }, { $set }, 'after').
-     * `expectedOutput` ({ format, description?, fileType?, fields? }, null
-     * clears it) is the output a task declares it delivers (TODOAP-REQ-14);
-     * groups have none (NOT_A_TASK).
-     */
-    async 'update-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(UpdateNodeSchema, body);
-      const $set: Record<string, unknown> = { updatedAt: Date.now() };
-      if (input.text !== undefined) $set.text = input.text;
-      if (input.description !== undefined) $set.description = input.description;
-      if (input.instructions !== undefined) $set.instructions = input.instructions;
-      const filter: Document = { workspaceId: wsId, nodeId: input.nodeId };
-      if (input.expectedOutput !== undefined || input.context !== undefined || input.tags !== undefined) {
-        const current = await nodes(db).findOne(filter, { projection: { _id: 0, kind: 1 } });
-        if (!current) return nodeNotFound(input.nodeId);
-        if (input.expectedOutput !== undefined) {
-          if (isContainer(current)) return notATask(input.nodeId, 'output', kindOf(current));
-          $set.expectedOutput = input.expectedOutput;
-        }
-        // UTT-REQ-6: only a task has tags; the list is replaced, normalised.
-        if (input.tags !== undefined) {
-          if (isContainer(current)) return notATask(input.nodeId, 'tags', kindOf(current));
-          $set.tags = normalizeTags(input.tags);
-        }
-        // UTT-REQ-2: only a project has a context.
-        if (input.context !== undefined) {
-          if (kindOf(current) !== 'project') return notAProject(input.nodeId);
-          $set.context = input.context;
-        }
-        // The kind the checks were made against guards the write.
-        filter.kind = kindOf(current) === 'task' ? TASK_KINDS_FILTER : kindOf(current);
-      }
-      const node = await nodes(db).findOneAndUpdate(filter, { $set }, { returnDocument: 'after' });
-      if (!node) return nodeNotFound(input.nodeId);
-      // todo.task_updated (todo/events spec — board parity with task_updated).
-      const updateActor = actorFromLogActor(await resolveActor(db, wsId, ctx, body));
-      const updatedFields = Object.keys(input).filter(
-        (k) => k !== 'nodeId' && k !== 'callerUserId' && k !== 'callerAgentId' && k !== 'callerChannelId',
-      );
-      emitFor(wsId, node, (svc, ws) =>
-        emitTaskUpdated(svc, ws, node, updateActor, updatedFields),
-      );
-      return {
-        node: {
-          nodeId: node.nodeId,
-          text: node.text,
-          description: node.description,
-          instructions: node.instructions,
-          expectedOutput: kindOf(node) === 'task' ? (node.expectedOutput ?? null) : null,
-          context: kindOf(node) === 'project' ? (node.context as string) : null,
-          tags: tagsOf(node),
-          updatedAt: node.updatedAt,
-        },
-      };
-    },
-
-    /**
-     * Former toggle-complete. Scope: findOne({ workspaceId, nodeId });
-     * updateMany({ workspaceId, nodeId: { $in: [node + descendants] } });
-     * one log entry on the toggled node; re-read.
-     *
-     * With states it is the checkbox shortcut: a task that is not done goes to
-     * `done` (progress 100, reason cleared) with every descendant task; a done
-     * task goes back to `pending` with every done descendant (their automatic
-     * 100% is cleared). It bypasses the transition table on purpose (the old
-     * boolean toggle had no states). Groups are rejected.
-     */
-    async 'toggle-complete'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(NodeIdSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'completion', kindOf(node));
-      // A cancelled task toggles back to pending (reopen), never to done:
-      // the checkbox is the restore path too (Pablo, 2026-10-30).
-      const toggleFrom = stateOf(node) as NodeState;
-      const newCompleted = toggleFrom !== 'done' && toggleFrom !== 'cancelled';
-      const now = Date.now();
-
-      // Toggle the node + cascade to all descendants (a task contains only tasks)
-      const descendantIds = await collectSubtree(db, wsId, input.nodeId);
-      const allIds = [input.nodeId, ...descendantIds];
-
-      if (newCompleted) {
-        await nodes(db).updateMany(
-          { workspaceId: wsId, nodeId: { $in: allIds }, kind: TASK_KINDS_FILTER },
-          { $set: { state: 'done', completed: true, progress: 100, blockedReason: null, blockedFrom: null, autoWakeCount: 0, startFailCount: 0, completedAt: now, updatedAt: now } },
-        );
-        // TODODEP release: every task that just reached done may unblock dependents.
-        await scheduleDependentsOf(db, wsId, allIds);
-      } else {
-        const reopened = await nodes(db)
-          .find({
-            workspaceId: wsId,
-            nodeId: { $in: allIds },
-            kind: TASK_KINDS_FILTER,
-            $or: [{ state: 'done' }, { state: 'cancelled' }, { state: { $exists: false }, completed: true }],
-          })
-          .project<{ nodeId: string }>({ nodeId: 1 })
-          .toArray();
-        const reopenedIds = reopened.map((n) => n.nodeId);
-        await nodes(db).updateMany(
-          { workspaceId: wsId, nodeId: { $in: reopenedIds } },
-          { $set: { state: 'pending', completed: false, autoWakeCount: 0, startFailCount: 0, completedAt: null, updatedAt: now } },
-        );
-        // Leaving done clears the automatic 100 and keeps any other value.
-        await nodes(db).updateMany(
-          { workspaceId: wsId, nodeId: { $in: reopenedIds }, progress: 100 },
-          { $set: { progress: null } },
-        );
-      }
-
-      // Add log entry to the toggled node (exact wording the UI/tests expect)
-      const suffix =
-        descendantIds.length > 0
-          ? ` (and ${descendantIds.length} descendant${descendantIds.length > 1 ? 's' : ''})`
-          : '';
-      const toggleActor = await resolveActor(db, wsId, ctx, body);
-      await pushLogEntry(
-        db,
-        wsId,
-        input.nodeId,
-        newCompleted ? `Marked as completed${suffix}` : `Marked as not completed${suffix}`,
-        toggleActor,
-      );
-
-      const updated = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!updated) return nodeNotFound(input.nodeId);
-      if (newCompleted && updated.runner) void closeRunnerSessions(db, wsId, updated);
-      // todo.task_completed / task_state_changed (todo/events spec): the
-      // toggle is the "Complete" shortcut — completed when ticking, the
-      // generic transition when reopening (done → pending).
-      {
-        const evActor = actorFromLogActor(toggleActor);
-        if (newCompleted) {
-          emitFor(wsId, updated, (svc, ws) =>
-            emitTaskCompleted(svc, ws, updated, stateOf(node) ?? 'pending', 'done', evActor, outputRefOf(updated)),
-          );
-        } else {
-          emitFor(wsId, updated, (svc, ws) =>
-            emitTaskStateChanged(svc, ws, updated, toggleFrom, 'pending', evActor),
-          );
-        }
-      }
-      // Workflow hook (UTTX-REQ-2): every task a workflow created that this
-      // toggle completed advances its execution with the task's output; one
-      // whose output gate rejects it is sent back to working, and the answer
-      // carries the toggled node as it is after that.
-      let answered = updated;
-      if (newCompleted) {
-        const workflowTasks = await nodes(db)
-          .find({ workspaceId: wsId, nodeId: { $in: allIds }, kind: TASK_KINDS_FILTER, workflowExecutionId: { $exists: true } })
-          .toArray();
-        for (const task of workflowTasks) {
-          const sentBack = await advanceWorkflowOfTask(db, wsId, task);
-          if (sentBack && task.nodeId === input.nodeId) {
-            const sentBackNode = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-            if (sentBackNode) answered = sentBackNode;
-          }
-        }
-      }
-      return {
-        node: {
-          nodeId: answered.nodeId,
-          text: answered.text,
-          description: answered.description,
-          state: stateOf(answered),
-          reportedProgress: reportedProgressOf(answered),
-          completed: answered.completed,
-          updatedAt: answered.updatedAt,
-        },
-      };
-    },
-
-    /** Former toggle-collapse. Scope: findOne then findOneAndUpdate({ workspaceId, nodeId }). */
-    async 'toggle-collapse'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(NodeIdSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      const updated = await nodes(db).findOneAndUpdate(
-        { workspaceId: wsId, nodeId: input.nodeId },
-        { $set: { collapsed: !node.collapsed, updatedAt: Date.now() } },
-        { returnDocument: 'after' },
-      );
-      if (!updated) return nodeNotFound(input.nodeId);
-      return {
-        node: {
-          nodeId: updated.nodeId,
-          text: updated.text,
-          description: updated.description,
-          completed: updated.completed,
-          collapsed: updated.collapsed,
-          updatedAt: updated.updatedAt,
-        },
-      };
-    },
-
-    /**
-     * Former move-node. Scope: findOne({ workspaceId, nodeId }); circular
-     * check via collectSubtree; parent check { workspaceId, nodeId: newParentId };
-     * cross-parent: countDocuments({ workspaceId, parentId: new }) → clamp
-     * [0, len], updateMany({ workspaceId, parentId: new, position: { $gte } }, $inc),
-     * updateOne({ workspaceId, nodeId }, $set), reindexSiblings(old) without
-     * updatedAt; same-parent: reorderSiblings with updatedAt on all siblings.
-     * Moves to root (null) skip the circular and parent checks, as before.
-     */
-    async 'move-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(MoveNodeSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      const oldParentId = node.parentId ?? null;
-      // Distinguish omitted (undefined) from explicit null:
-      //   omitted  → keep current parent, only reorder among siblings
-      //   null     → move to root (parentId = null)
-      const newParentId = input.newParentId === undefined ? oldParentId : input.newParentId;
-
-      // Circular check: newParent can't be the node itself or inside its subtree
-      if (newParentId) {
-        if (newParentId === input.nodeId) {
-          return fail('CIRCULAR_MOVE', 'Cannot move a node into itself.');
-        }
-        const subtree = await collectSubtree(db, wsId, input.nodeId);
-        if (subtree.includes(newParentId)) {
-          return fail('CIRCULAR_MOVE', 'Cannot move a node into its own subtree.');
-        }
-        // Validate new parent exists in this workspace — prevents orphan nodes
-        const parent = await nodes(db).findOne(
-          { workspaceId: wsId, nodeId: newParentId },
-          { projection: { _id: 1, kind: 1 } },
-        );
-        if (!parent) {
-          return notFound(
-            `Parent node not found: ${newParentId}`,
-            'The newParentId does not exist in this workspace. Get valid IDs with get-tree or search-nodes — the ID may be truncated or belong to another workspace.',
-          );
-        }
-        // A task contains only tasks (and a task's subtree holds no groups, so
-        // checking the moved node itself is enough).
-        // UTT-REQ-3: neither does a project go into a task.
-        if (kindOf(parent) === 'task') {
-          if (kindOf(node) === 'project') return projectInTask();
-          if (kindOf(node) === 'group') return groupInTask();
-        }
-      }
-
-      const now = Date.now();
-
-      if (oldParentId !== newParentId) {
-        // Shift positions in the new parent's children to make room
-        const newSiblingCount = await nodes(db).countDocuments({ workspaceId: wsId, parentId: newParentId ?? null });
-        const clampedPos = Math.min(Math.max(0, input.newPosition), newSiblingCount);
-
-        await nodes(db).updateMany(
-          {
-            workspaceId: wsId,
-            parentId: newParentId ?? null,
-            position: { $gte: clampedPos },
-          },
-          { $inc: { position: 1 } },
-        );
-
-        // Move the node
-        await nodes(db).updateOne(
-          { workspaceId: wsId, nodeId: input.nodeId },
-          { $set: { parentId: newParentId, position: clampedPos, updatedAt: now } },
-        );
-
-        // Reindex old siblings
-        await reindexSiblings(db, wsId, oldParentId);
-      } else {
-        // Same parent, just reorder
-        await reorderSiblings(db, wsId, oldParentId, input.nodeId, input.newPosition);
-      }
-
-      const moved = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!moved) return nodeNotFound(input.nodeId);
-      // todo.task_moved (todo/events spec — board parity with task_moved for
-      // the tree's reparenting; state moves are task_state_changed & co).
-      {
-        const moveActor = await resolveActor(db, wsId, ctx, body);
-        const newParentText = moved.parentId
-          ? (await nodes(db).findOne({ workspaceId: wsId, nodeId: moved.parentId }, { projection: { _id: 0, text: 1 } }))?.text ?? null
-          : null;
-        emitFor(wsId, moved, (svc, ws) =>
-          emitTaskMoved(svc, ws, moved, oldParentId, newParentText, moved.position ?? 0, actorFromLogActor(moveActor)),
-        );
-      }
-      return {
-        node: {
-          nodeId: moved.nodeId,
-          text: moved.text,
-          description: moved.description,
-          completed: moved.completed,
-          parentId: moved.parentId,
-          position: moved.position,
-          updatedAt: moved.updatedAt,
-        },
-      };
-    },
-
-    /**
-     * Former delete-node. Scope: findOne({ workspaceId, nodeId });
-     * deleteMany({ workspaceId, nodeId: { $in: [subtree + node] } });
-     * reindexSiblings(parentId).
-     */
-    async 'delete-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(NodeIdSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-
-      // Collect all descendant IDs (recursive)
-      const toDelete = await collectSubtree(db, wsId, input.nodeId);
-      toDelete.push(input.nodeId);
-      const withRunner = await nodes(db)
-        .find({ workspaceId: wsId, nodeId: { $in: toDelete }, runner: { $exists: true } })
-        .toArray();
-
-      const result = await nodes(db).deleteMany({
-        workspaceId: wsId,
-        nodeId: { $in: toDelete },
-      });
-
-      for (const n of withRunner) void closeRunnerSessions(db, wsId, n);
-      // TODODEP cleanup: no task keeps waiting on a deleted node (zero orphans).
-      await purgeDependencyReferences(db, wsId, toDelete);
-
-      // Reindex sibling positions
-      await reindexSiblings(db, wsId, node.parentId);
-
-      if (result.deletedCount === 0) return nodeNotFound(input.nodeId);
-      // todo.task_deleted (todo/events spec — board parity with task_archived:
-      // deletion is the tree's removal).
-      const deleteActor = actorFromLogActor(await resolveActor(db, wsId, ctx, body));
-      emitFor(wsId, node, (svc, ws) =>
-        emitTaskDeleted(svc, ws, node, toDelete.length - 1, deleteActor),
-      );
-      return {
-        deleted: true as const,
-        nodeId: input.nodeId,
-        node: { text: node.text, description: node.description, completed: node.completed },
-      };
-    },
-
-    /**
-     * Former search-nodes. Scope: find({ workspaceId, text: { $regex: escaped, $options: 'i' } })
-     * .sort({ updatedAt: -1 }).limit(50); breadcrumb paths from the (capped)
-     * whole-workspace scan { workspaceId }. Archived nodes (and nodes under an
-     * archived ancestor) are hidden unless includeArchived.
-     */
-    async 'search-nodes'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SearchNodesSchema, body);
-
-      const matches = await nodes(db)
-        .find({ workspaceId: wsId, text: { $regex: escapeRegex(input.query), $options: 'i' } })
-        .sort({ updatedAt: -1 })
-        .limit(50)
-        .toArray();
-
-      // Build path for each match (root path = own text)
-      const allNodes = await loadWorkspaceNodes(db, wsId, {
-        projection: { nodeId: 1, parentId: 1, text: 1, archived: 1, kind: 1 },
-      });
-      const nodeMap = new Map(allNodes.map((n) => [n.nodeId, n]));
-      // UTT-REQ-4 / UTT-REQ-6: each result's project, and the tag filter.
-      const projects = projectMapOf(allNodes);
-      const tagsAny = tagFilterOf(input.tagsAny);
-      const tagsAll = tagFilterOf(input.tagsAll);
-      // Archive: hide archived matches and matches under an archived ancestor.
-      const hidden = input.includeArchived ? new Set<string>() : archiveHiddenIds(allNodes);
-
-      function buildPath(nodeId: string): string {
-        const node = nodeMap.get(nodeId);
-        if (!node || !node.parentId) return node?.text ?? '';
-        const parentPath = buildPath(node.parentId);
-        return parentPath ? `${parentPath} / ${node.text}` : node.text;
-      }
-
-      return {
-        results: matches
-          .filter((n) => !hidden.has(n.nodeId))
-          .filter((n) => (tagsAny === null && tagsAll === null) || matchesTags(n, tagsAny, tagsAll))
-          .map((n) => ({
-            nodeId: n.nodeId,
-            text: n.text,
-            description: n.description ?? '',
-            kind: kindOf(n),
-            project: projects.get(n.nodeId) ?? null,
-            tags: tagsOf(n),
-            state: stateOf(n),
-            completed: n.completed,
-            path: buildPath(n.nodeId),
-            updatedAt: n.updatedAt,
-          })),
-      };
-    },
-
-    /**
-     * Archive or unarchive one node (archive — this file's section). Archiving
-     * sets `archived: true` + `archivedAt`, logs "archived" / "unarchived"
-     * (TODOLG-REQ-1) and emits todo.task_updated; the frontend also refreshes
-     * through the write-tool broadcast (todo_node_changed). ARCHIVING DOES NOT
-     * CASCADE: only the named node is archived, and a node with non-archived
-     * children is rejected (HAS_ACTIVE_CHILDREN) — archive the children first
-     * or the whole branch bottom-up. Unarchiving a node whose parent is still
-     * archived is allowed but pointless: it stays hidden until its ancestors
-     * are unarchived too (reads cascade down). Unarchiving does not touch the
-     * descendants. Groups can be archived like tasks. A PROJECT is the
-     * exception to HAS_ACTIVE_CHILDREN: it archives whatever is below it
-     * (UTT-REQ-2, UTT-REQ-12) — its subtree is hidden with it at read time and
-     * returns when the project is restored. Idempotent: archiving an
-     * archived node (or unarchiving an active one) is a no-op. A task in
-     * `working` is not archived, nor a project with a working task below it
-     * (TASK_WORKING, UTT-REQ-26); every other state archives unchanged.
-     * Scope: findOne + writeNode({ workspaceId, nodeId }); archiving a project
-     * adds the capped whole-workspace scan { workspaceId }.
-     * @spec UTT-REQ-26
-     */
-    async 'set-archived'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetArchivedSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (archivedOf(node) === input.archived) return { node: nodeSummary(node) };
-
-      // A project archives as a whole (UTT-REQ-2, UTT-REQ-12): what is below it
-      // is hidden with it at read time and comes back when it is restored.
-      if (input.archived && kindOf(node) !== 'project') {
-        const activeChild = await nodes(db).findOne(
-          { workspaceId: wsId, parentId: input.nodeId, archived: { $ne: true } },
-          { projection: { _id: 0, nodeId: 1, text: 1 } },
-        );
-        if (activeChild) {
-          return fail(
-            'HAS_ACTIVE_CHILDREN',
-            `Cannot archive "${node.text}": it still has non-archived children (e.g. "${activeChild.text}").`,
-            'Archive the children first (bottom-up), or delete them.',
-          );
-        }
-      }
-
-      // A task someone is on is not archived, nor a project with one below it
-      // (UTT-REQ-26): an archived node is hidden and outside the autoplay.
-      if (input.archived) {
-        const working = await workingTaskIn(db, wsId, node);
-        if (working) {
-          return fail(
-            'TASK_WORKING',
-            working.nodeId === node.nodeId
-              ? `Cannot archive "${node.text}": it is being worked on (state "working").`
-              : `Cannot archive "${node.text}": the task "${working.text}" below it is being worked on (state "working").`,
-            'Wait for the task to leave "working", or move it to "pending" first.',
-          );
-        }
-      }
-
-      const actor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        // UTT-REQ-23: a restore is stamped, so the auto-archive rule leaves the
-        // task alone until it is completed again.
-        $set: input.archived
-          ? { archived: true, archivedAt: Date.now() }
-          : { archived: false, archivedAt: null, unarchivedAt: Date.now() },
-        log: { text: input.archived ? 'archived' : 'unarchived', actor },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // todo.task_updated (todo/events spec): the archive flag changed.
-      emitFor(wsId, updated, (svc, ws) =>
-        emitTaskUpdated(svc, ws, updated, actorFromLogActor(actor), ['archived']),
-      );
-      return { node: nodeSummary(updated) };
-    },
-
-    /**
-     * The projects of the workspace, in tree order: every node of kind
-     * project with its name, description and context, its parent, the project
-     * it sits in (a nested project) and how many tasks it holds per state
-     * (every task below it at any depth, archived ones left out). Archived
-     * projects (and those under an archived ancestor) are hidden unless
-     * includeArchived.
-     * Scope: the capped whole-workspace scan { workspaceId }.
-     * @spec UTT-REQ-12
-     */
-    async 'list-projects'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(ListProjectsSchema, body);
-      const all = await loadWorkspaceNodes(db, wsId, {
-        sort: { position: 1 },
-        projection: {
-          _id: 0, nodeId: 1, parentId: 1, text: 1, description: 1, context: 1, kind: 1, state: 1, completed: 1,
-          position: 1, archived: 1, archivedAt: 1, createdAt: 1, updatedAt: 1,
-        },
-      });
-      const hidden = archiveHiddenIds(all);
-      const outer = projectMapOf(all);
-      const childrenMap = childrenMapOf(all);
-      // Tree order (depth first by position), like get-day.
-      const ordered: TodoNode[] = [];
-      const visit = (parentId: string | null, guard: Set<string>) => {
-        for (const kid of childrenMap.get(parentId) ?? []) {
-          if (guard.has(kid.nodeId)) continue;
-          guard.add(kid.nodeId);
-          ordered.push(kid);
-          visit(kid.nodeId, guard);
-        }
-      };
-      visit(null, new Set());
-      return {
-        projects: ordered
-          .filter((n) => kindOf(n) === 'project' && (input.includeArchived === true || !hidden.has(n.nodeId)))
-          .map((n) => {
-            const status = projectStatusOf(n, childrenMap, hidden);
-            return {
-              nodeId: n.nodeId,
-              parentId: n.parentId,
-              name: n.text,
-              description: n.description ?? '',
-              context: n.context as string,
-              project: outer.get(n.nodeId) ?? null,
-              archived: archivedOf(n),
-              archivedAt: n.archivedAt ?? null,
-              counts: status.counts,
-              total: status.total,
-              createdAt: n.createdAt,
-              updatedAt: n.updatedAt,
-            };
-          }),
-      };
-    },
-
-    /**
-     * The status of one project: how many tasks it holds per state, which are
-     * running (an agent turn in progress) and which are blocked (with the
-     * reason). Counts every task below the project at any depth, the tasks of
-     * the projects nested in it included; archived tasks (and those under an
-     * archived node) are left out. NOT_A_PROJECT when the node is not one.
-     * Scope: the capped whole-workspace scan { workspaceId }.
-     * @spec UTT-REQ-12
-     */
-    async 'get-project-status'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(ProjectIdSchema, body);
-      const all = await loadWorkspaceNodes(db, wsId, {
-        sort: { position: 1 },
-        projection: {
-          _id: 0, nodeId: 1, parentId: 1, text: 1, kind: 1, state: 1, completed: 1, blockedReason: 1,
-          assignee: 1, channelId: 1, running: 1, archived: 1, updatedAt: 1,
-        },
-      });
-      const project = all.find((n) => n.nodeId === input.projectId);
-      if (!project) return nodeNotFound(input.projectId);
-      if (kindOf(project) !== 'project') {
-        return fail(
-          'NOT_A_PROJECT',
-          `Node "${input.projectId}" is not a project.`,
-          'Get the projects of the workspace with list-projects.',
-        );
-      }
-      // The project's own archive flag does not hide its tasks from its own
-      // status: hide only what is archived BELOW it.
-      const hidden = archiveHiddenIds(all.filter((n) => n.nodeId !== project.nodeId));
-      const status = projectStatusOf(project, childrenMapOf(all), hidden);
-      return {
-        project: { nodeId: project.nodeId, name: project.text, archived: archivedOf(project) },
-        counts: status.counts,
-        total: status.total,
-        running: status.tasks
-          .filter((t) => t.running === true)
-          .map((t) => ({ nodeId: t.nodeId, text: t.text, state: stateOf(t), assignee: assigneeOf(t), channelId: t.channelId ?? null })),
-        blocked: status.tasks
-          .filter((t) => stateOf(t) === 'blocked')
-          .map((t) => ({ nodeId: t.nodeId, text: t.text, blockedReason: t.blockedReason ?? null, assignee: assigneeOf(t) })),
-      };
-    },
-
-    /**
-     * The recent activity and the daily statistics of one project, for its
-     * Mission view: the newest PROJECT_ACTIVITY_EVENTS events recorded for the
-     * tasks of the project and of the projects nested in it (newest first),
-     * and, for each of the last PROJECT_ACTIVITY_DAYS UTC days, the counters
-     * of the statistics recorded for them that day, added up (a day with no
-     * statistics counts zero). Events and statistics are those the
-     * TodoEventRecorder writes in `board_events` / `board_daily_stats`, keyed
-     * by workspace and project node id; a board project's history continues
-     * under its id. NOT_A_PROJECT when the node is not one; a node of another
-     * workspace is not found.
-     * Scope: the capped whole-workspace scan { workspaceId } for the nested
-     * projects, then { workspaceId, projectId: { $in } } on both collections.
-     * @spec UTTV-REQ-10
-     */
-    async 'get-project-activity'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(ProjectIdSchema, body);
-      const all = await loadWorkspaceNodes(db, wsId, {
-        sort: { position: 1 },
-        projection: { _id: 0, nodeId: 1, parentId: 1, text: 1, kind: 1 },
-      });
-      const project = all.find((n) => n.nodeId === input.projectId);
-      if (!project) return nodeNotFound(input.projectId);
-      if (kindOf(project) !== 'project') {
-        return fail(
-          'NOT_A_PROJECT',
-          `Node "${input.projectId}" is not a project.`,
-          'Get the projects of the workspace with list-projects.',
-        );
-      }
-      // The project and every project below it, at any depth.
-      const childrenMap = childrenMapOf(all);
-      const projectIds: string[] = [];
-      const seen = new Set<string>();
-      const visit = (n: TodoNode) => {
-        if (seen.has(n.nodeId)) return;
-        seen.add(n.nodeId);
-        if (kindOf(n) === 'project') projectIds.push(n.nodeId);
-        for (const kid of childrenMap.get(n.nodeId) ?? []) visit(kid);
-      };
-      visit(project);
-
-      const events = await collection(db, COLLECTIONS.boardEvents)
-        .find(
-          { workspaceId: wsId, projectId: { $in: projectIds } },
-          { projection: { _id: 0, eventId: 1, projectId: 1, taskId: 1, taskTitle: 1, eventType: 1, actor: 1, timestamp: 1, details: 1 } },
-        )
-        // Insertion order breaks a tie of the same millisecond.
-        .sort({ timestamp: -1, _id: -1 })
-        .limit(PROJECT_ACTIVITY_EVENTS)
-        .toArray();
-
-      const today = new Date();
-      const dates: string[] = [];
-      for (let i = PROJECT_ACTIVITY_DAYS - 1; i >= 0; i--) {
-        dates.push(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i)).toISOString().slice(0, 10));
-      }
-      const stats = await collection(db, COLLECTIONS.boardDailyStats)
-        .find({ workspaceId: wsId, projectId: { $in: projectIds }, date: { $in: dates } }, { projection: { _id: 0 } })
-        .toArray();
-      const daily = dates.map((date) => {
-        const day: Record<string, number | string> = { date };
-        for (const counter of PROJECT_DAY_COUNTERS) {
-          day[counter] = stats
-            .filter((s) => s.date === date)
-            .reduce((sum, s) => sum + (s[counter] as number), 0);
-        }
-        return day;
-      });
-
-      return { project: { nodeId: project.nodeId, name: project.text }, events, daily };
-    },
-
-    /**
-     * Bulk-archive finished work to keep the tree clean: every task whose
-     * state is done (and cancelled, unless includeCancelled: false) that is
-     * not archived yet. With olderThanDays, only tasks finished at least that
-     * many days ago are archived (completedAt — stored on the done/cancelled
-     * transitions, derived for legacy nodes from the log, else updatedAt);
-     * younger finished tasks are skipped, so this powers the frontend
-     * auto-archive setting ("archive finished tasks older than N days")
-     * without touching fresh work. Each archived node is written exactly like
-     * set-archived (archivedAt + "archived" log + task_updated event); nodes
-     * with non-archived children are skipped (HAS_ACTIVE_CHILDREN is never
-     * raised here — a bulk sweep must not fail midway). Returns the counts:
-     * { archived, skipped }.
-     * Scope: the capped whole-workspace scan { workspaceId } + one writeNode
-     * per archived task.
-     */
-    async 'archive-finished'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(ArchiveFinishedSchema, body);
-      const includeCancelled = input.includeCancelled !== false;
-      const olderThan = input.olderThanDays !== undefined ? Date.now() - input.olderThanDays * 24 * 60 * 60 * 1000 : null;
-
-      const all = await loadWorkspaceNodes(db, wsId, {
-        projection: {
-          _id: 0,
-          nodeId: 1,
-          parentId: 1,
-          text: 1,
-          kind: 1,
-          state: 1,
-          completed: 1,
-          log: 1,
-          updatedAt: 1,
-          archived: 1,
-          completedAt: 1,
-        },
-      });
-      // A node with an active (non-archived) child is skipped: archiving it
-      // would orphan the child from every default view.
-      const hasActiveChild = new Set(all.filter((n) => n.parentId && !archivedOf(n)).map((n) => n.parentId!));
-
-      let archived = 0;
-      let skipped = 0;
-      const actor = await resolveActor(db, wsId, ctx, body);
-      for (const node of all) {
-        if (archivedOf(node) || isContainer(node) || hasActiveChild.has(node.nodeId)) continue;
-        const state = stateOf(node);
-        if (state !== 'done' && !(includeCancelled && state === 'cancelled')) continue;
-        const finishedAt = completedAtOf(node);
-        if (olderThan !== null && (finishedAt === null || finishedAt > olderThan)) {
-          skipped += 1;
-          continue;
-        }
-        const updated = await writeNode(db, wsId, node.nodeId, {
-          $set: { archived: true, archivedAt: Date.now() },
-          log: { text: 'archived', actor },
-        });
-        if (updated) {
-          archived += 1;
-          emitFor(wsId, updated, (svc, ws) =>
-            emitTaskUpdated(svc, ws, updated, actorFromLogActor(actor), ['archived']),
-          );
-        }
-      }
-      return { archived, skipped };
-    },
-
-    /**
-     * Former add-log-entry. Scope: findOneAndUpdate({ workspaceId, nodeId }, { $push log, $set updatedAt }, 'after').
-     * A log entry is reported progress: it resets the re-wake count (TODOAP-REQ-7).
-     */
-    async 'add-log-entry'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(AddLogEntrySchema, body);
-      const logActor = await resolveActor(db, wsId, ctx, body);
-      const node = await writeNode(db, wsId, input.nodeId, {
-        $set: { autoWakeCount: 0, startFailCount: 0 },
-        log: { text: input.text, actor: logActor },
-      });
-      if (!node) return nodeNotFound(input.nodeId);
-      // todo.task_progress (todo/events spec — a log entry is the to-do list's
-      // progress note; board parity with task_progress_note).
-      emitFor(wsId, node, (svc, ws) =>
-        emitTaskProgress(svc, ws, node, null, input.text, actorFromLogActor(logActor)),
-      );
-      return {
-        node: {
-          nodeId: node.nodeId,
-          text: node.text,
-          description: node.description,
-          completed: node.completed,
-          log: node.log ?? [],
-          updatedAt: node.updatedAt,
-        },
-      };
-    },
-
-    /**
-     * Move a task to another state along allowedTransitionsOf (STATE_TRANSITIONS;
-     * a blocked task unblocks only to the state it was blocked from — working
-     * or review, APO-REQ-8 — and an unblock to review logs the reply without
-     * waking the worker and queues a review round). `blocked` needs a
-     * reason (stored as blockedReason, cleared on leaving); entering `review`
-     * or `done` sets progress 100 and leaving them for an open state clears a
-     * stored 100 (other values are kept). Setting the
-     * current state is a no-op, except `blocked` with a new reason, which
-     * updates the reason. Logs "from → to[: reason]". A task entering
-     * `working` also pulls its pending ancestors into `working`, each with
-     * log "Auto: child started working" (no automatic reverse in v1).
-     * Autoplay (TODOAP): every transition resets the re-wake count and leaving
-     * `working` clears `running` (writeStateTransition); `reply` (blocked or
-     * review → working only) logs "Reply: <text>" (blocked) or "Sent back:
-     * <text>" (review) and, when the task has a conversation, posts it there
-     * as the caller's message ("Sent back from review: <text>" for review)
-     * and wakes the agent at once only when it has no playing runner — with
-     * one, the task is left stuck and the runner's cycle runs (slots
-     * honoured, TODOAP-REQ-24); entering pending/review/done runs the
-     * assignee agent's scheduling cycle.
-     * Scope: findOne + findOneAndUpdate({ workspaceId, nodeId, state guard })
-     * + the pending-ancestor walk when entering `working`.
-     * A person moving an agent's pending task to working leaves it pending,
-     * first in that agent's autoplay queue (`queueHeadAt`), with a log entry;
-     * the answer's transition is pending → pending.
-     * @spec TODOAP-REQ-36
-     * @spec TODOAP-REQ-21
-     * @spec TODOAP-REQ-24
-     * @spec APO-REQ-2
-     * @spec APO-REQ-8
-     */
-    async 'set-state'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetStateSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'state', kindOf(node));
-      const from = stateOf(node) as NodeState;
-      const to = input.state;
-      const reason = input.reason?.trim() || null;
-
-      if (to === 'blocked' && !reason) {
-        return fail(
-          'REASON_REQUIRED',
-          'A blocked task needs a reason.',
-          'Pass "reason": what is missing or who the task is waiting for.',
-        );
-      }
-      const reply = input.reply?.trim() || null;
-      const sentBack = from === 'review';
-      // APO-REQ-8: a blocked task is unblocked to the state it was blocked
-      // from — working, or review for a task blocked while in review (the
-      // transition check below refuses the other one).
-      const replies =
-        from === 'blocked' ? (BLOCKED_FROM_STATES as readonly NodeState[]).includes(to) : sentBack && to === 'working';
-      if (input.reply !== undefined && (!replies || !reply)) {
-        return fail(
-          'INVALID_INPUT',
-          '"reply" answers a blocked task or sends a review task back: use it only to unblock a blocked task (to the state it was blocked from) or with state "working" on a review task.',
-          'Omit "reply", or unblock a blocked task / move a review task to "working" with it.',
-        );
-      }
-
-      if (from === to) {
-        if (to !== 'blocked' || reason === node.blockedReason) {
-          return { node: nodeSummary(node), transition: { from, to } };
-        }
-        const updated = await writeNode(db, wsId, input.nodeId, {
-          $set: { blockedReason: reason },
-          log: { text: `Blocked: ${reason}`, actor: await resolveActor(db, wsId, ctx, body) },
-        });
-        if (!updated) return nodeNotFound(input.nodeId);
-        return { node: nodeSummary(updated), transition: { from, to } };
-      }
-
-      const allowed = allowedTransitionsOf(node);
-      if (!allowed.includes(to)) {
-        return fail(
-          'INVALID_TRANSITION',
-          `Cannot move a task from "${from}" to "${to}".`,
-          from === 'blocked'
-            ? `Allowed from "${from}": ${allowed.join(', ')} (it was blocked from "${node.blockedFrom}" and returns there when unblocked).`
-            : `Allowed from "${from}": ${allowed.join(', ')}.`,
-        );
-      }
-
-      const actor = await resolveActor(db, wsId, ctx, body);
-
-      // Autoplay only (APO-REQ-2): a person never starts an agent's task. Moved
-      // from pending to working by hand (a state change in the app, a drop on
-      // the Working column — every path comes here), the task stays pending and
-      // waits first in its agent's autoplay queue, which starts it at the next
-      // free slot.
-      const assigned = assigneeOf(node);
-      if (from === 'pending' && to === 'working' && assigned?.kind === 'agent' && actor.kind === 'user') {
-        const queued = await writeNode(db, wsId, input.nodeId, {
-          $set: { queueHeadAt: Date.now() },
-          guard: { state: 'pending' },
-          log: { text: 'Waits for autoplay: first in its agent\'s queue', actor },
-        });
-        if (!queued) {
-          return fail('CONFLICT', 'The task changed while updating its state.', 'Read it again and retry.', 409);
-        }
-        scheduleFor(wsId, queued);
-        return { node: nodeSummary(queued), transition: { from, to: 'pending' as NodeState } };
-      }
-
-      // A reply answers a blocked task (TODOAP-REQ-36): logged as "Reply: <text>"
-      // and, when the task has a conversation, posted there by the caller and
-      // the agent woken with it. From review it is the send-back note
-      // (TODOAP-REQ-21): logged as "Sent back: <text>" and posted as
-      // "Sent back from review: <text>" so the agent knows why.
-      let delivery: { svc: TodoAutoplayService; userId: string } | null = null;
-      if (reply) {
-        // Unblocking back to review (APO-REQ-8) wakes no worker: the reply is
-        // logged and the reviewer gets a new review round (notifyReviewer).
-        if (node.channelId && to === 'working') {
-          const svc = requireAutoplay();
-          const caller = await requireCaller(db, wsId, input.callerUserId);
-          delivery = { svc, userId: caller.userId };
-        }
-        await pushLogEntry(db, wsId, input.nodeId, sentBack ? `Sent back: ${reply}` : `Reply: ${reply}`, actor);
-      }
-
-      const updated = await writeStateTransition(db, wsId, node, to, { reason, actor });
-      if (!updated) {
-        return fail('CONFLICT', 'The task changed while updating its state.', 'Read it again and retry.', 409);
-      }
-      if (reply && delivery && updated.channelId) {
-        const text = sentBack ? `Sent back from review: ${reply}` : reply;
-        // Slots honoured (TODOAP-REQ-24): with a playing runner the task is
-        // left stuck and the runner's cycle decides; otherwise it wakes now.
-        const agent = assigneeOf(updated);
-        await delivery.svc.deliverReply(updated.channelId, delivery.userId, text, {
-          workspaceId: wsId,
-          nodeId: updated.nodeId,
-          agentId: agent?.kind === 'agent' ? agent.id : null,
-        });
-      }
-      // To-do events (todo/events spec — board parity): granular topics for
-      // the transitions users subscribe to ("avísame cuando termine"), the
-      // generic state_changed for the rest. Fire-and-forget.
-      {
-        const evActor = actorFromLogActor(actor);
-        if (to === 'working') {
-          emitFor(wsId, updated, (svc, ws) => emitTaskStarted(svc, ws, updated, from, evActor));
-        } else if (to === 'done' || to === 'review') {
-          emitFor(wsId, updated, (svc, ws) =>
-            emitTaskCompleted(svc, ws, updated, from, to, evActor, outputRefOf(updated)),
-          );
-        } else if (to === 'blocked') {
-          emitFor(wsId, updated, (svc, ws) => emitTaskBlocked(svc, ws, updated, from, reason ?? '', evActor));
-        } else {
-          emitFor(wsId, updated, (svc, ws) => emitTaskStateChanged(svc, ws, updated, from, to, evActor, { reason: reason ?? undefined }));
-        }
-      }
-      // Reviewer (TODORV, APO-REQ-6): a task WITH an agent reviewer entering
-      // review queues a review round for the reviewer's autoplay. Fire-and-forget.
-      if (to === 'review') {
-        void notifyReviewer(db, wsId, updated);
-      }
-      if ((to === 'done' || to === 'cancelled') && updated.runner) void closeRunnerSessions(db, wsId, updated);
-      // Scheduling trigger (TODOAP-REQ-18): a task back in pending is eligible
-      // again; one in review/done frees its runner's slot.
-      if (to === 'pending' || to === 'review' || to === 'done') scheduleFor(wsId, updated);
-      // TODODEP release (Option A): done/cancelled may unblock dependents —
-      // run their assignees' cycles so the waiting tasks start (≤ the 60 s
-      // safety net when the trigger races).
-      if (to === 'done' || to === 'cancelled') await scheduleDependentsOf(db, wsId, [updated.nodeId]);
-      // An unassigned task back in pending may be picked up (TODOAP-REQ-22).
-      if (to === 'pending') scheduleUnassigned(wsId, updated);
-      // Workflow hook (UTTX-REQ-2): a task a workflow created that enters
-      // review or done advances its execution with the task's output. When
-      // the output gate rejects it the task was sent back to working: answer
-      // with the node as it is now.
-      if ((to === 'review' || to === 'done') && (await advanceWorkflowOfTask(db, wsId, updated))) {
-        const sentBackNode = await nodes(db).findOne({ workspaceId: wsId, nodeId: updated.nodeId });
-        if (sentBackNode) return { node: nodeSummary(sentBackNode), transition: { from, to } };
-      }
-      return { node: nodeSummary(updated), transition: { from, to } };
-    },
-
-    /**
-     * Convert a node between task, group and project, keeping its children.
-     *   - to group or project: its parent must not be a task (GROUP_IN_TASK /
-     *     PROJECT_IN_TASK, UTT-REQ-3), and a task must have no output (state,
-     *     reason, progress and tags are dropped); a project starts with an
-     *     empty context, and leaving project drops the context;
-     *   - to task: it must not contain groups or projects; it starts
-     *     `pending` with no tags.
-     * Scope: findOne, children check { workspaceId, parentId, kind }, findOneAndUpdate.
-     */
-    async 'set-kind'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetKindSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (kindOf(node) === input.kind) return { node: nodeSummary(node) };
-
-      const from = kindOf(node);
-      const to = input.kind;
-      let updated: TodoNode | null;
-      if (to !== 'task') {
-        // To a group or a project: neither sits inside a task (UTT-REQ-3).
-        if (node.parentId !== null) {
-          const parent = await nodes(db).findOne(
-            { workspaceId: wsId, nodeId: node.parentId },
-            { projection: { _id: 1, kind: 1 } },
-          );
-          if (parent && kindOf(parent) === 'task') return to === 'project' ? projectInTask() : groupInTask();
-        }
-        if (from === 'task' && node.output) {
-          return fail(
-            'HAS_OUTPUT',
-            `This task has an output; a ${to} cannot hold one.`,
-            'Clear it first with set-output and output null.',
-          );
-        }
-        // A project carries a context; a group does not (UTT-REQ-2).
-        updated = await writeNode(db, wsId, input.nodeId, {
-          // APO-REQ-8: blockedFrom stays on every node; a container is never blocked.
-          $set: { kind: to, completed: false, blockedFrom: null, ...(to === 'project' ? { context: '' } : {}) },
-          $unset: [
-            ...(from === 'task'
-              ? ['state', 'blockedReason', 'progress', 'output', 'plannedFor', 'dayOrder', 'plannedTime', 'assignee', 'assignedAt', 'reviewer', 'reviewedAt', 'dependencies', 'tags']
-              : []),
-            ...(to === 'group' ? ['context'] : []),
-          ],
-          log: { text: `Converted to ${to}`, actor: await resolveActor(db, wsId, ctx, body) },
-        });
-      } else {
-        const childContainer = await nodes(db).findOne(
-          { workspaceId: wsId, parentId: input.nodeId, kind: { $in: ['group', 'project'] } },
-          { projection: { _id: 1, kind: 1 } },
-        );
-        if (childContainer) return kindOf(childContainer) === 'project' ? projectInTask() : groupInTask();
-        updated = await writeNode(db, wsId, input.nodeId, {
-          $set: {
-            kind: 'task',
-            state: 'pending',
-            completed: false,
-            blockedReason: null,
-            blockedFrom: null,
-            progress: null,
-            output: null,
-            tags: [],
-          },
-          $unset: ['context'],
-          log: { text: 'Converted to task', actor: await resolveActor(db, wsId, ctx, body) },
-        });
-      }
-      if (!updated) return nodeNotFound(input.nodeId);
-      return { node: nodeSummary(updated) };
-    },
-
-    /**
-     * Report a task's progress (0–100 integer) or clear it (null → derived
-     * from the children again). Allowed in every task state, review and done
-     * included (Pablo, 2026-10-24); groups have no progress.
-     * Scope: findOne + findOneAndUpdate({ workspaceId, nodeId }).
-     */
-    async 'set-progress'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetProgressSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'progress', kindOf(node));
-      const progressActor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        // Reported progress resets the re-wake count (TODOAP-REQ-7).
-        $set: { progress: input.progress, autoWakeCount: 0, startFailCount: 0 },
-        log: {
-          text: input.progress === null ? 'Progress cleared' : `Progress ${input.progress}%`,
-          actor: progressActor,
-        },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // todo.task_progress (todo/events spec — board parity with task_progress_note).
-      emitFor(wsId, updated, (svc, ws) =>
-        emitTaskProgress(svc, ws, updated, input.progress, undefined, actorFromLogActor(progressActor)),
-      );
-      return { node: nodeSummary(updated) };
-    },
-
-    /**
-     * Set (or clear with null) the data a node starts from. Markdown and form
-     * are stored on the node; a file arrives either as base64 `data` or as a
-     * `path` inside the workspace volume (the backend reads and uploads it) and
-     * is stored as an object storage reference. Groups may hold input.
-     * Replacing an existing input that would actually change requires
-     * overwrite: true (OUTPUT_EXISTS otherwise) — see requireOverwrite.
-     * Scope: findOne + findOneAndUpdate({ workspaceId, nodeId }).
-     */
-    async 'set-input'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetInputSchema, body);
-      const node = await nodes(db).findOne(
-        { workspaceId: wsId, nodeId: input.nodeId },
-        { projection: { _id: 1, input: 1 } },
-      );
-      if (!node) return nodeNotFound(input.nodeId);
-      const normalized = input.input ? normalizeFileIO(input.input) : null;
-      if (normalized) requireOverwrite('input', node.input ?? null, normalized, { overwrite: input.overwrite });
-      const stored = normalized ? await storeIO(db, ctx, wsId, input.nodeId, 'input', normalized) : null;
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { input: stored },
-        log: {
-          text: stored ? `Input set · ${describeIO(stored)}` : 'Input cleared',
-          actor: await resolveActor(db, wsId, ctx, body),
-        },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      return { node: { ...nodeSummary(updated), input: updated.input ?? null } };
-    },
-
-    /**
-     * Deliver (or clear with null) a task's result. Same formats as set-input;
-     * groups have no output. Logs "Output delivered · <format>".
-     * When the task has an `expectedOutput`, the output must match it
-     * (OUTPUT_MISMATCH, TODOAP-REQ-15) — checked before any file is stored. A
-     * form is checked on its fields only, never its values: a human fills them
-     * in over time (TODOAP-REQ-16).
-     * Replacing an existing output that would actually change requires
-     * overwrite: true (OUTPUT_EXISTS otherwise) — see requireOverwrite. The
-     * incident: a truncated base64 upload fell back to markdown and silently
-     * replaced a delivered HTML file (28-oct).
-     * Every save stamps `outputUpdatedAt`; the log entry is written only when
-     * the output means something new (outputLogEntry, TODOAP-REQ-17), so a
-     * human filling a form in does not flood the log.
-     * Scope: findOne + findOneAndUpdate({ workspaceId, nodeId }).
-     */
-    async 'set-output'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetOutputSchema, body);
-      const node = await nodes(db).findOne(
-        { workspaceId: wsId, nodeId: input.nodeId },
-        { projection: { _id: 1, kind: 1, state: 1, output: 1, outputUpdatedAt: 1, expectedOutput: 1 } },
-      );
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'output', kindOf(node));
-      const normalized = input.output ? normalizeFileIO(input.output) : null;
-      if (normalized && node.expectedOutput) {
-        const mismatch = outputMismatch(node.expectedOutput, normalized);
-        if (mismatch) {
-          return fail(
-            'OUTPUT_MISMATCH',
-            `The output does not match the task's expected output: ${mismatch}.`,
-            'Read the expectedOutput with get-node and deliver an output of that shape.',
-          );
-        }
-      }
-      if (normalized) {
-        requireOverwrite('output', node.output ?? null, normalized, {
-          overwrite: input.overwrite,
-          state: stateOf(node),
-          savedAt: node.outputUpdatedAt ?? null,
-        });
-      }
-      const stored = normalized ? await storeIO(db, ctx, wsId, input.nodeId, 'output', normalized) : null;
-      const outputLog = outputLogEntry(node.output ?? null, stored, stateOf(node));
-      const outputActor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { output: stored, outputUpdatedAt: Date.now() },
-        log: outputLog ? { text: outputLog, actor: outputActor } : undefined,
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // todo.task_output_delivered (todo/events spec — the to-do list's own
-      // event; a completed board task has no output concept).
-      if (stored) {
-        emitFor(wsId, updated, (svc, ws) => {
-          const ref = outputRefOf(updated);
-          emitTaskOutputDelivered(svc, ws, updated, { format: ref?.format ?? stored.format, name: ref?.name, url: ref?.url }, actorFromLogActor(outputActor));
-        });
-      }
-      return { node: { ...nodeSummary(updated), output: updated.output ?? null } };
-    },
-
-    /**
-     * Tick/untick the index-th (0-based) markdown checkbox (`- [ ]` / `- [x]`)
-     * of the node's instructions, ignoring fenced code blocks.
-     * Scope: findOne + findOneAndUpdate({ workspaceId, nodeId, instructions guard }).
-     */
-    async 'toggle-instruction-item'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(ToggleInstructionItemSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      const toggled = toggleChecklistItem(node.instructions ?? '', input.index);
-      if (!toggled) {
-        return fail(
-          'ITEM_NOT_FOUND',
-          `The instructions have no checklist item #${input.index}.`,
-          'Items are the "- [ ]" / "- [x]" lines, counted from 0.',
-        );
-      }
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { instructions: toggled.markdown },
-        guard: { instructions: node.instructions },
-      });
-      if (!updated) {
-        return fail('CONFLICT', 'The instructions changed while updating them.', 'Read the node again and retry.', 409);
-      }
-      return {
-        node: {
-          nodeId: updated.nodeId,
-          parentId: updated.parentId,
-          instructions: updated.instructions,
-          updatedAt: updated.updatedAt,
-        },
-        item: { index: input.index, checked: toggled.checked, text: toggled.text },
-      };
-    },
-    /**
-     * Plan a task for a day, move it within or between days, set its time, or
-     * take it off its day (`day: null`, which also clears the time).
-     *   - `index` places it in the day's plan (clamped; omitted = end of the
-     *     day, or its current slot when the day does not change); the target
-     *     day is renumbered 0..N-1, and so is the day it left.
-     *   - `time` 'HH:MM' sets the planned time, null clears it, omitted keeps it.
-     *   - Logs "Planned for <day>[ at <time>]", "Planned time …" or "Removed
-     *     from the day"; a pure reorder within the day logs nothing.
-     * Groups are never planned (NOT_A_TASK).
-     * Scope: findOne, find({ workspaceId, plannedFor }), findOneAndUpdate and
-     * bulkWrite({ workspaceId, nodeId }).
-     */
-    async 'plan-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(PlanNodeSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'planned day', kindOf(node));
-      const from = node.plannedFor ?? null;
-      const to = input.day;
-
-      if (to === null) {
-        if (from === null) return { node: nodeSummary(node), day: null, previousDay: null };
-        const unplanActor = await resolveActor(db, wsId, ctx, body);
-        const updated = await writeNode(db, wsId, input.nodeId, {
-          $set: { plannedFor: null, dayOrder: null, plannedTime: null },
-          log: { text: 'Removed from the day', actor: unplanActor },
-        });
-        if (!updated) return nodeNotFound(input.nodeId);
-        await renumberDay(db, wsId, from);
-        // todo.task_planned (todo/events spec — day cleared).
-        emitFor(wsId, updated, (svc, ws) =>
-          emitTaskPlanned(svc, ws, updated, null, null, actorFromLogActor(unplanActor)),
-        );
-        return { node: nodeSummary(updated), day: null, previousDay: from };
-      }
-
-      const others = await nodes(db)
-        .find({ workspaceId: wsId, plannedFor: to, nodeId: { $ne: input.nodeId } })
-        .sort({ dayOrder: 1, position: 1 })
-        .project<{ nodeId: string }>({ nodeId: 1 })
-        .toArray();
-      const wanted =
-        input.index !== undefined
-          ? input.index
-          : from === to && typeof node.dayOrder === 'number'
-            ? node.dayOrder
-            : others.length;
-      const index = Math.min(Math.max(0, wanted), others.length);
-      const previousTime = node.plannedTime ?? null;
-      const time = input.time === undefined ? previousTime : input.time;
-
-      let log: string | undefined;
-      if (from !== to) log = `Planned for ${to}${time ? ` at ${time}` : ''}`;
-      else if (time !== previousTime) log = time ? `Planned time ${time}` : 'Planned time cleared';
-
-      const planActor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { plannedFor: to, dayOrder: index, plannedTime: time },
-        log: log ? { text: log, actor: planActor } : undefined,
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-
-      const ordered = others.map((o) => o.nodeId);
-      ordered.splice(index, 0, input.nodeId);
-      const ops = ordered
-        .map((nodeId, i) => ({ nodeId, i }))
-        .filter((o) => o.nodeId !== input.nodeId)
-        .map((o) => ({
-          updateOne: { filter: { workspaceId: wsId, nodeId: o.nodeId }, update: { $set: { dayOrder: o.i } } },
-        }));
-      if (ops.length > 0) await nodes(db).bulkWrite(ops);
-      if (from !== null && from !== to) await renumberDay(db, wsId, from);
-      // todo.task_planned (todo/events spec — day set/changed/time set).
-      // A pure reorder within the same day (no log) emits nothing, matching
-      // the log discipline.
-      if (log) {
-        emitFor(wsId, updated, (svc, ws) =>
-          emitTaskPlanned(svc, ws, updated, to, time, actorFromLogActor(planActor)),
-        );
-      }
-      // Scheduling trigger (TODOAP-REQ-18): a task planned for today or earlier
-      // may now be eligible for its agent, or for a runner picking up
-      // unassigned tasks (TODOAP-REQ-22).
-      scheduleFor(wsId, updated);
-      scheduleUnassigned(wsId, updated);
-      return { node: nodeSummary(updated), day: to, previousDay: from };
-    },
-
-    /**
-     * The "Por día" view of one day:
-     *   - `tasks`: the tasks planned for `day`, in plan order (dayOrder);
-     *   - `overdue`: open tasks planned before `today` (oldest first);
-     *   - `unplanned`: open tasks with no day, in tree order.
-     * `today` is the caller's calendar day (defaults to the UTC date). Each
-     * entry carries state, effective progress, plan fields and `path` (the
-     * ancestors' titles, root first). Archived nodes are hidden (an archived
-     * task leaves every day list; its subtree is hidden with it).
-     * Scope: the capped whole-workspace scan { workspaceId }.
-     */
-    async 'get-day'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(GetDaySchema, body);
-      const today = input.today ?? utcToday();
-      const all = await loadWorkspaceNodes(db, wsId, {
-        sort: { position: 1 },
-        projection: {
-          _id: 0,
-          nodeId: 1,
-          parentId: 1,
-          text: 1,
-          completed: 1,
-          position: 1,
-          kind: 1,
-          state: 1,
-          blockedReason: 1,
-          blockedFrom: 1,
-          progress: 1,
-          'output.format': 1,
-          plannedFor: 1,
-          dayOrder: 1,
-          plannedTime: 1,
-          assignee: 1,
-          reviewer: 1,
-          channelId: 1,
-          reviewChannelId: 1,
-          runner: 1,
-          running: 1,
-          reviewRunning: 1,
-          autoWakeCount: 1,
-          startFailCount: 1,
-          expectedOutput: 1,
-          outputUpdatedAt: 1,
-          dependencies: 1,
-          archived: 1,
-          archivedAt: 1,
-          completedAt: 1,
-          tags: 1,
-          updatedAt: 1,
-        },
-      });
-      // UTT-REQ-4: the project of every node.
-      const projects = projectMapOf(all);
-      // Archive: a node is hidden when it or any ancestor is archived — the
-      // tree walk below skips hidden nodes, so an archived task leaves every
-      // day list (tasks/overdue/unplanned) together with its subtree.
-      const hidden = archiveHiddenIds(all);
-      const progress = effectiveProgressMap(all);
-      const byId = new Map(all.map((n) => [n.nodeId, n]));
-      // TODODEP: semáforo + inverse edges for the day's rows.
-      const depStatus = dependencyStatusMap(all);
-      const dependents = dependentsMapOf(all);
-      const childrenMap = new Map<string | null, TodoNode[]>();
-      for (const n of all) {
-        const key = n.parentId ?? null;
-        if (!childrenMap.has(key)) childrenMap.set(key, []);
-        childrenMap.get(key)!.push(n);
-      }
-
-      function pathOf(n: TodoNode): string[] {
-        const out: string[] = [];
-        const seen = new Set<string>();
-        let p = n.parentId ? byId.get(n.parentId) : undefined;
-        while (p && !seen.has(p.nodeId)) {
-          seen.add(p.nodeId);
-          out.unshift(p.text);
-          p = p.parentId ? byId.get(p.parentId) : undefined;
-        }
-        return out;
-      }
-
-      function toDayTask(n: TodoNode): DayTask {
-        return {
-          nodeId: n.nodeId,
-          parentId: n.parentId,
-          text: n.text,
-          state: stateOf(n) as NodeState,
-          blockedReason: n.blockedReason ?? null,
-          blockedFrom: n.blockedFrom,
-          progress: progress.get(n.nodeId) ?? null,
-          reportedProgress: reportedProgressOf(n),
-          ...planOf(n),
-          hasOutput: Boolean(n.output),
-          assignee: assigneeOf(n),
-          reviewer: reviewerOf(n),
-          ...autoplayOf(n),
-          ...dependencyFieldsOf(n, byId, depStatus, dependents),
-          project: projects.get(n.nodeId) ?? null,
-          tags: tagsOf(n),
-          path: pathOf(n),
-        };
-      }
-
-      // Tree order (depth first by position) for stable listings.
-      const ordered: TodoNode[] = [];
-      const visit = (parentId: string | null, guard: Set<string>) => {
-        for (const kid of childrenMap.get(parentId) ?? []) {
-          if (guard.has(kid.nodeId)) continue;
-          if (hidden.has(kid.nodeId)) continue; // Archive: hidden subtree
-          guard.add(kid.nodeId);
-          ordered.push(kid);
-          visit(kid.nodeId, guard);
-        }
-      };
-      visit(null, new Set());
-      const treeIndex = new Map(ordered.map((n, i) => [n.nodeId, i]));
-      const tasks = ordered.filter((n) => kindOf(n) === 'task');
-      // Open for the day plan: neither done nor cancelled (a cancelled task
-      // left the plan when it was cancelled; legacy rows with a stale
-      // plannedFor are filtered here too). Pablo, 2026-10-30.
-      const isOpen = (n: TodoNode) => {
-        const s = stateOf(n);
-        return s !== 'done' && s !== 'cancelled';
-      };
-      const byPlan = (a: TodoNode, b: TodoNode) =>
-        (a.dayOrder ?? 0) - (b.dayOrder ?? 0) || (treeIndex.get(a.nodeId)! - treeIndex.get(b.nodeId)!);
-
-      return {
-        day: input.day,
-        today,
-        // The day's own list keeps done rows (they were planned and finished);
-        // cancelled rows are excluded — cancelling removes the task from the
-        // plan (writeStateTransition clears plannedFor), and a legacy row
-        // with a stale plannedFor is dropped here too.
-        tasks: tasks
-          .filter((n) => n.plannedFor === input.day && stateOf(n) !== 'cancelled')
-          .sort(byPlan)
-          .map(toDayTask),
-        overdue: tasks
-          .filter((n) => typeof n.plannedFor === 'string' && n.plannedFor !== '' && n.plannedFor < today && isOpen(n))
-          .sort((a, b) => (a.plannedFor! < b.plannedFor! ? -1 : a.plannedFor! > b.plannedFor! ? 1 : byPlan(a, b)))
-          .map(toDayTask),
-        unplanned: tasks.filter((n) => !n.plannedFor && isOpen(n)).map(toDayTask),
-      };
-    },
-    /**
-     * Assign a task to an agent or a person of its workspace, or unassign it
-     * (`assignee: null`). Stores `assignedAt` (the autoplay queue order) and
-     * runs the agent's scheduling cycle (TODOAP-REQ-18), and logs "Assigned to <name>" / "Unassigned".
-     * Re-assigning to the same assignee is a no-op. Groups: NOT_A_TASK.
-     * Scope: findOne / findOneAndUpdate({ workspaceId, nodeId }); the
-     * assignee is checked against this workspace (resolveAssignee).
-     */
-    async 'assign-node'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(AssignNodeSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'assignee', kindOf(node));
-      const current = assigneeOf(node);
-      const next = input.assignee;
-      if (!next) {
-        if (!current) return { node: nodeSummary(node) };
-        const unassignActor = await resolveActor(db, wsId, ctx, body);
-        const updated = await writeNode(db, wsId, input.nodeId, {
-          $set: { assignee: null, assignedAt: null },
-          log: { text: 'Unassigned', actor: unassignActor },
-        });
-        if (!updated) return nodeNotFound(input.nodeId);
-        // todo.task_unassigned (todo/events spec — board parity with task_assigned).
-        emitFor(wsId, updated, (svc, ws) =>
-          emitTaskUnassigned(svc, ws, updated, current.id, actorFromLogActor(unassignActor)),
-        );
-        // Scheduling trigger (TODOAP-REQ-22): runners picking up unassigned tasks.
-        scheduleUnassigned(wsId, updated);
-        return { node: nodeSummary(updated) };
-      }
-      if (current && current.kind === next.kind && current.id === next.id) return { node: nodeSummary(node) };
-      const name = await resolveAssignee(db, wsId, next);
-      const assignActor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { assignee: { kind: next.kind, id: next.id }, assignedAt: Date.now() },
-        log: { text: `Assigned to ${name}`, actor: assignActor },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // todo.task_assigned (todo/events spec — board parity with task_assigned).
-      emitFor(wsId, updated, (svc, ws) =>
-        emitTaskAssigned(svc, ws, updated, actorFromLogActor(assignActor)),
-      );
-      // Scheduling trigger (TODOAP-REQ-18): the new agent may pick it up.
-      scheduleFor(wsId, updated);
-      return { node: nodeSummary(updated) };
-    },
-
-    /**
-     * Set the reviewer of a task (TODORV — docs/specs/todo/reviewer.md): the
-     * agent or workspace member who reviews it when it enters `review`, or
-     * clear it (`reviewer: null`, back to manual validation — nobody evaluates). Empty by
-     * default: a task without a reviewer behaves exactly as before. No
-     * autoplay trigger — reviewing is not execution; the reviewer is notified
-     * when the task enters `review` (see set-state), not on assignment.
-     * TODORV-REQ-3 (Pablo, 1-dic-2026): a task ALREADY in `review` is the
-     * exception — assigning (or changing) its reviewer starts the new
-     * reviewer's round (notifyReviewer), exactly as if it had entered review
-     * with them already set; clearing it just ends the round (no orphan).
-     * Re-setting the same reviewer is a no-op. Groups: NOT_A_TASK.
-     * Scope: findOne / findOneAndUpdate({ workspaceId, nodeId }); the reviewer
-     * is checked against this workspace (resolveAssignee).
-     */
-    async 'set-reviewer'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SetReviewerSchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'reviewer', kindOf(node));
-      const current = reviewerOf(node);
-      const next = input.reviewer;
-      if (!next) {
-        if (!current) return { node: nodeSummary(node) };
-        const clearActor = await resolveActor(db, wsId, ctx, body);
-        const updated = await writeNode(db, wsId, input.nodeId, {
-          $set: { reviewer: null, reviewedAt: null },
-          log: { text: 'Reviewer removed', actor: clearActor },
-        });
-        if (!updated) return nodeNotFound(input.nodeId);
-        // TODORV-REQ-3: the round belonged to the removed reviewer (a task in
-        // review with reviewPending waits for THEM). Clearing the reviewer
-        // while it is in review must leave no round waiting for nobody: the
-        // next entry (or assignment) starts a fresh one. Guarded: a task that
-        // left review (or delivered the round) under us needs no withdrawal.
-        if (stateOf(updated) === 'review' && updated.reviewPending === true) {
-          await writeNode(db, wsId, input.nodeId, {
-            $set: { reviewPending: false },
-            guard: { state: 'review', reviewPending: true },
-            log: { text: 'Auto: review round withdrawn with the reviewer', actor: SYSTEM_ACTOR },
-          });
-        }
-        return { node: nodeSummary(updated) };
-      }
-      if (current && current.kind === next.kind && current.id === next.id) return { node: nodeSummary(node) };
-      const name = await resolveAssignee(db, wsId, next);
-      const setActor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { reviewer: { kind: next.kind, id: next.id }, reviewedAt: Date.now() },
-        log: { text: `Reviewer set to ${name}`, actor: setActor },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // TODORV-REQ-3: a task already in review gets its round for the NEW
-      // reviewer, exactly as if it had entered review with them set
-      // (notifyReviewer is a no-op for a human reviewer). A task not in
-      // review keeps the old behaviour: the round comes when it enters.
-      if (stateOf(updated) === 'review') void notifyReviewer(db, wsId, updated);
-      return { node: nodeSummary(updated) };
-    },
-
-    // ─── Dependencies (TODODEP — Option A "ver y respetar", Pablo 2-nov) ─────────────────────────────
-
-    /**
-     * Make a task wait on another task of the same workspace: `nodeId` is not
-     * started by the autoplay while `blockerNodeId` is unresolved, and the
-     * day/tree rows show it with the waiting semáforo. A dependency releases
-     * when the blocker reaches done or cancelled (review does NOT — board
-     * parity). Groups can neither wait nor block (NOT_A_TASK); the blocker
-     * must be a task of this workspace (NOT_FOUND — another workspace's node
-     * is not revealed); cycles — self, direct or transitive — are rejected
-     * with CIRCULAR_DEPENDENCY. Adding an existing dependency is a no-op
-     * (added: false). Logs "Depends on <title>" and emits todo.dependency_added.
-     * Scope: findOne × 2 + the reachability walk { workspaceId, nodeId }.
-     */
-    async 'add-dependency'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(AddDependencySchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'dependencies', kindOf(node));
-      const blocker = await nodes(db).findOne(
-        { workspaceId: wsId, nodeId: input.blockerNodeId },
-        { projection: { _id: 0, nodeId: 1, text: 1, kind: 1, state: 1, completed: 1 } },
-      );
-      if (!blocker) {
-        return notFound(
-          `Node "${input.blockerNodeId}" not found.`,
-          'The blocker must be a task of the same workspace. Get valid IDs with get-tree or search-nodes.',
-        );
-      }
-      if (isContainer(blocker)) {
-        return fail(
-          'NOT_A_TASK',
-          `Node "${input.blockerNodeId}" is a ${kindOf(blocker)}; a ${kindOf(blocker)} cannot block a task.`,
-          'Use a task node as the blocker.',
-        );
-      }
-      const deps = dependenciesOf(node);
-      const ref = () => ({ nodeId: blocker.nodeId, text: blocker.text, state: stateOf(blocker) });
-      if (deps.includes(input.blockerNodeId)) {
-        return { node: nodeSummary(node), dependency: ref(), added: false as const };
-      }
-      if (await wouldCreateCycle(db, wsId, input.nodeId, input.blockerNodeId)) {
-        return fail(
-          'CIRCULAR_DEPENDENCY',
-          `Making "${node.text}" wait on "${blocker.text}" would create a circular dependency: "${blocker.text}" already depends (directly or transitively) on "${node.text}".`,
-          'Remove the dependency that points back the other way first, or pick a different blocker.',
-        );
-      }
-      const actor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { dependencies: [...deps, input.blockerNodeId] },
-        log: { text: `Depends on ${blocker.text}`, actor },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // todo.dependency_added (todo/events spec — board parity).
-      emitFor(wsId, updated, (svc, ws) =>
-        emitTaskDependencyAdded(svc, ws, updated, ref(), actorFromLogActor(actor)),
-      );
-      return { node: nodeSummary(updated), dependency: ref(), added: true as const };
-    },
-
-    /**
-     * Remove a dependency: `nodeId` stops waiting on `blockerNodeId`.
-     * Removing one that is not there is a no-op (removed: false). Logs
-     * "Dependency removed: <title>", emits todo.dependency_removed and runs
-     * the scheduling triggers — the task may be eligible now (like set-state
-     * into pending). Groups have no dependencies (NOT_A_TASK).
-     * Scope: findOne × 2 + findOneAndUpdate({ workspaceId, nodeId }).
-     */
-    async 'remove-dependency'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(RemoveDependencySchema, body);
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'dependencies', kindOf(node));
-      const deps = dependenciesOf(node);
-      if (!deps.includes(input.blockerNodeId)) {
-        return { node: nodeSummary(node), dependency: null, removed: false as const };
-      }
-      const blocker = await nodes(db).findOne(
-        { workspaceId: wsId, nodeId: input.blockerNodeId },
-        { projection: { _id: 0, nodeId: 1, text: 1, kind: 1, state: 1, completed: 1 } },
-      );
-      const blockerText = blocker?.text ?? input.blockerNodeId;
-      const removedRef = {
-        nodeId: input.blockerNodeId,
-        text: blockerText,
-        state: blocker ? stateOf(blocker) : null,
-      };
-      const actor = await resolveActor(db, wsId, ctx, body);
-      const updated = await writeNode(db, wsId, input.nodeId, {
-        $set: { dependencies: deps.filter((id) => id !== input.blockerNodeId) },
-        log: { text: `Dependency removed: ${blockerText}`, actor },
-      });
-      if (!updated) return nodeNotFound(input.nodeId);
-      // todo.dependency_removed (todo/events spec).
-      emitFor(wsId, updated, (svc, ws) =>
-        emitTaskDependencyRemoved(svc, ws, updated, removedRef, actorFromLogActor(actor)),
-      );
-      // Scheduling trigger: the task may be eligible now.
-      scheduleFor(wsId, updated);
-      scheduleUnassigned(wsId, updated);
-      return { node: nodeSummary(updated), dependency: removedRef, removed: true as const };
-    },
-
-    // ─── Autoplay (docs/specs/todo/autoplay/spec.md) ─────────────────────────
-
-    /**
-     * The workspace's runners and global state: { globalPlaying, runners:
-     * [{ agentId, name, avatarUrl, slots, playEnabled, activeSlots }] },
-     * activeSlots = the agent's running tasks. globalPlaying is the
-     * workspace's autoplay play/pause (TODOAP-REQ-30). Every member may list
-     * them (read included).
-     * Scope: todo_autoplay_runners / todo_autoplay_state / todo_nodes { workspaceId }.
-     * @spec TODOAP-REQ-2
-     * @spec TODOAP-REQ-30
-     */
-    async 'get-autoplay'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      validateInput(CallerSchema, body);
-      const svc = requireAutoplay();
-      return {
-        globalPlaying: await svc.getGlobalPlay(wsId),
-        runningCount: await svc.runningCount(wsId),
-        runners: await svc.listRunners(wsId),
-      };
-    },
-
-    /**
-     * Set an agent's slots (creates the runner). 0 slots also turns play off.
-     * owner/admin/write only; the agent must belong to the workspace
-     * (INVALID_ASSIGNEE). Broadcasts todo_autoplay_changed to every member.
-     * @spec TODOAP-REQ-1
-     * @spec TODOAP-REQ-2
-     */
-    async 'set-agent-slots'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(SetAgentSlotsSchema, body);
-      const svc = requireAutoplay();
-      await requireRunnerWriter(db, wsId, input.callerUserId);
-      await resolveAssignee(db, wsId, { kind: 'agent', id: input.agentId });
-      const runner = await svc.setAgentSlots(wsId, input.agentId, input.slots);
-      // todo.agent_slots_changed (todo/events spec — board parity).
-      {
-        const sub = subscriptions();
-        if (sub) {
-          try {
-            emitAgentSlotsChanged(sub, wsId, input.agentId, input.slots, actorFromLogActor(await resolveActor(db, wsId, ctx, body)));
-          } catch (err) {
-            console.error('[todo] event emission failed (agent_slots_changed):', err);
-          }
-        }
-      }
-      return { runner };
-    },
-
-    /**
-     * Turn an agent's play on/off (creates the runner). Enabling with 0 slots
-     * fails with INVALID_STATE. owner/admin/write only; the agent must belong
-     * to the workspace. Broadcasts todo_autoplay_changed to every member.
-     * @spec TODOAP-REQ-1
-     * @spec TODOAP-REQ-2
-     */
-    async 'set-agent-play'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(SetAgentPlaySchema, body);
-      const svc = requireAutoplay();
-      await requireRunnerWriter(db, wsId, input.callerUserId);
-      await resolveAssignee(db, wsId, { kind: 'agent', id: input.agentId });
-      const runner = await svc.setAgentPlay(wsId, input.agentId, input.enabled);
-      // todo.agent_play_changed (todo/events spec — board parity).
-      {
-        const sub = subscriptions();
-        if (sub) {
-          try {
-            emitAgentPlayChanged(sub, wsId, input.agentId, input.enabled, actorFromLogActor(await resolveActor(db, wsId, ctx, body)));
-          } catch (err) {
-            console.error('[todo] event emission failed (agent_play_changed):', err);
-          }
-        }
-      }
-      return { runner };
-    },
-
-    /**
-     * Set the workspace's global autoplay play/pause (TODOAP-REQ-30): the
-     * panel's Play/Pause control. Playing starts ONLY the enabled runners
-     * (playEnabled true, slots > 0) — a disabled runner is excluded from the
-     * global control. Pausing stops every scheduler path but never interrupts
-     * running turns. owner/admin/write only. Broadcasts todo_autoplay_changed
-     * (globalPlaying) to every member.
-     * Scope: todo_autoplay_state { workspaceId } / todo_autoplay_runners { workspaceId }.
-     * @spec TODOAP-REQ-30
-     */
-    async 'set-global-play'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(SetGlobalPlaySchema, body);
-      const svc = requireAutoplay();
-      await requireRunnerWriter(db, wsId, input.callerUserId);
-      const globalPlaying = await svc.setGlobalPlay(wsId, input.playing);
-      // todo.global_play_changed (todo/events spec).
-      {
-        const sub = subscriptions();
-        if (sub) {
-          try {
-            emitGlobalPlayChanged(sub, wsId, input.playing, actorFromLogActor(await resolveActor(db, wsId, ctx, body)));
-          } catch (err) {
-            console.error('[todo] event emission failed (global_play_changed):', err);
-          }
-        }
-      }
-      return { globalPlaying };
-    },
-
-    /**
-     * The workspace's global STOP (TODOAP-REQ-31): pause the autoplay AND
-     * abort every in-flight turn of the workspace's todo tasks — the
-     * equivalent of going to each task's conversation and pressing stop. The
-     * tasks stay `working` with no live turn; nothing restarts until the
-     * global play. owner/admin/write only. Broadcasts todo_autoplay_changed
-     * (globalPlaying false) through the pause; returns how many turns were
-     * aborted.
-     * Scope: todo_autoplay_state / todo_nodes { workspaceId }.
-     * @spec TODOAP-REQ-31
-     */
-    async 'stop-autoplay'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(CallerSchema, body);
-      const svc = requireAutoplay();
-      await requireRunnerWriter(db, wsId, input.callerUserId);
-      const aborted = await svc.stopGlobal(wsId);
-      // todo.global_play_changed (todo/events spec) — the stop pauses first.
-      {
-        const sub = subscriptions();
-        if (sub) {
-          try {
-            emitGlobalPlayChanged(sub, wsId, false, actorFromLogActor(await resolveActor(db, wsId, ctx, body)));
-          } catch (err) {
-            console.error('[todo] event emission failed (global_play_changed):', err);
-          }
-        }
-      }
-      return { globalPlaying: false, aborted };
-    },
-
-    /**
-     * Set an agent's scope (creates the runner): `scopeNodeId` is a group of
-     * the workspace (else INVALID_INPUT) or null for the whole tree;
-     * `pickUnassigned` makes the runner also pick up unassigned eligible
-     * tasks under it; `pickUnplanned` (optional, kept when left out) makes it
-     * also pick up tasks with no planned day (TODOAP-REQ-33).
-     * owner/admin/write only; the agent must belong to the
-     * workspace. Broadcasts todo_autoplay_changed to every member and runs
-     * the cycle when the runner is playing.
-     * Scope: todo_autoplay_runners / todo_nodes { workspaceId }.
-     * @spec TODOAP-REQ-22
-     * @spec TODOAP-REQ-33
-     */
-    async 'set-agent-scope'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(SetAgentScopeSchema, body);
-      const svc = requireAutoplay();
-      await requireRunnerWriter(db, wsId, input.callerUserId);
-      await resolveAssignee(db, wsId, { kind: 'agent', id: input.agentId });
-      return { runner: await svc.setAgentScope(wsId, input.agentId, input.scopeNodeId, input.pickUnassigned, input.pickUnplanned) };
-    },
-
-    /**
-     * Remove a runner. Running turns are not interrupted. owner/admin/write
-     * only. Broadcasts todo_autoplay_changed (removed) to every member.
-     * @spec TODOAP-REQ-2
-     */
-    async 'remove-agent'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(AgentIdSchema, body);
-      const svc = requireAutoplay();
-      await requireRunnerWriter(db, wsId, input.callerUserId);
-      await svc.removeRelationship(wsId, input.agentId);
-      return { removed: true as const, agentId: input.agentId };
-    },
-
-    /**
-     * Open the task's work context (CCR-REQ-8): reveal the runner's terminal
-     * in the Terminal window, or — when the session is gone (destroyed, host
-     * lost) — recreate it with `claude --resume <sessionId>` so Claude Code
-     * recovers its full memory of the task. The runner must be wired and the
-     * task must have a runner record; the caller is the billing user.
-     * @spec CCR-REQ-8
-     */
-    async 'open-runner-terminal'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(OpenRunnerTerminalSchema, body);
-      const caller = await requireCaller(db, wsId, input.callerUserId);
-      const runner = getMcaActionDeps().claudeCodeRunner;
-      if (!runner) {
-        return fail(
-          'UNAVAILABLE',
-          'The Claude Code runner is not wired in this deployment.',
-          'Runner terminals need the terminal host; this backend runs without it.',
-          503,
-        );
-      }
-      const node = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-      if (!node) return nodeNotFound(input.nodeId);
-      if (isContainer(node)) return notATask(input.nodeId, 'runner', kindOf(node));
-      if (!node.runner) {
-        return fail(
-          'NOT_RUNNER_TASK',
-          `Task "${input.nodeId}" has no runner session.`,
-          'Only tasks worked by a runner (claude-code) carry a terminal to open.',
-          409,
-        );
-      }
-      const a = assigneeOf(node);
-      if (!a || a.kind !== 'agent') {
-        return fail('NOT_RUNNER_TASK', `Task "${input.nodeId}" has no agent assignee.`, 'Assign it to a runner agent first.', 409);
-      }
-      try {
-        const opened = await runner.reopenTerminal(wsId, node, a.id, caller.userId);
-        const fresh = await nodes(db).findOne({ workspaceId: wsId, nodeId: input.nodeId });
-        return { terminalId: opened.terminalId, resumed: opened.resumed, node: nodeSummary(fresh ?? node) };
-      } catch (err) {
-        console.error(`[todo] open-runner-terminal ${input.nodeId} failed:`, err);
-        return fail('START_FAILED', 'The terminal could not be opened.', 'Check the backend log and retry.', 500);
-      }
-    },
-
-    /**
-     * Subscribe the calling conversation (or an explicit channelId) to this
-     * workspace's to-do events (todo/events spec — board parity with
-     * subscribe_to_board). Upsert: a second subscribe for the same
-     * (workspace, channel) REPLACES the previous filter (same subscriptionId).
-     * The channel must belong to the workspace's tree owner/member path: the
-     * caller must be an owner/member of the workspace (requireCaller) and the
-     * channel must exist. Returns { subscription, created }.
-     */
-    async 'subscribe-to-todo'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(SubscribeSchema, body);
-      const svc = subscriptions();
-      if (!svc) return fail('UNAVAILABLE', 'To-do event subscriptions are not available.', undefined, 503);
-
-      // The conversation that receives the events: the explicit channelId, or
-      // the calling agent's channel. One of the two must be present.
-      const channelId = input.channelId ?? input.callerChannelId;
-      if (!channelId) {
-        return fail(
-          'INVALID_INPUT',
-          'A channelId is required to subscribe.',
-          'Pass channelId, or call this from an agent conversation (its channel is used).',
-        );
-      }
-      // The channel must exist (and the caller must be a workspace member —
-      // requireCaller below). Board parity: events are delivered INTO this
-      // channel and can wake its agent.
-      const channel = await collection(db, COLLECTIONS.channels).findOne(
-        { channelId },
-        { projection: { _id: 1, workspaceId: 1, agentId: 1 } },
-      );
-      if (!channel) {
-        return notFound(
-          `Channel not found: ${channelId}`,
-          'The channelId does not exist. An agent conversation channel is the usual target.',
-        );
-      }
-
-      // Caller must be a member of the workspace (any role — a read member may
-      // subscribe, mirroring the board where any workspace member can).
-      const caller = await requireCaller(db, wsId, input.callerUserId ?? ctx.userId);
-      const agentId = input.callerAgentId ?? (typeof channel.agentId === 'string' ? channel.agentId : undefined) ?? caller.userId;
-
-      const { subscription, created } = await svc.subscribeWithStatus(wsId, channelId, agentId, input.filter ?? {});
-      return {
-        subscription: {
-          subscriptionId: subscription.subscriptionId,
-          workspaceId: subscription.workspaceId,
-          channelId: subscription.channelId,
-          agentId: subscription.agentId,
-          filter: subscription.filter,
-          createdAt: subscription.createdAt,
-          updatedAt: subscription.updatedAt,
-        },
-        created,
-        message: created
-          ? `Subscribed to the to-do events of this workspace. Events that pass the filter are delivered to this conversation (and wake its agent unless wakeUpOn narrows it).`
-          : `Updated the existing subscription — the previous filter was REPLACED by this one (same subscription, same conversation).`,
-      };
-    },
-
-    /**
-     * Cancel the calling conversation's (or an explicit channelId's)
-     * subscription to this workspace's to-do events. Idempotent: a missing
-     * subscription returns { unsubscribed: true } unchanged.
-     */
-    async 'unsubscribe-from-todo'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(UnsubscribeSchema, body);
-      const svc = subscriptions();
-      if (!svc) return fail('UNAVAILABLE', 'To-do event subscriptions are not available.', undefined, 503);
-      const channelId = input.channelId ?? input.callerChannelId;
-      if (!channelId) {
-        return fail(
-          'INVALID_INPUT',
-          'A channelId is required to unsubscribe.',
-          'Pass channelId, or call this from an agent conversation (its channel is used).',
-        );
-      }
-      const deleted = await svc.unsubscribe(wsId, channelId);
-      return { unsubscribed: true as const, channelId, deleted };
-    },
-
-    /**
-     * The calling conversation's (or an explicit channelId's) to-do
-     * subscriptions: { subscriptions: [...] }.
-     */
-    async 'list-todo-subscriptions'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      await ensureTodoIndexes(db);
-      const input = validateInput(ListSubscriptionsSchema, body);
-      const svc = subscriptions();
-      if (!svc) return fail('UNAVAILABLE', 'To-do event subscriptions are not available.', undefined, 503);
-      const channelId = input.channelId ?? input.callerChannelId;
-      if (!channelId) {
-        return fail(
-          'INVALID_INPUT',
-          'A channelId is required to list subscriptions.',
-          'Pass channelId, or call this from an agent conversation (its channel is used).',
-        );
-      }
-      const all = await svc.listByChannel(channelId);
-      const subs = all.filter((s) => s.workspaceId === wsId);
-      return {
-        subscriptions: subs.map((s) => ({
-          subscriptionId: s.subscriptionId,
-          workspaceId: s.workspaceId,
-          channelId: s.channelId,
-          agentId: s.agentId,
-          filter: s.filter,
-          createdAt: s.createdAt,
-          updatedAt: s.updatedAt,
-        })),
-      };
-    },
-
-    /**
-     * Public link to a task's markdown or file io: { shareId, publicUrl } —
-     * the caller's existing share of that node + io, else a new one. A form
-     * or missing io: INVALID_STATE (409). owner/admin/write only.
-     * Logic in handlers/domains/todo-share.
-     * @spec TODOOV-REQ-4
-     */
-    async 'share-io'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(IoShareSchema, body);
-      const userId = await requireShareWriter(db, wsId, input.callerUserId);
-      return shareIo(db, wsId, userId, { nodeId: input.nodeId, io: input.io });
-    },
-
-    /**
-     * The caller's share of a task's io: { shareId, publicUrl } or null.
-     * owner/admin/write only.
-     * @spec TODOOV-REQ-4
-     */
-    async 'get-io-share'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(IoShareSchema, body);
-      const userId = await requireShareWriter(db, wsId, input.callerUserId);
-      return getIoShare(db, wsId, userId, { nodeId: input.nodeId, io: input.io });
-    },
-
-    /**
-     * Revoke a task io share: { ok: true }. Only its owner (FORBIDDEN);
-     * owner/admin/write only.
-     * @spec TODOOV-REQ-4
-     */
-    async 'unshare-io'(ctx, db, body) {
-      const { wsId } = await requireTenant(db, ctx);
-      const input = validateInput(UnshareIoSchema, body);
-      const userId = await requireShareWriter(db, wsId, input.callerUserId);
-      return unshareIo(db, wsId, userId, { shareId: input.shareId });
-    },
-  },
+  actions: todoActionRegistry.toRecord(),
 };
 
 /** Io shares are for owner/admin/write members; a read member is FORBIDDEN (TODOOV-REQ-4). */
-async function requireShareWriter(db: Db, wsId: string, callerUserId: string | undefined): Promise<string> {
+export async function requireShareWriter(db: Db, wsId: string, callerUserId: string | undefined): Promise<string> {
   const caller = await requireCaller(db, wsId, callerUserId);
   if (caller.role === 'read') {
     fail('FORBIDDEN', 'Read members cannot share task outputs.', undefined, 403);
@@ -5278,7 +2988,7 @@ async function requireShareWriter(db: Db, wsId: string, callerUserId: string | u
 }
 
 /** Runner changes are for owner/admin/write members; read members only list (TODOAP-REQ-2). */
-async function requireRunnerWriter(db: Db, wsId: string, callerUserId: string | undefined): Promise<void> {
+export async function requireRunnerWriter(db: Db, wsId: string, callerUserId: string | undefined): Promise<void> {
   const caller = await requireCaller(db, wsId, callerUserId);
   if (caller.role === 'read') {
     fail('FORBIDDEN', 'Read members cannot change autoplay runners.', undefined, 403);

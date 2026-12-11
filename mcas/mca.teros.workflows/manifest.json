@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.workflows",
+  "network": "none",
   "name": "Workflows",
   "version": "1.0.0",
   "description": "Create, execute, and query visual workflows. Flows are directed graphs of nodes (start, action, end, gate, parallel, condition) connected by typed gates. The engine creates board tasks for action nodes and validates outputs against gate schemas.",

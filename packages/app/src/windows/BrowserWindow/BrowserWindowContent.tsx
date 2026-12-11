@@ -27,6 +27,7 @@ import type React from "react"
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, Pressable, View } from "react-native"
+import { workspaceForCall } from "../../lib/workspaceForCall"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { EmptyState, Ph, T } from "../../components/ui/ds"
 import { TabContext } from "../../components/workspace/TabContext"
@@ -142,6 +143,7 @@ function BrowserOff() {
 // ─── The visible tab ────────────────────────────────────────────────────────
 
 export function BrowserWindowContent({ windowId, url: urlProp }: Props) {
+  const { t } = useTranslation()
   const c = useColors()
   const updateWindowProps = useTilingStore((s) => s.updateWindowProps)
   const activeDesktopIndex = useTilingStore((s) => s.activeDesktopIndex)
@@ -241,9 +243,10 @@ export function BrowserWindowContent({ windowId, url: urlProp }: Props) {
   )
 
   // ── Connection lifecycle ──────────────────────────────────────────────────
-  const workspaceId = getActiveWorkspaceId() ?? ""
+  const workspaceId = workspaceForCall(getActiveWorkspaceId())
   // biome-ignore lint/correctness/useExhaustiveDependencies: attach-once — urlProp changes are handled by the navigate-from-props effect; updateWindowProps is a stable store action
   useEffect(() => {
+    if (!workspaceId) return
     if (Platform.OS !== "web") {
       setStatus("unavailable")
       return
@@ -540,6 +543,14 @@ export function BrowserWindowContent({ windowId, url: urlProp }: Props) {
   const { inputStyle, newTabInputStyle } = useBrowserInputStyles()
 
   // ── Fallback: no cloud browser on this server (or not on web) ─────────────
+  if (!workspaceId) {
+    return (
+      <EmptyState
+        icon="folders"
+        title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+      />
+    )
+  }
   if (status === "unavailable") return <DesktopOnly />
   if (status === "no-app") return <BrowserOff />
 

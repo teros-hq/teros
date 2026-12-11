@@ -19,10 +19,8 @@ const LLM_DIR = resolve(__dirname, '../../../packages/core/src/llm');
 // Pinned adapters that convert Teros history → a provider payload.
 const ADAPTERS = [
   'AnthropicLLMAdapter.ts',
-  'AnthropicOAuthAdapter.ts',
   'GeminiLLMAdapter.ts',
   'OllamaLLMAdapter.ts',
-  'OpenAICodexOAuthAdapter.ts',
   'OpenAICompatibleLLMAdapter.ts',
   'OpenAILLMAdapter.ts',
   'OpenRouterLLMAdapter.ts',

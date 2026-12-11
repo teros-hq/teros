@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.runn",
+  "network": "none",
   "name": "Runn",
   "version": "1.0.0",
   "description": "Runn resource management - projects, people, assignments, timesheets and capacity planning",

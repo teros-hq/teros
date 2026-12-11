@@ -19,6 +19,7 @@ import { AgentProvisioningService } from '../../../services/agent-provisioning-s
 import { buildAvatarUrl, toStoredAvatarValue } from '../../../lib/avatar-url'
 import type { McaService } from '../../../services/mca-service'
 import type { FeatureFlagService } from '../../../services/feature-flag-service'
+import { requireOwnerId } from './require-owner'
 
 async function requireAdmin(db: Db, userId: string): Promise<void> {
   const user = await db.collection('users').findOne({ userId })
@@ -88,6 +89,9 @@ export function createAgentsGetHandler(db: Db) {
   }
 }
 
+/**
+ * @spec SYSOWN-REQ-1
+ */
 export function createAgentsCreateHandler(db: Db, mcaService: McaService) {
   // Single creation path: the same service that backs onboarding and agent.create.
   // Guarantees an admin-created agent is shaped and provisioned identically.
@@ -106,8 +110,9 @@ export function createAgentsCreateHandler(db: Db, mcaService: McaService) {
 
     // Cores are internal: derived from scope, never chosen. Any `coreId` in the
     // request is ignored — to re-point a core, admins use agents-change-core.
+    const ownerId = requireOwnerId(data.ownerId)
     const agent = await provisioning.createAgentFromCore({
-      ownerId: data.ownerId || 'system',
+      ownerId,
       workspaceId: data.workspaceId,
       profile: {
         name: data.name,

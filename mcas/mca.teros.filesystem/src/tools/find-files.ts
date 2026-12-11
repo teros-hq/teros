@@ -1,7 +1,7 @@
 // @fixme nira - 2026.09.26: find-files uses tinyglobby which requires real filesystem access (cwd-based).
 // Cannot be migrated to ctx.volume without reimplementing glob matching in-memory via ctx.volume.list.
 // Left with native fs temporarily — the local root is resolved by resolveLocalRoot() (container mount,
-// owner workspace hostPath via MCA_WORKSPACE_PATH, or host root for the admin role). When the MCA runs
+// owner workspace hostPath via MCA_WORKSPACE_PATH). When the MCA runs
 // without a local mount, find-files will need to be reimplemented using ctx.volume.list + in-memory
 // pattern matching.
 import type { ToolConfig } from '@teros/mca-sdk';
@@ -50,7 +50,7 @@ export const findFiles: ToolConfig = {
     // We map the volume-relative path to the local root for now. resolveLocalRoot()
     // prefers the container mount, then the owner workspace's real volume hostPath
     // (MCA_WORKSPACE_PATH, stdio mode) — never the global host symlink of another
-    // workspace. Admin role: host root '/'.
+    // workspace. MCA_FS_ROLE is ignored (TCR-REQ-17).
     const localRoot = resolveLocalRoot();
     const localCwd = volumePath === '/' ? localRoot : `${localRoot}${volumePath}`;
 
@@ -70,8 +70,7 @@ export const findFiles: ToolConfig = {
       limit: LIMITS.MAX_GLOB_RESULTS,
     });
 
-    // Convert local paths back to user-facing paths (/workspace-prefixed in the
-    // workspace role; host paths as-is in the admin role)
+    // Convert local paths back to user-facing /workspace paths.
     const volumeEntries = result.entries.map((e) => ({
       ...e,
       path: e.path.startsWith(localRoot) ? toUserPath(e.path.slice(localRoot.length) || '/') : e.path,

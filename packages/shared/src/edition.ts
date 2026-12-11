@@ -22,13 +22,19 @@
  */
 
 import { DEFAULT_TEROS_EDITION } from './edition-default';
+import { PROVIDER_TYPE_EDITION, PROVIDER_TYPE_IDS } from './provider-types';
 
 export { DEFAULT_TEROS_EDITION };
 
 export type TerosEdition = 'self-hosted' | 'cloud';
 
-/** Provider types that only make sense when the backend runs on the user's own machine. */
-export const SELF_HOSTED_ONLY_PROVIDER_TYPES = ['ollama'] as const;
+/**
+ * Provider types that only make sense when the backend runs on the user's own machine.
+ * Read from the shared offer table so this is not a second list.
+ */
+export const SELF_HOSTED_ONLY_PROVIDER_TYPES = PROVIDER_TYPE_IDS.filter(
+  (id) => PROVIDER_TYPE_EDITION[id] === 'self-hosted',
+);
 
 /** The edition a set value names, or `undefined` when it names none. @spec EDN-REQ-2 */
 function editionOfValue(value: string): TerosEdition | undefined {
@@ -37,16 +43,21 @@ function editionOfValue(value: string): TerosEdition | undefined {
   return undefined;
 }
 
+/**
+ * The edition a value names. Empty means the tree default. Any other value that
+ * names no edition throws, including when this runs at import time for `TEROS_EDITION`.
+ *
+ * @spec EDN-REQ-3
+ * @spec EDN-REQ-4
+ */
 export function resolveTerosEdition(raw?: string): TerosEdition {
   const value = (raw ?? '').trim().toLowerCase();
   if (value === '') return DEFAULT_TEROS_EDITION;
   const edition = editionOfValue(value);
-  if (edition) return edition;
-  console.warn(
-    `[teros-edition] Unknown TEROS_EDITION value "${raw}" — falling back to '${DEFAULT_TEROS_EDITION}'. ` +
-      `Valid values: 'cloud' | 'self-hosted'.`,
-  );
-  return DEFAULT_TEROS_EDITION;
+  if (!edition) {
+    throw new Error(`TEROS_EDITION="${raw}" names no edition. Accepted values: cloud, self-hosted.`);
+  }
+  return edition;
 }
 
 /**
@@ -61,14 +72,13 @@ export function editionAtStart(
   if (value === '') {
     return { ok: true, line: `Edition: ${DEFAULT_TEROS_EDITION} (default of this tree, TEROS_EDITION is not set)` };
   }
-  const edition = editionOfValue(value);
-  if (!edition) {
-    return {
-      ok: false,
-      problem: `TEROS_EDITION="${raw}" names no edition. Accepted values: cloud, self-hosted.`,
-    };
+  try {
+    const edition = resolveTerosEdition(raw);
+    return { ok: true, line: `Edition: ${edition} (from TEROS_EDITION)` };
+  } catch (err) {
+    const problem = err instanceof Error ? err.message : String(err);
+    return { ok: false, problem };
   }
-  return { ok: true, line: `Edition: ${edition} (from TEROS_EDITION)` };
 }
 
 /**

@@ -64,6 +64,13 @@ export interface PromptComponents {
   /** 5+8. All conversation messages (will be split into previous/latest) */
   messages: MessageWithParts[];
 
+  /**
+   * Per-request text that used to trail the system prompt (loaded skills,
+   * volatile environment, the <context> block). Placed immediately after the
+   * cache breakpoint so the system prompt stays byte-stable (FFC-REQ-7).
+   */
+  turnContext?: string;
+
   /** 6. RAG retrieved knowledge */
   memory?: string;
 
@@ -164,10 +171,13 @@ export interface BuiltPrompt {
 // CONSTANTS
 // ============================================================================
 
+/** Latest-message window and the default cache-block size. One constant (FFC-REQ-7). */
+export const PROMPT_RECENT_WINDOW = 10;
+
 const DEFAULT_CONFIG: Required<PromptBuilderConfig> = {
-  latestMessageCount: 20,
+  latestMessageCount: PROMPT_RECENT_WINDOW,
   includeTimestamp: true,
-  cacheBlockSize: 20,
+  cacheBlockSize: PROMPT_RECENT_WINDOW,
   provider: '',
 };
 
@@ -378,13 +388,14 @@ export function buildPrompt(
     effectiveCacheBlockSize = 0;
   }
 
-  // Block 6: Memory (as synthetic user message, if present)
-  if (components.memory) {
+  // After the breakpoint: volatile turn context, then the current-context
+  // message, then memory, then the latest messages (FFC-REQ-7).
+  if (components.turnContext) {
     builtMessages.push(
-      createSyntheticMessage('user', `[Relevant Memory]\n\n${components.memory}`, 'memory'),
+      createSyntheticMessage('user', components.turnContext, 'turn-context'),
     );
     builtMessages.push(
-      createSyntheticMessage('assistant', "I'll take this context into account.", 'memory-ack'),
+      createSyntheticMessage('assistant', "I'll use this for this turn.", 'turn-context-ack'),
     );
     syntheticCount += 2;
   }
@@ -410,6 +421,17 @@ export function buildPrompt(
       createSyntheticMessage('user', `[Current Context]\n\n${contextParts.join('\n')}`, 'context'),
     );
     builtMessages.push(createSyntheticMessage('assistant', 'Understood.', 'context-ack'));
+    syntheticCount += 2;
+  }
+
+  // Block 6: Memory (as synthetic user message, if present)
+  if (components.memory) {
+    builtMessages.push(
+      createSyntheticMessage('user', `[Relevant Memory]\n\n${components.memory}`, 'memory'),
+    );
+    builtMessages.push(
+      createSyntheticMessage('assistant', "I'll take this context into account.", 'memory-ack'),
+    );
     syntheticCount += 2;
   }
 
@@ -475,13 +497,9 @@ export function buildPrompt(
 
   return {
     systemPrompt,
-    // Only meaningful when the volatile suffix is still the tail of systemPrompt.
-    // If examples were appended after `system`, the invariant no longer holds and
-    // cache-aware adapters fall back to a single cached block (endsWith guard).
-    systemPromptVolatile:
-      components.volatile && systemPrompt.endsWith(components.volatile)
-        ? components.volatile
-        : undefined,
+    // The per-request text is a message after the breakpoint, not a second
+    // system block. Adapters therefore see one stable system prompt.
+    systemPromptVolatile: undefined,
     tools: components.tools,
     messages: builtMessages,
     breakdown,

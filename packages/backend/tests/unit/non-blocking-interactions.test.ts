@@ -380,11 +380,11 @@ function makeExecutorMocks() {
 async function buildExecutor() {
   const { mcaManager, mcaService } = makeExecutorMocks()
   const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: "work_test",
   })
   await exec.initialize()
   exec.setUserContext("user_1", "work_test", "human", undefined, false)
-  exec.setFormsEnabled(true)
   return exec
 }
 

@@ -9,14 +9,16 @@
  *
  * This test calls McaHttpClient.callTool() directly — the same call that
  * McaManager delegates to after (previously) blocking large inputs.
- * If the MCA receives the call and writes the file, the pipeline works end-to-end.
+ * If the MCA receives the call, the handler rejects the host path (the workspace
+ * jail) instead of answering "content is required", and it does not create the
+ * file. MCA_FS_ROLE=admin must not turn that rejection into a host write.
  *
  * FAILS when validateToolInputSize is present in McaManager (input never reaches MCA).
- * PASSES once validateToolInputSize is removed.
+ * PASSES once validateToolInputSize is removed and the host-root role is gone.
  */
 
-import { afterAll, beforeAll, describe, expect, it, beforeEach } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McaHttpClient } from '../../src/services/mca-http-client';
@@ -63,23 +65,27 @@ beforeAll(async () => {
   mkdirSync(TEST_DIR, { recursive: true });
 
   // MCA_REQUIRE_SIGNATURE=false: no backend here to HMAC-sign /tools/call.
-  // MCA_FS_ROLE=admin: native fs (the workspace role writes via backend
-  // callbacks through ctx.volume, which this standalone test doesn't run).
+  // MCA_FS_ROLE=admin used to switch this process onto native host fs so the
+  // write could be observed without a volume callback. That role is gone
+  // (TCR-REQ-17): the same env must not create the host file. A large body
+  // still has to reach the handler — the old bug rejected it with
+  // "content is required" before the MCA saw it.
   mcaProcess = Bun.spawn(['bun', 'run', MCA_ENTRY], {
     env: { ...process.env, PORT: String(MCA_PORT), MCA_WORKSPACE_PATH: TEST_DIR, MCA_REQUIRE_SIGNATURE: 'false', MCA_FS_ROLE: 'admin' },
     stdout: 'pipe',
     stderr: 'pipe',
   });
 
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     try {
       const res = await fetch(`${MCA_URL}/health`);
-      if (res.ok) break;
+      if (res.ok) return;
     } catch { /* not ready yet */ }
     await Bun.sleep(100);
   }
-});
+  throw new Error(`Filesystem MCA did not become ready at ${MCA_URL}`);
+}, 20_000);
 
 afterAll(async () => {
   mcaProcess?.kill();
@@ -90,43 +96,56 @@ afterAll(async () => {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe('large filesystem_write inputs reach the MCA end-to-end', () => {
-  it('writes ~50 KB', async () => {
+async function messageOf(call: () => Promise<{ success?: boolean; error?: unknown }>): Promise<string> {
+  try {
+    const result = await call();
+    if (result.success) return '';
+    return typeof result.error === 'string' ? result.error : JSON.stringify(result.error ?? result);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+describe('large filesystem inputs reach the MCA and stay inside the workspace jail', () => {
+  it('[TCR-AC-19] a ~50 KB host path is not written when MCA_FS_ROLE=admin', async () => {
     if (SKIP_IN_CI) return;
     const content = generateHtml(50_000);
     const filePath = join(TEST_DIR, 'test-50kb.html');
 
-    const result = await new McaHttpClient({ baseUrl: MCA_URL })
-      .callTool('create-file', { filePath, content }, EXEC_CONTEXT);
+    const message = await messageOf(() =>
+      new McaHttpClient({ baseUrl: MCA_URL }).callTool('create-file', { filePath, content }, EXEC_CONTEXT),
+    );
 
-    expect(result.success).toBe(true);
-    expect(result.error).toBeUndefined();
-    expect(readFileSync(filePath, 'utf-8')).toBe(content);
+    expect(message).not.toMatch(/content is required/);
+    expect(message).toMatch(/Forbidden/);
+    expect(existsSync(filePath)).toBe(false);
   });
 
-  it('writes ~100 KB', async () => {
+  it('[TCR-AC-19] a ~100 KB host path is not written when MCA_FS_ROLE=admin', async () => {
     if (SKIP_IN_CI) return;
     const content = generateHtml(100_000);
     const filePath = join(TEST_DIR, 'test-100kb.html');
 
-    const result = await new McaHttpClient({ baseUrl: MCA_URL })
-      .callTool('create-file', { filePath, content }, EXEC_CONTEXT);
+    const message = await messageOf(() =>
+      new McaHttpClient({ baseUrl: MCA_URL }).callTool('create-file', { filePath, content }, EXEC_CONTEXT),
+    );
 
-    expect(result.success).toBe(true);
-    expect(result.error).toBeUndefined();
-    expect(readFileSync(filePath, 'utf-8')).toBe(content);
+    expect(message).not.toMatch(/content is required/);
+    expect(message).toMatch(/Forbidden/);
+    expect(existsSync(filePath)).toBe(false);
   });
 
-  it('writes ~500 KB', async () => {
+  it('[TCR-AC-19] a ~500 KB host path is not written when MCA_FS_ROLE=admin', async () => {
     if (SKIP_IN_CI) return;
     const content = generateHtml(500_000);
     const filePath = join(TEST_DIR, 'test-500kb.html');
 
-    const result = await new McaHttpClient({ baseUrl: MCA_URL })
-      .callTool('create-file', { filePath, content }, EXEC_CONTEXT);
+    const message = await messageOf(() =>
+      new McaHttpClient({ baseUrl: MCA_URL }).callTool('create-file', { filePath, content }, EXEC_CONTEXT),
+    );
 
-    expect(result.success).toBe(true);
-    expect(result.error).toBeUndefined();
-    expect(readFileSync(filePath, 'utf-8')).toBe(content);
+    expect(message).not.toMatch(/content is required/);
+    expect(message).toMatch(/Forbidden/);
+    expect(existsSync(filePath)).toBe(false);
   });
 });

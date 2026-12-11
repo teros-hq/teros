@@ -246,11 +246,11 @@ describe("agent.get-apps handler (agent-access gate)", () => {
     const handler = createGetAppsHandler(mcaService, makeDb())
 
     // USER_PLAIN owns AGENT_OWNED (global agent)
-    const result = await handler(ctx(USER_PLAIN), { agentId: AGENT_OWNED })
+    const result = await handler(ctx(USER_PLAIN), { agentId: AGENT_OWNED, workspaceId: 'work_owned' })
 
     expect(result).toMatchObject({ agentId: AGENT_OWNED, apps: [] })
-    // MUW-REQ-12: the caller is the viewer — apps resolve for that user.
-    expect(mcaService.getAgentApps).toHaveBeenCalledWith(AGENT_OWNED, undefined, { userId: USER_PLAIN })
+    // MUW-REQ-12: the caller is the viewer — apps resolve for that user, in the given workspace.
+    expect(mcaService.getAgentApps).toHaveBeenCalledWith(AGENT_OWNED, 'work_owned', { userId: USER_PLAIN })
   })
 })
 

@@ -1,7 +1,7 @@
 import type { ToolConfig } from '@teros/mca-sdk';
 import { buildIgnoreFilter } from '../lib/ignore';
 import { LIMITS } from '../lib/limits';
-import { defaultRootPath, getFsRole, getDefaultGuard, toUserPath } from '../lib/path-safety';
+import { defaultRootPath, getDefaultGuard, toUserPath } from '../lib/path-safety';
 import { wrap } from '../lib/structured';
 
 interface TreeNode {
@@ -13,6 +13,7 @@ interface TreeNode {
   children?: TreeNode[];
 }
 
+/** @spec TCR-REQ-17 */
 export const treeView: ToolConfig = {
   description:
     'Return a hierarchical JSON tree of a directory up to `depth` levels. Files have size and mtime; directories have children. Honors `ignore` patterns and `respectGitignore`. Capped by maxNodes to prevent runaway output. Use `list-files` for flat pagination or `find-files` for pattern match.',
@@ -118,7 +119,7 @@ export const treeView: ToolConfig = {
       return children;
     }
 
-    const rootName = dirPath === '/' ? (getFsRole() === 'admin' ? '/' : 'workspace') : dirPath.split('/').pop() || dirPath;
+    const rootName = dirPath === '/' ? 'workspace' : dirPath.split('/').pop() || dirPath;
     const root: TreeNode = {
       name: rootName,
       path: toUserPath(dirPath),

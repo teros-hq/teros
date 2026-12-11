@@ -659,6 +659,7 @@ export function TodoNodeWindowContent({
               reason={node.blockedReason}
               returnsTo={node.blockedFrom}
               at={blockedTs ? stamp(blockedTs, locale, yesterday) : null}
+              approvals={node.pendingApprovals}
               onReply={reply}
               onError={onError}
             />

@@ -21,7 +21,8 @@ import { XStack, YStack } from "tamagui"
 import { useColors } from "../mca/primitives/useColors"
 import { useShallow } from "zustand/react/shallow"
 import { Avatar } from "../Avatar"
-import { Btn, IconBtn, Ph, T } from "../ui/ds"
+import { workspaceForCall } from "../../lib/workspaceForCall"
+import { Btn, EmptyState, IconBtn, Ph, T } from "../ui/ds"
 import { fx } from "../../styles/fx"
 import { ChatPaneContext, type ChatPaneLayout, THREAD_MAX_WIDTH, threadPadH } from "./bubbles"
 import { useVoiceSession } from "../../contexts/VoiceSessionContext"
@@ -325,6 +326,9 @@ export function ChatView({
     isLoading,
     notFound,
     agentName,
+    agentListError,
+    needsWorkspace,
+    retryAgentList,
     agentAvatarUrl,
     agentRole,
     modelString,
@@ -674,7 +678,14 @@ export function ChatView({
       if (!effectiveChannelId) {
         const client = getTerosClient()
         const activeWorkspaceId = useWorkspaceStore.getState().activeWorkspaceId ?? undefined
-        const resolvedWorkspaceId = workspaceId ?? activeWorkspaceId
+        const resolvedWorkspaceId = workspaceForCall(workspaceId, activeWorkspaceId)
+        if (!resolvedWorkspaceId) {
+          voiceSession.setError({
+            code: "unknown",
+            message: t("conversation.selectWorkspace", { defaultValue: "Select a workspace" }),
+          })
+          return
+        }
         const result = await client.channel.create({
           agentId: effectiveAgentId,
           workspaceId: resolvedWorkspaceId,
@@ -849,6 +860,33 @@ export function ChatView({
   // ----------------------------------------
   // Loading state
   // ----------------------------------------
+  if (needsWorkspace && messageIds.length === 0) {
+    return (
+      <YStack flex={1} justifyContent="center" alignItems="center" backgroundColor={c.bgSheet}>
+        <EmptyState
+          icon="folders"
+          title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+        />
+      </YStack>
+    )
+  }
+
+  if (agentListError && messageIds.length === 0 && !conversation) {
+    return (
+      <YStack flex={1} justifyContent="center" alignItems="center" backgroundColor={c.bgSheet}>
+        <EmptyState
+          icon="warning-circle"
+          title={t("conversation.failedToLoadAgents")}
+          action={
+            <Btn variant="sec" icon="arrows-clockwise" onPress={retryAgentList}>
+              {t("common.retry")}
+            </Btn>
+          }
+        />
+      </YStack>
+    )
+  }
+
   if (isLoading || !conversation || !user) {
     return (
       <YStack flex={1} justifyContent="center" alignItems="center" backgroundColor={c.bgSheet}>
@@ -960,7 +998,17 @@ export function ChatView({
                 {/* v2 (§2.5.1): with the unified thread, an active voice session
               here means there IS live content — render the thread (the
               voice section rides it), not the empty state. */}
-                {isChatReady &&
+                {agentListError && messageIds.length === 0 ? (
+                  <EmptyState
+                    icon="warning-circle"
+                    title={t("conversation.failedToLoadAgents")}
+                    action={
+                      <Btn variant="sec" icon="arrows-clockwise" onPress={retryAgentList}>
+                        {t("common.retry")}
+                      </Btn>
+                    }
+                  />
+                ) : isChatReady &&
                 messageIds.length === 0 &&
                 !isVoiceActive &&
                 !voiceSession.error ? (

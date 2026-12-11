@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.hunter",
+  "network": "none",
   "name": "Hunter",
   "version": "1.0.0",
   "description": "Hunter.io email finder - find professional email addresses by domain, guess a person's email from their name, and verify email deliverability.",

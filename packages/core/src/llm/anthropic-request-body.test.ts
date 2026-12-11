@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from 'bun:test'
 import { AnthropicLLMAdapter } from './AnthropicLLMAdapter'
-import { AnthropicOAuthAdapter } from './AnthropicOAuthAdapter'
 import { resolveThinking } from './anthropic-thinking'
 import type { StreamMessageOptions } from './ILLMClient'
 import type { MessageWithParts } from '../session/types'
@@ -35,16 +34,10 @@ function fakeClient(sink: Array<Record<string, unknown>>) {
   }
 }
 
-type Kind = 'api' | 'oauth'
-function build(kind: Kind, cfg: { defaultThinkingBudgetTokens?: number; defaultMaxTokens?: number } = {}) {
+function build(cfg: { defaultThinkingBudgetTokens?: number; defaultMaxTokens?: number } = {}) {
   const sink: Array<Record<string, unknown>> = []
-  if (kind === 'api') {
-    const a = new AnthropicLLMAdapter({ apiKey: 'k', model: 'claude-sonnet-4-6', ...cfg })
-    ;(a as any).client = fakeClient(sink)
-    return { a, sink }
-  }
-  const a = new AnthropicOAuthAdapter({ model: 'claude-sonnet-4-6', accessToken: 't', ...cfg })
-  ;(a as any).getClient = async () => fakeClient(sink)
+  const a = new AnthropicLLMAdapter({ apiKey: 'k', model: 'claude-sonnet-4-6', ...cfg })
+  ;(a as any).client = fakeClient(sink)
   return { a, sink }
 }
 
@@ -54,10 +47,9 @@ const base = (extra: Partial<StreamMessageOptions> = {}): StreamMessageOptions =
   ...extra,
 })
 
-for (const kind of ['api', 'oauth'] as Kind[]) {
-  describe(`${kind} adapter request body`, () => {
+describe('api adapter request body', () => {
     it('thinking OFF (default): no `thinking` key, temperature as given, exact key set', async () => {
-      const { a, sink } = build(kind)
+      const { a, sink } = build()
       await a.streamMessage(base({ temperature: 0.3, maxTokens: 4096 }))
       const body = sink[0]
       expect(Object.keys(body).sort()).toEqual(['max_tokens', 'messages', 'model', 'system', 'temperature'])
@@ -67,7 +59,7 @@ for (const kind of ['api', 'oauth'] as Kind[]) {
     })
 
     it('thinking ON: body carries thinking {enabled,budget}, budget < max_tokens, temperature forced to 1', async () => {
-      const { a, sink } = build(kind)
+      const { a, sink } = build()
       await a.streamMessage(base({ temperature: 0.2, maxTokens: 16384, thinkingBudgetTokens: 8000 }))
       const body = sink[0]
       expect(Object.keys(body).sort()).toEqual(['max_tokens', 'messages', 'model', 'system', 'temperature', 'thinking'])
@@ -77,7 +69,7 @@ for (const kind of ['api', 'oauth'] as Kind[]) {
     })
 
     it('adapter-level default budget applies; per-request 0 turns it back off', async () => {
-      const { a, sink } = build(kind, { defaultThinkingBudgetTokens: 4000, defaultMaxTokens: 16384 })
+      const { a, sink } = build({ defaultThinkingBudgetTokens: 4000, defaultMaxTokens: 16384 })
       await a.streamMessage(base())
       await a.streamMessage(base({ thinkingBudgetTokens: 0 }))
       expect(sink[0].thinking).toEqual({ type: 'enabled', budget_tokens: 4000 })
@@ -85,7 +77,7 @@ for (const kind of ['api', 'oauth'] as Kind[]) {
     })
 
     it('budget >= max_tokens is clamped below max_tokens before sending', async () => {
-      const { a, sink } = build(kind)
+      const { a, sink } = build()
       await a.streamMessage(base({ maxTokens: 4096, thinkingBudgetTokens: 10000 }))
       const t = sink[0].thinking as { budget_tokens: number }
       expect(t.budget_tokens).toBe(4096 - 1024)
@@ -93,14 +85,14 @@ for (const kind of ['api', 'oauth'] as Kind[]) {
     })
 
     it('max_tokens too small to fit a legal budget → thinking skipped, temperature untouched', async () => {
-      const { a, sink } = build(kind)
+      const { a, sink } = build()
       await a.streamMessage(base({ maxTokens: 2000, temperature: 0.5, thinkingBudgetTokens: 8000 }))
       expect('thinking' in sink[0]).toBe(false)
       expect(sink[0].temperature).toBe(0.5)
     })
 
     it('tool-loop continuation (last message = tool_result) never requests thinking', async () => {
-      const { a, sink } = build(kind)
+      const { a, sink } = build()
       const toolMsg = {
         info: { role: 'assistant' },
         parts: [
@@ -116,8 +108,7 @@ for (const kind of ['api', 'oauth'] as Kind[]) {
       expect('thinking' in sink[0]).toBe(false)
       expect(sink[0].temperature).toBe(0.4)
     })
-  })
-}
+})
 
 describe('resolveThinking', () => {
   const msgs = [{ role: 'user', content: 'x' }]

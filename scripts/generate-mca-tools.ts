@@ -194,6 +194,9 @@ async function generateToolsForMca(mcaId: string): Promise<boolean> {
         MCA_CWD: cwd,
         // Force stdio transport for tool discovery (MCAs may default to HTTP)
         MCA_TRANSPORT: 'stdio',
+        // Discovery does not call the backend. The process still refuses to
+        // start without MCA_BACKEND_URL. This is not a Teros host.
+        MCA_BACKEND_URL: process.env.MCA_BACKEND_URL?.trim() || 'http://127.0.0.1:1',
         // Inject secrets from .secrets/mcas/<mcaId>/credentials.json
         ...secrets,
       },

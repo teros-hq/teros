@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.replicate",
+  "network": "none",
   "name": "Replicate",
   "version": "1.0.0",
   "description": "Run AI models on Replicate - FLUX image generation, Minimax video, Veo video, and thousands of other models.",

@@ -33,6 +33,9 @@ import {
   getMcaActionDeps,
   type McaActionCtx,
 } from '../../src/mca-actions';
+import { registerBuiltinAppCapabilities } from '../../src/mca-actions/register-builtin';
+
+registerBuiltinAppCapabilities();
 import { startableTasks, todoCapability } from '../../src/mca-actions/todo';
 import { TodoSubscriptionService } from '../../src/services/todo-subscription-service';
 import { setTodoBusDispatch, type TodoBusDispatchFn } from '../../src/services/todo-event-emitters';

@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.terminal",
+  "network": "none",
   "name": "Terminal",
   "version": "2.7.0",
   "description": "Drive terminals the user watches in the workspace's machine: run commands, install and run any program (coding agent CLIs included) on the workspace's Teros providers, and drive interactive programs like a person at the keyboard. terminal-run runs a command; terminal-prompt gives an interactive program a prompt and waits for its turn; terminal-wait waits for a state; terminal-screen shows the screen. Each session has its own window with an \"Agent\" switch. Requires the Bash app.",

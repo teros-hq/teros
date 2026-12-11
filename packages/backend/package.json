@@ -21,9 +21,6 @@
     "sync-provider-models": "tsx src/scripts/sync-provider-models.ts",
     "check-models": "tsx src/scripts/check-model-updates.ts",
     "test": "bun test tests/",
-    "test:claude-creds": "tsx src/scripts/test-claude-code-credentials.ts",
-    "oauth:login": "tsx src/scripts/claude-oauth-login.ts",
-    "oauth:status": "tsx src/scripts/test-claude-code-credentials.ts",
     "reseed-permissions": "tsx src/scripts/reseed-tool-permissions.ts",
     "reseed-permissions:dry": "tsx src/scripts/reseed-tool-permissions.ts --dry-run",
     "probe-openai-params": "tsx src/scripts/probe-openai-params.ts"

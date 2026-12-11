@@ -216,10 +216,13 @@ export function formatTokenCount(tokens: number): string {
 }
 
 /**
- * Format cost for display
+ * Format cost for display. A missing price is "—", never $0.
  * e.g., 0.0234 -> "$0.02", 1.5 -> "$1.50"
+ *
+ * @spec PRICE-REQ-2
  */
-export function formatCost(cost: number): string {
+export function formatCost(cost: number | null | undefined): string {
+  if (cost == null || !Number.isFinite(cost)) return "—";
   if (cost < 0.01) {
     return `$${cost.toFixed(4)}`;
   }

@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.railway",
+  "network": "none",
   "name": "Railway",
   "version": "1.1.0",
   "description": "Deploy projects to Railway directly from Teros workspaces. Supports automatic deployments, environment management, and database provisioning. Accepts both workspace-scoped tokens (full account access) and project-scoped tokens (restricted to a single project — some list operations will return empty by design).",

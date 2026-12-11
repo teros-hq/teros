@@ -35,6 +35,10 @@ function expectDenied(r: Denial, code: string, msgContains: string, label: strin
 }
 
 test.describe("agent-core rollout @admin", () => {
+  test.beforeEach(({ edition }) => {
+    test.skip(edition === "self-hosted", "rollouts and their admin actions are cloud-only")
+  })
+
   test("super: create-core → override+apply migra el agente → revert lo devuelve; set/clear %", async ({
     superPage,
     seed,

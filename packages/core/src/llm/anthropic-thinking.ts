@@ -1,6 +1,6 @@
 /**
  * Extended-thinking request parameters for the Anthropic adapters
- * (AnthropicLLMAdapter + AnthropicOAuthAdapter share this so they cannot drift).
+ * (AnthropicLLMAdapter). The subscription OAuth adapter that used to share it was removed (PCRED-REQ-4).
  *
  * Why this exists: both adapters advertised `thinking: true` and rendered
  * `thinking_delta` events, but never sent `thinking` in the request body, so the

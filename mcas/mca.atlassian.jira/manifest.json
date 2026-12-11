@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.atlassian.jira",
+  "network": "none",
   "name": "Jira",
   "version": "1.0.0",
   "description": "Jira Cloud integration — issues (create, update, transition, assign, comment, worklog, watchers, attachments, links), JQL search, projects (versions, components, roles), users and groups, Jira Software boards and sprints (Agile API), reference data (fields, priorities, statuses, resolutions) and permission checks, via the Atlassian OAuth 2.0 (3LO) API gateway. Supports several Atlassian sites per account.",

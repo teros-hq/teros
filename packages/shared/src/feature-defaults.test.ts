@@ -6,7 +6,4 @@ describe("features that ship turned on", () => {
     expect(getRegistryDefault("automate_v1")).toBe(true)
   })
 
-  it("[FDEF-AC-2] inline user forms are on by default", () => {
-    expect(getRegistryDefault("tools.user-forms")).toBe(true)
-  })
 })

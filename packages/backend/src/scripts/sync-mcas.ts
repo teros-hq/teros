@@ -37,6 +37,8 @@ import { fileURLToPath } from "url"
 import { config } from "../config"
 import { applyMcaIdRenames } from "../migrations/20261104_001_rename_browser_mca"
 import { applyThirdPartyMcaRenames } from "../migrations/20261130_001_rename_third_party_mcas"
+import "../config"
+import { resolveMongoTarget } from "../db/mongo-target"
 import { secrets } from "../secrets/secrets-manager"
 import { McaService } from "../services/mca-service"
 import type { McpCatalogEntry } from "../types/database"
@@ -434,6 +436,9 @@ export function manifestToCatalogEntry(
     changelog: manifest.changelog,
     verified: manifest.verified,
     homepage: manifest.homepage ?? manifest.author?.url,
+    network: manifest.network,
+    ...(manifest.onGrant ? { onGrant: manifest.onGrant } : {}),
+    ...(manifest.installByDefault === true ? { installByDefault: true } : {}),
     runtime: manifest.runtime,
     i18n: mcaI18n,
     status: availability.enabled ? "active" : "disabled",
@@ -651,9 +656,13 @@ async function syncMcas(
     ;(secrets as any).basePath = secretsPath
     await secrets.load()
 
-    const dbSecret = secrets.system("database")
-    const mongoUri = process.env.MONGODB_URI || dbSecret?.uri || "mongodb://localhost:27017"
-    const mongoDatabase = process.env.MONGODB_DATABASE || dbSecret?.database || "teros"
+    const dbSecret = secrets.system("database") as { uri?: string; database?: string } | undefined
+    const { uri: mongoUri, database: mongoDatabase } = resolveMongoTarget({
+      envUri: process.env.MONGODB_URI,
+      envDatabase: process.env.MONGODB_DATABASE,
+      secretUri: dbSecret?.uri,
+      secretDatabase: dbSecret?.database,
+    })
 
     mongoClient = new MongoClient(mongoUri)
     await mongoClient.connect()

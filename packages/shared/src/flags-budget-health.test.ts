@@ -85,6 +85,11 @@ describe("formatCost — boundary del centavo", () => {
   ])("%p → %p", (cost, expected) => {
     expect(formatCost(cost as number)).toBe(expected as string)
   })
+
+  it("[PRICE-AC-2] a missing cost is an em dash, not $0", () => {
+    expect(formatCost(null)).toBe("—")
+    expect(formatCost(undefined)).toBe("—")
+  })
 })
 
 describe("estimateTokens — heurística 4 chars/token", () => {

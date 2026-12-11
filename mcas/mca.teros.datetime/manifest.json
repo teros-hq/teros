@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.datetime",
+  "network": "none",
   "name": "DateTime",
   "version": "0.9.1",
   "description": "Date and time utilities with timezone support. Provides clock, calendar, and time conversion tools.",

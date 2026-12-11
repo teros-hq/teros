@@ -240,6 +240,20 @@ export async function appSetupGap(
   }
 }
 
+/**
+ * The person this tool call is for. Missing or blank is an error.
+ * Nothing substitutes "system", an agent owner, or a workspace owner.
+ *
+ * @spec TUSER-REQ-1
+ */
+export function requireToolUserId(userId: string | undefined | null): string {
+  const trimmed = typeof userId === 'string' ? userId.trim() : '';
+  if (!trimmed) {
+    throw new Error('userId is required for a tool call. The backend does not substitute "system".');
+  }
+  return trimmed;
+}
+
 export async function executeTool(
   ctx: ToolsContext,
   toolName: string,
@@ -432,11 +446,11 @@ export async function executeTool(
     };
   }
 
+  // Same rule as HTTP and remote: a stdio call names its user. Thrown here,
+  // outside the catch that turns an MCA failure into tool output.
+  requireToolUserId(context?.userId);
   try {
     managed.lastUsed = new Date();
-    // For stdio transport, inject per-user credentials into tool arguments
-    // under a reserved key. The MCA SDK stdio server extracts and applies
-    // them per-call via context.getUserSecrets() (MUW-F3).
     const stdioArgs = input;
     const result = await managed.client.callTool({ name: originalToolName, arguments: stdioArgs });
 
@@ -522,6 +536,7 @@ export async function executeToolViaRemote(
     skipTruncation?: boolean;
   },
 ): Promise<{ output: string; isError: boolean; mcaId: string }> {
+  requireToolUserId(context?.userId);
   const originalToolName = managed.toolNameMapping.get(toolName);
   if (!originalToolName) {
     return {
@@ -720,22 +735,21 @@ export async function executeToolViaHttp(
   },
   isRetryAfterRespawn = false,
 ): Promise<{ output: string; isError: boolean; mcaId: string; attachments?: Array<{ url: string; mime: string; filename?: string }> }> {
+  const userId = requireToolUserId(context?.userId);
   try {
     managed.lastUsed = new Date();
     ctx.containerManager.touch(managed.containerKey || managed.mcaId);
 
     const callbackHost = managed.containerKey ? ctx.containerBackendHost : 'localhost';
-    const callbackSegment = context?.userId
-      ? issueMcaCallGrant({
-          appId: managed.appId,
-          userId: context.userId,
-          channelId: context.channelId,
-          workspaceId: context.workspaceId,
-          agentId: context.agentId,
-        })
-      : managed.appId;
+    const callbackSegment = issueMcaCallGrant({
+      appId: managed.appId,
+      userId,
+      channelId: context?.channelId,
+      workspaceId: context?.workspaceId,
+      agentId: context?.agentId,
+    });
     const executionContext = {
-      userId: context?.userId || 'system',
+      userId,
       workspaceId: context?.workspaceId,
       userDisplayName: context?.userDisplayName,
       userAvatarUrl: context?.userAvatarUrl,
@@ -852,10 +866,18 @@ export async function executeToolViaHttp(
     // respawn once, and retry the call — instead of surfacing "fetch failed"
     // to the user for up to a full idle window. Guarded by isRetryAfterRespawn
     // so a genuinely broken MCA fails after one respawn attempt, not a loop.
-    if (error?.code === 'CONNECTION_FAILED' && !isRetryAfterRespawn) {
+    //
+    // A 403 UNAUTHORIZED is the same class seen from the other side: the
+    // container that answered at this address is not the one we spawned (its
+    // IP went to another container after ours was removed), so its signature
+    // check rejects our request. @spec MCACONN-REQ-4
+    const staleRoute =
+      error?.code === 'CONNECTION_FAILED' ||
+      (error?.statusCode === 403 && error?.code === 'UNAUTHORIZED');
+    if (staleRoute && !isRetryAfterRespawn) {
       log.warn(
-        { toolName, appId: managed.appId, mcaId: managed.mcaId },
-        'Container unreachable — dropping stale entry, respawning and retrying once',
+        { toolName, appId: managed.appId, mcaId: managed.mcaId, code: error.code },
+        'Container unreachable or not ours — dropping stale entry, respawning and retrying once',
       );
       try {
         ctx.mcas.delete(managed.appId);

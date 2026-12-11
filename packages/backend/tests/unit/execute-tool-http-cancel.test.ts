@@ -48,6 +48,7 @@ describe('executeToolViaHttp cancellation classifier', () => {
       'bash',
       {},
       buildHttpClient('abort'),
+      { userId: 'user_1' },
     );
     expect(result.isError).toBe(true);
     expect(result.output).not.toContain('http://');
@@ -63,6 +64,7 @@ describe('executeToolViaHttp cancellation classifier', () => {
       'bash',
       {},
       buildHttpClient('plain-error'),
+      { userId: 'user_1' },
     );
     expect(result.isError).toBe(true);
     expect(result.output).toContain('ECONNREFUSED');
@@ -75,6 +77,7 @@ describe('executeToolViaHttp cancellation classifier', () => {
       'bash',
       {},
       buildHttpClient('success'),
+      { userId: 'user_1' },
     );
     expect(result.isError).toBe(false);
     expect(result.output).toBe('ok');

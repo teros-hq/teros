@@ -2,8 +2,8 @@
  * Built-in inline-form tool — `request-user-input`.
  * (docs/specs/20260705_inline-user-forms.md)
  *
- * A synthetic tool injected by McaToolExecutor (gated by the `tools.user-forms`
- * feature flag) that lets the agent send the user a structured form to fill
+ * A synthetic tool injected by McaToolExecutor on every turn (FFC-REQ-3) that
+ * lets the agent send the user a structured form to fill
  * inline in the chat. The tool call blocks — like a permission wait — until the
  * user submits or dismisses, and the answers come back as the tool result.
  *

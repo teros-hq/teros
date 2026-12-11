@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.intercom",
+  "network": "none",
   "name": "Intercom",
   "version": "1.0.0",
   "description": "Intercom customer support integration — manage conversations, tickets, contacts, and teams via the Intercom API.",

@@ -16,6 +16,17 @@ const AGENT = 'agent_test'
 const CHANNEL = 'ch_test'
 const WORKSPACE = 'work_test'
 
+describe('McaToolExecutor user', () => {
+  it('[TUSER-AC-2] is not built without the channel user', () => {
+    expect(() => new McaToolExecutor(makeMcaManager(), makeMcaService(), AGENT, CHANNEL, {})).toThrow(
+      /Channel ch_test has no userId/,
+    )
+    expect(
+      () => new McaToolExecutor(makeMcaManager(), makeMcaService(), AGENT, CHANNEL, { userId: '   ' }),
+    ).toThrow(/has no userId/)
+  })
+})
+
 function makeMcaManager(): McaManager {
   return {
     registerApp: mock(async () => undefined),
@@ -60,6 +71,7 @@ function buildExecutor(opts: {
   initialized?: boolean
 } = {}) {
   const exec = new McaToolExecutor(makeMcaManager(), makeMcaService(), AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: opts.workspaceId ?? WORKSPACE,
     skillService: opts.skillService,
     skillInterpolationCtx: opts.skillInterpolationCtx,
@@ -227,6 +239,7 @@ describe('McaToolExecutor — load_skill native tool', () => {
       onDemandIndex: [{ skillId: 'sk_1', name: 'test-skill' }],
     })
     const exec = new McaToolExecutor(makeMcaManager(), makeMcaService(), AGENT, CHANNEL, {
+      userId: "user_1",
       workspaceId: undefined,
       skillService,
       skillInterpolationCtx: makeSkillInterpolationCtx(),

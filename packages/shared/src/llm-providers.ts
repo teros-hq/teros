@@ -11,6 +11,8 @@
  * accent in the Teros design system, never a data-series color.
  */
 
+import { REMOVED_ANTHROPIC_OAUTH_TYPE, REMOVED_OPENAI_CODEX_OAUTH_TYPE } from './removed-providers';
+
 export type CacheSupport = 'active' | 'auto' | 'off';
 
 /**
@@ -49,11 +51,7 @@ export interface ProviderMeta {
  */
 export const PROVIDERS = {
   anthropic: { id: 'anthropic', label: 'Anthropic', color: '#3B82F6', cacheSupport: 'active', cacheNote: 'Prompt caching on' },
-  'anthropic-oauth': { id: 'anthropic-oauth', label: 'Anthropic (OAuth)', color: '#3B82F6', cacheSupport: 'active', cacheNote: 'Prompt caching on', billing: 'subscription' },
   openai: { id: 'openai', label: 'OpenAI', color: '#4A9BA8', cacheSupport: 'auto', cacheNote: 'Automatic caching' },
-  // Codex OAuth streams usage but the adapter never reads a cache field → `off`
-  // (was `auto`, a badge that could never have data). TER-666 / A2.4.
-  'openai-codex-oauth': { id: 'openai-codex-oauth', label: 'OpenAI Codex (OAuth)', color: '#4A9BA8', cacheSupport: 'off', billing: 'subscription', aliases: ['codex-oauth'] },
   'openai-compatible': { id: 'openai-compatible', label: 'OpenAI-compatible', color: '#4A9BA8', cacheSupport: 'off' },
   google: { id: 'google', label: 'Google (Gemini)', color: '#4A9E5B', cacheSupport: 'auto', cacheNote: 'Implicit caching', aliases: ['gemini'] },
   openrouter: { id: 'openrouter', label: 'OpenRouter', color: '#CF8450', cacheSupport: 'auto' },
@@ -126,8 +124,23 @@ function hslToHex(h: number, s: number, l: number): string {
  * and NEVER returns null — an unknown id degrades to `{ id, label: id, color:
  * hashColor(id), cacheSupport: 'off' }` so it still shows up in filters/legends.
  */
+/** @spec PCRED-REQ-5 */
 export function resolveProvider(id: string | null | undefined): ProviderMeta {
   if (!id) return { id: 'unknown', label: 'Unknown', color: hashColor('unknown'), cacheSupport: 'off' };
+  // Leftover subscription rows and historical usage: labeled, unpriced, never a live provider.
+  if (id === REMOVED_ANTHROPIC_OAUTH_TYPE) {
+    return { id, label: 'Claude subscription (removed)', color: '#3B82F6', cacheSupport: 'off', billing: 'subscription' };
+  }
+  // Historical Codex rows and the old `codex-oauth` alias stay unpriced.
+  if (id === REMOVED_OPENAI_CODEX_OAUTH_TYPE || id === 'codex-oauth') {
+    return {
+      id: REMOVED_OPENAI_CODEX_OAUTH_TYPE,
+      label: 'ChatGPT subscription (removed)',
+      color: '#4A9BA8',
+      cacheSupport: 'off',
+      billing: 'subscription',
+    };
+  }
   const canonical = ALIAS_TO_ID[id] ?? id;
   const hit = (PROVIDERS as Record<string, ProviderMeta>)[canonical];
   if (hit) return hit;

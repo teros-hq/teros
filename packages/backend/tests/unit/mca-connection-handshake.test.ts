@@ -110,8 +110,8 @@ describe('handshake — happy path', () => {
       serverTime: expect.any(Number),
     });
 
-    // The pending is consumed: a second connection with the SAME token → 4002
-    const ws2 = connect(manager, 'app_1', token);
+    // The pending is consumed: a stranger without the token still gets 4002
+    const ws2 = connect(manager, 'app_2', token);
     expect(ws2.closes).toEqual([{ code: 4002, reason: 'No pending connection' }]);
   });
 
@@ -167,7 +167,7 @@ describe('handshake — rejections', () => {
     expect(manager.isConnected('app_1')).toBe(true);
   });
 
-  it('expired token → 4004 and the pending is deleted (next attempt → 4002)', async () => {
+  it('[MCACONN-AC-1] expired token → 4004 and the pending is deleted (next attempt → 4002)', async () => {
     const manager = makeManager({ tokenExpiryMs: 0 });
     const token = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
 
@@ -249,6 +249,53 @@ describe('replace and reconnection', () => {
 
     expect(manager.isConnected('app_1')).toBe(false);
     expect(disconnects).toEqual([{ appId: 'app_1', reason: 'container died' }]);
+  });
+
+  it('[MCACONN-AC-1] the same process reconnects with its token after a dropped socket, past the pending expiry', async () => {
+    const manager = makeManager({ tokenExpiryMs: 1 });
+    const token = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+    const ws1 = connect(manager, 'app_1', token);
+    ws1.trigger('close', 4006, Buffer.from('Pong timeout'));
+    expect(manager.isConnected('app_1')).toBe(false);
+
+    await sleep(10); // the pending token would have expired by now
+    const ws2 = connect(manager, 'app_1', token);
+    expect(ws2.closes).toEqual([]);
+    expect(manager.isConnected('app_1')).toBe(true);
+    expect(JSON.parse(ws2.sent[0]).type).toBe('connection_ack');
+
+    // ...and again, as many times as the socket drops
+    ws2.trigger('close', 1006, Buffer.from(''));
+    const ws3 = connect(manager, 'app_1', token);
+    expect(ws3.closes).toEqual([]);
+    expect(manager.isConnected('app_1')).toBe(true);
+  });
+
+  it('[MCACONN-AC-1] a reconnection with the wrong token → 4003', () => {
+    const manager = makeManager();
+    const token = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+    connect(manager, 'app_1', token).trigger('close', 1006, Buffer.from(''));
+
+    const bad = connect(manager, 'app_1', 'wrong-token');
+    expect(bad.closes).toEqual([{ code: 4003, reason: 'Invalid token' }]);
+    expect(manager.isConnected('app_1')).toBe(false);
+  });
+
+  it('[MCACONN-AC-1] a new spawn retires the previous token: the old process gets 4003, the new one connects', () => {
+    const manager = makeManager();
+    const oldToken = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+    connect(manager, 'app_1', oldToken).trigger('close', 1006, Buffer.from(''));
+
+    const newToken = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+    expect(connect(manager, 'app_1', oldToken).closes).toEqual([
+      { code: 4003, reason: 'Invalid token' },
+    ]);
+    expect(connect(manager, 'app_1', newToken).closes).toEqual([]);
+
+    // Once the new process connected, the old token stays dead
+    expect(connect(manager, 'app_1', oldToken).closes).toEqual([
+      { code: 4003, reason: 'Invalid token' },
+    ]);
   });
 
   it('reconnection after disconnect: new pending + new socket → connected again', () => {

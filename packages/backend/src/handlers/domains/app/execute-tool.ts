@@ -11,6 +11,7 @@ import type { McaManager } from '../../../services/mca-manager'
 import type { WorkspaceService } from '../../../services/workspace-service'
 import type { PubSubService } from '../../../services/pubsub-service'
 import type { Db } from 'mongodb'
+import { getTodoChangeNotifier, isTodoNodeWrite } from '../../../services/todo-change-notifier'
 
 interface ExecuteToolData {
   requestId?: string
@@ -47,7 +48,7 @@ export function createExecuteToolHandler(
   mcaService: McaService,
   mcaManager: McaManager | null,
   workspaceService?: WorkspaceService,
-  pubSubService?: PubSubService | null,
+  _pubSubService?: PubSubService | null,
   db?: Db,
 ) {
   return async function executeTool(ctx: WsHandlerContext, rawData: unknown) {
@@ -123,41 +124,26 @@ export function createExecuteToolHandler(
 
     console.log(`[app.execute-tool] Tool executed: ${fullToolName} (success: ${!result.isError})`)
 
-    // Broadcast todo_node_changed event so the TodoWindow refreshes in real-time
-    // when the user interacts with the todo-list MCA directly from the frontend.
-    // Only broadcast for WRITE tools — read tools (get-tree, get-node, search-nodes)
-    // would cause an infinite loop: loadTree → get-tree → broadcast → loadTree → ...
-    const TODO_WRITE_TOOLS = new Set([
-      'add-node', 'update-node', 'toggle-complete',
-      'delete-node', 'move-node', 'add-log-entry',
-      'set-state', 'set-kind', 'set-progress', 'set-input', 'set-output',
-      'toggle-instruction-item', 'plan-node', 'assign-node',
-      // Archive: the flag changes what the default views show.
-      'set-archived', 'archive-finished',
-      // To Do autoplay (TODOAP): runner changes are not node writes — they
-      // broadcast todo_autoplay_changed themselves. No manual start (APO-REQ-1).
-      // 'toggle-collapse' removed — UI state, doesn't need real-time sync
-    ]);
-    if (!result.isError && app.mcaId === 'mca.teros.todo-list' && TODO_WRITE_TOOLS.has(tool)) {
-      // Extract nodeId, parentId, and full node data from the tool result so the
-      // frontend can apply granular animations (insert/delete/update) without a
-      // full tree reload — avoids a round-trip for every real-time event.
-      let nodeId: string | undefined;
-      let parentId: string | null | undefined;
-      let node: any | undefined;
+    // A todo node write is announced by TodoChangeNotifier (TODOCN-REQ-1).
+    // Reads are not: a read-triggered refresh reloads the tree and loops.
+    const notifier = getTodoChangeNotifier()
+    if (notifier && !result.isError && app.mcaId === 'mca.teros.todo-list' && isTodoNodeWrite(tool)) {
+      let nodeId: string | undefined
+      let parentId: string | null | undefined
+      let node: Record<string, unknown> | undefined
       if (typeof output === 'object' && output !== null) {
-        node = (output as any)?.node;
-        nodeId = node?.nodeId ?? (output as any)?.nodeId;
-        parentId = node?.parentId;
+        const body = output as Record<string, unknown>
+        const raw = body.node
+        if (raw && typeof raw === 'object') node = raw as Record<string, unknown>
+        nodeId = (node?.nodeId as string | undefined) ?? (body.nodeId as string | undefined)
+        parentId = node?.parentId as string | null | undefined
       }
-      pubSubService?.broadcastToTopic(`todo:${context.userId}`, {
-        type: 'todo_node_changed',
+      await notifier.emit({
+        workspaceId: context.workspaceId,
         action: tool,
-        userId: context.userId,
-        ...(nodeId ? { nodeId } : {}),
-        ...(parentId !== undefined ? { parentId } : {}),
-        ...(node ? { node } : {}),
-        timestamp: Date.now(),
+        nodeId,
+        parentId,
+        node,
       })
     }
 

@@ -1,0 +1,77 @@
+# docker/compose/e2e.yml — override for the E2E (Playwright) job, ONLY on top of the base.
+#
+# The base (docker/compose/test.yml) is used by the Tests job on its own: backend + mongo +
+# qdrant. Here goes what ONLY the e2e needs — the frontend (Expo→nginx), the replay of the
+# cassettes and the provider secret volume — so the Tests job does not build the frontend
+# nor mount the secret (which Docker would otherwise create as a directory → EISDIR). TER-553.
+#
+#   docker compose -f docker/compose/test.yml -f docker/compose/e2e.yml up -d
+services:
+  backend:
+    environment:
+      # Deterministic replay of recorded LLM responses (cassettes) → the @llm specs run without
+      # calling the real provider. The factory returns a MockLLMAdapter that replays
+      # scripts/playwright-smoke/recordings/llm.json. Re-record: local override with TEROS_LLM_RECORD.
+      TEROS_LLM_REPLAY: /app/scripts/playwright-smoke/recordings/llm.json
+      # Deterministic mode (TER-563): freezes the clock and seeds the IDs (channelId) → the
+      # [Current Context] of the prompt is stable and the input hash matches the cassette.
+      # MUST match the values used when RECORDING (same seed/epoch). Only here (e2e),
+      # never in the production docker-compose.yml.
+      TEROS_DETERMINISTIC: "1"
+      TEROS_TEST_SEED: teros-e2e
+      TEROS_TEST_EPOCH_MS: "1700000000000"
+      # Origin of the e2e frontend (not in the config.ts default) → without it the backend does
+      # not reflect ACAO and the browser blocks POST /auth/session → login never leaves /login.
+      CORS_ALLOWED_ORIGINS: http://app.teros.test
+      # Boost hour price (real config, without Stripe): feeds the estimated cost of
+      # the hour requests in the admin queue (list-access-requests). Buying boosts
+      # also needs Stripe → those specs go with @stripe.
+      BILLING_BOOST_HOUR_PRICE: "3"
+    volumes:
+      # Provider key (dummy in CI; the mock ignores the value, but the provider `teros` must
+      # resolve so it does not report "No AI provider"). The E2E job writes it before the `up`.
+      - ../../.secrets-ci/system/fireworks.json:/app/.secrets/system/fireworks.json:ro
+    # Same-site as in prod (os.teros.ai / be.teros.ai): the web session is an
+    # httpOnly SameSite=Lax cookie from the backend, which Chrome does NOT store or send between `frontend` and
+    # `backend` (different sites) → storageState without a cookie → every test re-logs in and dies
+    # on timeout. With app.teros.test / be.teros.test both are the `teros.test` site.
+    networks:
+      teros-test-network:
+        aliases: [be.teros.test]
+
+  # ── Frontend: static Expo web (nginx) — TARGET_URL of the Playwright suite ───────────────
+  frontend:
+    image: teros-test-frontend
+    build:
+      context: ../..
+      dockerfile: packages/app/Dockerfile
+      target: test
+      args:
+        EXPO_PUBLIC_WS_URL: ws://be.teros.test:3099/ws
+        EXPO_PUBLIC_BACKEND_URL: http://be.teros.test:3099
+      secrets:
+        - github_token
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      teros-test-network:
+        aliases: [app.teros.test]
+    healthcheck:
+      # wget to 127.0.0.1 (IPv4): on Alpine `localhost` also resolves to ::1 (IPv6) and nginx
+      # only listens on 0.0.0.0:80 → wget tries ::1 and gets "connection refused". TER-553.
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+
+  # The browser (defined in the base) also waits for the frontend (its TARGET_URL).
+  browser:
+    environment:
+      # Same-site (see backend): the browser navigates through the aliases, not the service names.
+      TARGET_URL: http://app.teros.test
+      BACKEND_URL: http://be.teros.test:3099
+    depends_on:
+      frontend:
+        condition: service_healthy

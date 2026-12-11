@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.twilio",
+  "network": "none",
   "name": "Twilio",
   "version": "1.0.0",
   "description": "Twilio integration - manage phone numbers, send SMS, and track calls directly from your Twilio account",

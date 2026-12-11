@@ -119,4 +119,17 @@ export interface IToolExecutor {
    * backward compatibility with executors that only expose getTools().
    */
   getAllToolNames?(): string[];
+
+  /**
+   * Whether this call may run beside other concurrency-safe calls.
+   * `'concurrent'` only when the tool's manifest says it is read-only and the
+   * call will not ask the user. Absent means every call is serial.
+   *
+   * @spec FFC-REQ-4
+   */
+  classifyDispatch?(
+    toolName: string,
+    input: Record<string, any>,
+    toolCallId: string,
+  ): Promise<'concurrent' | 'serial'>;
 }

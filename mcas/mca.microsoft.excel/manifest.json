@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.microsoft.excel",
+  "network": "none",
   "name": "Excel",
   "version": "1.0.0",
   "description": "Microsoft Excel workbook automation — read and write ranges, formulas, tables, and charts via the Microsoft Graph workbook API",

@@ -15,6 +15,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import { existsSync, readFileSync } from 'fs'
+import { join } from 'path'
 import type { McaToolAnnotations } from '@teros/shared'
 import {
   buildToolPermissionsView,
@@ -181,7 +182,8 @@ describe('buildToolPermissionsView', () => {
 // safeWriteHint from a SÍ-list tool (or adds it to a NO-list tool), this fails.
 // ---------------------------------------------------------------------------
 
-const MCAS_ROOT = '../../mcas'
+// File-relative: `../../mcas` only resolves when the runner's cwd is packages/backend.
+const MCAS_ROOT = join(import.meta.dir, '../../../../mcas')
 
 /** Tools that MUST seed 'allow' (safeWriteHint or readOnlyHint), per MCA. */
 const MUST_SEED_ALLOW: Record<string, string[]> = {

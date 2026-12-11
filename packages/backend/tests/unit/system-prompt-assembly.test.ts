@@ -91,6 +91,7 @@ async function seedAgent(overrides: AgentSeed = {}) {
     role: 'AI Assistant',
     intro: 'Soy Iria.',
     email: 'iria@teros.ai',
+    ownerId: 'user_1',
     workspaceId: WORKSPACE_ID,
     ...overrides,
   })
@@ -137,6 +138,11 @@ async function seedApp(
   opts: { workspaceId?: string; mcaName?: string } = {},
 ) {
   const ws = opts.workspaceId ?? WORKSPACE_ID
+  await db.collection('workspaces').updateOne(
+    { workspaceId: ws },
+    { $setOnInsert: { workspaceId: ws, ownerId: 'user_1' } },
+    { upsert: true },
+  )
   await db.collection('apps').insertOne({
     appId,
     mcaId,
@@ -169,13 +175,29 @@ function normalizeTime(prompt: string): string {
   return prompt.replace(/Current time: [^\n]+/, 'Current time: <NOW>')
 }
 
+async function getParts(
+  channelId?: string,
+  contextData?: { userName?: string; workspaceName?: string; workspaceId?: string; parentChannelId?: string },
+): Promise<{ system: string; turn: string }> {
+  // Skill reads require an execution workspace (SKWS-REQ-2). These tests
+  // assemble a prompt inside WORKSPACE_ID unless the case names another one.
+  const scope = {
+    ...contextData,
+    workspaceId: contextData?.workspaceId ?? WORKSPACE_ID,
+  }
+  const config = await service.getEffectiveAgentConfig(AGENT_ID, channelId, scope)
+  expect(config).not.toBeNull()
+  return {
+    system: config!.systemPrompt,
+    turn: normalizeTime(config!.turnContext ?? ''),
+  }
+}
+
 async function getPrompt(
   channelId?: string,
   contextData?: { userName?: string; workspaceName?: string; workspaceId?: string; parentChannelId?: string },
 ): Promise<string> {
-  const config = await service.getEffectiveAgentConfig(AGENT_ID, channelId, contextData)
-  expect(config).not.toBeNull()
-  return normalizeTime(config!.systemPrompt)
+  return (await getParts(channelId, contextData)).system
 }
 
 // ===========================================================================
@@ -183,20 +205,34 @@ async function getPrompt(
 // ===========================================================================
 
 describe('buildSystemPrompt — ensamblado exacto', () => {
+  it('[FFC-AC-4] the system prompt is byte-stable across turns; the clock lives after it', async () => {
+    await seedAgent()
+    const first = await getParts()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const second = await getParts()
+    expect(second.system).toBe(first.system)
+    expect(first.system).not.toContain('Current time:')
+    expect(first.turn).toContain('Current time:')
+    expect(second.turn).toContain('Current time:')
+  })
+
   it('mínimo: core + Identity + <context> (sin secciones opcionales)', async () => {
     await seedAgent({ workspaceId: null })
 
-    const prompt = await getPrompt()
+    const { system, turn } = await getParts()
 
-    expect(prompt).toBe(
+    expect(system).toBe(
       'NÚCLEO DEL SISTEMA.' +
         '\n\n## Your Identity\n\n' +
-        'You are Iria Devon, a AI Assistant.' +
-        '\n\n<context>' +
+        'You are Iria Devon, a AI Assistant.',
+    )
+    expect(turn).toBe(
+      '\n\n<context>' +
         `\nAgent id: ${AGENT_ID}` +
         '\nCurrent time: <NOW>' +
         '\n</context>',
     )
+    expect(system).not.toContain('<context>')
   })
 
   it('COMPLETO: todas las secciones en el ORDEN canónico, en un solo toEqual', async () => {
@@ -205,6 +241,7 @@ describe('buildSystemPrompt — ensamblado exacto', () => {
       workspaceId: WORKSPACE_ID,
       name: 'Mi Workspace',
       context: 'Reglas del workspace.',
+      ownerId: 'user_1',
     })
     // UTT-REQ-5: a project is a node of the workspace's task tree.
     await db.collection('channels').insertOne({ channelId: CHANNEL_ID, workspaceId: WORKSPACE_ID, projectId: 'proj_1' })
@@ -218,12 +255,12 @@ describe('buildSystemPrompt — ensamblado exacto', () => {
     })
     await seedSkill('sk_1', 'saludo', 'Saluda como {{agent.name}} en {{workspace.name}}.')
 
-    const prompt = await getPrompt(CHANNEL_ID, {
+    const { system, turn } = await getParts(CHANNEL_ID, {
       userName: 'Antonio',
       parentChannelId: 'ch_padre0000000001',
     })
 
-    expect(prompt).toBe(
+    expect(system).toBe(
       'NÚCLEO DEL SISTEMA.' +
         '\n\n## Your Identity\n\n' +
         'You are Iria Devon, a AI Assistant.' +
@@ -232,8 +269,10 @@ describe('buildSystemPrompt — ensamblado exacto', () => {
         '\n\n<skill name="saludo">\nSaluda como Iria en Mi Workspace.\n</skill>' +
         '\n\n## Workspace Context\n\n' +
         'Reglas del workspace.' +
-        '\n\n<project name="Proyecto Atlas">\nDetalles del proyecto.\n</project>' +
-        '\n\n<context>' +
+        '\n\n<project name="Proyecto Atlas">\nDetalles del proyecto.\n</project>',
+    )
+    expect(turn).toBe(
+      '\n\n<context>' +
         `\nAgent id: ${AGENT_ID}` +
         `\nChannel: ${CHANNEL_ID}` +
         '\nCurrent time: <NOW>' +
@@ -247,22 +286,22 @@ describe('buildSystemPrompt — ensamblado exacto', () => {
 
   it('workspace sin context NO añade la sección (pero sí el nombre al <context>)', async () => {
     await seedAgent()
-    await db.collection('workspaces').insertOne({ workspaceId: WORKSPACE_ID, name: 'WS Sin Contexto' })
+    await db.collection('workspaces').insertOne({ workspaceId: WORKSPACE_ID, name: 'WS Sin Contexto', ownerId: 'user_1' })
 
-    const prompt = await getPrompt()
+    const { system, turn } = await getParts()
 
-    expect(prompt).not.toContain('## Workspace Context')
-    expect(prompt).toContain(`\nWorkspace: WS Sin Contexto (${WORKSPACE_ID})`)
+    expect(system).not.toContain('## Workspace Context')
+    expect(turn).toContain(`\nWorkspace: WS Sin Contexto (${WORKSPACE_ID})`)
   })
 
   it('canal sin projectId → sin <project> y sin línea Project', async () => {
     await seedAgent()
     await db.collection('channels').insertOne({ channelId: CHANNEL_ID })
 
-    const prompt = await getPrompt(CHANNEL_ID)
-    expect(prompt).not.toContain('<project')
-    expect(prompt).not.toContain('\nProject:')
-    expect(prompt).toContain(`\nChannel: ${CHANNEL_ID}`)
+    const { system, turn } = await getParts(CHANNEL_ID)
+    expect(system).not.toContain('<project')
+    expect(turn).not.toContain('\nProject:')
+    expect(turn).toContain(`\nChannel: ${CHANNEL_ID}`)
   })
 
   it('SUPERAGENT (workspaceId null): el workspace viene del contextData del canal', async () => {
@@ -271,12 +310,13 @@ describe('buildSystemPrompt — ensamblado exacto', () => {
       workspaceId: 'work_del_canal000001',
       name: 'WS del Canal',
       context: 'Contexto del canal-workspace.',
+      ownerId: 'user_1',
     })
 
-    const prompt = await getPrompt(undefined, { workspaceId: 'work_del_canal000001' })
+    const { system, turn } = await getParts(undefined, { workspaceId: 'work_del_canal000001' })
 
-    expect(prompt).toContain('## Workspace Context\n\nContexto del canal-workspace.')
-    expect(prompt).toContain('\nWorkspace: WS del Canal (work_del_canal000001)')
+    expect(system).toContain('## Workspace Context\n\nContexto del canal-workspace.')
+    expect(turn).toContain('\nWorkspace: WS del Canal (work_del_canal000001)')
   })
 })
 
@@ -340,16 +380,16 @@ describe('inyección de app_instructions', () => {
     await seedAgent()
     await seedApp('app_n1', 'mca.notion', 'Mi Notion', 'Usa la base de datos de proyectos.')
 
-    const prompt = await getPrompt()
+    const { system, turn } = await getParts()
 
-    expect(prompt).toBe(
+    expect(system).toBe(
       'NÚCLEO DEL SISTEMA.' +
         '\n\n## Your Identity\n\n' +
         'You are Iria Devon, a AI Assistant.' +
-        '\n\n<app_instructions app="Mi Notion" mca="mca.notion">\nUsa la base de datos de proyectos.\n</app_instructions>' +
-        '\n\n<context>' +
-        // Since ada2eee58 (superagent app self-install) the context block also
-        // carries the agent id — the superagent needs it to resolve itself.
+        '\n\n<app_instructions app="Mi Notion" mca="mca.notion">\nUsa la base de datos de proyectos.\n</app_instructions>',
+    )
+    expect(turn).toBe(
+      '\n\n<context>' +
         '\nAgent id: agent_aaaa111122223333' +
         '\nCurrent time: <NOW>' +
         '\n</context>',
@@ -396,13 +436,13 @@ describe('inyección de app_instructions', () => {
     })
     await seedApp('app_ord', 'mca.notion', 'Notion', 'Instrucción de la app.')
 
-    const prompt = await getPrompt(CHANNEL_ID)
-    const posProject = prompt.indexOf('<project name="Proyecto Atlas">')
-    const posApp = prompt.indexOf('<app_instructions')
-    const posContext = prompt.indexOf('<context>')
+    const { system, turn } = await getParts(CHANNEL_ID)
+    const posProject = system.indexOf('<project name="Proyecto Atlas">')
+    const posApp = system.indexOf('<app_instructions')
     expect(posProject).toBeGreaterThan(-1)
     expect(posApp).toBeGreaterThan(posProject)
-    expect(posContext).toBeGreaterThan(posApp)
+    expect(system).not.toContain('<context>')
+    expect(turn.indexOf('<context>')).toBeGreaterThan(-1)
   })
 })
 
@@ -443,7 +483,7 @@ describe('getEffectiveAgentConfig', () => {
     )
     await seedAgent({ maxSteps: 0, cacheBlockSize: 10 })
 
-    const config = await service.getEffectiveAgentConfig(AGENT_ID)
+    const config = await service.getEffectiveAgentConfig(AGENT_ID, undefined, { workspaceId: WORKSPACE_ID })
     expect(config?.llm).toEqual({
       modelId: 'model_x',
       provider: 'anthropic',

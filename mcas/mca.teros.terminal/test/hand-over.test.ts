@@ -214,12 +214,12 @@ describe("a coding agent CLI is a program the agent installs and runs itself", (
     inputSchema: { properties: Record<string, unknown> }
   }>
   const create = tools.find((t) => t.name === "terminal-create")!
-  it("[TOM-AC-21] terminal-create starts no program of its own: no agent, task or model", () => {
+  it("[TOM-AC-32] terminal-create starts no program of its own: no agent, task or model", () => {
     expect(Object.keys(create.inputSchema.properties)).not.toContain("agent")
     expect(Object.keys(create.inputSchema.properties)).not.toContain("task")
     expect(Object.keys(create.inputSchema.properties)).not.toContain("model")
   })
-  it("[TOM-AC-21] it teaches the general way: the package manager, the keys in the environment, the CLI's own config, the hand-over for a login", () => {
+  it("[TOM-AC-32] it teaches the general way: the package manager, the keys in the environment, the CLI's own config, the hand-over for a login", () => {
     expect(create.description).toContain("package manager")
     expect(create.description).toContain("OPENAI_BASE_URL")
     expect(create.description).toContain("ANTHROPIC_API_KEY")
@@ -265,7 +265,7 @@ describe("a coding agent CLI is a program the agent installs and runs itself", (
     expect(text).toContain("read what the screen below asks")
     expect(text).not.toMatch(/next task|finished its turn/)
   })
-  it("[TOM-AC-21] a command's result asks for a truthful report of who did the work", () => {
+  it("[TOM-AC-32] a command's result asks for a truthful report of who did the work", () => {
     const run = tools.find((t) => t.name === "terminal-run")!.description
     expect(run).toMatch(/who did the work/)
     expect(run).toMatch(/failed/)

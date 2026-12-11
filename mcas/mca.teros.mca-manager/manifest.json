@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.teros.mca-manager",
+  "network": "none",
   "name": "MCA Manager",
   "version": "2.0.0",
   "description": "Monitor and manage MCA processes. View running MCAs, kill processes, cleanup inactive, and manage app access.",

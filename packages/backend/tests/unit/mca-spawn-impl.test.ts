@@ -58,8 +58,17 @@ function makeApp(overrides: Partial<App> = {}): App {
 }
 
 function makeMca(overrides: Record<string, unknown> = {}): McpCatalogEntry {
+  const mcaId = (overrides.mcaId as string) ?? 'mca.teros.bash'
+  const network =
+    overrides.network ??
+    (mcaId === 'mca.teros.feedback'
+      ? 'internal'
+      : mcaId === 'mca.teros.bash' || mcaId === 'mca.teros.http' || mcaId === 'mca.netlify' || mcaId === 'mca.make'
+        ? 'egress'
+        : 'none')
   return {
-    mcaId: 'mca.teros.bash',
+    mcaId,
+    network,
     execution: { command: 'bun', args: ['index.ts'], cwd: 'mca.teros.bash' },
     ...overrides,
     // biome-ignore lint/suspicious/noExplicitAny: partial catalog fixture
@@ -180,6 +189,7 @@ const ENV_KEYS = [
   // storm fix) — wipe inherited values so assertions are hermetic.
   'MCA_CALLBACK_TOKEN',
   'MCA_WORKSPACE_ID',
+  'MCA_VOLUME_MOUNT_PATH',
 ] as const
 const envBackup: Record<string, string | undefined> = {}
 
@@ -188,6 +198,10 @@ beforeEach(() => {
     envBackup[k] = process.env[k]
     delete process.env[k]
   }
+  // Spawn requires an explicit Mongo target (MONGO-REQ-1). Tests that cover a
+  // missing value delete these again.
+  process.env.MONGODB_URI = 'mongodb://localhost:27017'
+  process.env.MONGODB_DATABASE = 'teros'
   listToolsMock.mockReset()
   listToolsMock.mockImplementation(async () => ({ tools: [] }))
   httpClientInstances.length = 0
@@ -226,6 +240,25 @@ describe('buildExecutionConfig', () => {
     expect(environment.MCA_OWNER_ID).toBe(WORKSPACE_ID)
     expect(environment.MCA_OWNER_TYPE).toBe('workspace')
     expect(environment.MCA_WORKSPACE_PATH).toBe('/srv/volumes/vol_work_1')
+    expect(environment.MCA_VOLUME_MOUNT_PATH).toBeUndefined()
+  })
+
+  it('[WPATH-AC-2] stdio sets the host volume path for a user-owned app and drops a leaked mount variable', async () => {
+    const { ctx } = makeCtx()
+    process.env.MCA_VOLUME_MOUNT_PATH = '/tmp/leaked-mount'
+    ;(ctx.mcaService as { workspaceService: { findPrivateWorkspace: (id: string) => Promise<{ workspaceId: string } | null> } }).workspaceService.findPrivateWorkspace =
+      async () => ({ workspaceId: WORKSPACE_ID })
+    const app = makeApp({ ownerId: 'user_alice', ownerType: 'user' as 'workspace' })
+    const { environment } = await buildExecutionConfig(ctx, app, makeMca())
+    expect(environment.MCA_WORKSPACE_PATH).toBe('/srv/volumes/vol_work_1')
+    expect(environment.MCA_VOLUME_MOUNT_PATH).toBeUndefined()
+    expect(environment.MCA_CWD).toBe('/srv/teros/mcas/mca.teros.bash')
+  })
+
+  it('[WPATH-AC-2] stdio refuses to start when the volume cannot be resolved', async () => {
+    const { ctx } = makeCtx()
+    ;(ctx.config.volumeService as { getVolume: () => Promise<null> }).getVolume = async () => null
+    await expect(buildExecutionConfig(ctx, makeApp(), makeMca())).rejects.toThrow(/MCA_WORKSPACE_PATH/)
   })
 
   it('MCA_WS_URL/TOKEN solo si hay connectionManager (stdio usa localhost)', async () => {
@@ -242,8 +275,8 @@ describe('buildExecutionConfig', () => {
     expect(env2.MCA_WS_TOKEN).toBeUndefined()
   })
 
-  it('MCA_BACKEND_URL derivada de STATIC_BASE_URL; fallback a localhost:puerto', async () => {
-    const { ctx } = makeCtx()
+  it('[BURL-AC-2] MCA_BACKEND_URL comes from STATIC_BASE_URL, or this server port', async () => {
+    const { ctx, getOrStartMock } = makeCtx()
     process.env.STATIC_BASE_URL = 'https://be.teros.ai/static'
     const { environment } = await buildExecutionConfig(ctx, makeApp(), makeMca())
     expect(environment.MCA_BACKEND_URL).toBe('https://be.teros.ai')
@@ -251,7 +284,17 @@ describe('buildExecutionConfig', () => {
     delete process.env.STATIC_BASE_URL
     const { environment: env2 } = await buildExecutionConfig(ctx, makeApp(), makeMca())
     expect(env2.MCA_BACKEND_URL).toBe('http://localhost:10001')
+    expect(env2.MCA_BACKEND_URL).not.toContain('teros.ai')
     expect(env2.MCA_CALLBACK_URL).toBe(`http://localhost:10001/mca/callback/${APP_ID}`)
+
+    await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
+    // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
+    const containerEnv = (getOrStartMock.mock.calls[0][1] as any).environment
+    expect(containerEnv.MCA_BACKEND_URL).toBe('http://localhost:10001')
+    expect(containerEnv.MCA_BACKEND_URL).not.toContain('teros.ai')
+
+    process.env.STATIC_BASE_URL = '/static'
+    await expect(buildExecutionConfig(ctx, makeApp(), makeMca())).rejects.toThrow(/MCA_BACKEND_URL/)
   })
 
   it('SECRET_MCA_* con toEnvKey y sin claves null', async () => {
@@ -263,22 +306,36 @@ describe('buildExecutionConfig', () => {
     expect('SECRET_MCA_INDEF' in environment).toBe(false)
   })
 
-  it('SECRET_USER_* desde AuthManager (override de app.auth)', async () => {
+  it('[MCAWS-AC-3] SECRET_USER_* comes from the secure store, not app.auth', async () => {
     const { ctx } = makeCtx({ userAuth: { access_token: 'fresh' } })
-    const app = makeApp({ auth: { access_token: 'stale-legacy' } })
+    const app = makeApp({ auth: { access_token: 'stale-legacy', extra_legacy: 'nope' } })
     const { environment } = await buildExecutionConfig(ctx, app, makeMca())
     expect(environment.SECRET_USER_ACCESS_TOKEN).toBe('fresh')
+    expect(environment.SECRET_USER_EXTRA_LEGACY).toBeUndefined()
   })
 
-  it('AuthManager falla o devuelve null → fallback al app.auth legacy', async () => {
+  it('[MCAWS-AC-3] a secure-store error aborts spawn and does not use app.auth', async () => {
     const { ctx } = makeCtx({ authManagerThrows: true })
     const app = makeApp({ auth: { access_token: 'legacy' } })
-    const { environment } = await buildExecutionConfig(ctx, app, makeMca())
-    expect(environment.SECRET_USER_ACCESS_TOKEN).toBe('legacy')
+    await expect(buildExecutionConfig(ctx, app, makeMca())).rejects.toThrow(
+      /secure store: decrypt failed/,
+    )
+  })
 
-    const { ctx: ctxNull } = makeCtx({ userAuth: null })
-    const { environment: env2 } = await buildExecutionConfig(ctxNull, app, makeMca())
-    expect(env2.SECRET_USER_ACCESS_TOKEN).toBe('legacy')
+  it('[MCAWS-AC-3] an empty secure store does not fall back to app.auth', async () => {
+    const { ctx } = makeCtx({ userAuth: null })
+    const app = makeApp({ auth: { access_token: 'legacy' } })
+    const { environment } = await buildExecutionConfig(ctx, app, makeMca())
+    expect(environment.SECRET_USER_ACCESS_TOKEN).toBeUndefined()
+    expect(Object.keys(environment).some((key) => key.startsWith('SECRET_USER_'))).toBe(false)
+  })
+
+  it('[MCAWS-AC-3] a personal app does not read app.auth at spawn', async () => {
+    const { ctx } = makeCtx({ userAuth: { access_token: 'workspace-level' } })
+    const app = makeApp({ scope: 'personal', auth: { access_token: 'legacy' } })
+    const { environment } = await buildExecutionConfig(ctx, app, makeMca())
+    expect(environment.SECRET_USER_ACCESS_TOKEN).toBeUndefined()
+    expect((ctx.mcaService as { authManager: { get: ReturnType<typeof mock> } }).authManager.get).not.toHaveBeenCalled()
   })
 
   it('antepone node_modules/.bin al PATH heredado (bare `tsx` resoluble bajo pm2 → tsx)', async () => {
@@ -327,12 +384,40 @@ describe('buildExecutionConfig', () => {
     expect(env1.MCA_CALLBACK_TOKEN).not.toBe(env2.MCA_CALLBACK_TOKEN)
   })
 
-  it('MCA_WORKSPACE_ID = app.ownerId (el SDK la lee para scope de ctx.volume — bug encadenado)', async () => {
+  it('[MCAWS-AC-2] MCA_WORKSPACE_ID is the workspace, for stdio spawn', async () => {
     const { ctx } = makeCtx()
     const { environment } = await buildExecutionConfig(ctx, makeApp(), makeMca())
-    // stdio-server.ts: workspaceId = MCA_WORKSPACE_ID || MCA_USER_ID || 'unknown'
-    // — without this var the volume callbacks resolved 'unknown' → ENOENT.
     expect(environment.MCA_WORKSPACE_ID).toBe(WORKSPACE_ID)
+  })
+
+  it('[MCAWS-AC-2] a user-owned app uses the private workspace, not the user id', async () => {
+    const { ctx } = makeCtx()
+    ;(ctx.mcaService as { workspaceService: { findPrivateWorkspace: (id: string) => Promise<{ workspaceId: string } | null> } }).workspaceService.findPrivateWorkspace =
+      async (ownerId: string) => (ownerId === 'user_alice' ? { workspaceId: 'work_private_alice' } : null)
+    const app = makeApp({ ownerId: 'user_alice', ownerType: 'user' as 'workspace' })
+    const volumeService = ctx.config.volumeService as {
+      db: { collection: () => { findOne: (filter: { workspaceId: string }) => Promise<unknown> } }
+      getVolume: (id: string) => Promise<{ hostPath: string } | null>
+    }
+    volumeService.db.collection = () => ({
+      findOne: async (filter: { workspaceId: string }) =>
+        filter.workspaceId === 'work_private_alice'
+          ? { workspaceId: 'work_private_alice', volumeId: 'vol_private' }
+          : null,
+    })
+    volumeService.getVolume = async (id: string) =>
+      id === 'vol_private' ? { hostPath: '/srv/volumes/vol_private' } : null
+    const { environment } = await buildExecutionConfig(ctx, app, makeMca())
+    expect(environment.MCA_WORKSPACE_ID).toBe('work_private_alice')
+    expect(environment.MCA_WORKSPACE_PATH).toBe('/srv/volumes/vol_private')
+  })
+
+  it('[MCAWS-AC-2] a user with no private workspace fails spawn and names MCA_WORKSPACE_ID', async () => {
+    const { ctx } = makeCtx()
+    ;(ctx.mcaService as { workspaceService: { findPrivateWorkspace: () => Promise<null> } }).workspaceService.findPrivateWorkspace =
+      async () => null
+    const app = makeApp({ ownerId: 'user_alice', ownerType: 'user' as 'workspace' })
+    await expect(buildExecutionConfig(ctx, app, makeMca())).rejects.toThrow(/MCA_WORKSPACE_ID/)
   })
 
   it('spawn sin registerCallbackToken disponible NO rompe (degrada con warn, token igualmente inyectado)', async () => {
@@ -398,8 +483,19 @@ describe('spawnContainer', () => {
     expect(env.MCA_MCP_ID).toBe('mca.teros.bash')
     expect(env.MCA_OWNER_ID).toBe(WORKSPACE_ID)
     expect(env.MCA_OWNER_TYPE).toBe('workspace')
+    expect(env.MCA_WORKSPACE_ID).toBe(WORKSPACE_ID)
     expect(env.MCA_WS_URL).toBe(`ws://host.docker.internal:10001/mca?appId=${APP_ID}&token=ws-token-123`)
     expect(env.MCA_BACKEND_URL).toBe('http://localhost:10001')
+  })
+
+  it('[MCAWS-AC-2] HTTP spawn does not start the container when no workspace can be determined', async () => {
+    const { ctx, getOrStartMock } = makeCtx()
+    ;(ctx.mcaService as { workspaceService: { findPrivateWorkspace: () => Promise<null> } }).workspaceService.findPrivateWorkspace =
+      async () => null
+    const app = makeApp({ ownerId: 'user_alice', ownerType: 'user' as 'workspace' })
+    await expect(spawnContainer(ctx, APP_ID, app, makeMca(), 0)).rejects.toThrow(/MCA_WORKSPACE_ID/)
+    expect(getOrStartMock).not.toHaveBeenCalled()
+    expect(ctx.mcas.get(APP_ID)?.status).toBe('error')
   })
 
   it('MONGODB_URI reescribe localhost → containerMongoHost (service DNS alcanzable desde el contenedor)', async () => {
@@ -420,18 +516,33 @@ describe('spawnContainer', () => {
     expect(env.MONGODB_DB_NAME).toBe('teros')
   })
 
-  it('inyecta un MONGODB_URI alcanzable por defecto aunque el backend no tenga MONGODB_URI', async () => {
+  it('[MONGO-AC-2] container spawn does not invent a Mongo URI or database name', async () => {
     const { ctx, getOrStartMock } = makeCtx()
-    // process.env.MONGODB_URI is undefined (deleted in beforeEach): before, the
-    // container fell back to its own localhost:27017 → ECONNREFUSED ::1/127.0.0.1.
+    delete process.env.MONGODB_URI
+    delete process.env.MONGODB_DATABASE
+    delete process.env.MONGODB_DB_NAME
+    delete process.env.MCA_MONGODB_URI
 
+    await expect(spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)).rejects.toThrow(/MONGODB_URI/)
+    expect(getOrStartMock).not.toHaveBeenCalled()
+
+    ;(ctx.config.secretsManager as { system: (name: string) => unknown }).system = () => {
+      throw new Error('database.json: Unexpected token')
+    }
+    await expect(spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)).rejects.toThrow(
+      /Could not read the Mongo secret: database.json: Unexpected token/,
+    )
+
+    ;(ctx.config.secretsManager as { system: (name: string) => unknown }).system = () => ({
+      uri: 'mongodb://mongo.internal:27017',
+      database: 'appdb',
+    })
     await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
-
     // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
     const env = (getOrStartMock.mock.calls[0][1] as any).environment
-    expect(env.MONGODB_URI).toBe('mongodb://mongodb:27017')
-    expect(env.MONGODB_DATABASE).toBe('teros')
-    expect(env.MONGODB_DB_NAME).toBe('teros')
+    expect(env.MONGODB_URI).toBe('mongodb://mongo.internal:27017')
+    expect(env.MONGODB_DATABASE).toBe('appdb')
+    expect(env.MONGODB_DB_NAME).toBe('appdb')
   })
 
   it('la reescritura toca SOLO el host del authority — credenciales, path y authSource intactos', async () => {
@@ -588,7 +699,7 @@ describe('spawnContainer', () => {
     expect(opts1.dockerNetworks).toEqual(expect.arrayContaining(['teros_teros-network']))
     expect(opts1.dockerNetworks[0]).toMatch(/^teros_ws_/) // workspace network is first
 
-    // mca.teros.bash (default mcaId in makeApp) is in MCAS_WITH_EGRESS → dedicated egress network.
+    // The bash fixture declares network egress, the same as its manifest.
     const { ctx: ctx2, getOrStartMock: g2 } = makeCtx()
     await spawnContainer(ctx2, APP_ID, makeApp(), makeMca(), 0)
     // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
@@ -625,9 +736,20 @@ describe('spawnContainer', () => {
     )
 
     // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
-    expect((getOrStartMock.mock.calls[0][1] as any).volumes).toEqual([
+    const options = (getOrStartMock.mock.calls[0][1] as any)
+    expect(options.volumes).toEqual([
       { hostPath: '/srv/volumes/vol_work_1', containerPath: '/workspace', readOnly: false },
     ])
+    expect(options.environment.MCA_WORKSPACE_PATH).toBe('/workspace')
+  })
+
+  it('[WPATH-AC-2] a container that needs a workspace does not start without the mount', async () => {
+    const { ctx, getOrStartMock } = makeCtx()
+    ;(ctx.config.volumeService as { getVolume: () => Promise<null> }).getVolume = async () => null
+    await expect(
+      spawnContainer(ctx, APP_ID, makeApp(), makeMca({ runtime: { transport: 'http', workspaceMount: true } }), 0),
+    ).rejects.toThrow(/MCA_WORKSPACE_PATH/)
+    expect(getOrStartMock).not.toHaveBeenCalled()
   })
 
   it('ignora mounts workspace heredados cuando el manifest no requiere acceso local', async () => {

@@ -49,8 +49,10 @@ describe('getWorkspacePath', () => {
   beforeEach(setupRepo);
   afterEach(cleanupRepo);
 
-  it('honours MCA_WORKSPACE_PATH when it exists', () => {
+  it('[WPATH-AC-1] honours MCA_WORKSPACE_PATH and refuses when it is missing', () => {
     expect(getWorkspacePath()).toBe(workspace);
+    delete process.env.MCA_WORKSPACE_PATH;
+    expect(() => getWorkspacePath()).toThrow(/MCA_WORKSPACE_PATH/);
   });
 });
 

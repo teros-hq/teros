@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.microsoft.outlook",
+  "network": "none",
   "name": "Outlook",
   "version": "1.0.0",
   "description": "Microsoft Outlook email management - send, read, search, and organize emails via Microsoft Graph API",

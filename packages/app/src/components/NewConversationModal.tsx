@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, ScrollView, View } from "react-native"
 import { Dialog } from "tamagui"
+import { workspaceForCall } from "../lib/workspaceForCall"
 import { getTerosClient } from "../services/terosClientSingleton"
 import { useWorkspaceStore } from "../store/workspaceStore"
 import { AppSpinner } from "../components/ui"
@@ -47,6 +48,7 @@ export function NewConversationModal({
   const [agents, setAgents] = useState<Agent[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [needsWorkspace, setNeedsWorkspace] = useState(false)
   const [query, setQuery] = useState("")
 
   // Load agents when modal opens
@@ -64,15 +66,26 @@ export function NewConversationModal({
     }
   }, [visible])
 
+  /** @spec CHATWS-REQ-1 @spec CHATWS-REQ-2 */
   const loadAgents = async () => {
     if (!client) return
 
+    const scope = workspaceForCall(workspaceId)
+    if (!scope) {
+      setNeedsWorkspace(true)
+      setError(null)
+      setAgents([])
+      setLoading(false)
+      return
+    }
+
+    setNeedsWorkspace(false)
     setLoading(true)
     setError(null)
 
     try {
       // listAgents(workspaceId) now returns workspace agents + superagents from backend
-      const agentList = await client.agent.listAgents(workspaceId).then((r) => r.agents)
+      const agentList = await client.agent.listAgents(scope).then((r) => r.agents)
       const mappedAgents = agentList.map((a: any) => ({
         agentId: a.agentId,
         name: a.name,
@@ -92,6 +105,7 @@ export function NewConversationModal({
       setAgents(mappedAgents)
     } catch (err) {
       console.error("Failed to load agents:", err)
+      setAgents([])
       setError(t("conversation.failedToLoadAgents"))
     } finally {
       setLoading(false)
@@ -178,6 +192,11 @@ export function NewConversationModal({
                     {t("conversation.loadingAgents")}
                   </T>
                 </View>
+              ) : needsWorkspace ? (
+                <EmptyState
+                  icon="folders"
+                  title={t("conversation.selectWorkspace", { defaultValue: "Select a workspace" })}
+                />
               ) : error ? (
                 <EmptyState
                   icon="warning-circle"

@@ -680,6 +680,37 @@
           "description": "Only events of this workspace."
         }
       }
+    },
+    {
+      "topic": "todo.node_changed",
+      "description": "A todo node was written. One event per write, the same dispatch other MCAs use. The Tasks window refreshes from this payload.",
+      "payload": {
+        "workspaceId": "string",
+        "appId": "mca.teros.todo-list",
+        "occurredAt": "ISO date",
+        "eventType": "todo.node_changed",
+        "action": "string (the write, e.g. add-node)",
+        "nodeId": "string",
+        "parentId": "string | null",
+        "node": "object | absent (node summary or the tool's node)"
+      },
+      "filters": {
+        "nodeId": {
+          "type": "string",
+          "operator": "equals",
+          "description": "Only writes of this task."
+        },
+        "action": {
+          "type": "string",
+          "operator": "equals",
+          "description": "Only this write (add-node, set-state, …)."
+        },
+        "workspaceId": {
+          "type": "string",
+          "operator": "equals",
+          "description": "Only events of this workspace."
+        }
+      }
     }
   ]
 }

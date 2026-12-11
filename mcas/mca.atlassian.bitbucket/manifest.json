@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.atlassian.bitbucket",
+  "network": "none",
   "name": "Bitbucket",
   "version": "1.0.0",
   "description": "Bitbucket Cloud repositories, pull requests (review, approve, request changes, merge), branches, commits and diffs, Pipelines (list, inspect, trigger, stop, step logs), file read/commit and workspace code search through the Bitbucket Cloud REST API 2.0. Mirrors the GitHub app's tool names where Bitbucket has an equivalent; no issue tracker, releases, rate-limit or local git tools (see README).",

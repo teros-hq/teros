@@ -8,6 +8,94 @@ All notable changes to Teros are documented in this file.
 
 ---
 
+## v1.6.2 - Task runs that ask for approval, a stricter backend and the Docker files in one place
+
+> Window 2026-12-04 → 2026-12-11. Tag `v1.6.2`. Two release candidates (`v1.6.2-rc.1` and `v1.6.2-rc.2`) were published as tags to the public repository; the final also carries a clean-up of the backend that was in neither of them (the subscription sign-ins removed, no guessed settings). It was published there before reaching production.
+
+### Before you update
+
+- [x] **Claude and ChatGPT subscription sign-ins are removed.** A model provider connected by signing in
+  with a Claude subscription or a ChatGPT (Codex) subscription stays in your list after the update,
+  shown as disconnected, and its stored tokens are deleted. Connect Anthropic or OpenAI with an API
+  key instead, and give the agents that used those models another model. Providers connected with
+  an API key are not affected.
+- [x] **The Docker files moved.** The Compose overlays are now in `docker/compose/`, and the images in
+  `docker/images/` or next to the app they belong to (`mcas/<app>/docker/`). `docker-compose.yml`
+  stays at the root, so a `docker-compose.override.yml` of yours is still loaded, and no image name
+  changes. Updates from v1.6.1 are transparent: the old paths stay as links to the new files until a
+  later release removes them and says so. **If you set `COMPOSE_FILE` yourself** in `.env`, replace
+  `docker-compose.auth.yml` with `docker/compose/auth.yml` and `docker-compose.replset.yml` with
+  `docker/compose/replset.yml`.
+- [x] **Teros no longer guesses settings it was not given.** An install made with the installer sets all
+  of them and needs nothing from you. If you run Teros another way:
+  - the backend does not start without a MongoDB address; it no longer falls back to
+    `mongodb://localhost:27017`;
+  - `TEROS_EDITION` must name an edition, and `AGENT_APPS_STATIONS` must be a JSON object; any
+    other value stops the start with an error instead of being ignored;
+  - an app that cannot be given its workspace folder, or the address of the backend, does not start.
+- [x] **The Filesystem app works only inside the workspace.** `MCA_FS_ROLE=admin` no longer opens the
+  host's root folder. Work on the host goes through Teros Remote.
+- [x] **The Email app (mailboxes on a Stalwart server) is switched off** while it is not ready: it cannot
+  be installed, and an installed one is disabled at the next app catalogue sync. Nothing is deleted.
+- [x] **Nothing else to do by hand.** At the first start, stored settings of feature flags that no
+  longer exist are cleaned up, the subscription providers are disconnected, and each existing skill
+  is given the workspace it belongs to (see Agents and tools).
+- [x] **To update**, run the installer again: `curl -fsSL https://get.teros.ai | bash`. Your data is
+  kept. Installs on v1.6.2-rc.1 or v1.6.2-rc.2 update the same way.
+
+### Tasks
+
+- [x] **A task run asks for your approval instead of being denied.** A task that an agent worked on by
+  itself could not use any tool set to ask first: the call was denied at once and shown as a red error
+  in the conversation. Now the run stops and asks, as a conversation does. The task moves to Blocked
+  with the reason "Waiting for your approval to use" and the tool's name.
+- [x] **The task names the tool, with Allow and Deny.** The blocked box reads "Blocked · waiting for your
+  approval" and lists each tool with **Deny** and **Allow**. The request can also be answered from the
+  conversation. Your answer wakes the agent and moves the task back to In progress.
+- [x] **A task whose agent is working is not Blocked.** When the agent carries on after blocking a task,
+  the task moves back to In progress, and its log says why. A task blocked while in review is left
+  for its reviewer.
+- [x] **A message reaches a running task at once**, at the agent's next step, instead of waiting queued
+  until the run ends.
+
+### Agents and tools
+
+- [x] **Read-only tool calls run together.** When an agent asks for several tools at once, the ones their
+  app marks as read-only run at the same time; the others, and every call that asks for permission or
+  shows a form, run one at a time, in order.
+- [x] **One way of offering tools.** The system apps and the Teros Core tools are given to the agent
+  directly; every other installed app is reached through the app list and `execute-tool`. The order of
+  the tools no longer changes between turns.
+- [x] **Cheaper, faster turns with providers that cache prompts.** The system prompt and the tool list
+  stay the same from one turn to the next; the current time and the other changing context come
+  after them.
+- [x] **Forms in the conversation are always available** to agents (no setting).
+- [x] **Agents see people's names in a workspace.** The workspace details an agent reads carry each
+  member's name and the owner's, so "assign it to Ana" picks the right person. A person with no name
+  gets none; emails are never added.
+- [x] **Skills belong to a workspace.** An agent uses the skills of the workspace its conversation is in,
+  and its Skills tab lists and changes the skills of that workspace. At the first start each existing
+  skill is given its workspace when only one fits; a skill that fits several is left as it is and
+  named in the backend log.
+
+### Apps
+
+- [x] **App containers run with an init process**, so finished child processes are cleaned up and no
+  longer use up the container's process limit.
+- [x] **An app reconnects after its connection to the backend drops**, and a request that reached the
+  wrong container is routed again.
+- [x] **The Terminal app connects when it starts**, so a first command sent long after the start is no
+  longer refused.
+
+### Fixes
+
+- [x] A model with no known price shows its cost as "—" instead of $0.
+- [x] When the agent list cannot be loaded, the window shows an error with Retry instead of an empty list.
+- [x] A conversation summary that fails while trimming a long conversation no longer shows an error to
+  the person; the conversation goes on.
+- [x] An embeddings batch is retried text by text only when one text is the problem; an authentication,
+  quota or network error is reported at once.
+
 ## v1.6.1 - Teros updates itself
 
 > Window 2026-12-02 → 2026-12-03. Tag `v1.6.1`. One release candidate (`v1.6.1-rc.1`) was published as a tag to the public repository; the final was published there before reaching production.
@@ -689,6 +777,9 @@ All notable changes to Teros are documented in this file.
  - [ ] `useChatPermissions.onGrantAlways` swallows an `updateToolPermission` failure into `console.error`, so a rejected "always" rule looks identical to a saved one (pre-existing; violates engineering principle 2)
 
 ## Future
+
+**Once no installs remain on v1.6.x or older (judged from telemetry)**
+ - [ ] In a dedicated PR, remove the compatibility symlinks `docker-compose.dev.yml`, `docker-compose.auth.yml`, `docker-compose.replset.yml` and `docker/mca-runtime/entrypoint.sh`, their export entries, the DOCKER.md section and `docker/tests/upgrade-from-v1.6.1.test.sh`. Its release notes tell stragglers: re-run the update if it stops halfway, and update a hand-set `COMPOSE_FILE`.
 
 **Fuera de v1.5.0**
  - [ ] La API de agentes externos (EXTAPI) trabaja sobre nodos del árbol de tareas: no tiene código todavía.

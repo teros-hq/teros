@@ -319,15 +319,41 @@ describe('skill.get-agent-skills', () => {
     await expect(h(ctx(USER_ALICE), {})).rejects.toMatchObject({ code: 'MISSING_AGENT_ID' });
   });
 
-  it('FORBIDDEN_AGENT de otro workspace y NO lee', async () => {
+  it('[SKWS-AC-2] MISSING_WORKSPACE_ID y NO lee', async () => {
     const svc = makeSkillService();
     const h = createGetAgentSkillsHandler(svc, makeDb());
-    await expect(h(ctx(USER_BOB), { agentId: AGENT_ALICE })).rejects.toMatchObject({ code: 'FORBIDDEN_AGENT' });
+    await expect(h(ctx(USER_ALICE), { agentId: AGENT_ALICE })).rejects.toMatchObject({ code: 'MISSING_WORKSPACE_ID' });
+    await expect(h(ctx(USER_ALICE), { agentId: AGENT_ALICE, workspaceId: '   ' })).rejects.toMatchObject({
+      code: 'MISSING_WORKSPACE_ID',
+    });
     expect(svc.getAgentSkills).not.toHaveBeenCalled();
   });
 
-  it('miembro → {skills}', async () => {
-    const res = await createGetAgentSkillsHandler(makeSkillService(), makeDb())(ctx(USER_ALICE), { agentId: AGENT_ALICE });
+  it('[SKWS-AC-2] FORBIDDEN_WORKSPACE para no-miembro y NO lee', async () => {
+    const svc = makeSkillService();
+    const h = createGetAgentSkillsHandler(svc, makeDb());
+    await expect(h(ctx(USER_BOB), { agentId: AGENT_ALICE, workspaceId: WS_ALICE })).rejects.toMatchObject({
+      code: 'FORBIDDEN_WORKSPACE',
+    });
+    expect(svc.getAgentSkills).not.toHaveBeenCalled();
+  });
+
+  it('FORBIDDEN_AGENT si el agente es de otro workspace y NO lee', async () => {
+    const svc = makeSkillService();
+    const h = createGetAgentSkillsHandler(svc, makeDb());
+    await expect(h(ctx(USER_ALICE), { agentId: AGENT_BOB, workspaceId: WS_ALICE })).rejects.toMatchObject({
+      code: 'FORBIDDEN_AGENT',
+    });
+    expect(svc.getAgentSkills).not.toHaveBeenCalled();
+  });
+
+  it('[SKWS-AC-2] miembro → skills de ese workspace', async () => {
+    const svc = makeSkillService();
+    const res = await createGetAgentSkillsHandler(svc, makeDb())(ctx(USER_ALICE), {
+      agentId: AGENT_ALICE,
+      workspaceId: WS_ALICE,
+    });
     expect(res).toEqual({ skills: [SKILL_ALICE] });
+    expect(svc.getAgentSkills).toHaveBeenCalledWith(AGENT_ALICE, WS_ALICE);
   });
 });

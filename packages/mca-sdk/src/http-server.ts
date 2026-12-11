@@ -28,6 +28,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { McaBackendClient } from './backend-client';
 import type { VolumeStorage, ShareAccess, VolumeEntry, VolumeStat, ShareResult, DocumentStorage, ObjectStorage } from './types';
 import { systemSecretsMissingError, userSecretsMissingError } from './secrets-errors';
+import { requireNonEmptyId, requireWorkspaceId } from './workspace-scope';
 
 // ============================================================================
 // TYPES
@@ -217,22 +218,23 @@ export interface ToolContext {
   // ==========================================================================
 
   /**
-   * Get the scope for data storage (workspaceId if available, otherwise userId)
+   * Workspace id for data storage. Throws when the call has none.
+   * @spec MCAWS-REQ-1
    */
   getScope: () => string;
 
   /**
-   * Get stored data by key (scoped to workspace or user)
+   * Get stored data by key. Scoped to the workspace id.
    */
   getData: (key: string) => Promise<{ value: any; exists: boolean }>;
 
   /**
-   * Set data by key (scoped to workspace or user)
+   * Set data by key. Scoped to the workspace id.
    */
   setData: (key: string, value: any) => Promise<{ success: boolean }>;
 
   /**
-   * Delete data by key (scoped to workspace or user)
+   * Delete data by key. Scoped to the workspace id.
    */
   deleteData: (key: string) => Promise<{ success: boolean; deleted: boolean }>;
 
@@ -420,9 +422,10 @@ function extractAttachments(value: unknown): Array<{ url: string; mime: string; 
 /**
  * Build resource methods for ToolContext from a backend client
  */
-function buildResourceMethods(
+/** @spec MCAWS-REQ-1 */
+export function buildResourceMethods(
   backendClient: McaBackendClient | null,
-  execution: { workspaceId?: string; userId: string },
+  execution: { workspaceId?: string; userId: string; requestId?: string },
   errorPrefix: string,
 ): Omit<ToolContext, 'execution' | 'requestId' | 'backend' | 'signal'> {
   const requireClient = () => {
@@ -432,8 +435,7 @@ function buildResourceMethods(
     return backendClient;
   };
 
-  // Scope for data storage: prefer workspaceId, fallback to userId
-  const scope = execution.workspaceId || execution.userId;
+  const scope = () => requireWorkspaceId(execution.workspaceId);
 
   return {
     // Secrets
@@ -521,38 +523,56 @@ function buildResourceMethods(
       requireClient().skillSetEnabled(agentId, skillId, enabled),
     skillGetAgentSkills: (agentId) => requireClient().skillGetAgentSkills(agentId),
 
-    // Data Storage
-    getScope: () => scope,
-    getData: (key) => requireClient().getData(key, scope),
-    setData: (key, value) => requireClient().setData(key, value, scope),
-    deleteData: (key) => requireClient().deleteData(key, scope),
-    listData: () => requireClient().listData(scope),
+    // Data Storage. Scope is the workspace id, checked before the client.
+    getScope: () => scope(),
+    getData: (key) => {
+      const workspaceId = scope();
+      return requireClient().getData(key, workspaceId);
+    },
+    setData: (key, value) => {
+      const workspaceId = scope();
+      return requireClient().setData(key, value, workspaceId);
+    },
+    deleteData: (key) => {
+      const workspaceId = scope();
+      return requireClient().deleteData(key, workspaceId);
+    },
+    listData: () => {
+      const workspaceId = scope();
+      return requireClient().listData(workspaceId);
+    },
 
     // Volume Storage — unified file-system API via file_volume_* callbacks
     volume: {
       list: async (path: string): Promise<VolumeEntry[]> => {
-        const res = await requireClient().volumeList(path, execution.workspaceId || execution.userId);
+        const workspaceId = scope();
+        const res = await requireClient().volumeList(path, workspaceId);
         return res.entries;
       },
       read: async (path: string): Promise<string | null> => {
-        const res = await requireClient().volumeRead(path, execution.workspaceId || execution.userId);
+        const workspaceId = scope();
+        const res = await requireClient().volumeRead(path, workspaceId);
         return res.data;
       },
       write: async (path: string, data: string): Promise<void> => {
-        await requireClient().volumeWrite(path, data, execution.workspaceId || execution.userId);
+        const workspaceId = scope();
+        await requireClient().volumeWrite(path, data, workspaceId);
       },
       delete: async (path: string, options?: { recursive?: boolean }): Promise<void> => {
-        await requireClient().volumeDelete(path, execution.workspaceId || execution.userId, options?.recursive);
+        const workspaceId = scope();
+        await requireClient().volumeDelete(path, workspaceId, options?.recursive);
       },
       stat: async (path: string): Promise<VolumeStat | null> => {
-        const res = await requireClient().volumeStat(path, execution.workspaceId || execution.userId);
+        const workspaceId = scope();
+        const res = await requireClient().volumeStat(path, workspaceId);
         return res.stat;
       },
       mkdir: async (path: string): Promise<void> => {
-        await requireClient().volumeMkdir(path, execution.workspaceId || execution.userId);
+        const workspaceId = scope();
+        await requireClient().volumeMkdir(path, workspaceId);
       },
       getTempPath: (filename: string): string => {
-        const sessionId = execution.userId || 'unknown';
+        const sessionId = requireNonEmptyId('MCA_REQUEST_ID', execution.requestId);
         return `/tmp/${sessionId}/${filename}`;
       },
     },
@@ -560,7 +580,8 @@ function buildResourceMethods(
     // Share — create and revoke public URLs via file_share/file_revoke callbacks
     share: {
       share: async (path: string, options?: { mutable?: boolean; expiresIn?: number }): Promise<ShareResult> => {
-        return requireClient().fileShare(path, execution.workspaceId || execution.userId, options);
+        const workspaceId = scope();
+        return requireClient().fileShare(path, workspaceId, options);
       },
       revoke: async (url: string): Promise<void> => {
         await requireClient().fileRevoke(url);
@@ -569,16 +590,26 @@ function buildResourceMethods(
 
     // Document Storage — MongoDB-backed document store via /agent-apps/storage/* endpoints
     storage: {
-      put: (collection: string, documentId: string, document: Record<string, unknown>) =>
-        requireClient().storagePut(collection, documentId, document),
-      get: (collection: string, documentId: string) =>
-        requireClient().storageGet(collection, documentId),
-      query: (collection: string, filter?: Record<string, unknown>, limit?: number) =>
-        requireClient().storageQuery(collection, filter, limit),
-      update: (collection: string, documentId: string, patch: Record<string, unknown>) =>
-        requireClient().storageUpdate(collection, documentId, patch),
-      delete: (collection: string, documentId: string) =>
-        requireClient().storageDelete(collection, documentId),
+      put: (collection: string, documentId: string, document: Record<string, unknown>) => {
+        scope();
+        return requireClient().storagePut(collection, documentId, document);
+      },
+      get: (collection: string, documentId: string) => {
+        scope();
+        return requireClient().storageGet(collection, documentId);
+      },
+      query: (collection: string, filter?: Record<string, unknown>, limit?: number) => {
+        scope();
+        return requireClient().storageQuery(collection, filter, limit);
+      },
+      update: (collection: string, documentId: string, patch: Record<string, unknown>) => {
+        scope();
+        return requireClient().storageUpdate(collection, documentId, patch);
+      },
+      delete: (collection: string, documentId: string) => {
+        scope();
+        return requireClient().storageDelete(collection, documentId);
+      },
     },
 
     // Object Storage — filesystem-backed blob store via /agent-apps/objects/* endpoints
@@ -920,7 +951,7 @@ export class McaHttpServer {
       const isValid = verifyRequest(
         {
           userId: context.userId,
-          workspaceId: context.workspaceId || '',
+          workspaceId: requireWorkspaceId(context.workspaceId),
           appId: context.appId,
           toolCallId: context.toolCallId,
         },
@@ -1001,7 +1032,11 @@ export class McaHttpServer {
         requestId,
         backend: backendClient,
         signal: abortController.signal,
-        ...buildResourceMethods(backendClient, context, 'Cannot access resources'),
+        ...buildResourceMethods(
+          backendClient,
+          { ...context, requestId: context.requestId || requestId },
+          'Cannot access resources',
+        ),
       };
 
       // MUW-F3: Per-execution credential override for personal apps.

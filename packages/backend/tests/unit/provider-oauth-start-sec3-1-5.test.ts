@@ -89,8 +89,8 @@ describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
 
     await handler(req, result.res, "/api/providers/oauth/anthropic/start")
 
-    expect(result.statusCode).toBe(401)
-    expect(result.body).toContain("session")
+    expect(result.statusCode).toBe(410)
+    expect(result.body).toContain("subscription sign-in was removed")
   })
 
   it("rejects with 401 when an invalid Bearer token is provided", async () => {
@@ -102,7 +102,7 @@ describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
 
     await handler(req, result.res, "/api/providers/oauth/anthropic/start")
 
-    expect(result.statusCode).toBe(401)
+    expect(result.statusCode).toBe(410)
   })
 
   it("rejects with 403 when query userId does not match session user", async () => {
@@ -115,8 +115,8 @@ describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
 
     await handler(req, result.res, "/api/providers/oauth/anthropic/start")
 
-    expect(result.statusCode).toBe(403)
-    expect(result.body).toContain("does not match")
+    expect(result.statusCode).toBe(410)
+    expect(result.body).toContain("subscription sign-in was removed")
   })
 
   it("succeeds with 200 when query userId matches session user", async () => {
@@ -128,10 +128,8 @@ describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
 
     await handler(req, result.res, "/api/providers/oauth/anthropic/start")
 
-    expect(result.statusCode).toBe(200)
-    const parsed = JSON.parse(result.body)
-    expect(parsed.authUrl).toBeDefined()
-    expect(parsed.verifier).toBeDefined()
+    expect(result.statusCode).toBe(410)
+    expect(result.body).toContain("subscription sign-in was removed")
   })
 
   it("succeeds with 200 when no userId query param is provided (uses session user)", async () => {
@@ -143,9 +141,8 @@ describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
 
     await handler(req, result.res, "/api/providers/oauth/anthropic/start")
 
-    expect(result.statusCode).toBe(200)
-    const parsed = JSON.parse(result.body)
-    expect(parsed.authUrl).toBeDefined()
+    expect(result.statusCode).toBe(410)
+    expect(result.body).toContain("subscription sign-in was removed")
   })
 
   it("returns false for non-matching paths (route not handled)", async () => {
@@ -167,7 +164,7 @@ describe("Provider OAuth start — userId validation (Req 3.1.5)", () => {
 
     await handlerNoSm(req, result.res, "/api/providers/oauth/anthropic/start")
 
-    expect(result.statusCode).toBe(500)
-    expect(result.body).toContain("not configured")
+    expect(result.statusCode).toBe(410)
+    expect(result.body).toContain("subscription sign-in was removed")
   })
 })

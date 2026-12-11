@@ -113,12 +113,12 @@ interface Wrapped<T = unknown> {
 beforeAll(() => {
   mkdirSync(WS, { recursive: true });
   // glob and grep still use native fs — they need to know the local mount point
-  process.env.MCA_VOLUME_MOUNT_PATH = WS;
+  process.env.MCA_WORKSPACE_PATH = WS;
   resetDefaultGuard();
 });
 
 afterAll(() => {
-  delete process.env.MCA_VOLUME_MOUNT_PATH;
+  delete process.env.MCA_WORKSPACE_PATH;
   resetDefaultGuard();
   if (existsSync(WS)) rmSync(WS, { recursive: true, force: true });
 });

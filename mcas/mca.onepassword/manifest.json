@@ -1,6 +1,7 @@
 {
   "$schema": "https://teros.ai/schemas/mca-manifest.json",
   "id": "mca.onepassword",
+  "network": "none",
   "name": "1Password",
   "version": "1.0.0",
   "description": "Read-only access to 1Password vaults, items and secret field values via a Service Account token — lets agents locate and read API keys and other secrets on demand",

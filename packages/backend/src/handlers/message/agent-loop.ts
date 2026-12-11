@@ -18,6 +18,7 @@ import type { AgentUsageSessionService } from "../../services/agent-usage-sessio
 import { type LimitChatError, limitErrorChatContent } from "../../services/billing-gate.js"
 import type { ChannelManager } from "../../services/channel-manager"
 import type { McaToolExecutor } from "../../services/mca-tool-executor"
+import { getTodoChangeNotifier, isTodoNodeWrite, todoActionName } from "../../services/todo-change-notifier"
 import type { UsageService } from "../../services/usage-service"
 import type { UsageTrackingService } from "../../services/usage-tracking-service"
 import type { SessionTokenBreakdown } from "../../types/database"
@@ -165,10 +166,7 @@ export async function handleStreamEvent(
     // renderers, history and the permission modal are indistinguishable from a
     // direct call (docs/specs/20260704_tool-execution-proxy.md). Unresolvable
     // execute-tool calls keep their own name and render as a default error block.
-    // Flat virtual tools (tools.flat-toolcalls) tunnel through the same
-    // contract via resolveFlatToolExecution — same renderer, real mcaId.
-    const tunneled = toolExecutor?.resolveFlatToolExecution(msg.toolName, msg.input)
-      ?? toolExecutor?.resolveProxyExecution(msg.toolName, msg.input) ?? null
+    const tunneled = toolExecutor?.resolveProxyExecution(msg.toolName, msg.input) ?? null
     const displayToolName = tunneled?.toolName ?? msg.toolName
     const displayInput = tunneled?.input ?? msg.input
     const mcaId = tunneled?.mcaId ?? toolExecutor?.getMcaIdForTool(msg.toolName)
@@ -222,43 +220,42 @@ export async function handleStreamEvent(
       await broadcastAboutMessage(ctx, channelId, messageId, chunk, () => withoutToolResult(chunk))
     }
 
-    // Broadcast todo_node_changed when an agent calls a todo-list tool via LLM,
-    // so the TodoWindow refreshes in real-time (mirrors the execute-tool.ts path).
-    // The payload includes action, nodeId, parentId, and node so the frontend can
-    // apply granular animations (insert/delete/update) without a full tree reload.
-    if (msg.status === "completed" && ctx.pubSubService) {
-      const toolName = trackedTool?.toolName ?? msg.toolName
-      if (toolName) {
-        const toolMcaId = toolExecutor?.getMcaIdForTool(toolName)
-        if (toolMcaId === "mca.teros.todo-list") {
-          try {
-            const channel = await ctx.channelManager.getChannel(channelId)
-            if (channel?.userId) {
-              // Parse the tool output to extract nodeId, parentId, and node data
-              let parsedOutput: any = undefined
-              try {
-                parsedOutput = typeof msg.output === 'string' ? JSON.parse(msg.output) : msg.output
-              } catch { /* non-JSON output — just broadcast without node data */ }
-
-              const node = parsedOutput?.node
-              const nodeId = node?.nodeId ?? parsedOutput?.nodeId
-              const parentId = node?.parentId
-              // Strip the tool MCA prefix to get the bare action (e.g. 'add-node')
-              const action = toolName.replace(/^.*?_/, '')
-
-              ctx.pubSubService.broadcastToTopic(`todo:${channel.userId}`, {
-                type: "todo_node_changed",
-                action,
-                toolName,
-                ...(nodeId ? { nodeId } : {}),
-                ...(parentId !== undefined ? { parentId } : {}),
-                ...(node ? { node } : {}),
-                timestamp: Date.now(),
-              })
-            }
-          } catch {
-            // Channel lookup failure is non-fatal — just skip the broadcast
+    // A completed todo node write is announced by TodoChangeNotifier
+    // (TODOCN-REQ-1). Reads are not announced: a read-triggered refresh
+    // reloads the tree. The workspace comes from the channel; there is no
+    // single-user fallback when it has none.
+    const notifier = getTodoChangeNotifier()
+    const toolName = trackedTool?.toolName ?? msg.toolName
+    if (msg.status === "completed" && notifier && toolName) {
+      const action = todoActionName(toolName)
+      const toolMcaId = toolExecutor?.getMcaIdForTool(toolName)
+      if (toolMcaId === "mca.teros.todo-list" && isTodoNodeWrite(action)) {
+        try {
+          const channel = await ctx.channelManager.getChannel(channelId)
+          const workspaceId = (channel as { workspaceId?: string } | null)?.workspaceId
+          if (typeof workspaceId === "string" && workspaceId !== "") {
+            let parsedOutput: Record<string, unknown> | undefined
+            try {
+              const raw = typeof msg.output === "string" ? JSON.parse(msg.output) : msg.output
+              if (raw && typeof raw === "object") parsedOutput = raw as Record<string, unknown>
+            } catch { /* non-JSON output — emit without node data */ }
+            const rawNode = parsedOutput?.node
+            const node = rawNode && typeof rawNode === "object" ? rawNode as Record<string, unknown> : undefined
+            const nodeId = (node?.nodeId as string | undefined) ?? (parsedOutput?.nodeId as string | undefined)
+            const parentId = node?.parentId as string | null | undefined
+            await notifier.emit({
+              workspaceId,
+              action,
+              toolName,
+              nodeId,
+              parentId,
+              node,
+            })
+          } else {
+            log.error({ channelId, toolName }, "Todo write has no workspace; not announced")
           }
+        } catch (err) {
+          log.error({ err, channelId, toolName }, "Failed to announce todo write")
         }
       }
     }
@@ -449,10 +446,8 @@ export async function handleMessageComplete(
           const actualModel =
             (responseMetadata.model as string | undefined) ||
             (responseMetadata.actualModel as string | undefined)
-          // Estimated cost from the ai-tokenizer pricing tables. `null` if there is no
-          // match in the registry — we return 0 to avoid breaking the existing
-          // schema, and the UI reads tokens > 0 with cost == 0 as
-          // "pricing not available" (vs displaying $0 misleading).
+          // Null when the model has no price. The session keeps that null instead of
+          // storing 0, which the usage views would draw as $0.
           const cost = estimateCostUsd({
             provider: agentConfig.llm.provider,
             modelId: actualModel || agentConfig.llm.modelId,
@@ -470,10 +465,8 @@ export async function handleMessageComplete(
             // (Together); 0 on Fireworks, which emits reasoning as text and never
             // counts it (TER-615). Was hardcoded 0.
             reasoningTokens: usage.reasoningTokens || 0,
-            // null → 0 on the wire (schema is non-nullable). The UI uses the derived
-            // `pricing_unavailable` field (tokens>0 && cost==0) to
-            // distinguish "there was no pricing" from "there was no usage".
-            costUsd: cost ?? 0,
+            // null stays null. The applier does not add it into the session sum.
+            costUsd: cost,
             llmCallCount: 1,
             toolCallCount,
             actualModel,

@@ -127,11 +127,11 @@ async function buildHarness(initialAppIds: string[]): Promise<Harness> {
   } as unknown as McaService
 
   const exec = new McaToolExecutor(mcaManager, mcaService, AGENT, CHANNEL, {
+      userId: "user_1",
     workspaceId: WORKSPACE,
   })
   await exec.initialize()
   exec.setUserContext("user_human", WORKSPACE, "human")
-  exec.setProxyEnabled(true)
 
   return {
     exec,

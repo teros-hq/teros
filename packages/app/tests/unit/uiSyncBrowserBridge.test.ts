@@ -204,8 +204,11 @@ describe("handleBrowserCommand — desktop bridge", () => {
         executeBrowserCommand: vi.fn(() => new Promise(() => {})),
       })
       const pending = handleBrowserCommand(browserEvent())
-      // Advance past the 22s renderer deadline.
-      await vi.advanceTimersByTimeAsync(22_000 + 10)
+      // Advance past the 22s renderer deadline. bun's vitest shim has
+      // advanceTimersByTime; vitest also has the async flusher.
+      const advance = (vi as unknown as { advanceTimersByTimeAsync?: (ms: number) => Promise<void> }).advanceTimersByTimeAsync
+      if (advance) await advance(22_000 + 10)
+      else await vi.advanceTimersByTime(22_000 + 10)
       const out = await pending
       expect(out).toBe("forwarded")
       const [, payload] = lastResult()!
