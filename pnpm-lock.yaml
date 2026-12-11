@@ -410,10 +410,10 @@ importers:
         version: link:../../packages/mca-sdk
       google-auth-library:
         specifier: latest
-        version: 11.3.4(supports-color@8.1.1)
+        version: 11.4.0(supports-color@8.1.1)
       googleapis:
         specifier: latest
-        version: 190.0.0(supports-color@8.1.1)
+        version: 191.0.0(supports-color@8.1.1)
 
   mcas/mca.google.calendar:
     dependencies:
@@ -1283,8 +1283,8 @@ importers:
         specifier: ~3.0.9
         version: 3.0.9(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
       i18next:
-        specifier: ^26.1.0
-        version: 26.1.0(typescript@5.9.3)
+        specifier: ^26.3.4
+        version: 26.3.4(typescript@5.9.3)
       marked:
         specifier: ^18.2.0
         version: 18.3.0
@@ -1302,7 +1302,7 @@ importers:
         version: 19.1.0(react@19.1.0)
       react-i18next:
         specifier: ^17.0.7
-        version: 17.0.7(i18next@26.1.0(typescript@5.9.3))(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(typescript@5.9.3)
+        version: 17.0.7(i18next@26.3.4(typescript@5.9.3))(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(typescript@5.9.3)
       react-native:
         specifier: 0.81.5
         version: 0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1)
@@ -6372,8 +6372,8 @@ packages:
     resolution: {integrity: sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==}
     engines: {node: '>=18'}
 
-  google-auth-library@11.3.4:
-    resolution: {integrity: sha512-RaYCDoeYIIFTRgH8hesSxqLrmtC2l+DB3cSCS/SN1TPGjI2VpPdJmF3bfRLUn8VvP/4I2Af9fsktw2f9SvVSVg==}
+  google-auth-library@11.4.0:
+    resolution: {integrity: sha512-srwp45k3yG3hyZhE/RphOhRyFO5bEW7uSKtDfJ8qBL76bgP7gRO16rFbXAF1yzltPPaPLzSG+irOCrtnMONiQg==}
     engines: {node: '>=22'}
 
   google-auth-library@9.15.1:
@@ -6408,8 +6408,8 @@ packages:
     resolution: {integrity: sha512-ELcWOXtJxjPX4vsKMh+7V+jZvgPwYMlEhQFiu2sa9Qmt5veX8nwXPksOWGGN6Zk4xCiLygUyaz7xGtcMO+Onxw==}
     engines: {node: '>=14.0.0'}
 
-  googleapis@190.0.0:
-    resolution: {integrity: sha512-/1dTKpv9epj6RPMsrlKdyNtby1flh+d39rCWYCU+6bY4RHgZUPYB+B9cRKYsBqqTWyfBkHum0NCthIWJROcUjw==}
+  googleapis@191.0.0:
+    resolution: {integrity: sha512-Zf0oyCPWJAk3x0BWamOnlwp5BVNIaE2BNlxq0M4wNgCy0F6YbPj+8cl6xc7EdFsf/SKmO52S9Juo9jNahAuI1Q==}
     engines: {node: '>=22.0.0'}
 
   gopd@1.2.0:
@@ -6549,8 +6549,8 @@ packages:
   hyphenate-style-name@1.1.0:
     resolution: {integrity: sha512-WDC/ui2VVRrz3jOVi+XtjqkDjiVjTtFaAGiW37k6b+ohyQ5wYDOGkvCZa8+H0nx3gyvv0+BST9xuOgIyGQ00gw==}
 
-  i18next@26.1.0:
-    resolution: {integrity: sha512-dIU6td04DvQuIqVst5S9g0GviTmhZ0DYD4b9ociVGJmuCa5vZ2de/t+Enf4olvj87mF8Y2lwjNQBwC9QZsvzKQ==}
+  i18next@26.3.4:
+    resolution: {integrity: sha512-pa7m0d7pBDqGHZxljT+WPFeyFgQ7P7SciPPo1tTqYuO0z4sqADYhwnBESmmGp/wEof1inwdls/k8ZgTg8rxFHA==}
     peerDependencies:
       typescript: ^5 || ^6
     peerDependenciesMeta:
@@ -14786,7 +14786,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  google-auth-library@11.3.4(supports-color@8.1.1):
+  google-auth-library@11.4.0(supports-color@8.1.1):
     dependencies:
       base64-js: 1.5.1
       ecdsa-sig-formatter: 1.0.11
@@ -14833,7 +14833,7 @@ snapshots:
     dependencies:
       extend: 3.0.2
       gaxios: 7.3.1(supports-color@8.1.1)
-      google-auth-library: 11.3.4(supports-color@8.1.1)
+      google-auth-library: 11.4.0(supports-color@8.1.1)
       google-logging-utils: 2.2.0
       qs: 6.17.1
       url-template: 2.0.8
@@ -14848,9 +14848,9 @@ snapshots:
       - encoding
       - supports-color
 
-  googleapis@190.0.0(supports-color@8.1.1):
+  googleapis@191.0.0(supports-color@8.1.1):
     dependencies:
-      google-auth-library: 11.3.4(supports-color@8.1.1)
+      google-auth-library: 11.4.0(supports-color@8.1.1)
       googleapis-common: 9.1.0(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
@@ -15014,7 +15014,7 @@ snapshots:
 
   hyphenate-style-name@1.1.0: {}
 
-  i18next@26.1.0(typescript@5.9.3):
+  i18next@26.3.4(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
 
@@ -16279,11 +16279,11 @@ snapshots:
     dependencies:
       react: 19.1.0
 
-  react-i18next@17.0.7(i18next@26.1.0(typescript@5.9.3))(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(typescript@5.9.3):
+  react-i18next@17.0.7(i18next@26.3.4(typescript@5.9.3))(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(typescript@5.9.3):
     dependencies:
       '@babel/runtime': 7.29.7
       html-parse-stringify: 3.0.1
-      i18next: 26.1.0(typescript@5.9.3)
+      i18next: 26.3.4(typescript@5.9.3)
       react: 19.1.0
       use-sync-external-store: 1.6.0(react@19.1.0)
     optionalDependencies:

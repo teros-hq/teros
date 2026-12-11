@@ -45,7 +45,7 @@
     "expo-router": "6.0.19",
     "expo-secure-store": "~15.0.1",
     "expo-status-bar": "~3.0.9",
-    "i18next": "^26.1.0",
+    "i18next": "^26.3.4",
     "marked": "^18.2.0",
     "pdfjs-dist": "6.2.108",
     "phosphor-react-native": "^3.0.6",
