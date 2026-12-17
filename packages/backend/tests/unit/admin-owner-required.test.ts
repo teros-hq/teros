@@ -72,6 +72,7 @@ describe('admin create requires ownerId', () => {
       generateDefaultAppName: async () => 'Notion',
       validateAppName: () => ({ valid: true }),
       createApp,
+      getMcaFromCatalog: async () => null,
     }
     const { db } = adminDb()
     const handler = createAppsCreateHandler(db, mca as any)

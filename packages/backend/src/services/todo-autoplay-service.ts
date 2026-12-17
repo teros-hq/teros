@@ -127,6 +127,7 @@ import {
   startTaskOnce,
   _blockStartFailedTask,
   deliverReply,
+  type ReplyNotice,
 } from './todo-autoplay/write';
 import {
   startReviewRound,
@@ -578,8 +579,9 @@ export class TodoAutoplayService {
     userId: string,
     text: string,
     task?: { workspaceId: string; nodeId: string; agentId: string | null },
+    notice?: ReplyNotice,
   ): Promise<void> {
-    return deliverReply(this, channelId, userId, text, task);
+    return deliverReply(this, channelId, userId, text, task, notice);
   }
 
   // ==========================================================================

@@ -6,7 +6,7 @@ import type { Db } from 'mongodb'
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import type { SkillService } from '../../../services/skill-service'
-import { canAccessAgent } from '../../../auth/workspace-access'
+import { canWriteAgent } from '../../../auth/workspace-access'
 
 interface ReorderSkillsData {
   agentId: string
@@ -26,7 +26,7 @@ export function createReorderSkillsHandler(skillService: SkillService, db: Db) {
     }
 
     // Only someone with access to the agent may reorder its skills
-    if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+    if (!(await canWriteAgent(db, ctx.userId, agentId))) {
       throw new HandlerError('FORBIDDEN_AGENT', `No access to agent ${agentId}`)
     }
 

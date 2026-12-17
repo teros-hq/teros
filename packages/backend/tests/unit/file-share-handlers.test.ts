@@ -48,7 +48,7 @@ function makeDb(opts: { channel?: any; workspaceOwnerId?: string; memberUserIds?
         }
         if (name === 'workspace_members') {
           return (opts.memberUserIds ?? []).includes(filter.userId)
-            ? { workspaceId: filter.workspaceId, userId: filter.userId }
+            ? { workspaceId: filter.workspaceId, userId: filter.userId, role: 'write' }
             : null;
         }
         return null;

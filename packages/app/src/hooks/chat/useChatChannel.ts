@@ -666,8 +666,15 @@ export function useChatChannel(
           toolCallId: data.toolCallId,
           toolName: data.toolName,
           mcaId: data.mcaId,
+          ...(data.appId ? { appId: data.appId } : {}),
           input: data.toolInput,
           status: "running",
+        })
+      } else if (chunkType === "tool_call_progress") {
+        // What a running tool has done so far (RUNC-REQ-8)
+        useChatStore.getState().upsertToolMessage(data.messageId, channelId, {
+          toolCallId: data.toolCallId,
+          structuredContent: data.structuredContent,
         })
       } else if (chunkType === "tool_call_complete") {
         useChatStore.getState().upsertToolMessage(data.messageId, channelId, {
@@ -677,6 +684,7 @@ export function useChatChannel(
           error: data.toolError,
           duration: data.toolDuration,
           attachments: data.attachments,
+          ...(data.structuredContent !== undefined ? { structuredContent: data.structuredContent } : {}),
           // Clear permission/form flow fields on completion.
           permissionRequestId: undefined,
           formRequestId: undefined,

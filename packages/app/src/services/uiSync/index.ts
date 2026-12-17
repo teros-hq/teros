@@ -210,7 +210,11 @@ export function wireUiSync(deps: UiSyncDeps = {}): () => void {
       // real stores — undefined collapses/theme = toggle.
       setNavbarCollapsed: (collapsed: boolean | undefined) => {
         const navbar = useNavbarStore.getState()
-        navbar.setExpanded(collapsed === undefined ? !navbar.isExpanded : !collapsed)
+        // Whatever size is asked for, a hidden navbar shows up: the person asked to see it.
+        const wasHidden = navbar.isHidden
+        if (wasHidden) navbar.setHidden(false)
+        if (collapsed !== undefined) navbar.setExpanded(!collapsed)
+        else if (!wasHidden) navbar.setExpanded(!navbar.isExpanded)
       },
       setTheme: (theme: "dark" | "light" | undefined) => {
         const prefs = useUiPreferencesStore.getState()

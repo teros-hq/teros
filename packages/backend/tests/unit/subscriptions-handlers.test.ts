@@ -18,6 +18,7 @@ const ctx = (userId: string): WsHandlerContext => ({ userId, sessionId: 's', con
 function makeChannelManager(allowedChannel: string | null) {
   return {
     canAccessChannel: mock(async (channelId: string, _userId: string) => channelId === allowedChannel),
+    isReadOnlyInChannel: mock(async () => false),
   } as any;
 }
 

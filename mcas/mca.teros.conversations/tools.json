@@ -15,13 +15,17 @@
     },
     {
       "name": "search-messages",
-      "description": "Search for text in messages across all past conversations. Returns matches grouped by channel with context snippets.",
+      "description": "Search for text in the messages of past conversations of this workspace (a superagent: of every workspace). Returns matches grouped by channel with context snippets.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "description": "Text to search for (case-insensitive, minimum 2 characters)"
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "Optional, for superagents: the workspace to look in. Without it, a superagent looks in all of them. An agent of a workspace always looks in its own."
           },
           "limit": {
             "type": "number",
@@ -38,7 +42,7 @@
     },
     {
       "name": "list-channels",
-      "description": "List past conversations. Returns channel names, agents, and last message preview.",
+      "description": "List past conversations of this workspace (a superagent can name another, or \"*\" for every workspace). Returns channel names, agents, workspace, and last message preview.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -49,6 +53,10 @@
               "closed"
             ],
             "description": "Filter by channel status"
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "Optional, for superagents: the workspace to look in, or \"*\" for every workspace of the person. Defaults to the workspace of this conversation. An agent of a workspace always looks in its own."
           },
           "limit": {
             "type": "number",
@@ -112,7 +120,7 @@
     },
     {
       "name": "create-conversation",
-      "description": "Create a new conversation with a specific agent in this workspace, listed like any other conversation. It sends no message, nothing wakes the agent, and nothing comes back to this conversation; to give it work, use send-message with the returned channel ID. To get another agent to do something, create a task assigned to that agent instead: its autoplay starts it.",
+      "description": "Create a new conversation with a specific agent in this workspace (a superagent can name another), listed like any other conversation. It sends no message, nothing wakes the agent, and nothing comes back to this conversation; to give it work, use send-message with the returned channel ID. To get another agent to do something, create a task assigned to that agent instead: its autoplay starts it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -123,6 +131,10 @@
           "name": {
             "type": "string",
             "description": "Optional name for the conversation"
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "Optional, for superagents: the workspace to create it in. Defaults to the workspace of this conversation."
           }
         },
         "required": [

@@ -35,7 +35,7 @@ case "$1 ${2:-}" in
     if [ -f docker-compose.override.yml ]; then
       case "${STUB_COMPOSE:-new}" in
         new) grep -q '!reset \[\]' docker-compose.override.yml && hide=1 ;;
-        broken) echo "yaml: unknown tag !reset" >&2; exit 15 ;;
+        broken) grep -q '!reset' docker-compose.override.yml && { echo "yaml: unknown tag !reset" >&2; exit 15; } ;;
       esac
     fi
     echo "services:"
@@ -52,6 +52,9 @@ exit 0
 EOF
   chmod +x "$1/docker"
 }
+
+stub_text() { (. "$ROOT/docker/ports.sh"; printf '%s' "$TEROS_OVERRIDE_STUB"); }
+is_stub() { [ -f "$override" ] && [ -n "$(stub_text)" ] && [ "$(cat "$override")" = "$(stub_text)" ]; }
 
 setup_case() {
   case_dir="$SCRATCH/$1"
@@ -97,7 +100,7 @@ echo "ok - the next start keeps it and says nothing"
 
 setup_case old-ignores
 run_db_ports STUB_COMPOSE=old STUB_VERSION=2.18.1 || fail "old compose: exited non-zero"
-[ -e "$override" ] && fail "old compose: override left behind"
+is_stub || fail "old compose: the override was not turned into the stub"
 grep -q 'Docker Compose 2.18.1 could not apply docker-compose.override.yml' "$SCRATCH/out" || fail "old compose: no explanation"
 grep -q 'stay published on 127.0.0.1:10010 and 127.0.0.1:10012' "$SCRATCH/out" || fail "old compose: does not say the ports stay"
 [ "$(lines)" -eq 1 ] || fail "old compose: expected one line"
@@ -105,25 +108,25 @@ echo "ok - an old Compose that ignores !reset keeps the ports and says so in one
 
 setup_case old-rejects
 run_db_ports STUB_COMPOSE=broken STUB_VERSION=2.17.3 || fail "rejecting compose: exited non-zero"
-[ -e "$override" ] && fail "rejecting compose: override left behind"
+is_stub || fail "rejecting compose: the override was not turned into the stub"
 grep -q 'Docker Compose 2.17.3 could not apply' "$SCRATCH/out" || fail "rejecting compose: no explanation"
 [ "$(lines)" -eq 1 ] || fail "rejecting compose: expected one line"
-echo "ok - a Compose that rejects !reset gets no override, so the stack still starts"
+echo "ok - a Compose that rejects !reset gets only the stub, so the stack still starts"
 
 setup_case escape-env-file
 expected_override > "$override"
 printf 'TEROS_PUBLISH_DB_PORTS=1   # inspect the database\n' > "$case_dir/repo/.env"
 run_db_ports || fail "escape hatch: exited non-zero"
-[ -e "$override" ] && fail "escape hatch: override still there"
+is_stub || fail "escape hatch: the override was not turned into the stub"
 grep -q 'published again on 127.0.0.1:10010 and 127.0.0.1:10012 (TEROS_PUBLISH_DB_PORTS=1 in .env)' "$SCRATCH/out" || fail "escape hatch: did not say so"
 run_db_ports || fail "escape hatch, second run: exited non-zero"
-[ -e "$override" ] && fail "escape hatch, second run: override written"
+is_stub || fail "escape hatch, second run: the stub changed"
 [ "$(lines)" -eq 0 ] || fail "escape hatch, second run: printed something"
-echo "ok - TEROS_PUBLISH_DB_PORTS=1 in .env removes the override, once"
+echo "ok - TEROS_PUBLISH_DB_PORTS=1 in .env turns the override into the stub, once"
 
 setup_case escape-env-var
 run_db_ports TEROS_PUBLISH_DB_PORTS=true || fail "escape hatch (env): exited non-zero"
-[ -e "$override" ] && fail "escape hatch (env): override written"
+is_stub || fail "escape hatch (env): not the stub"
 echo "ok - TEROS_PUBLISH_DB_PORTS from the environment counts too"
 
 setup_case off-with-comment
@@ -135,19 +138,19 @@ echo "ok - TEROS_PUBLISH_DB_PORTS=0 keeps the ports off"
 setup_case cloud
 printf 'TEROS_EDITION=cloud\n' > "$case_dir/repo/.env"
 run_db_ports || fail "cloud: exited non-zero"
-[ -e "$override" ] && fail "cloud: override written"
+is_stub || fail "cloud: not the stub"
 [ "$(lines)" -eq 0 ] || fail "cloud: printed something"
 grep -q 'compose' "$case_dir/log" && fail "cloud: ran docker compose"
 [ "$(cat "$case_dir/repo/.env")" = 'TEROS_EDITION=cloud' ] || fail "cloud: .env changed"
-echo "ok - TEROS_EDITION=cloud writes nothing"
+echo "ok - TEROS_EDITION=cloud keeps only the stub, which changes nothing"
 
 setup_case unset-in-cloud-tree
 mkdir -p "$case_dir/repo/packages/shared/src"
 printf "export const DEFAULT_TEROS_EDITION: 'self-hosted' | 'cloud' = 'cloud';\n" > "$case_dir/repo/packages/shared/src/edition-default.ts"
 run_db_ports || fail "unset, cloud tree: exited non-zero"
-[ -e "$override" ] && fail "unset, cloud tree: override written"
+is_stub || fail "unset, cloud tree: not the stub"
 [ -s "$case_dir/repo/.env" ] && fail "unset, cloud tree: .env changed"
-echo "ok - no TEROS_EDITION in a tree whose default is cloud writes nothing, as the backend runs as cloud"
+echo "ok - no TEROS_EDITION in a tree whose default is cloud keeps only the stub, as the backend runs as cloud"
 
 setup_case unset-in-self-hosted-tree
 mkdir -p "$case_dir/repo/packages/shared/src"
@@ -176,5 +179,39 @@ setup_case done-flag
 run_db_ports TEROS_DB_PORTS_DONE=1 || fail "done flag: exited non-zero"
 [ -e "$override" ] && fail "done flag: ran again"
 echo "ok - runs once per start (TEROS_DB_PORTS_DONE)"
+
+setup_case stub-when-missing
+printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml\n' > "$case_dir/repo/.env"
+printf 'TEROS_PUBLISH_DB_PORTS=1\n' >> "$case_dir/repo/.env"
+run_db_ports || fail "missing override: exited non-zero"
+is_stub || fail "missing override: no stub written"
+grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml' "$case_dir/repo/.env" || fail "missing override: COMPOSE_FILE changed"
+echo "ok - a missing override becomes the stub, so a COMPOSE_FILE that names it still works"
+
+setup_case stub-then-hide
+printf '%s\n' "$(stub_text)" > "$override"
+run_db_ports || fail "stub then hide: exited non-zero"
+[ "$(cat "$override")" = "$(expected_override)" ] || fail "stub then hide: the stub was not replaced by the override that hides the ports"
+echo "ok - the stub is Teros's own, so the ports can still be kept off the host"
+
+setup_case stub-reworded
+printf '# teros: generated stub override\n# A reworded explanation from a later release.\n\nservices: {}\n' > "$override"
+run_db_ports || fail "reworded stub: exited non-zero"
+[ "$(cat "$override")" = "$(expected_override)" ] || fail "reworded stub: not treated as ours, so the DB ports stay published"
+grep -q 'no longer published' "$SCRATCH/out" || fail "reworded stub: did not say the ports are off the host"
+echo "ok - a stub whose text was reworded but keeps the marker is ours, and the DB ports stay off the host"
+
+setup_case stub-shipped-before-marker
+printf '# Changes nothing. Teros keeps this file so that a COMPOSE_FILE naming it still works.\nservices: {}\n' > "$override"
+run_db_ports || fail "stub without marker: exited non-zero"
+[ "$(cat "$override")" = "$(expected_override)" ] || fail "stub without marker: the text shipped before the marker is not ours"
+echo "ok - the stub text shipped before the marker still counts as ours"
+
+setup_case marker-with-user-services
+printf '# teros: generated stub override\nservices:\n  backend:\n    environment:\n      MINE: "1"\n' > "$override"
+cp "$override" "$SCRATCH/marker-user-copy"
+run_db_ports || fail "marker with services: exited non-zero"
+cmp -s "$override" "$SCRATCH/marker-user-copy" || fail "marker with services: someone's settings under the marker were overwritten"
+echo "ok - a file with the marker but someone's own services is left alone"
 
 echo "db-ports: all passed"

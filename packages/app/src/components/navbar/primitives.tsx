@@ -210,7 +210,28 @@ export const buildStyles = (c: ReturnType<typeof useColors>) =>
       backgroundColor: "transparent",
       paddingHorizontal: 12,
       gap: 10,
-      ...(Platform.OS === "web" && { overflow: "visible" as any }),
+      // Above the content: its menus float past its edge.
+      ...(Platform.OS === "web" && { overflow: "visible" as any, zIndex: 40 }),
+    },
+    // Hidden (NAV-REQ-28): out of the layout, over the content while peeking.
+    sidebarOver: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: 0,
+      zIndex: 40,
+      backgroundColor: c.bgFrame,
+      ...(Platform.OS === "web" &&
+        ({ boxShadow: c.elevRaised, transition: "transform 0.18s ease-out, visibility 0s" } as any)),
+    },
+    sidebarAway: {
+      transform: [{ translateX: -EXPANDED_WIDTH - 40 }],
+      // Out of the tab order too.
+      ...(Platform.OS === "web" ? ({ visibility: "hidden", transition: "none" } as any) : { display: "none" }),
+    },
+    // The end of a peek.
+    sidebarSlidesAway: {
+      ...(Platform.OS === "web" && ({ transition: "transform 0.18s ease-in, visibility 0s 0.18s" } as any)),
     },
     // Vertically centred on the 44px tab bar of the panes (arrows · tabs),
     // so the brand and the chrome read as one line: 6 + 32 / 2 = 22.
@@ -463,7 +484,8 @@ export const buildStyles = (c: ReturnType<typeof useColors>) =>
       flex: 1,
       alignItems: "center",
       gap: 8,
-      paddingTop: 12,
+      // Its button is level with the tabs, as the wide navbar's (NAV-REQ-26).
+      paddingTop: 8,
       paddingBottom: 8,
     },
     railLogo: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },

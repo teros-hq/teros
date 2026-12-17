@@ -2,7 +2,7 @@ import type { ToolConfig } from '@teros/mca-sdk';
 
 export const agentList: ToolConfig = {
   annotations: { readOnlyHint: true },
-  description: 'List agents owned by the user or in their workspaces.',
+  description: "List agents. A superagent gets the user's superagents and the agents of their workspaces; an agent of a workspace gets the agents of its own workspace.",
   parameters: {
     type: 'object',
     properties: {

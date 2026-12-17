@@ -2,6 +2,7 @@
  * The workspace views of the Tasks window as data: For you (TASKW-REQ-4),
  * Team now (TASKW-REQ-5) and the Projects cards (TASKW-REQ-6). Pure.
  */
+import { taskWaitsFor } from "@teros/shared"
 import type { ProjectSummary } from "../data/todoStore"
 import { isTask, kidsOf, type TreeIndex } from "../model/tree"
 import type { NodeState, TreeNode } from "../model/types"
@@ -36,14 +37,10 @@ function liveTasks(index: TreeIndex): TreeNode[] {
  */
 export function forYouGroups(index: TreeIndex, me: string | null): ForYouGroups {
   const tasks = me ? liveTasks(index) : []
-  const isMe = (a: TreeNode["assignee"] | undefined) => !!a && a.kind === "user" && a.id === me
-  const waitsOnMe = (n: TreeNode) => isMe(n.reviewer) || (n.assignee?.kind === "agent" && !n.reviewer)
   return {
-    asking: tasks.filter((n) => n.state === "blocked" && waitsOnMe(n)),
-    review: tasks.filter((n) => n.state === "review" && waitsOnMe(n)),
-    mine: tasks.filter(
-      (n) => isMe(n.assignee) && n.state !== "done" && n.state !== "cancelled" && n.state !== "blocked" && n.state !== "review",
-    ),
+    asking: tasks.filter((n) => taskWaitsFor(n, me) === "asking"),
+    review: tasks.filter((n) => taskWaitsFor(n, me) === "review"),
+    mine: tasks.filter((n) => taskWaitsFor(n, me) === "mine"),
   }
 }
 

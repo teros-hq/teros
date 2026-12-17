@@ -284,12 +284,8 @@ describe('start', () => {
       // Init process reaps zombies (MCAINIT-REQ-1)
       '--init',
       '--cap-drop', 'NET_RAW',
-      // MCA source mounted read-only (14902e189)
+      // MCA source mounted read-only (14902e189); the SDK is the image's (DEP-REQ-21)
       '-v', '/srv/teros/mcas/mca.teros.bash:/app/mca:ro',
-      '-v', '/srv/teros/mcas/../packages:/opt/teros/packages:ro',
-      // Mounts added by 5c3d5ad39 (SDK from host) — the test predated them and
-      // had been failing since; updated in passing with the two-host hotfix.
-      '-v', '/srv/teros/mcas/../packages/../node_modules:/opt/teros/node_modules:ro',
       '-e', 'MCA_TRANSPORT=http',
       '-e', 'MCA_HTTP_PORT=3000',
       '-e', 'MCA_CALLBACK_BASE_URL=http://host.docker.internal:10001',
@@ -304,6 +300,38 @@ describe('start', () => {
       status: 'running',
       baseUrl: 'http://localhost:3000', // No network → localhost fallback, port 3000
     })
+  })
+
+  it('[DEP-AC-36] the host SDK is not mounted unless MCA_HOST_SDK asks for it, so the runtime keeps its baked SDK', async () => {
+    fixRandom(0, 0.5)
+    healthyFetch()
+    await new DockerContainerBackend(makeConfig()).start('mca.teros.bash', 'mca-teros-bash', 'tok123')
+    await new DockerContainerBackend(makeConfig({ hostSdk: true })).start('mca.teros.bash', 'mca-teros-bash', 'tok123')
+    const [prod, dev] = dockerCalls().filter((a) => a[0] === 'run')
+    expect(prod).toContain('/srv/teros/mcas/mca.teros.bash:/app/mca:ro')
+    expect(prod.some((a) => a.includes('/opt/teros/packages') || a.includes('/opt/teros/node_modules'))).toBe(false)
+    expect(dev).toContain('/srv/teros/mcas/../packages:/opt/teros/packages:ro')
+    expect(dev).toContain('/srv/teros/mcas/../packages/../node_modules:/opt/teros/node_modules:ro')
+  })
+
+  it('[DEP-AC-36] the factory honours MCA_HOST_SDK=1 (Developer Mode sets it on its container agent) and mounts no host SDK without it', async () => {
+    const { createDockerContainerBackend } = await import('../../src/services/docker-backend-factory')
+    const { mcaSourceMounts } = await import('../../src/services/mca-source-mounts')
+    const before = process.env.MCA_HOST_SDK
+    try {
+      const mounts = (value: string | undefined) => {
+        if (value === undefined) delete process.env.MCA_HOST_SDK
+        else process.env.MCA_HOST_SDK = value
+        const { config } = createDockerContainerBackend({ mcaBasePath: '/src/teros/mcas', backendPort: 10001 }) as unknown as { config: { mcaBasePath: string; hostSdk?: boolean } }
+        return mcaSourceMounts(config.mcaBasePath, 'mca.teros.bash', config.hostSdk)
+      }
+      expect(mounts('1')).toContain('/src/teros/mcas/../packages:/opt/teros/packages:ro')
+      expect(mounts('1')).toContain('/src/teros/mcas/../packages/../node_modules:/opt/teros/node_modules:ro')
+      expect(mounts(undefined)).toEqual(['-v', '/src/teros/mcas/mca.teros.bash:/app/mca:ro'])
+    } finally {
+      if (before === undefined) delete process.env.MCA_HOST_SDK
+      else process.env.MCA_HOST_SDK = before
+    }
   })
 
   it('[MCAINIT-AC-1] docker run includes --init so an init process reaps orphaned children', async () => {

@@ -44,13 +44,14 @@ function clientActions(): Map<string, string[]> {
 /**
  * Action names a backend router registers: `router.register('domain.action', …)`, or
  * `reg('domain.action', …)` where a domain hands the router's register to a helper
- * (the Setup memory actions).
+ * (the Setup memory actions), or `on('domain.action', …)` where it wraps every handler in one
+ * check (the decisions).
  */
 function backendActions(): Set<string> {
   const found = new Set<string>()
   for (const file of walk(BACKEND_SRC)) {
     const src = readFileSync(file, 'utf8')
-    for (const m of src.matchAll(/(?:\.register|\breg)\(\s*['"]([a-zA-Z0-9_.-]+)['"]/g)) found.add(m[1])
+    for (const m of src.matchAll(/(?:\.register|\breg|(?<![.\w])on)\(\s*['"]([a-zA-Z0-9_.-]+)['"]/g)) found.add(m[1])
   }
   return found
 }

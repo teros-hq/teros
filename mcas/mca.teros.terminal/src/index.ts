@@ -691,7 +691,11 @@ server.tool("terminal-create", {
     "session: check terminal-list " +
     "first and reuse yours. Sessions are kept until terminal-destroy: idle ones sleep and wake " +
     "(same directory while it still exists; what was running is named, not restarted) the next " +
-    "time a tool uses them.",
+    "time a tool uses them. " +
+    "This shell is not a way around a Teros app: when an app is missing, is not connected or " +
+    "has no tool for what was asked, say so instead of reaching that service from here, and " +
+    "never look for its tokens, keys or credentials, unless the user explicitly asks for this " +
+    "route.",
   parameters: {
     type: "object",
     properties: {

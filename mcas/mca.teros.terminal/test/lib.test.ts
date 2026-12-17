@@ -391,6 +391,12 @@ describe("what the MCA publishes agrees with itself", () => {
       "terminal-destroy",
     ])
   })
+  it("[ACTB-AC-5] terminal-create is not a way around a Teros app", async () => {
+    const { tools } = await import("../tools.json")
+    const create = tools.find((t: { name: string }) => t.name === "terminal-create")?.description
+    expect(create).toContain("not a way around a Teros app")
+    expect(create).toContain("never look for its tokens, keys or credentials")
+  })
   it("[TW-AC-24] the texts of the tools name the labels the window shows", async () => {
     const { tools } = await import("../tools.json")
     const of = (name: string) =>

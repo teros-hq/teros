@@ -25,6 +25,7 @@ export function createUpdateToolPermissionHandler(
     appId: string,
     toolName: string,
     permission: 'allow' | 'forbid',
+    userId: string,
   ) => Promise<number>,
 ) {
   return async function updateToolPermission(ctx: WsHandlerContext, rawData: unknown) {
@@ -85,7 +86,7 @@ export function createUpdateToolPermissionHandler(
       const toolView = toolsView.find((t) => normalizeToolName(t.name) === normalizedShortName)
       const skipAutoGrant = permission === 'allow' && toolView?.alwaysAsk === true
       if (!skipAutoGrant) {
-        applyPermissionToPendingRequests(appId, toolName, permission).catch((err) => {
+        applyPermissionToPendingRequests(appId, toolName, permission, ctx.userId).catch((err) => {
           console.error(
             `[app.update-tool-permission] Failed to apply ${permission} to pending requests of ${toolName}:`,
             err,

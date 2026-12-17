@@ -240,7 +240,7 @@ export class InternalLLMService {
       provider: provider.providerType as EffectiveLLMConfig["provider"],
       modelString: model.modelString,
       temperature: 0.3,
-      maxTokens: DEFAULT_MAX_TOKENS,
+      maxTokens: model.context?.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
       capabilities,
       context: model.context ?? {
         maxTokens: DEFAULT_CONTEXT_TOKENS,

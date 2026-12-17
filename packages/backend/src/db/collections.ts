@@ -21,6 +21,12 @@ export const COLLECTIONS = {
   agentAppAccess: 'agent_app_access',
   agentAppInstallations: 'agent_app_installations',
   agentAppObjects: 'agent_app_objects',
+  /** Teros Station (AASTN-REQ-2): secrets of Installations, encrypted. Workspace data. */
+  agentAppInstallationSecrets: 'agent_app_installation_secrets',
+  /** Teros Station (AASTN-REQ-2): system secrets of Apps and the link-signing secret, encrypted. */
+  agentAppStationSecrets: 'agent_app_station_secrets',
+  /** Teros Station (AASTN-REQ-6): one Policy per Principal (each agent is one). */
+  agentAppStationPolicies: 'agent_app_station_policies',
   /** Legacy (MOD-2): no longer written; kept for its index and the deletion cascade. */
   agentConfigs: 'agent_configs',
   agentCores: 'agent_cores',
@@ -38,6 +44,8 @@ export const COLLECTIONS = {
   /** Deleted mailbox addresses — never reassigned (no-recycling rule). */
   burnedAddresses: 'burned_addresses',
   apiTokens: 'api_tokens',
+  /** Apps that agents ask a person for. @spec PREQ-REQ-3 */
+  appRequests: 'app_requests',
   apps: 'apps',
   /** @spec NAV-REQ-2 */
   navbarPins: 'navbar_pins',
@@ -72,6 +80,10 @@ export const COLLECTIONS = {
   conversationEvaluations: 'conversation_evaluations',
   conversationFeedback: 'conversation_feedback',
   conversationUsage: 'conversation_usage',
+  /** @spec DECI-REQ-5 */
+  decisionTopics: 'decision_topics',
+  /** @spec DECI-REQ-1 */
+  decisions: 'decisions',
   deletionLog: 'deletion_log',
   dockerEnvs: 'docker_envs',
   emailAuditLog: 'email_audit_log',

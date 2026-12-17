@@ -95,6 +95,30 @@ describe('executeToolViaHttp stale-map self-healing', () => {
     expect(freshClient.callTool).not.toHaveBeenCalled();
   });
 
+  it('[MCASIG-AC-6] a respawn refused for an old runtime returns that cause, not the transport error', async () => {
+    const { ctx, staleClient, freshClient } = buildHarness();
+    ctx.getOrSpawn = mock(async () => {
+      throw new Error('MCA runtime for mca.teros.core is older than this backend (auth revision 1, needs 2): pull the MCA runtime images of this release and try again');
+    });
+
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient, { userId: 'user_1' });
+
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('older than this backend');
+    expect(result.output).not.toContain('fetch failed');
+    expect(freshClient.callTool).not.toHaveBeenCalled();
+  });
+
+  it('[MCASIG-AC-6] a respawn that ends in error returns its last error', async () => {
+    const { ctx, staleClient } = buildHarness();
+    ctx.getOrSpawn = mock(async () => ({ ...buildManaged('error'), lastError: 'MCA runtime for mca.teros.core is older than this backend' }));
+
+    const result = await executeToolViaHttp(ctx, buildManaged(), 'list-catalog', {}, staleClient, { userId: 'user_1' });
+
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('older than this backend');
+  });
+
   function signatureRejectedError(code = 'UNAUTHORIZED') {
     const err: any = new Error(
       'Request signature verification failed. This request is not authorized for this container.',

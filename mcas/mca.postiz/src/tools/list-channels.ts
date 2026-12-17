@@ -1,6 +1,6 @@
 import type { ToolConfig } from '@teros/mca-sdk';
 import { postizFetch } from '../lib/postiz-client';
-import { resolveConfig } from './_config';
+import { rememberChannelNetworks, resolveConfig } from './_config';
 import { optionalString } from '../lib/validation';
 
 const VERSION = '1.0.0';
@@ -42,6 +42,7 @@ function curate(i: RawIntegration): Channel {
   };
 }
 
+/** @spec PZSET-REQ-2 */
 export const listChannels: ToolConfig<{ group?: string }, ListChannelsOutput> = {
   description:
     'List the connected social channels (integrations) of the Postiz organization, optionally filtered by customer group. Returns { total, channels: [{ id, name, identifier, picture, disabled, profile, group }] }. Call this first to discover channel ids for posting.',
@@ -69,6 +70,7 @@ export const listChannels: ToolConfig<{ group?: string }, ListChannelsOutput> = 
       signal: context.signal,
     });
     const list = Array.isArray(raw) ? raw : [];
+    if (!group) rememberChannelNetworks(config, list);
     return { total: list.length, channels: list.map(curate) };
   },
 };

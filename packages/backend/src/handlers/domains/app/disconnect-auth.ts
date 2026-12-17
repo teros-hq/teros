@@ -3,7 +3,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import { assertAppVisible, assertAppManageable, assertCredentialsChangeable } from './app-visibility'
+import { assertAppVisible, assertAppManageable, assertCredentialsChangeable, assertNotReaderOfSharedApp } from './app-visibility'
 import { credentialUserOf } from '../../../auth/credential-owner'
 import type { AppAuthInfo } from '@teros/core'
 import type { WsHandlerContext } from '@teros/shared'
@@ -35,6 +35,7 @@ export function createDisconnectAuthHandler(
     if (!app) {
       throw new HandlerError('APP_NOT_FOUND', `App ${appId} not found`)
     }
+    await assertNotReaderOfSharedApp(mcaService, app, ctx.userId)
     await assertAppManageable(mcaService, app, ctx.userId)
     const mca = await mcaService.getMcaFromCatalog(app.mcaId)
     assertCredentialsChangeable(app, ctx.userId)

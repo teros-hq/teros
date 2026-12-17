@@ -19,12 +19,12 @@ const h = vi.hoisted(() => {
     },
     channel: { list: async () => ({ channels: [] }) },
   }
-  return { requests, todoCalls, client }
+  return { requests, todoCalls, client, workspaceId: "ws1" }
 })
 
 vi.mock("../services/terosClientSingleton", () => ({ getTerosClient: () => h.client }))
 vi.mock("../store/workspaceStore", () => ({
-  useWorkspaceStore: (sel: (s: { activeWorkspaceId: string; workspaces: unknown[] }) => unknown) => sel({ activeWorkspaceId: "ws1", workspaces: [] }),
+  useWorkspaceStore: (sel: (s: { activeWorkspaceId: string; workspaces: unknown[] }) => unknown) => sel({ activeWorkspaceId: h.workspaceId, workspaces: [] }),
 }))
 vi.mock("../windows/TodoWindow/data/todoApi", () => ({
   TodoError: class extends Error {},
@@ -46,5 +46,19 @@ describe("@-mentions on the task tree", () => {
     )
     expect(h.todoCalls).toEqual([{ appId: "app_todo", tool: "list-projects", input: {} }])
     expect(h.requests.filter((a) => a.startsWith("project.") || a.startsWith("board."))).toEqual([])
+  })
+
+  it("keeps the arrow-key selection when the caller writes the filter inline", async () => {
+    h.workspaceId = "ws2" // resources are cached per workspace
+    h.client.agent.listAgents = async () =>
+      ({ agents: [{ agentId: "a1", name: "Iria" }, { agentId: "a2", name: "Irene" }] }) as any
+    const { useAtMention } = await import("./useAtMention")
+    const { result } = renderHook(() => useAtMention({ resourceFilter: (r) => r.type === "agent" }))
+    act(() => result.current.onInputChange("@Ir", 3))
+    await waitFor(() => expect(result.current.groups.flatMap((g) => g.items)).toHaveLength(2))
+    act(() => void result.current.onKeyDown("ArrowDown"))
+    expect(result.current.selectedIndex).toBe(1)
+    act(() => result.current.onInputChange("@Ire", 4))
+    expect(result.current.selectedIndex).toBe(0)
   })
 })

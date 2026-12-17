@@ -37,6 +37,7 @@ function WebLayer() {
     (s) => s.globalDragWindowId !== null || s.globalDragWindowIds.length > 0,
   )
   const navExpanded = useNavbarStore((s) => s.isExpanded)
+  const navHidden = useNavbarStore((s) => s.isHidden)
   const vp = useViewport()
   useFloatShortcut()
   useEffect(installFloatMotion, [])
@@ -56,7 +57,7 @@ function WebLayer() {
     return known[id].minimized ? "hidden" : "frame"
   }
   const bubbles = byZ(known).filter((id) => modeOf(id) === "hidden")
-  const navWidth = compact ? 0 : navExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH
+  const navWidth = compact || navHidden ? 0 : navExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH
 
   return (
     <div

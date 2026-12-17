@@ -7,8 +7,16 @@
 
 import { reportError } from '../lib/observability';
 import type { QueryHandlerContext, ActiveConnection } from './mca-connection-manager.types';
+import { resolveAgentScope } from '../auth/agent-scope';
+import { resolveMcaCallGrant } from './mca-call-grants';
 import { handleConversationAction } from './mca-connection-manager.queries-conversations';
 
+/**
+ * The agent and the person come from the call grant (AWSCOPE-REQ-4). A request
+ * without one (an app process older than the grant) is confined to the app's
+ * workspace, as its owner.
+ * @spec AWSCOPE-REQ-2
+ */
 export async function handleQueryConversations(
   ctx: QueryHandlerContext,
   appId: string,
@@ -16,6 +24,7 @@ export async function handleQueryConversations(
   requestId: string,
   action: string,
   params: Record<string, unknown>,
+  callGrant?: string,
 ): Promise<void> {
   console.log(`[McaConnectionManager] query_conversations (${action}) from ${appId}`);
 
@@ -39,7 +48,9 @@ export async function handleQueryConversations(
 
   // Resolve real userId: if ownerId is a workspace, look up the workspace owner
   let userId = connection.ownerId;
+  let appWorkspaceId: string | undefined;
   if (userId?.startsWith('ws_') || userId?.startsWith('work_')) {
+    appWorkspaceId = userId;
     const workspace = await ctx.db.collection('workspaces').findOne({ workspaceId: userId } as any);
     if ((workspace as any)?.ownerId) {
       userId = (workspace as any).ownerId;
@@ -47,7 +58,15 @@ export async function handleQueryConversations(
   }
 
   try {
-    const data = await handleConversationAction(ctx, action, params, userId, effectiveAgentId, connection);
+    const grant = callGrant ? resolveMcaCallGrant(callGrant) : undefined;
+    if (callGrant && grant?.appId !== appId) throw new Error('Access denied: the call grant is not valid for this app.');
+    const scope = await resolveAgentScope(ctx.db, {
+      userId: grant?.userId ?? userId,
+      agentId: grant?.agentId,
+      appWorkspaceId,
+    });
+    const agentId = grant ? grant.agentId : effectiveAgentId;
+    const data = await handleConversationAction(ctx, action, params, scope, agentId, connection);
 
     ctx.send(appId, {
       type: 'query_conversations_result',

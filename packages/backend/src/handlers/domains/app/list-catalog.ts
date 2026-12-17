@@ -6,6 +6,7 @@ import type { WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
 import type { Db } from 'mongodb'
 import { getSetupService } from '../../../services/setup/setup-service'
+import { currentStationAccess } from '../../../services/station-access'
 
 function withSetup<T>(setup: T | null | undefined): { setup?: T } {
   return setup ? { setup } : {}
@@ -36,6 +37,7 @@ export function createListCatalogHandler(mcaService: McaService, db: Db) {
       .filter((mca) => {
         if (mca.availability?.enabled === false) return false
         if (mca.availability?.hidden === true) return false
+        if (String(mca.runtime?.transport) === 'agent-apps' && !currentStationAccess()?.servesApp(mca.mcaId)) return false
         const requiredRole = mca.availability?.role || 'user'
         if (!hasRequiredRole(requiredRole)) return false
         return true

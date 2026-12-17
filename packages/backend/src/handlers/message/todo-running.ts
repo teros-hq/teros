@@ -21,6 +21,7 @@ import { COLLECTIONS, collection } from '../../db';
 import { getMcaActionDeps } from '../../mca-actions';
 import { type PendingApproval, type TodoNode, writeNode, writeStateTransition } from '../../mca-actions/todo';
 import { SYSTEM_ACTOR } from '../../mca-actions/todo-log';
+import { waitingForAnswer } from '../../services/task-waits';
 import type { TodoAutoplayService } from '../../services/todo-autoplay-service';
 import { actorFromLogActor, emitTaskBlocked, emitTaskStarted } from '../../services/todo-event-emitters';
 import type { TodoSubscriptionService } from '../../services/todo-subscription-service';
@@ -58,22 +59,22 @@ export async function updateTodoNodeRunning(
 }
 
 /**
- * Whether the conversation `channelId` runs or reviews a task: a task node of
+ * The task the conversation `channelId` runs or reviews, or null: a task node of
  * its workspace has it as `channelId` (the work conversation) or as
  * `reviewChannelId` (the review conversation). One query, served by the
  * `workspaceId_1_channelId_1` and `workspaceId_1_reviewChannelId_1` indexes.
  * @spec TODOAP-REQ-19
  */
-export async function isTaskConversation(
+export async function taskOfConversation(
   db: Db,
   workspaceId: string,
   channelId: string,
-): Promise<boolean> {
+): Promise<{ id: string } | null> {
   const node = await collection<TodoNode>(db, COLLECTIONS.todoNodes).findOne(
     { $or: [{ workspaceId, channelId }, { workspaceId, reviewChannelId: channelId }] },
-    { projection: { _id: 1 } },
+    { projection: { _id: 0, nodeId: 1 } },
   );
-  return node !== null;
+  return node ? { id: node.nodeId } : null;
 }
 
 /**
@@ -156,6 +157,8 @@ export async function resumeBlockedTask(
     blockedFrom: 'working',
   });
   if (!node) return null;
+  // Only the answer unblocks a task that waits for a decision or an app (DECI-REQ-4, PREQ-REQ-3).
+  if ((await waitingForAnswer(db, workspaceId, [node.nodeId])).size > 0) return null;
   const updated = await writeStateTransition(db, workspaceId, node, 'working', { log, actor: SYSTEM_ACTOR });
   if (!updated) return null;
   await autoplay.broadcastNodeChanged(workspaceId, updated, 'set-state');

@@ -136,6 +136,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "version": "1.0.0",
         "stability": "stable",
         "openWorldHint": true

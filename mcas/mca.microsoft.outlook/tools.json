@@ -118,6 +118,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },
@@ -150,6 +151,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },
@@ -178,6 +180,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },
@@ -410,6 +413,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },
@@ -517,7 +521,8 @@
         ]
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {

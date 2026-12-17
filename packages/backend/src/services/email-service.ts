@@ -15,7 +15,7 @@ import { Resend } from "resend"
 import { fileURLToPath } from "url"
 import { TEROS_EDITION, type TerosEdition } from "@teros/shared"
 import { type SecretsManager, secrets } from "../secrets/secrets-manager"
-import { pointCloudLinksAtThisInstall } from "../lib/self-hosted-links"
+import { configuredEmailOrigin } from "../lib/email-links"
 
 const require = createRequire(import.meta.url)
 
@@ -289,7 +289,12 @@ export class EmailService {
     }
 
     const allVariables = { ...baseVariables, ...options.variables }
-    html = pointCloudLinksAtThisInstall(this.replaceVariables(html, allVariables))
+    if (html.includes("{{APP_URL}}")) {
+      const origin = configuredEmailOrigin()
+      if (!origin) return { success: false, error: "Missing or invalid APP_URL" }
+      allVariables.APP_URL = origin
+    }
+    html = this.replaceVariables(html, allVariables)
 
     let delay = INITIAL_RETRY_DELAY_MS
     let result: SendEmailResult = { success: false, error: "No attempts made" }

@@ -12,6 +12,7 @@ quick start; this page is the reference behind it.
 | `container-agent` | Starts and stops the app (MCA) containers for the backend through the Docker socket | Compose network only (10011) |
 | `mongodb` | MongoDB 7 | Not published (10010 with `TEROS_PUBLISH_DB_PORTS=1`) |
 | `qdrant` | Vector store for memory | Not published (10012 with `TEROS_PUBLISH_DB_PORTS=1`) |
+| `station` | The Teros Station: runs the Agent Apps (see below) | `http://localhost:10031` (`TEROS_STATION_PORT`) |
 
 The ports live in one block: 10001, 10002 and 10010 to 10013 (10013 is the optional local
 Whisper). All of them are bound to `127.0.0.1`. `./docker/ports.sh` is where the block is defined.
@@ -38,6 +39,41 @@ starts the same stack without that check.
 
 To run a modified checkout instead of the release images, use `docker compose up -d --build`.
 Pin a release with `TEROS_IMAGE_TAG=<version>` in `.env`.
+
+## Agent Apps (the Teros Station)
+
+The Station runs the Agent Apps (spec AASTN) from the backend's image, in every install. It needs
+nothing in `.env`: its token is derived from the master key it shares with the backend
+(`.secrets/system/encryption.json`), its data goes to the `agentapps` database and its id is
+`teros`. `.env.example` lists the variables that change them; `AGENT_APPS_STATION_ID` and
+`AGENT_APPS_STATION_DATABASE` must not change once it has started. The browser loads the apps'
+pages from `AGENT_APPS_STATION_PUBLIC_URL` (default `http://localhost:10031`, `TEROS_STATION_PORT`).
+
+## Running from source (local development)
+
+`docker/compose/local.yml` runs every process from the checkout instead of the images: the
+backend and the Station with `tsx watch`, the container-agent, and the web app with Expo (live
+reload), next to `mongodb` and `qdrant`. The Station is always on. Turn it on in `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker/compose/local.yml
+```
+
+and run `docker compose up -d`. The first start builds a small Node image
+(`docker/images/local-node`) and installs the Linux dependencies into volumes (the `deps`
+service), so the host's `node_modules` is left alone; later starts skip the install until
+`pnpm-lock.yaml` changes. The Expo bundle takes a few minutes the first time.
+
+The app (MCA) containers use the runtime images named after the install
+(`<TEROS_INSTALL>/mca-runtime*`): run `./docker/pull-runtimes.sh` once, as for any install, or the
+apps fail to start with "pull access denied".
+
+Running it next to another Teros on the same machine: give it its own `TEROS_INSTALL` (container
+and network names) and ports (`TEROS_BACKEND_PORT`, `TEROS_APP_PORT`, `TEROS_MONGODB_PORT`,
+`TEROS_QDRANT_PORT`, `TEROS_STATION_PORT`). `TEROS_LOCAL_MONGO_VOLUME` names the Docker volume of
+the database, to keep the data of an earlier run, and `MONGODB_DATABASE` its name. The comments at
+the top of `docker/compose/local.yml` list every variable. This is not Developer Mode
+(`docker/compose/dev.yml`), which turns an installed Teros into its own source copy.
 
 ## Check that it works
 

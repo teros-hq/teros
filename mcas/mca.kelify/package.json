@@ -2,13 +2,11 @@
   "name": "mca.kelify",
   "version": "1.0.0",
   "description": "AI-powered conversational property search API for real estate listings",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "start": "node dist/index.js",
-    "clean": "rm -rf dist"
+    "start": "tsx src/index.ts"
   },
   "keywords": [
     "real estate",
@@ -19,9 +17,9 @@
     "mca"
   ],
   "author": "Kelify",
-  "license": "Apache-2.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "@teros/mca-sdk": "0.1.0",
     "axios": "^1.6.0",
     "eventsource": "^2.0.2"
   },
@@ -29,12 +27,6 @@
     "@types/node": "^20.0.0",
     "typescript": "^5.0.0"
   },
-  "files": [
-    "dist",
-    "manifest.json",
-    "tools.json",
-    "docs"
-  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/kelify/kelify-mca"

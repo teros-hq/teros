@@ -3,9 +3,9 @@ import { type CreateChannelResult, getWsClient, isWsConnected } from '../lib';
 
 /**
  * create-conversation: a new, normal conversation with an agent in the
- * workspace of the conversation that calls (the backend reads it from the
- * calling conversation, taken from the execution context, never from the
- * arguments). It sends no message and wakes nobody; nothing comes back to the
+ * workspace of the conversation that calls, or in the one a superagent names
+ * (the backend refuses another workspace to any other agent). It sends no
+ * message and wakes nobody; nothing comes back to the
  * calling conversation.
  * @spec APO-REQ-4
  * @spec APO-REQ-5
@@ -16,7 +16,7 @@ export const createConversation: ToolConfig = {
   // a visible effect in another channel.
   annotations: { readOnlyHint: false, safeWriteHint: true },
   description:
-    'Create a new conversation with a specific agent in this workspace, listed like any other conversation. It sends no message, nothing wakes the agent, and nothing comes back to this conversation; to give it work, use send-message with the returned channel ID. To get another agent to do something, create a task assigned to that agent instead: its autoplay starts it.',
+    'Create a new conversation with a specific agent in this workspace (a superagent can name another), listed like any other conversation. It sends no message, nothing wakes the agent, and nothing comes back to this conversation; to give it work, use send-message with the returned channel ID. To get another agent to do something, create a task assigned to that agent instead: its autoplay starts it.',
   parameters: {
     type: 'object',
     properties: {
@@ -27,6 +27,10 @@ export const createConversation: ToolConfig = {
       name: {
         type: 'string',
         description: 'Optional name for the conversation',
+      },
+      workspaceId: {
+        type: 'string',
+        description: 'Optional, for superagents: the workspace to create it in. Defaults to the workspace of this conversation.',
       },
     },
     required: ['agentId'],
@@ -47,9 +51,10 @@ export const createConversation: ToolConfig = {
     const result = await wsClient.queryConversations<CreateChannelResult>('create_channel', {
       agentId,
       name,
-      // The calling conversation: its workspace is where the new one is created.
+      workspaceId: args?.workspaceId as string | undefined,
+      // The calling conversation: its workspace is where the new one is created unless a superagent names another.
       callerChannelId: context.execution.channelId,
-    });
+    }, undefined, context.execution);
 
     return {
       success: true,

@@ -15,6 +15,7 @@
  *     ],
  *     globalToken: 'secret',
  *     host: { name: 'my-platform', version: '1.0.0' },
+ *     capabilities: { directConnection: false },
  *   });
  *
  *   await manager.initialize();
@@ -37,7 +38,7 @@ export { ensureStorageIndexes, ensureDynamicCollectionIndexes } from './storage-
 // Sub-modules (for advanced use / testing)
 export { StationRegistry, type StationRegistryConfig } from './station-registry';
 export { SessionPool, type SessionPoolConfig } from './session-pool';
-export { discoverAll, type CatalogSyncConfig, type SyncResult } from './catalog-sync';
+export { discoverAll, type CatalogSyncConfig, type SyncError, type SyncResult } from './catalog-sync';
 
 // Protocol client (for direct protocol-level access)
 export {
@@ -52,15 +53,14 @@ export {
   createEnvelope,
   generateMessageId,
   ProtocolError,
-  // UI Resources
-  listUiResources,
-  getUiResource,
-  submitUiResource,
 } from './protocol-client';
+
+export { isForAgents, isForAppUi } from './types';
 
 // Types (everything needed to configure and consume the adapter)
 export type {
   AgentAppsConfig,
+  HostCapabilities,
   StationEndpoint,
   StationState,
   StationStatus,
@@ -69,25 +69,20 @@ export type {
   ToolAnnotations,
   ToolCallContext,
   ToolCallResult,
+  CallOrigin,
+  AppUiBundle,
   SessionInfo,
   InstanceHealth,
   HealthIssue,
   HealthStatus,
   DiscoveredApp,
+  AppPresentation,
   AnnouncePayload,
   AnnounceApp,
   AnnounceResult,
   AdapterEvent,
   AdapterEventHandler,
   Logger,
-  // UI Resources
-  RawUiResourceDefinition,
-  UiResourceData,
-  TreeNode,
-  DetailField,
-  DetailSection,
-  UiFormField,
-  UiResourceSubmitResult,
   // Callback types (host-side)
   CallbackRequest,
   CallbackResponse,

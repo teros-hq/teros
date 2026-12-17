@@ -206,6 +206,31 @@ describe("GCS FUSE dynamic access requests", () => {
     })
   })
 
+  it("[WPATH-AC-5] hides /workspace/.apps behind an empty read-only volume when the spawn masks it", () => {
+    const options = bashOptions()
+    options.volumes = [
+      ...(options.volumes ?? []),
+      { hostPath: "/data/volumes/workspaces/.teros-empty", containerPath: "/workspace/.apps", readOnly: true },
+    ]
+    expect(getGcsFuseAccessRequest("mca.teros.bash", options, fuseEnvironment)?.hideAppData).toBe(true)
+    const pod = pocPod()
+    expect(
+      configureGcsFusePocPod(pod, "mca.teros.bash", options, gcsFuseServiceAccountName("work_a", "app_a"), fuseEnvironment),
+    ).toBe(true)
+    expect(pod.spec?.volumes).toContainEqual({ name: "apps-mask", emptyDir: { sizeLimit: "1Mi" } })
+    expect(pod.spec?.containers[0].volumeMounts).toContainEqual({
+      name: "apps-mask",
+      mountPath: "/workspace/.apps",
+      readOnly: true,
+    })
+    const writableMask = bashOptions()
+    writableMask.volumes = [
+      ...(writableMask.volumes ?? []),
+      { hostPath: "/data/volumes/workspaces/.teros-empty", containerPath: "/workspace/.apps" },
+    ]
+    expect(() => getGcsFuseAccessRequest("mca.teros.bash", writableMask, fuseEnvironment)).toThrow()
+  })
+
   it("rejects unauthorized and non-FUSE mounts before changing the pod", () => {
     const wrongWorkspace = bashOptions()
     wrongWorkspace.volumes = wrongWorkspace.volumes?.map((mount, index) =>

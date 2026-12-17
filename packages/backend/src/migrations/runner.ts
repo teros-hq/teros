@@ -126,6 +126,13 @@ import migration_20261207_003 from './20261207_003_skill_workspace_id.js';
 import migration_20261207_004 from './20261207_004_disconnect_openai_codex_oauth.js';
 import migration_20261207_005 from './20261207_005_drop_navbar_v2_flag.js';
 import migration_20261207_006 from './20261207_006_backfill_app_network.js';
+import migration_20261213_001 from './20261213_001_interface_mode.js';
+import migration_20261214_001 from './20261214_001_agent_app_storage_station_index.js';
+import migration_20261216_001 from './20261216_001_agent_prompts_acting_on_behalf.js';
+import migration_20261216_002 from './20261216_002_app_requests_from_awaiting_auth.js';
+import migration_20261216_003 from './20261216_003_agent_prompts_request_app.js';
+import migration_20261216_011 from './20261216_011_drop_agent_apps_callback_flags.js';
+import migration_20261217_041 from './20261217_041_drop_unserved_station_apps.js';
 
 export interface MigrationEntry {
   name: string;
@@ -558,6 +565,35 @@ export const MIGRATIONS: MigrationEntry[] = [
     // Catalog rows from before network existed get the manifest value (APPFLG-REQ-4).
     name: '20261207_006_backfill_app_network',
     migration: migration_20261207_006,
+  },
+  {
+    name: '20261213_001_interface_mode',
+    migration: migration_20261213_001,
+  },
+  {
+    name: '20261214_001_agent_app_storage_station_index',
+    migration: migration_20261214_001,
+  },
+  {
+    // Stored prompts gain the two ACTB sections, nothing else (ACTB-REQ-6).
+    name: '20261216_001_agent_prompts_acting_on_behalf',
+    migration: migration_20261216_001,
+  },
+  {
+    name: '20261216_002_app_requests_from_awaiting_auth',
+    migration: migration_20261216_002,
+  },
+  {
+    name: '20261216_003_agent_prompts_request_app',
+    migration: migration_20261216_003,
+  },
+  {
+    name: '20261216_011_drop_agent_apps_callback_flags',
+    migration: migration_20261216_011,
+  },
+  {
+    name: '20261217_041_drop_unserved_station_apps',
+    migration: migration_20261217_041,
   },
 ];
 

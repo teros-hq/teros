@@ -392,6 +392,7 @@ export class StreamPublisher {
     duration?: number,
     attachments?: Array<{ url: string; mime: string; filename?: string }>,
     toolName?: string,
+    structuredContent?: unknown,
   ): void {
     if (!this.config.enabled) {
       return;
@@ -413,6 +414,7 @@ export class StreamPublisher {
         error,
         duration,
         attachments,
+        ...(structuredContent !== undefined ? { structuredContent } : {}),
       },
     };
 

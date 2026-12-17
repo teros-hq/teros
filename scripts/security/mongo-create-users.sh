@@ -1,49 +1,78 @@
 #!/usr/bin/env bash
-# datastore-isolation P0b — one-off: create Mongo role users on an EXISTING deployment.
+# datastore-isolation P0b — create or upgrade the Mongo role users on an EXISTING deployment.
 #
 # Why this exists: docker/mongo-init/ only runs on a FRESH data volume. A running
-# deployment (pre/prod) keeps its volume, so the users must be created once here.
+# deployment keeps its volume, so the users are created, or given the roles a
+# newer Teros needs, here.
 #
 # Order on an existing volume (the official image starts mongod with --auth as
 # soon as MONGO_INITDB_ROOT_USERNAME/PASSWORD are set):
-#   1. Set MONGO_* in .env (see .env.example) and
-#      `docker compose -f docker-compose.yml -f docker/compose/auth.yml up -d mongodb`.
-#   2. Run this script ONCE from the repo root. If `admin` has no users yet, the
-#      root user is created first through the localhost exception (mongosh is
-#      run INSIDE the container, which is allowed while zero users exist).
-#   3. Then create the rw/ro users. Idempotent: existing users are skipped.
-#   4. Point the backend at mongodb://<rw>:<pw>@.../teros?authSource=admin and restart it.
+#   1. Set MONGO_* in .env (see .env.example) and start mongodb with
+#      docker/compose/auth.yml (COMPOSE_FILE in .env, or -f on every call).
+#   2. Run this script from the repo root. It runs inside the mongodb container
+#      and reads every name and password from that container's environment, so
+#      no password is on a command line. If `admin` has no users yet, root is
+#      created first through the localhost exception.
+#   3. The rw user gets readWrite and dbAdmin (migrations set collection
+#      validators) on the Teros database and readWrite on the Station database
+#      (agentapps, 1.7.0); the ro user read on both. Idempotent: an existing user
+#      keeps its password and is granted the roles it lacks.
 #
-# Nothing here touches data. Read-only check afterwards:
-#   docker exec -i "$CONTAINER" mongosh -u "$MONGO_RO_USER" -p "$MONGO_RO_PASSWORD" --authenticationDatabase admin --quiet --eval 'db.getSiblingDB("teros").stats().db'
+# The container is the install's mongodb service (docker compose ps), or MONGO_CONTAINER.
 set -euo pipefail
 
-: "${MONGO_ROOT_USER:?set MONGO_ROOT_USER}"
-: "${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD}"
-: "${MONGO_RW_PASSWORD:?set MONGO_RW_PASSWORD}"
-: "${MONGO_RO_PASSWORD:?set MONGO_RO_PASSWORD}"
-MONGO_RW_USER="${MONGO_RW_USER:-teros_rw}"
-MONGO_RO_USER="${MONGO_RO_USER:-teros_ro}"
-DB_NAME="${MONGO_INITDB_DATABASE:-teros}"
-CONTAINER="${MONGO_CONTAINER:-teros-mongodb-1}"
+CONTAINER="${MONGO_CONTAINER:-$(docker compose ps -q mongodb 2>/dev/null | head -n 1)}"
+[ -n "$CONTAINER" ] || { echo "[mongo-create-users] no running mongodb container here; start it, or set MONGO_CONTAINER" >&2; exit 1; }
 
-mongo_in_container() { docker exec -i "$CONTAINER" mongosh --quiet "$@"; }
-
-# Does `admin` already have users? (localhost exception: no auth needed while it has none)
-USER_COUNT="$(mongo_in_container --eval 'db.getSiblingDB("admin").system.users.countDocuments()' 2>/dev/null || echo auth-required)"
-if [[ "$USER_COUNT" == "0" ]]; then
-  echo "[mongo-create-users] admin has no users — creating root via localhost exception"
-  mongo_in_container --eval "db.getSiblingDB('admin').createUser({user: '$MONGO_ROOT_USER', pwd: '$MONGO_ROOT_PASSWORD', roles: [{role: 'root', db: 'admin'}]})"
+STATION_DB=${AGENT_APPS_STATION_DATABASE:-}
+if [ -z "$STATION_DB" ] && [ -f .env ]; then
+  STATION_DB=$(sed -n 's/^AGENT_APPS_STATION_DATABASE=//p' .env | tail -n 1 | sed 's/[[:space:]]#.*$//; s/["'\''[:space:]]//g')
+fi
+STATION_DB=${STATION_DB:-agentapps}
+if ! [[ "$STATION_DB" =~ ^[A-Za-z0-9_-]{1,63}$ ]]; then
+  echo "[mongo-create-users] AGENT_APPS_STATION_DATABASE is not a database name: $STATION_DB" >&2
+  exit 1
 fi
 
-AUTH=(-u "$MONGO_ROOT_USER" -p "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin)
-create_user() {
-  local user="$1" pwd="$2" role="$3"
-  mongo_in_container "${AUTH[@]}" --eval "
-    const admin = db.getSiblingDB('admin');
-    if (admin.getUser('$user')) { print('[mongo-create-users] $user exists — skipping'); }
-    else { admin.createUser({user: '$user', pwd: '$pwd', roles: [{role: '$role', db: '$DB_NAME'}]}); print('[mongo-create-users] created $user ($role on $DB_NAME)'); }"
+docker exec -i -e MONGO_STATION_DATABASE="$STATION_DB" "$CONTAINER" sh -c 'f=$(mktemp) && cat > "$f" && mongosh --quiet --norc --file "$f"; rc=$?; rm -f "$f"; exit $rc' <<'JS'
+const env = process.env;
+const admin = db.getSiblingDB('admin');
+for (const name of ['MONGO_INITDB_ROOT_USERNAME', 'MONGO_INITDB_ROOT_PASSWORD', 'MONGO_RW_PASSWORD', 'MONGO_RO_PASSWORD']) {
+  if (!env[name]) {
+    print(`[mongo-create-users] the mongodb container has no ${name}: start it with docker/compose/auth.yml and MONGO_* in .env`);
+    quit(1);
+  }
 }
-create_user "$MONGO_RW_USER" "$MONGO_RW_PASSWORD" readWrite
-create_user "$MONGO_RO_USER" "$MONGO_RO_PASSWORD" read
-echo "[mongo-create-users] done. Backend URI: mongodb://$MONGO_RW_USER:<pw>@mongodb:27017/$DB_NAME?authSource=admin"
+let signedIn = false;
+try {
+  signedIn = admin.auth(env.MONGO_INITDB_ROOT_USERNAME, env.MONGO_INITDB_ROOT_PASSWORD).ok === 1;
+} catch (e) {
+  signedIn = false;
+}
+if (!signedIn) {
+  admin.createUser({ user: env.MONGO_INITDB_ROOT_USERNAME, pwd: env.MONGO_INITDB_ROOT_PASSWORD, roles: [{ role: 'root', db: 'admin' }] });
+  print(`[mongo-create-users] admin had no users — created ${env.MONGO_INITDB_ROOT_USERNAME} through the localhost exception`);
+  admin.auth(env.MONGO_INITDB_ROOT_USERNAME, env.MONGO_INITDB_ROOT_PASSWORD);
+}
+const dbName = env.MONGO_INITDB_DATABASE || 'teros';
+const stationDbName = env.MONGO_STATION_DATABASE || 'agentapps';
+const users = [
+  {
+    user: env.MONGO_RW_USER || 'teros_rw',
+    pwd: env.MONGO_RW_PASSWORD,
+    roles: [{ role: 'readWrite', db: dbName }, { role: 'dbAdmin', db: dbName }, { role: 'readWrite', db: stationDbName }],
+  },
+  { user: env.MONGO_RO_USER || 'teros_ro', pwd: env.MONGO_RO_PASSWORD, roles: [{ role: 'read', db: dbName }, { role: 'read', db: stationDbName }] },
+];
+for (const u of users) {
+  const said = u.roles.map((r) => `${r.role} on ${r.db}`).join(', ');
+  if (admin.getUser(u.user)) {
+    admin.grantRolesToUser(u.user, u.roles);
+    print(`[mongo-create-users] ${u.user} exists — granted ${said}`);
+  } else {
+    admin.createUser({ user: u.user, pwd: u.pwd, roles: u.roles });
+    print(`[mongo-create-users] created ${u.user} (${said})`);
+  }
+}
+JS
+echo "[mongo-create-users] done. The backend and the Station connect as ${MONGO_RW_USER:-teros_rw} (docker/compose/auth.yml)."

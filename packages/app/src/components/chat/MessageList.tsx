@@ -33,6 +33,8 @@ const BOTTOM_SLACK = 50
 
 export interface MessageListHandle {
   scrollToBottom: (animated?: boolean) => void
+  /** Puts a loaded row at the top of the view and stops following the tail. */
+  showRow: (id: string) => void
 }
 
 /** Where the reader is relative to the live tail. */
@@ -82,8 +84,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         setTail({ pinned: true, unseen: false })
         listRef.current?.scrollToOffset({ offset: 0, animated })
       },
+      showRow: (id) => {
+        const index = reversed.indexOf(id)
+        if (index < 0) return
+        setTail({ pinned: false })
+        // Inverted: position 1 is the visual top.
+        listRef.current?.scrollToIndex({ index, viewPosition: 1, animated: false })
+      },
     }),
-    [setTail],
+    [setTail, reversed],
   )
 
   // Rows appended while scrolled up → unseen.
@@ -119,6 +128,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       inverted
       onScroll={onScroll}
       scrollEventThrottle={64}
+      // A row not measured yet: go near it, which measures it, and then to it.
+      onScrollToIndexFailed={({ index, averageItemLength }) => {
+        listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+        setTimeout(
+          () => listRef.current?.scrollToIndex({ index, viewPosition: 1, animated: false }),
+          100,
+        )
+      }}
       initialNumToRender={20}
       maxToRenderPerBatch={10}
       windowSize={11}

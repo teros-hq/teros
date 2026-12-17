@@ -92,6 +92,9 @@ function makeDb() {
         return null
       }),
     },
+    mca_catalog: {
+      find: mock(() => ({ toArray: mock(async () => []) })),
+    },
     workspace_members: {
       findOne: mock(async () => null),
       find: mock(() => ({ toArray: mock(async () => []) })),

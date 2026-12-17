@@ -29,11 +29,20 @@ const h = vi.hoisted(() => {
 vi.mock('../../mca', () => ({
   McaRegistry: { getToolCallRendererByMcpId: h.getRenderer },
 }))
+const app = vi.hoisted(() => ({ props: undefined as Record<string, unknown> | undefined }))
+vi.mock('../../agent-app-ui/AgentAppToolCallRenderer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../agent-app-ui/AgentAppToolCallRenderer')>()),
+  AgentAppToolCallRenderer: (props: Record<string, unknown>) => {
+    app.props = props
+    return null
+  },
+}))
 
 describe('ToolCallBlock — dispatcher', () => {
   const origBackend = process.env.EXPO_PUBLIC_BACKEND_URL
   beforeEach(() => {
     h.captured.props = undefined
+    app.props = undefined
     h.getRenderer.mockClear()
   })
   afterEach(() => {
@@ -46,7 +55,6 @@ describe('ToolCallBlock — dispatcher', () => {
       toolCallId: 'tc_1',
       toolName: 'run',
       mcaId: 'mca.x',
-      appId: 'app_1',
       input: { command: 'ls' },
       status: 'completed',
       output: 'ok',
@@ -67,7 +75,8 @@ describe('ToolCallBlock — dispatcher', () => {
       error: undefined,
       duration: 42,
       attachments: [{ url: 'http://a/1', mime: 'image/png' }],
-      appId: 'app_1',
+      appId: undefined,
+      structuredContent: undefined,
       // Forwarded as well as being used to derive appIcon: `mcaId` keys layer 1
       // of the approval intent ladder (the per-MCA permission descriptions).
       // Omitting it left that layer permanently dead in production.
@@ -106,5 +115,48 @@ describe('ToolCallBlock — dispatcher', () => {
 
     expect(h.getRenderer).not.toHaveBeenCalled()
     expect(h.captured.props).toBeUndefined()
+  })
+
+  it('[AAUI-AC-7] a completed app call with a structured result goes to the app renderer, the registry card as fallback', () => {
+    const tool: ToolCall = {
+      toolCallId: 'tc_2',
+      toolName: 'company-os_get-strategic-view',
+      mcaId: 'app.company-os',
+      appId: 'app_1',
+      status: 'completed',
+      output: '# Strategy',
+      structuredContent: { company: { name: 'Flowing' } },
+    }
+    renderWithTamagui(<ToolCallBlock tool={tool} />)
+    expect(app.props?.appId).toBe('app_1')
+    expect(app.props?.structuredContent).toEqual({ company: { name: 'Flowing' } })
+    expect(typeof app.props?.fallback).toBe('function')
+    expect(h.captured.props).toBeUndefined()
+  })
+
+  it('[AAUI-AC-9] an app call without a result still goes to the app card, which gives it the app icon', () => {
+    const tool: ToolCall = {
+      toolCallId: 'tc_3',
+      toolName: 'company-os_get-strategic-view',
+      mcaId: 'app.company-os',
+      appId: 'app_1',
+      status: 'running',
+    }
+    renderWithTamagui(<ToolCallBlock tool={tool} />)
+    expect(app.props?.appId).toBe('app_1')
+    expect(app.props?.status).toBe('running')
+  })
+
+  it('[AAUI-AC-7] a call of no Agent App keeps the registry card', () => {
+    const tool: ToolCall = {
+      toolCallId: 'tc_4',
+      toolName: 'gmail_send',
+      mcaId: 'mca.gmail',
+      status: 'completed',
+      output: 'ok',
+    }
+    renderWithTamagui(<ToolCallBlock tool={tool} />)
+    expect(app.props).toBeUndefined()
+    expect(h.captured.props?.toolName).toBe('gmail_send')
   })
 })

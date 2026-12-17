@@ -17,6 +17,7 @@ interface OpenAICompatibleEmbeddingsOptions {
 let embeddingModel = EMBEDDING_MODEL;
 let embeddingDimensions = EMBEDDING_DIMENSIONS;
 let embeddingProvider = 'openai';
+let floatsRequested = false;
 
 /** Why a batch embeddings call failed. Only `per_text` is retried one by one. */
 export type EmbeddingBatchErrorClass =
@@ -76,6 +77,7 @@ export function initializeOpenAI(
   embeddingModel = nonEmpty(options.model) ?? EMBEDDING_MODEL;
   embeddingDimensions = validDimensions(options.dimensions) ?? EMBEDDING_DIMENSIONS;
   embeddingProvider = providerName(baseUrl);
+  floatsRequested = baseUrl !== undefined;
 
   openaiClient = new OpenAI({
     apiKey: key,
@@ -89,6 +91,16 @@ export function initializeOpenAI(
       ? 'OpenAI client initialized for embeddings'
       : `Embeddings client initialized (model: ${embeddingModel}, dimensions: ${embeddingDimensions})`,
   );
+}
+
+/**
+ * A configured endpoint is asked for floats: some ignore a base64 request and
+ * answer floats, which the client would then decode as base64.
+ *
+ * @spec EMBED-REQ-3
+ */
+function encodingFormat(): { encoding_format?: 'float' } {
+  return floatsRequested ? { encoding_format: 'float' } : {};
 }
 
 function getOpenAI(): OpenAI {
@@ -118,6 +130,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
       model: embeddingModel,
       input: text,
       dimensions: embeddingDimensions,
+      ...encodingFormat(),
     });
     return response.data[0].embedding;
   } catch (error) {
@@ -146,6 +159,7 @@ export async function generateEmbeddings(texts: string[]): Promise<number[][]> {
       model: embeddingModel,
       input: texts,
       dimensions: embeddingDimensions,
+      ...encodingFormat(),
     });
     return response.data.map(item => item.embedding);
   } catch (error) {

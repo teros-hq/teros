@@ -182,6 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@agentapps/protocol': file:./packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz
   '@expo/vector-icons': 15.0.3
   expo: 54.0.29
   expo-constants: 18.0.12
@@ -225,6 +226,11 @@ overrides:
   gaxios>uuid: ^11.1.1
   googleapis-common>uuid: ^11.1.1
   officeparser>pdfjs-dist: 6.2.108
+  cross-spawn@7: ^7.1.1
+  node-forge@1: ^1.4.4
+  terser@5: ^5.51.3
+  semver@6: ^6.3.2
+  semver@7: ^7.8.6
 
 importers:
 
@@ -410,10 +416,10 @@ importers:
         version: link:../../packages/mca-sdk
       google-auth-library:
         specifier: latest
-        version: 11.3.4(supports-color@8.1.1)
+        version: 11.4.1(supports-color@8.1.1)
       googleapis:
         specifier: latest
-        version: 190.0.0(supports-color@8.1.1)
+        version: 191.0.0(supports-color@8.1.1)
 
   mcas/mca.google.calendar:
     dependencies:
@@ -601,6 +607,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.0
         version: 1.32.2(supports-color@8.1.1)
+      '@teros/mca-sdk':
+        specifier: 0.1.0
+        version: link:../../packages/mca-sdk
       axios:
         specifier: ^1.6.0
         version: 1.21.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -694,9 +703,9 @@ importers:
 
   mcas/mca.monday:
     dependencies:
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(supports-color@8.1.1)
+      '@teros/mca-sdk':
+        specifier: 0.1.0
+        version: link:../../packages/mca-sdk
 
   mcas/mca.netlify:
     dependencies:
@@ -1121,6 +1130,16 @@ importers:
         specifier: 0.1.0
         version: link:../../packages/mca-sdk
 
+  mcas/mca.teros.requests:
+    dependencies:
+      '@teros/mca-sdk':
+        specifier: 0.1.0
+        version: link:../../packages/mca-sdk
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.2
+        version: 1.4.2
+
   mcas/mca.teros.terminal:
     dependencies:
       '@modelcontextprotocol/sdk':
@@ -1177,9 +1196,9 @@ importers:
 
   mcas/mca.todoist:
     dependencies:
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(supports-color@8.1.1)
+      '@teros/mca-sdk':
+        specifier: 0.1.0
+        version: link:../../packages/mca-sdk
 
   mcas/mca.trello: {}
 
@@ -1199,8 +1218,54 @@ importers:
         specifier: 1.4.2
         version: 1.4.2
 
+  packages/agent-apps-station:
+    dependencies:
+      '@agentapps/app.company-os':
+        specifier: file:./vendor/agentapps-app.company-os-1.4.8.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-app.company-os-1.4.8.tgz
+      '@agentapps/app.hello':
+        specifier: file:./vendor/agentapps-app.hello-1.0.2.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-app.hello-1.0.2.tgz
+      '@agentapps/app.teros.datetime':
+        specifier: file:./vendor/agentapps-app.teros.datetime-1.0.0.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-app.teros.datetime-1.0.0.tgz
+      '@agentapps/app.teros.guide':
+        specifier: file:./vendor/agentapps-app.teros.guide-1.0.1.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-app.teros.guide-1.0.1.tgz
+      '@agentapps/protocol':
+        specifier: file:vendor/agentapps-protocol-0.4.0-teros.1.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz
+      '@agentapps/sdk':
+        specifier: 0.3.0
+        version: 0.3.0
+      '@agentapps/station':
+        specifier: file:./vendor/agentapps-station-0.4.0-teros.1.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-station-0.4.0-teros.1.tgz
+      '@teros/shared':
+        specifier: workspace:*
+        version: link:../shared
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.6.1
+      mongodb:
+        specifier: ^6.22.0
+        version: 6.22.0(socks@2.8.10)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.19.3
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.15
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   packages/app:
     dependencies:
+      '@agentapps/ui-runtime-web':
+        specifier: file:../agent-apps-station/vendor/agentapps-ui-runtime-web-0.1.0.tgz
+        version: file:packages/agent-apps-station/vendor/agentapps-ui-runtime-web-0.1.0.tgz
       '@expo/vector-icons':
         specifier: 15.0.3
         version: 15.0.3(expo-font@14.0.10(expo@54.0.29)(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
@@ -1375,7 +1440,7 @@ importers:
         version: 5.6.15
       '@vitejs/plugin-react':
         specifier: ^6.0.2
-        version: 6.0.2(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
+        version: 6.0.2(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1
@@ -1387,7 +1452,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.3)(esbuild@0.28.2)(jsdom@29.1.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.3)(esbuild@0.28.2)(jsdom@29.1.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/backend:
     dependencies:
@@ -1437,8 +1502,8 @@ importers:
         specifier: ^10.3.0
         version: 10.9.1(supports-color@8.1.1)
       mongodb:
-        specifier: ^6.11.0
-        version: 6.21.0(socks@2.8.10)
+        specifier: ^6.22.0
+        version: 6.22.0(socks@2.8.10)
       node-pty:
         specifier: ^1.1.0
         version: 1.1.0
@@ -1501,8 +1566,8 @@ importers:
         specifier: ^1.0.6
         version: 1.0.6
       mongodb:
-        specifier: ^6.11.0
-        version: 6.21.0(socks@2.8.10)
+        specifier: ^6.22.0
+        version: 6.22.0(socks@2.8.10)
       officeparser:
         specifier: ^7.8.0
         version: 7.8.0(supports-color@8.1.1)
@@ -1553,8 +1618,8 @@ importers:
         specifier: ^6.2.2
         version: 6.2.2
       mongodb:
-        specifier: ^6.11.0
-        version: 6.21.0(socks@2.8.10)
+        specifier: ^6.22.0
+        version: 6.22.0(socks@2.8.10)
       playwright:
         specifier: 1.65.1
         version: 1.65.1
@@ -1585,7 +1650,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.3)(esbuild@0.28.2)(jsdom@29.1.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.3)(esbuild@0.28.2)(jsdom@29.1.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/mca-sdk:
     dependencies:
@@ -1668,8 +1733,8 @@ importers:
         specifier: ^16.4.7
         version: 16.6.1
       mongodb:
-        specifier: ^6.11.0
-        version: 6.21.0(socks@2.8.10)
+        specifier: ^6.22.0
+        version: 6.22.0(socks@2.8.10)
       ws:
         specifier: ^8.18.0
         version: 8.23.0
@@ -1686,15 +1751,24 @@ importers:
 
   packages/workflows:
     dependencies:
+      '@jitl/quickjs-wasmfile-release-sync':
+        specifier: 0.32.0
+        version: 0.32.0
       '@teros/shared':
         specifier: '*'
         version: link:../shared
       mongodb:
-        specifier: ^6.11.0
-        version: 6.21.0(socks@2.8.10)
+        specifier: ^6.22.0
+        version: 6.22.0(socks@2.8.10)
       nanoid:
         specifier: ^5.0.0
         version: 5.1.16
+      quickjs-emscripten-core:
+        specifier: 0.32.0
+        version: 0.32.0
+      sucrase:
+        specifier: 3.35.1
+        version: 3.35.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1724,6 +1798,42 @@ packages:
 
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==}
+
+  '@agentapps/app.company-os@file:packages/agent-apps-station/vendor/agentapps-app.company-os-1.4.8.tgz':
+    resolution: {integrity: sha512-xGzvJXHR8H6TLYhtbGudtArSikGX/PI2GMztT/OyxtkFgI5/OLcdiuQ86Y+yubbH/XaY9BumwdU1Zamj4WmZWA==, tarball: file:packages/agent-apps-station/vendor/agentapps-app.company-os-1.4.8.tgz}
+    version: 1.4.8
+    engines: {node: '>=20'}
+
+  '@agentapps/app.hello@file:packages/agent-apps-station/vendor/agentapps-app.hello-1.0.2.tgz':
+    resolution: {integrity: sha512-M8RRqDtrVzsXMvtQ9Zjt1FDKzKsfmh6XAitr6XTN1ChysOqCj1NAHh072EpvCqLpve/oigEDvzqZ0HMSpNQ8WQ==, tarball: file:packages/agent-apps-station/vendor/agentapps-app.hello-1.0.2.tgz}
+    version: 1.0.2
+    engines: {node: '>=20'}
+
+  '@agentapps/app.teros.datetime@file:packages/agent-apps-station/vendor/agentapps-app.teros.datetime-1.0.0.tgz':
+    resolution: {integrity: sha512-MuuF+neId0js/X2vDsRxfAJeFYYZcZmJGAdzLYEKiULEpp8FtaEtoeLmOHZTnU05YAmAKhs6oGsCINC323LdGg==, tarball: file:packages/agent-apps-station/vendor/agentapps-app.teros.datetime-1.0.0.tgz}
+    version: 1.0.0
+
+  '@agentapps/app.teros.guide@file:packages/agent-apps-station/vendor/agentapps-app.teros.guide-1.0.1.tgz':
+    resolution: {integrity: sha512-G+uWhiZZI0/Fy7D+vwcw+OU9tfgA1VnRuwnKtQo+nBmBI5r9O88UW4wnvXMXxLXWETAEO+W38wHVG6gr1KENLw==, tarball: file:packages/agent-apps-station/vendor/agentapps-app.teros.guide-1.0.1.tgz}
+    version: 1.0.1
+
+  '@agentapps/protocol@file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz':
+    resolution: {integrity: sha512-xLaRdDU72PynNxpCmdBW1PJw6SPd28m0Oa8Ge7af0uZ71rcKQxg4un9fcMEau7a7SYLF5lJneINaWLF95cQOqw==, tarball: file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz}
+    version: 0.4.0-teros.1
+    engines: {node: '>=24'}
+
+  '@agentapps/sdk@0.3.0':
+    resolution: {integrity: sha512-qTdlnRYnX9Rhq3rrvJndKszPGMl4iDYhBrIUJ55dj11zqID9I8mxEBn/tE+/asK7Q5RQxPSejdphoM0hvBDgdg==}
+    engines: {node: '>=24'}
+
+  '@agentapps/station@file:packages/agent-apps-station/vendor/agentapps-station-0.4.0-teros.1.tgz':
+    resolution: {integrity: sha512-dYFo6+rMsFHNABsbqjLThq/vCOE6YEMvyrz+/pvAIMZJ8BN7PRgaWED32/cD3Z9rhlqhfKzNVQkS2t+Bf5SzwA==, tarball: file:packages/agent-apps-station/vendor/agentapps-station-0.4.0-teros.1.tgz}
+    version: 0.4.0-teros.1
+    engines: {node: '>=24'}
+
+  '@agentapps/ui-runtime-web@file:packages/agent-apps-station/vendor/agentapps-ui-runtime-web-0.1.0.tgz':
+    resolution: {integrity: sha512-w7kzBuMTBTKTsk58xYcqs23dKBw2ga9mStZKUSQeM/o1vePzdVxa10er3oTGGT0gd9SAsiPrVIvg8hgh4p+ztg==, tarball: file:packages/agent-apps-station/vendor/agentapps-ui-runtime-web-0.1.0.tgz}
+    version: 0.1.0
 
   '@anthropic-ai/sdk@0.32.1':
     resolution: {integrity: sha512-U9JwTrDvdQ9iWuABVsMLj8nJVwAyQz6QXvgLsVhryhCEPkLsbcP/MXxm+jYcAwLoV8ESbaTTjnD4kuAFa+Hyjg==}
@@ -3071,6 +3181,12 @@ packages:
   '@jest/types@29.6.3':
     resolution: {integrity: sha512-u3UPsIilWKOM3F9CXtrG8LEJmNxwoCQC/XVj4IKYXvvpx7QIi/Kg1LI5uDmDpKlac62NUtX7eLjRh+jVZcLOzw==}
     engines: {node: ^14.15.0 || ^16.10.0 || >=18.0.0}
+
+  '@jitl/quickjs-ffi-types@0.32.0':
+    resolution: {integrity: sha512-v9T+GQpmk43VDJ7d72sf0Nexhk+ArvtUihW27dy7lqAl0zBObFKtSBBIm5RBjwIhE8VwsPPm9PNuvPvNqLWUEg==}
+
+  '@jitl/quickjs-wasmfile-release-sync@0.32.0':
+    resolution: {integrity: sha512-BKNDI/TPBfGlLNGYpLrhcDGXmIk4xHm4MRAisOBnOzpXVn9HZWsfmMAc9WMBrAHjvvds6HOikKeaOBKdPdpVrg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -4994,6 +5110,11 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -5545,8 +5666,8 @@ packages:
   cross-fetch@3.2.0:
     resolution: {integrity: sha512-Q+xVJLoGOeIMXZmbUK4HYk+69cQH6LudR0Vu/pRm2YlU/hDV9CiS0gKUMaWY5f2NeUH9C1nV3bsTlCo0FsTV1Q==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypto-random-string@2.0.0:
@@ -6372,8 +6493,8 @@ packages:
     resolution: {integrity: sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==}
     engines: {node: '>=18'}
 
-  google-auth-library@11.3.4:
-    resolution: {integrity: sha512-RaYCDoeYIIFTRgH8hesSxqLrmtC2l+DB3cSCS/SN1TPGjI2VpPdJmF3bfRLUn8VvP/4I2Af9fsktw2f9SvVSVg==}
+  google-auth-library@11.4.1:
+    resolution: {integrity: sha512-PendZ+c9zzT1LeDURlleb9yzRsuPQbettzSNd5xZlsNPPOG774NVQhWBwa3gMBmUk0w9L9SHGVYqgj2Ed/lB+g==}
     engines: {node: '>=22'}
 
   google-auth-library@9.15.1:
@@ -6408,8 +6529,8 @@ packages:
     resolution: {integrity: sha512-ELcWOXtJxjPX4vsKMh+7V+jZvgPwYMlEhQFiu2sa9Qmt5veX8nwXPksOWGGN6Zk4xCiLygUyaz7xGtcMO+Onxw==}
     engines: {node: '>=14.0.0'}
 
-  googleapis@190.0.0:
-    resolution: {integrity: sha512-/1dTKpv9epj6RPMsrlKdyNtby1flh+d39rCWYCU+6bY4RHgZUPYB+B9cRKYsBqqTWyfBkHum0NCthIWJROcUjw==}
+  googleapis@191.0.0:
+    resolution: {integrity: sha512-Zf0oyCPWJAk3x0BWamOnlwp5BVNIaE2BNlxq0M4wNgCy0F6YbPj+8cl6xc7EdFsf/SKmO52S9Juo9jNahAuI1Q==}
     engines: {node: '>=22.0.0'}
 
   gopd@1.2.0:
@@ -7185,6 +7306,10 @@ packages:
   minimalistic-assert@1.0.1:
     resolution: {integrity: sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==}
 
+  minimatch@11.0.13:
+    resolution: {integrity: sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==}
+    engines: {node: 20 || >=22}
+
   minimatch@11.0.8:
     resolution: {integrity: sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==}
     engines: {node: 20 || >=22}
@@ -7216,8 +7341,8 @@ packages:
   mongodb-connection-string-url@3.0.2:
     resolution: {integrity: sha512-rMO7CGo/9BFwyZABcKAWL8UJwH/Kc2x0g72uhDWzG48URRax5TCIcJ7Rc3RZqffZzO/Gwff/jyKwCU9TN8gehA==}
 
-  mongodb@6.21.0:
-    resolution: {integrity: sha512-URyb/VXMjJ4da46OeSXg+puO39XH9DeQpWCslifrRn9JWugy0D+DvvBvkm2WxmHe61O/H19JM66p1z7RHVkZ6A==}
+  mongodb@6.22.0:
+    resolution: {integrity: sha512-k9YPpPXZEVyT4kjglCen99LCDToxzM+R89x3cMp8kSWb1gnXDvrsEJQh3FQ4t4jS9+ZA4yBOojHNS1oAB5qwQg==}
     engines: {node: '>=16.20.1'}
     peerDependencies:
       '@aws-sdk/credential-providers': ^3.188.0
@@ -7310,8 +7435,8 @@ packages:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  node-forge@1.4.3:
-    resolution: {integrity: sha512-P6wzfh6t70avmV8FrVEAd/36sOPJQ+hkaJVX1Laap9J/77m7M0eyozDvc8SwnDf4P7MP94gwbAAo0rg3YVXT+g==}
+  node-forge@1.4.5:
+    resolution: {integrity: sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA==}
     engines: {node: '>= 6.13.0'}
 
   node-gyp-build@4.8.4:
@@ -7755,6 +7880,9 @@ packages:
   quick-format-unescaped@4.0.4:
     resolution: {integrity: sha512-tYC1Q1hgyRuHgloV/YXs2w15unPVh8qfu/qCTfhTYamaw7fyhumKa2yGpdSo87vY32rIclj+4fWYQXUMs9EHvg==}
 
+  quickjs-emscripten-core@0.32.0:
+    resolution: {integrity: sha512-QFnPfjFey8EqknSrSxe1hZrf1/8z7/6s1QzGOmKo6++02r7QRRX7ZoyNaZh7JuVjWsVW87KnQrbZqnHkOAzUyg==}
+
   ramda@0.27.2:
     resolution: {integrity: sha512-SbiLPU40JuJniHexQSAgad32hfwd+DRUdwF2PlVuI5RZD0/vahUco7R8vD86J/tcEKKF9vZrUVwgtmGCqlCKyA==}
 
@@ -8115,27 +8243,12 @@ packages:
   seed-random@2.2.0:
     resolution: {integrity: sha512-34EQV6AAHQGhoc0tn/96a9Fsi6v2xdqe/dMUwljGRaFOzR3EgRmECvD0O8vi8X+/uQ50LGHfkNu/Eue5TPKZkQ==}
 
-  semver@6.3.1:
-    resolution: {integrity: sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA==}
+  semver@6.3.2:
+    resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
     hasBin: true
 
-  semver@7.6.3:
-    resolution: {integrity: sha512-oVekP1cKtI+CTDvHWYFUcMtsK/00wmAEfyqKfNdARm8u1wNVhSgaX7A8d4UuIlUI5e84iEwOhs7ZPYRmzU9U6A==}
-    engines: {node: '>=10'}
-    hasBin: true
-
-  semver@7.7.3:
-    resolution: {integrity: sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q==}
-    engines: {node: '>=10'}
-    hasBin: true
-
-  semver@7.7.4:
-    resolution: {integrity: sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA==}
-    engines: {node: '>=10'}
-    hasBin: true
-
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -8506,8 +8619,8 @@ packages:
     resolution: {integrity: sha512-un0FmiRUQNr5PJqy9kP7c40F5BOfpGlYTrxonDChEZB7pzZxRNp/bt+ymiy9/npwXya9KH99nJ/GXFIiUkYGFQ==}
     engines: {node: '>=8'}
 
-  terser@5.51.2:
-    resolution: {integrity: sha512-bWnjSNscmuI+GJze6ZupnHP8G/cTcsJF+bXCeQknk2SHQsgbNJnLrqiH9jZ2W4STPVXH2mDKKRX3iwPhc9Cn/Q==}
+  terser@5.51.4:
+    resolution: {integrity: sha512-VPi1CkDvCWLGUVIToctNBG+NdHbSXwOPjHJnQ3pdB0XknaldnI76wSkAFOGxV2ZdkzOP5d6gpQ5c58XvDghRvw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -8855,7 +8968,7 @@ packages:
       sass-embedded: ^1.70.0
       stylus: '>=0.54.8'
       sugarss: ^5.0.0
-      terser: ^5.16.0
+      terser: ^5.51.3
       tsx: ^4.8.1
       yaml: ^2.4.2
     peerDependenciesMeta:
@@ -9200,6 +9313,34 @@ snapshots:
 
   '@adobe/css-tools@4.5.0': {}
 
+  '@agentapps/app.company-os@file:packages/agent-apps-station/vendor/agentapps-app.company-os-1.4.8.tgz': {}
+
+  '@agentapps/app.hello@file:packages/agent-apps-station/vendor/agentapps-app.hello-1.0.2.tgz':
+    dependencies:
+      '@agentapps/sdk': 0.3.0
+
+  '@agentapps/app.teros.datetime@file:packages/agent-apps-station/vendor/agentapps-app.teros.datetime-1.0.0.tgz':
+    dependencies:
+      luxon: 3.7.2
+
+  '@agentapps/app.teros.guide@file:packages/agent-apps-station/vendor/agentapps-app.teros.guide-1.0.1.tgz': {}
+
+  '@agentapps/protocol@file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz':
+    dependencies:
+      zod: 4.6.7
+
+  '@agentapps/sdk@0.3.0':
+    dependencies:
+      '@agentapps/protocol': file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz
+
+  '@agentapps/station@file:packages/agent-apps-station/vendor/agentapps-station-0.4.0-teros.1.tgz':
+    dependencies:
+      '@agentapps/protocol': file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz
+
+  '@agentapps/ui-runtime-web@file:packages/agent-apps-station/vendor/agentapps-ui-runtime-web-0.1.0.tgz':
+    dependencies:
+      '@agentapps/protocol': file:packages/agent-apps-station/vendor/agentapps-protocol-0.4.0-teros.1.tgz
+
   '@anthropic-ai/sdk@0.32.1':
     dependencies:
       '@types/node': 18.19.130
@@ -9266,7 +9407,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       gensync: 1.0.0-beta.2
       json5: 2.2.3
-      semver: 6.3.1
+      semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
@@ -9288,7 +9429,7 @@ snapshots:
       '@babel/helper-validator-option': 7.29.7
       browserslist: 4.29.5
       lru-cache: 5.1.1
-      semver: 6.3.1
+      semver: 6.3.2
 
   '@babel/helper-create-class-features-plugin@7.29.7(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
@@ -9299,7 +9440,7 @@ snapshots:
       '@babel/helper-replace-supers': 7.29.7(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
       '@babel/helper-skip-transparent-expression-wrappers': 7.29.7(supports-color@8.1.1)
       '@babel/traverse': 7.29.14(supports-color@8.1.1)
-      semver: 6.3.1
+      semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
@@ -9308,7 +9449,7 @@ snapshots:
       '@babel/core': 7.29.13(supports-color@8.1.1)
       '@babel/helper-annotate-as-pure': 7.29.7
       regexpu-core: 6.4.0
-      semver: 6.3.1
+      semver: 6.3.2
 
   '@babel/helper-define-polyfill-provider@0.6.5(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
@@ -9764,7 +9905,7 @@ snapshots:
       babel-plugin-polyfill-corejs2: 0.4.14(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
       babel-plugin-polyfill-corejs3: 0.13.0(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
       babel-plugin-polyfill-regenerator: 0.6.5(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
-      semver: 6.3.1
+      semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
@@ -10015,7 +10156,7 @@ snapshots:
       mz: 2.7.0
       progress: 2.0.3
       read-package-up: 12.0.0
-      semver: 7.7.4
+      semver: 7.8.6
       string-argv: 0.3.1
       supports-color: 8.1.1
       type-fest: 4.41.0
@@ -10285,7 +10426,7 @@ snapshots:
       glob: 14.0.6
       lan-network: 0.1.7
       minimatch: 11.0.8
-      node-forge: 1.4.3
+      node-forge: 1.4.5
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 3.0.2
@@ -10299,7 +10440,7 @@ snapshots:
       resolve: 1.22.11
       resolve-from: 5.0.0
       resolve.exports: 2.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       send: 0.19.1(supports-color@8.1.1)
       slugify: 1.6.6
       source-map-support: 0.5.21
@@ -10321,7 +10462,7 @@ snapshots:
 
   '@expo/code-signing-certificates@0.0.5':
     dependencies:
-      node-forge: 1.4.3
+      node-forge: 1.4.5
       nullthrows: 1.1.1
 
   '@expo/config-plugins@54.0.6(supports-color@8.1.1)':
@@ -10335,7 +10476,7 @@ snapshots:
       getenv: 2.0.0
       glob: 14.0.6
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       slash: 3.0.0
       slugify: 1.6.6
       xcode: 4.0.0
@@ -10357,7 +10498,7 @@ snapshots:
       require-from-string: 2.0.2
       resolve-from: 5.0.0
       resolve-workspace-root: 2.0.1
-      semver: 7.8.5
+      semver: 7.8.6
       slugify: 1.6.6
       sucrase: 3.35.1
     transitivePeerDependencies:
@@ -10399,7 +10540,7 @@ snapshots:
       minimatch: 11.0.8
       p-limit: 3.1.0
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -10412,7 +10553,7 @@ snapshots:
       parse-png: 2.1.0
       resolve-from: 5.0.0
       resolve-global: 1.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       temp-dir: 2.0.0
       unique-string: 2.0.0
 
@@ -10518,7 +10659,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       expo: 54.0.29(@babel/core@7.29.13(supports-color@8.1.1))(@expo/metro-runtime@6.1.2)(expo-router@6.0.19)(graphql@15.10.3)(react-native-webview@13.17.0(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       xml2js: 0.6.0
     transitivePeerDependencies:
       - supports-color
@@ -10529,7 +10670,7 @@ snapshots:
 
   '@expo/spawn-async@1.7.2':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
   '@expo/sudo-prompt@9.3.2': {}
 
@@ -10782,6 +10923,12 @@ snapshots:
       '@types/yargs': 17.0.35
       chalk: 4.1.2
 
+  '@jitl/quickjs-ffi-types@0.32.0': {}
+
+  '@jitl/quickjs-wasmfile-release-sync@0.32.0':
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.32.0
+
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.5.5
@@ -10871,7 +11018,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.2.1(supports-color@8.1.1)
@@ -11496,7 +11643,7 @@ snapshots:
       metro: 0.83.3(supports-color@8.1.1)
       metro-config: 0.83.3(supports-color@8.1.1)
       metro-core: 0.83.3
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -13105,10 +13252,10 @@ snapshots:
     transitivePeerDependencies:
       - graphql
 
-  '@vitejs/plugin-react@6.0.2(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))':
+  '@vitejs/plugin-react@6.0.2(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
     optionalDependencies:
       babel-plugin-react-compiler: 1.0.0
 
@@ -13121,13 +13268,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.2.0
 
-  '@vitest/mocker@4.1.12(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))':
+  '@vitest/mocker@4.1.12(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -13350,7 +13497,7 @@ snapshots:
       '@babel/compat-data': 7.29.7
       '@babel/core': 7.29.13(supports-color@8.1.1)
       '@babel/helper-define-polyfill-provider': 0.6.5(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
-      semver: 6.3.1
+      semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
@@ -13817,7 +13964,7 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -14201,7 +14348,7 @@ snapshots:
   execa@9.6.1:
     dependencies:
       '@sindresorhus/merge-streams': 4.0.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       figures: 6.1.0
       get-stream: 9.0.1
       human-signals: 8.0.1
@@ -14367,7 +14514,7 @@ snapshots:
       react-native-is-edge-to-edge: 1.3.1(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
       react-native-safe-area-context: 5.10.1(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
       react-native-screens: 4.30.1(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
-      semver: 7.6.3
+      semver: 7.8.6
       server-only: 0.0.1
       sf-symbols-typescript: 2.2.0
       shallowequal: 1.1.0
@@ -14754,7 +14901,7 @@ snapshots:
 
   glob@14.0.6:
     dependencies:
-      minimatch: 11.0.8
+      minimatch: 11.0.13
       minipass: 7.1.3
       path-scurry: 3.0.0
 
@@ -14786,7 +14933,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  google-auth-library@11.3.4(supports-color@8.1.1):
+  google-auth-library@11.4.1(supports-color@8.1.1):
     dependencies:
       base64-js: 1.5.1
       ecdsa-sig-formatter: 1.0.11
@@ -14833,7 +14980,7 @@ snapshots:
     dependencies:
       extend: 3.0.2
       gaxios: 7.3.1(supports-color@8.1.1)
-      google-auth-library: 11.3.4(supports-color@8.1.1)
+      google-auth-library: 11.4.1(supports-color@8.1.1)
       google-logging-utils: 2.2.0
       qs: 6.17.1
       url-template: 2.0.8
@@ -14848,9 +14995,9 @@ snapshots:
       - encoding
       - supports-color
 
-  googleapis@190.0.0(supports-color@8.1.1):
+  googleapis@191.0.0(supports-color@8.1.1):
     dependencies:
-      google-auth-library: 11.3.4(supports-color@8.1.1)
+      google-auth-library: 11.4.1(supports-color@8.1.1)
       googleapis-common: 9.1.0(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
@@ -15144,7 +15291,7 @@ snapshots:
       '@babel/parser': 7.29.15
       '@istanbuljs/schema': 0.1.6
       istanbul-lib-coverage: 3.2.2
-      semver: 6.3.1
+      semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
@@ -15301,7 +15448,7 @@ snapshots:
       lodash.isstring: 4.0.1
       lodash.once: 4.1.1
       ms: 2.1.3
-      semver: 7.8.5
+      semver: 7.8.6
 
   jszip@3.10.2:
     dependencies:
@@ -15577,7 +15724,7 @@ snapshots:
   metro-minify-terser@0.83.3:
     dependencies:
       flow-enums-runtime: 0.0.6
-      terser: 5.51.2
+      terser: 5.51.4
 
   metro-resolver@0.83.3:
     dependencies:
@@ -15717,6 +15864,11 @@ snapshots:
 
   minimalistic-assert@1.0.1: {}
 
+  minimatch@11.0.13:
+    dependencies:
+      '@isaacs/nonrecursive-glob-match': 1.1.0
+      brace-expansion: 5.1.0
+
   minimatch@11.0.8:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
@@ -15743,7 +15895,7 @@ snapshots:
       '@types/whatwg-url': 11.0.5
       whatwg-url: 14.2.0
 
-  mongodb@6.21.0(socks@2.8.10):
+  mongodb@6.22.0(socks@2.8.10):
     dependencies:
       '@mongodb-js/saslprep': 1.5.4
       bson: 6.10.4
@@ -15804,7 +15956,7 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
-  node-forge@1.4.3: {}
+  node-forge@1.4.5: {}
 
   node-gyp-build@4.8.4: {}
 
@@ -15823,7 +15975,7 @@ snapshots:
   normalize-package-data@8.0.0:
     dependencies:
       hosted-git-info: 9.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-path@3.0.0: {}
@@ -15832,7 +15984,7 @@ snapshots:
     dependencies:
       hosted-git-info: 7.0.2
       proc-log: 4.2.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-name: 5.0.1
 
   npm-run-path@6.0.0:
@@ -16242,6 +16394,10 @@ snapshots:
 
   quick-format-unescaped@4.0.4: {}
 
+  quickjs-emscripten-core@0.32.0:
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.32.0
+
   ramda@0.27.2: {}
 
   range-parser@1.2.1: {}
@@ -16337,7 +16493,7 @@ snapshots:
       react-native: 0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1)
       react-native-is-edge-to-edge: 1.3.1(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
       react-native-worklets: 0.7.4(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)
-      semver: 7.8.5
+      semver: 7.8.6
 
   react-native-render-html@6.3.4(@types/react@19.1.17)(react-native@0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0):
     dependencies:
@@ -16414,7 +16570,7 @@ snapshots:
       convert-source-map: 2.0.0
       react: 19.1.0
       react-native: 0.81.5(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1)
-      semver: 7.7.3
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -16450,7 +16606,7 @@ snapshots:
       react-refresh: 0.14.2
       regenerator-runtime: 0.13.11
       scheduler: 0.26.0
-      semver: 7.8.5
+      semver: 7.8.6
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
       ws: 6.2.7
@@ -16687,15 +16843,9 @@ snapshots:
 
   seed-random@2.2.0: {}
 
-  semver@6.3.1: {}
+  semver@6.3.2: {}
 
-  semver@7.6.3: {}
-
-  semver@7.7.3: {}
-
-  semver@7.7.4: {}
-
-  semver@7.8.5: {}
+  semver@7.8.6: {}
 
   send@0.19.0(supports-color@8.1.1):
     dependencies:
@@ -16785,7 +16935,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
@@ -17211,7 +17361,7 @@ snapshots:
       ansi-escapes: 4.3.2
       supports-hyperlinks: 2.3.0
 
-  terser@5.51.2:
+  terser@5.51.4:
     dependencies:
       '@jridgewell/source-map': 0.3.11
       acorn: 8.18.0
@@ -17491,7 +17641,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1):
+  vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -17502,14 +17652,14 @@ snapshots:
       '@types/node': 22.19.3
       esbuild: 0.28.2
       fsevents: 2.3.3
-      terser: 5.51.2
+      terser: 5.51.4
       tsx: 4.23.15
       yaml: 2.9.1
 
-  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.3)(esbuild@0.28.2)(jsdom@29.1.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1):
+  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.3)(esbuild@0.28.2)(jsdom@29.1.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
+      '@vitest/mocker': 4.1.12(vite@8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -17526,7 +17676,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.0
-      vite: 8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.3.8(@types/node@22.19.3)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.1

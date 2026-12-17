@@ -77,6 +77,12 @@ export interface McaConnectionManagerConfig {
   pongTimeoutMs?: number;
   /** Token expiry time in ms (default: 30000) */
   tokenExpiryMs?: number;
+  /**
+   * Time an MCA has to answer the auth_challenge before the socket is closed
+   * with 4007 (default: 10000).
+   * @spec MCACONN-REQ-5
+   */
+  authTimeoutMs?: number;
   /** Secrets manager for loading system secrets */
   secretsManager?: SecretsManager;
   /** Auth manager for loading user secrets */

@@ -22,7 +22,15 @@ import type {
   McaToolResultResponse,
   McaToolsListResponse,
 } from '@teros/shared';
-import { generateMessageId, MCA_PROTOCOL_VERSION, McaErrorCode, verifyRequest } from '@teros/shared';
+import {
+  generateMessageId,
+  hashToolArguments,
+  MCA_AUTH_REVISION,
+  MCA_PROTOCOL_VERSION,
+  McaErrorCode,
+  McaToolCallReplayGuard,
+  verifyRequest,
+} from '@teros/shared';
 import type { Server as HttpServer } from 'http';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { McaBackendClient } from './backend-client';
@@ -641,6 +649,8 @@ export class McaHttpServer {
   private mcaName: string;
   private mcaVersion: string;
   private isShuttingDown = false;
+  /** toolCallIds already accepted by this process (MCASIG-REQ-4). */
+  private replayGuard = new McaToolCallReplayGuard();
 
   /**
    * Create an MCA HTTP server
@@ -844,6 +854,7 @@ export class McaHttpServer {
       status,
       message,
       uptime: Math.floor((Date.now() - this.startTime) / 1000),
+      authRevision: MCA_AUTH_REVISION,
     };
 
     this.sendJson(res, 200, response);
@@ -896,17 +907,22 @@ export class McaHttpServer {
     const args = body.arguments || {};
     const context = body.context;
 
-    // ── Request signature verification (incident-2026-08-14, Layer B) ──────
+    // ── Request signature verification (incident-2026-08-14 Layer B, MCASIG) ─
     //
     // Every tool-call request from the backend must carry an HMAC-SHA256
-    // signature over (userId, workspaceId, appId, toolCallId) using the
-    // per-container callback token as the secret. This prevents a request
-    // destined for container A from being executed on container B — even if
-    // the backend misroutes it, the signature won't match.
+    // signature over (userId, workspaceId, appId, toolCallId, tool, argsHash,
+    // signedAt) using the per-container request signing secret. This
+    // prevents a request destined for container A from being executed on
+    // container B, and binds the signature to this exact order: argsHash is
+    // computed here from the arguments received, so a different tool or
+    // different arguments don't verify (MCASIG-REQ-2). A verified order is
+    // then accepted once and only inside the time window (MCASIG-REQ-3/4).
     //
-    // The secret is `MCA_CALLBACK_TOKEN`, injected by the backend as an env
-    // var when the container starts. It is never transmitted in the request
-    // body — both sides derive it independently.
+    // The secret is `MCA_REQUEST_SIGNING_SECRET`, injected by the backend as
+    // an env var when the container starts. It is never transmitted — not in
+    // the request, and not as the callback Bearer: `MCA_CALLBACK_TOKEN` is a
+    // different secret that only authorizes MCA→backend callbacks
+    // (MCAKEY-REQ-1, MCAKEY-REQ-3).
     //
     // Enforcement is controlled by `MCA_REQUIRE_SIGNATURE` (default: true).
     // During rollout, setting it to 'false' allows unsigned requests through
@@ -914,10 +930,11 @@ export class McaHttpServer {
     // breaking. Once all containers run the new SDK, set to 'true' (or
     // remove the env var) to enforce.
     const requireSignature = process.env.MCA_REQUIRE_SIGNATURE !== 'false';
-    const callbackToken = process.env.MCA_CALLBACK_TOKEN;
+    let guardedToolCallId: string | undefined;
+    const requestSigningSecret = process.env.MCA_REQUEST_SIGNING_SECRET;
 
     if (requireSignature) {
-      if (!context?.signature || !context?.toolCallId) {
+      if (!context?.signature || !context?.toolCallId || context.signedAt === undefined) {
         console.error(
           `[McaHttpServer:${this.mcaId}] Rejected tool call: missing signature or toolCallId ` +
             `(tool=${toolName}, userId=${context?.userId ?? 'none'}, ` +
@@ -933,9 +950,9 @@ export class McaHttpServer {
         return;
       }
 
-      if (!callbackToken) {
+      if (!requestSigningSecret) {
         console.error(
-          `[McaHttpServer:${this.mcaId}] Rejected tool call: MCA_CALLBACK_TOKEN not set on container — ` +
+          `[McaHttpServer:${this.mcaId}] Rejected tool call: MCA_REQUEST_SIGNING_SECRET not set on container — ` +
             'cannot verify signature. This container is misconfigured.',
         );
         this.sendError(
@@ -954,9 +971,12 @@ export class McaHttpServer {
           workspaceId: requireWorkspaceId(context.workspaceId),
           appId: context.appId,
           toolCallId: context.toolCallId,
+          tool: toolName,
+          argsHash: hashToolArguments(body.arguments),
+          signedAt: context.signedAt,
         },
         context.signature,
-        callbackToken,
+        requestSigningSecret,
       );
 
       if (!isValid) {
@@ -974,6 +994,30 @@ export class McaHttpServer {
         );
         return;
       }
+
+      // Freshness and single use (MCASIG-REQ-3, MCASIG-REQ-4). FORBIDDEN, not
+      // UNAUTHORIZED: the route and the secret are right, so the backend must
+      // not treat this as a stale container and respawn it.
+      const replayCheck = this.replayGuard.accept(context.toolCallId, context.signedAt);
+      if (replayCheck !== 'accepted') {
+        console.error(
+          `[McaHttpServer:${this.mcaId}] Rejected tool call: ${replayCheck} ` +
+            `(tool=${toolName}, toolCallId=${context.toolCallId}, signedAt=${context.signedAt})`,
+        );
+        this.sendError(
+          res,
+          replayCheck === 'running' ? 409 : 403,
+          McaErrorCode.FORBIDDEN,
+          replayCheck === 'replayed'
+            ? 'Request rejected: this toolCallId was already processed.'
+            : replayCheck === 'running'
+              ? 'Request rejected: an earlier attempt of this tool call is still running; it was not started again.'
+              : 'Request rejected: signature timestamp is outside the accepted window.',
+          requestId,
+        );
+        return;
+      }
+      guardedToolCallId = context.toolCallId;
     } else if (context?.signature) {
       // Signature present but enforcement disabled — log for observability
       console.warn(
@@ -984,6 +1028,7 @@ export class McaHttpServer {
     // Find tool
     const tool = this.tools.get(toolName);
     if (!tool) {
+      if (guardedToolCallId) this.replayGuard.complete(guardedToolCallId);
       this.sendError(
         res,
         404,
@@ -1118,6 +1163,11 @@ export class McaHttpServer {
       };
 
       this.sendJson(res, 200, response); // 200 because tool executed, just returned error
+    } finally {
+      if (guardedToolCallId) {
+        if (abortController.signal.aborted) this.replayGuard.release(guardedToolCallId);
+        else this.replayGuard.complete(guardedToolCallId);
+      }
     }
   }
 
@@ -1145,20 +1195,22 @@ export class McaHttpServer {
    */
   private parseJsonBody<T>(req: IncomingMessage): Promise<T> {
     return new Promise((resolve, reject) => {
-      let body = '';
+      const chunks: Buffer[] = [];
+      let size = 0;
 
-      req.on('data', (chunk) => {
-        body += chunk.toString();
+      req.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+        size += chunk.length;
 
         // Limit body size (10MB)
-        if (body.length > 10 * 1024 * 1024) {
+        if (size > 10 * 1024 * 1024) {
           reject(new Error('Request body too large'));
         }
       });
 
       req.on('end', () => {
         try {
-          const parsed = JSON.parse(body);
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           resolve(parsed);
         } catch (error) {
           reject(new Error('Invalid JSON body'));

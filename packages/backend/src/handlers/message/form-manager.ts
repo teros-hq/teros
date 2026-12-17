@@ -67,6 +67,8 @@ function generateFormRequestId(): string {
 
 export interface FormManagerDeps {
   broadcastToChannel: BroadcastToChannel
+  /** A form was answered: what the conversation waits for has changed. @spec WAIT-REQ-13 */
+  onWaitingChange?: (channelId: string) => void
   channelManager: Pick<ChannelManager, "getMessage" | "getChannel">
   /** Database for restore-after-restart. */
   db?: Db
@@ -90,7 +92,7 @@ export interface FormManagerDeps {
 }
 
 export function createFormManager(deps: FormManagerDeps) {
-  const { broadcastToChannel, db, updateMessageContentFields, onFormResolved } = deps
+  const { broadcastToChannel, onWaitingChange, db, updateMessageContentFields, onFormResolved } = deps
   const registry = new PendingFormsRegistry()
 
   /** Persist the outcome into the tool_execution message + broadcast the
@@ -318,6 +320,7 @@ export function createFormManager(deps: FormManagerDeps) {
 
       registry.delete(formRequestId)
       registry.recordResolved(formRequestId, resolution)
+      onWaitingChange?.(pending.channelId)
 
       console.log(`[FormManager] Form ${formRequestId} resolved: ${resolution.kind}`)
 
@@ -346,6 +349,7 @@ export function createFormManager(deps: FormManagerDeps) {
         const resolution: FormResolution = { kind: "answered_in_chat" }
         registry.delete(formRequestId)
         registry.recordResolved(formRequestId, resolution)
+        onWaitingChange?.(channelId)
         console.log(`[FormManager] Form ${formRequestId} auto-resolved as answered_in_chat`)
         try {
           await finalizeFormMessage(pending, resolution)
@@ -362,8 +366,8 @@ export function createFormManager(deps: FormManagerDeps) {
      * Restore pending forms for a channel after a backend restart or page
      * reload. Live forms exist as completed tool_executions whose output is
      * still the form_displayed marker (the marker is only overwritten by
-     * finalizeFormMessage on resolution) — re-register them so submits land
-     * and re-broadcast awaiting_user to rehydrate the chip. Mirrors
+     * finalizeFormMessage on resolution) — re-register them so submits land.
+     * What waits is told after it, on subscribe. Mirrors
      * restorePendingApprovals; called on channel subscribe.
      */
     async restorePendingForms(channelId: string): Promise<number> {
@@ -415,20 +419,6 @@ export function createFormManager(deps: FormManagerDeps) {
         console.log(
           `[FormManager] Restored ${restored} pending form(s) for channel ${channelId}`,
         )
-        // Rehydrate the awaiting_user chip: the channel_status broadcast is
-        // transient, so a reload (or restart) leaves the frontend without it
-        // until the next enter/clear event. The first restored form is the
-        // channel's pending form (one live form per channel).
-        for (const [rid, p] of registry.entries()) {
-          if (p.channelId === channelId) {
-            broadcastToChannel(channelId, {
-              type: "channel_status",
-              channelId,
-              awaitingUser: { kind: "form", pointer: rid },
-            })
-            break
-          }
-        }
       }
       return restored
     },
@@ -437,12 +427,9 @@ export function createFormManager(deps: FormManagerDeps) {
       return registry.size()
     },
 
-    /**
-     * True if any form is still pending in this channel — used by the
-     * message-handler to compute the channel's awaiting_user state.
-     */
-    hasPendingInChannel(channelId: string): boolean {
-      return registry.hasPendingInChannel(channelId)
+    /** The person answered it, even if its message still shows it. @spec WAIT-REQ-14 */
+    wasAnswered(formRequestId: string): boolean {
+      return registry.getResolved(formRequestId) !== undefined
     },
 
     getPendingChannelId(formRequestId: string): string | undefined {

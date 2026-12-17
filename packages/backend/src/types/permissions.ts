@@ -16,6 +16,37 @@ import type { App, AppToolPermissions, ToolPermission } from './database';
 export const DEFAULT_TOOL_PERMISSION: ToolPermission = 'ask';
 
 /**
+ * The only values a tool permission can take. The write paths and the
+ * resolver both read this list so they cannot drift.
+ *
+ * @spec TPV-NFR-1
+ */
+export const TOOL_PERMISSIONS: readonly ToolPermission[] = ['allow', 'ask', 'forbid'];
+
+/**
+ * Whether a value is a valid tool permission.
+ *
+ * @spec TPV-REQ-1
+ * @spec TPV-REQ-2
+ */
+export function isToolPermission(value: unknown): value is ToolPermission {
+  return typeof value === 'string' && (TOOL_PERMISSIONS as readonly string[]).includes(value);
+}
+
+/**
+ * Whether a per-tool permissions map, as received by a handler that replaces
+ * all of an app's permissions, can be stored: absent, or a plain object whose
+ * every value is a valid tool permission.
+ *
+ * @spec TPV-REQ-1
+ */
+export function isValidToolPermissionsMap(tools: unknown): boolean {
+  if (tools === undefined) return true;
+  if (tools === null || typeof tools !== 'object' || Array.isArray(tools)) return false;
+  return Object.values(tools).every(isToolPermission);
+}
+
+/**
  * Normalize a tool name to kebab-case
  * Converts underscores to hyphens for consistent comparison
  *
@@ -43,9 +74,14 @@ export function isPrivateTool(toolName: string): boolean {
  * 3. If permissions.defaultPermission exists, use it
  * 4. Fall back to default permission ('ask')
  *
+ * A stored value that is present but not `allow`, `ask` or `forbid` resolves
+ * to `forbid`: the runtime gate only stops `forbid` and `ask`, so any other
+ * value would otherwise run the tool without asking and without Teros Guard.
+ *
  * @param app - The app containing permissions
  * @param toolName - The name of the tool to check
  * @returns The effective permission for the tool
+ * @spec TPV-REQ-2
  */
 export function getToolPermission(
   app: App | { permissions?: AppToolPermissions },
@@ -65,13 +101,17 @@ export function getToolPermission(
   }
 
   // Check for explicit tool permission (try short name first, then full name)
-  const toolPermission = app.permissions.tools[shortName] ?? app.permissions.tools[toolName];
-  if (toolPermission) {
-    return toolPermission;
+  const toolPermission: unknown = app.permissions.tools[shortName] ?? app.permissions.tools[toolName];
+  if (toolPermission !== undefined && toolPermission !== null) {
+    return isToolPermission(toolPermission) ? toolPermission : 'forbid';
   }
 
   // Use default permission (or 'ask' if not set)
-  return app.permissions.defaultPermission ?? DEFAULT_TOOL_PERMISSION;
+  const defaultPermission: unknown = app.permissions.defaultPermission;
+  if (defaultPermission === undefined || defaultPermission === null) {
+    return DEFAULT_TOOL_PERMISSION;
+  }
+  return isToolPermission(defaultPermission) ? defaultPermission : 'forbid';
 }
 
 /**
@@ -210,6 +250,31 @@ export function installSeedPermission(
   const safeWrite = tool.annotations?.safeWriteHint === true;
   const locked = tool.annotations?.alwaysAsk === true;
   return readOnly || safeWrite ? (locked ? 'ask' : 'allow') : 'ask';
+}
+
+/**
+ * Install-time permission of an Agent App tool (agentapps protocol
+ * annotations), the seed of the installation's permissions.
+ *
+ * - `ask` when the author marks it dangerous: `sensitive`, `destructiveHint`,
+ *   `irreversible` or `alwaysAsk`.
+ * - `allow` when it is harmless: `readOnlyHint`, `safeWriteHint`, or
+ *   `sensitive: false` (the protocol's "benign: run without a prompt").
+ * - `ask` when the manifest says nothing.
+ *
+ * @spec AASTN-REQ-6
+ */
+export function agentAppSeedPermission(annotations?: Record<string, unknown>): ToolPermission {
+  if (!annotations) return 'ask';
+  const dangerous =
+    annotations.sensitive === true ||
+    annotations.destructiveHint === true ||
+    annotations.irreversible === true ||
+    annotations.alwaysAsk === true;
+  if (dangerous) return 'ask';
+  const harmless =
+    annotations.readOnlyHint === true || annotations.safeWriteHint === true || annotations.sensitive === false;
+  return harmless ? 'allow' : 'ask';
 }
 
 /**
