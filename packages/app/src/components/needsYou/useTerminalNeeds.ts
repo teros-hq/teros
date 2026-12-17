@@ -1,7 +1,7 @@
 /**
  * The terminals waiting for the person, across their workspaces (kept by
  * TerminalNeedsWatcher). Read by the general notices next to
- * usePendingPermissions.
+ * useWaiting.
  */
 
 import { useEffect, useMemo, useState } from "react"

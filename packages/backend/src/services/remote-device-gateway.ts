@@ -146,6 +146,8 @@ interface DeviceConnection {
   workspaceId: string;
   /** All app bindings resolved from the hello key (multi-workspace) */
   bindings: RemoteKeyResolution[];
+  /** Hash of the key this tunnel authenticated with (device claim check). */
+  tokenHash: string;
   hello: RemoteHelloPayload;
   lastActivity: number;
   missedHeartbeats: number;
@@ -602,6 +604,33 @@ export class RemoteDeviceGateway extends EventEmitter {
 
     if (ws.readyState !== WebSocket.OPEN) return null; // went away while we were resolving
 
+    // A deviceId is not a credential: the daemon prints it and get-info hands it
+    // to anyone who can use the app. Only the pairing that owns it may take it
+    // over, otherwise any valid key could evict the owner's tunnel and rewrite
+    // its registry record (DoS).
+    const claimAllowed = await this.deviceClaimAllowed(hello.deviceId, tokenHash, resolutions);
+    if (ws.readyState !== WebSocket.OPEN) return null;
+    if (!claimAllowed || !this.liveClaimAllowed(hello.deviceId, tokenHash, resolutions)) {
+      log.warn(
+        { deviceId: hello.deviceId, hostname: hello.hostname, appIds: resolutions.map((r) => r.appId) },
+        'hello rejected: deviceId belongs to another pairing',
+      );
+      this.send(
+        ws,
+        createRemoteEnvelope<RemoteError>(
+          'error',
+          {
+            code: RemoteErrorCode.UNAUTHORIZED,
+            message: 'This device ID is already paired with another Teros Remote app.',
+            hint: 'Run `teros-remote pair --new-device` on this machine to pair it with a new device ID.',
+          },
+          envelope.id,
+        ),
+      );
+      this.closeSocket(ws, REMOTE_CLOSE_CODES.UNAUTHORIZED, 'device claimed by another pairing');
+      return null;
+    }
+
     // One tunnel per device: a reconnect supersedes the previous socket for
     // the same device (its in-flight calls are settled as unreachable).
     // Multi-workspace: we do NOT evict by appId — multiple apps can share the
@@ -628,6 +657,7 @@ export class RemoteDeviceGateway extends EventEmitter {
       ownerId: primary.ownerId,
       workspaceId: primary.workspaceId,
       bindings: resolutions,
+      tokenHash,
       hello,
       lastActivity: Date.now(),
       missedHeartbeats: 0,
@@ -822,6 +852,46 @@ export class RemoteDeviceGateway extends EventEmitter {
     void this.opts.registry
       .touch(conn.deviceId)
       .catch((err) => log.warn({ err, deviceId: conn.deviceId }, 'registry.touch failed'));
+  }
+
+  /**
+   * Live tunnel check: a device that is online may only be superseded by the
+   * same key or by a key bound to one of the same app instances
+   * (`pair --new-key` keeps the deviceId and is pasted into the same app).
+   */
+  private liveClaimAllowed(deviceId: string, tokenHash: string, resolutions: RemoteKeyResolution[]): boolean {
+    const live = this.byDevice.get(deviceId);
+    if (!live) return true;
+    if (live.tokenHash === tokenHash) return true;
+    const apps = new Set(resolutions.map((r) => r.appId));
+    return live.bindings.some((b) => apps.has(b.appId)) || apps.has(live.appId);
+  }
+
+  /**
+   * May this hello take `deviceId`? Yes when nobody holds it yet, or when the
+   * holder (live tunnel, else registry record and its bindings) is the same
+   * key or shares an app instance with it. Fails closed on lookup errors.
+   */
+  private async deviceClaimAllowed(
+    deviceId: string,
+    tokenHash: string,
+    resolutions: RemoteKeyResolution[],
+  ): Promise<boolean> {
+    if (this.byDevice.has(deviceId)) return this.liveClaimAllowed(deviceId, tokenHash, resolutions);
+    const apps = new Set(resolutions.map((r) => r.appId));
+    try {
+      const record = await this.opts.registry.getByDeviceId(deviceId);
+      if (!record) return true;
+      if (record.tokenHash === tokenHash || apps.has(record.appId)) return true;
+      if (this.opts.bindingRegistry) {
+        const bindings = await this.opts.bindingRegistry.getActiveByDeviceId(deviceId);
+        if (bindings.some((b) => b.tokenHash === record.tokenHash && apps.has(b.appId))) return true;
+      }
+      return false;
+    } catch (err) {
+      log.warn({ err, deviceId }, 'Device claim check failed — refusing the hello');
+      return false;
+    }
   }
 
   /** Remove a connection from both lookup maps (all app slots). */

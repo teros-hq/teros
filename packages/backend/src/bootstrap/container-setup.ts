@@ -9,6 +9,7 @@ import { resolve } from 'path'
 import type { Db } from 'mongodb'
 import { FixedClock, RandomIdGenerator, SeededIdGenerator, SystemClock } from '@teros/core'
 import { type Container, Tokens } from '../container'
+import type { IContainer } from '../container/types'
 import { config } from '../config'
 import type { AuthManager } from '../auth/auth-manager'
 import type { McaOAuth } from '../auth/mca-oauth'
@@ -20,8 +21,9 @@ import { ChannelManager } from '../services/channel-manager'
 import { DesktopStateService } from '../services/desktop-state-service'
 import { FeatureFlagService } from '../services/feature-flag-service'
 import { McaManager } from '../services/mca-manager'
-import { AgentAppsBridge } from '../services/agent-apps-bridge'
+import { AgentAppsBridge, configuredStations } from '../services/agent-apps-bridge'
 import { McaService } from '../services/mca-service'
+import { setStationAccess } from '../services/station-access'
 import { MCAEventSubscriptionService } from '../services/mca-event-subscription-service'
 import { ModelService } from '../services/model-service'
 import { ProviderService } from '../services/provider-service'
@@ -83,7 +85,7 @@ export function registerDependencies(
   container.registerInstance(Tokens.AuthManager, authManager)
 
   // Injectable Clock + IdGenerator. In deterministic mode (TEROS_DETERMINISTIC, only in the
-  // e2e/record compose) they are frozen so the [Current Context] and the channelIds stay stable
+  // e2e/record compose) they are frozen so the engine latency and the channelIds stay stable
   // → the LLM replay matches by hash. In prod: real clock + random IDs. TER-563.
   {
     const deterministic = process.env.TEROS_DETERMINISTIC === '1'
@@ -172,85 +174,50 @@ export function registerDependencies(
       }),
   )
 
-  // MCA Manager — choose backend based on config.agentApps.enabled
+  // MCA Manager (AAHOST-REQ-2)
   //
-  // Three modes:
-  //   1. Agent Apps only (no mca.basePath): all apps via remote Stations
-  //   2. Local MCAs only (no agentApps.enabled): legacy local processes
-  //   3. Hybrid (both set): bridge wraps the local McaManager, routing
-  //      Station-announced apps remotely and everything else locally
-  if (config.agentApps.enabled) {
+  //   - At least one Station configured (AGENT_APPS_STATIONS or
+  //     AGENT_APPS_DEFAULT_STATION_URL): AgentAppsBridge wrapping the local
+  //     McaManager (when mca.basePath is set). An app a Station serves goes
+  //     to the Station.
+  //   - No Station configured: the local McaManager alone.
+  const stations = configuredStations(config.agentApps)
+  const buildLocalManager = (c: IContainer): McaManager =>
+    new McaManager(c.get(Tokens.Db), {
+      mcaBasePath: resolve(config.mca.basePath),
+      secretsManager: c.get(Tokens.SecretsManager),
+      authManager: c.get(Tokens.AuthManager),
+      volumeService: c.get(Tokens.VolumeService),
+      maxIdleMs: 30 * 60 * 1000,
+      maxRestarts: 3,
+      cleanupIntervalMs: 5 * 60 * 1000,
+      serverPort: config.server.callbackPort,
+    })
+  if (stations.length > 0) {
     container.register(
       Tokens.McaManager,
       (c) => {
-        // Parse station endpoints from config
-        const stations = Object.entries(config.agentApps.stations).map(
-          ([id, cfg]: [string, any]) => ({
-            id,
-            url: cfg.url ?? cfg,
-            token: cfg.token,
-            region: cfg.region,
-            appIds: cfg.appIds,
-            weight: cfg.weight,
-            maxSessions: cfg.maxSessions,
-          }),
-        )
-
-        // If no explicit stations but a default URL, create a wildcard station
-        if (stations.length === 0 && config.agentApps.defaultStationUrl) {
-          stations.push({
-            id: 'default',
-            url: config.agentApps.defaultStationUrl,
-            token: undefined,
-            region: undefined,
-            appIds: undefined,
-            weight: undefined,
-            maxSessions: undefined,
-          })
-        }
-
-        // Build local McaManager when a basePath is configured (hybrid mode)
-        let localManager: McaManager | undefined
-        if (config.mca.basePath) {
-          const mcaBasePath = resolve(config.mca.basePath)
-          localManager = new McaManager(c.get(Tokens.Db), {
-            mcaBasePath,
-            secretsManager: c.get(Tokens.SecretsManager),
-            authManager: c.get(Tokens.AuthManager),
-            volumeService: c.get(Tokens.VolumeService),
-            maxIdleMs: 30 * 60 * 1000,
-            maxRestarts: 3,
-            cleanupIntervalMs: 5 * 60 * 1000,
-            serverPort: config.server.callbackPort,
-          })
-        }
-
-        return new AgentAppsBridge(c.get(Tokens.Db), {
+        const bridge = new AgentAppsBridge(c.get(Tokens.Db), {
           stations,
-          globalToken: config.agentApps.stationToken,
           toolCallTimeoutMs: config.agentApps.toolCallTimeoutMs,
           serverPort: config.server.callbackPort,
-          localManager,
-        }) as any // Implements McaManager's public surface
+          localManager: config.mca.basePath ? buildLocalManager(c) : undefined,
+          featureFlags: c.get(Tokens.FeatureFlagService),
+        })
+        // AASTN-REQ-6: agents' permissions on Station apps are their Station Policies.
+        setStationAccess(bridge)
+        // Every public method of McaManager must exist on the bridge: a method added to
+        // McaManager and not here fails the build instead of the boot. setupStderrLogging
+        // and toEnvKey are the local spawn's own helpers, called only from inside it.
+        const surface: {
+          [K in Exclude<keyof McaManager, 'setupStderrLogging' | 'toEnvKey'>]: unknown
+        } = bridge
+        return surface as McaManager
       },
     )
   } else if (config.mca.basePath) {
     // Local MCAs only: apps are local MCA processes
-    const mcaBasePath = resolve(config.mca.basePath)
-    container.register(
-      Tokens.McaManager,
-      (c) =>
-        new McaManager(c.get(Tokens.Db), {
-          mcaBasePath,
-          secretsManager: c.get(Tokens.SecretsManager),
-          authManager: c.get(Tokens.AuthManager),
-          volumeService: c.get(Tokens.VolumeService),
-          maxIdleMs: 30 * 60 * 1000,
-          maxRestarts: 3,
-          cleanupIntervalMs: 5 * 60 * 1000,
-          serverPort: config.server.callbackPort,
-        }),
-    )
+    container.register(Tokens.McaManager, (c) => buildLocalManager(c))
   }
 
   // Event handler

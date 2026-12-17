@@ -174,7 +174,7 @@ describe('Sandbox — executeSandbox', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
-    expect(result.error).toContain("Unexpected identifier 'is'");
+    expect(result.error).toMatch(/^SyntaxError: .+ \(line \d+\)$/);
   });
 
   it('handles runtime errors', async () => {
@@ -329,5 +329,97 @@ describe('Sandbox — executeSandbox', () => {
     expect(output).toHaveLength(2);
     expect(output[0].fullName).toBe('Alice Smith');
     expect(output[0].email).toBe('alice@example.com');
+  });
+});
+
+describe('Sandbox — the code stays in its engine', () => {
+  const run = (code: string, more: Partial<Parameters<typeof executeSandbox>[0]> = {}) =>
+    executeSandbox({
+      code,
+      inputData: { lead: { name: 'Ada' } },
+      toolExecutor: new MockToolExecutor(),
+      toolCallContext: { userId: 'user_test' },
+      availableTools: ['mock_tool'],
+      ...more,
+    });
+
+  // With `node:vm`, any of these gave the process that runs the flow, its environment included.
+  it.each([
+    ['console.log', 'console.log'],
+    ['a tool', 'tools.mock_tool'],
+    ['a utility', 'utils.now'],
+    ['the input', 'input.lead'],
+    ['the result of a tool', '(await tools.mock_tool({}))'],
+    ['the promise of a tool', 'tools.mock_tool({})'],
+    ['the error of a tool', '(await tools.mock_tool({ fail: true }).catch((e) => e))'],
+  ])('reaches nothing of the process through %s', async (_, value) => {
+    const failing: ToolExecutor = {
+      call: async (_name, args) => {
+        if (args.fail) throw new Error('no');
+        return { output: 'ok', isError: false, mcaId: 'mock' };
+      },
+      listTools: async () => [],
+    };
+    const result = await run(
+      `const value = ${value};
+       return ['process', 'require', 'Bun', 'fetch', '__call', '__log', '__given']
+         .map((name) => value.constructor.constructor('return typeof ' + name)());`,
+      { toolExecutor: failing },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.output).toEqual(Array(7).fill('undefined'));
+  });
+
+  it('cannot import a module', async () => {
+    const result = await run(`return Object.keys(await import('node:fs'));`);
+    expect(result.success).toBe(false);
+  });
+
+  it('cannot call a tool that is not in its list', async () => {
+    const toolExecutor = new MockToolExecutor();
+    const result = await run('return typeof tools.gmail_send_email;', { toolExecutor });
+    expect(result.output).toBe('undefined');
+    expect(toolExecutor.getCalls()).toEqual([]);
+  });
+
+  it('stops code that fills the memory, and the next run works', async () => {
+    const full = await run(`const all = []; while (true) all.push('x'.repeat(1e6) + all.length);`);
+    expect(full.success).toBe(false);
+    expect((await run('return 1;')).output).toBe(1);
+  }, 20_000);
+
+  it('stops a loop that begins after a tool answers', async () => {
+    const result = await run('await tools.mock_tool({}); while (true) {}', { timeoutMs: 200 });
+    expect(result.error).toContain('timed out after 200ms');
+  });
+
+  it('ends on time with a tool still working, whose late answer changes nothing', async () => {
+    let finish = () => {};
+    const slow: ToolExecutor = {
+      call: () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ output: 'late', isError: false, mcaId: 'mock' });
+        }),
+      listTools: async () => [],
+    };
+    const result = await run(`console.log('asked'); return await tools.mock_tool({});`, {
+      toolExecutor: slow,
+      timeoutMs: 100,
+    });
+    expect(result).toMatchObject({ success: false, logs: ['asked'] });
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await run('return 1;')).output).toBe(1);
+  });
+
+  it('keeps runs at the same time apart', async () => {
+    const outputs = await Promise.all(
+      [1, 2, 3, 4].map((n) =>
+        run('globalThis.mine = input.n; await tools.mock_tool({}); return globalThis.mine;', {
+          inputData: { n },
+        }),
+      ),
+    );
+    expect(outputs.map((r) => r.output)).toEqual([1, 2, 3, 4]);
   });
 });

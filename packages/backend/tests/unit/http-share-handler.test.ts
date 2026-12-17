@@ -155,7 +155,7 @@ describe('GET /share/:shareId — To Do io shares', () => {
 
 describe('GET /share/:shareId — cache policy (security F5, review tn_KjOnSKdgygs1xbQu)', () => {
   // Volume shares need a volume + workspace service; fakes resolve to a tmp dir.
-  const VOL = join(tmpdir(), `share-cache-vol-${Date.now()}`);
+  let VOL: string;
   let volHandler: HttpShareHandler;
 
   /** GET a path through the volume-serving handler instance. */
@@ -177,6 +177,7 @@ describe('GET /share/:shareId — cache policy (security F5, review tn_KjOnSKdgy
   }
 
   beforeAll(async () => {
+    VOL = await fs.mkdtemp(join(tmpdir(), 'share-cache-vol-'));
     await fs.mkdir(join(VOL, 'reports'), { recursive: true });
     volHandler = new HttpShareHandler(
       db,
@@ -253,7 +254,7 @@ describe('GET /share/:shareId — inline containment headers (security F1)', () 
   // Volume shares with a fixed CORS allowlist injected so the CSP assertion
   // is exact. The F1 headers apply to the volume html/file branches; todo-io
   // shares redirect (302) or serve OUR generated markdown page — nosniff only.
-  const VOL_F1 = join(tmpdir(), `share-f1-vol-${Date.now()}`);
+  let VOL_F1: string;
   const FA = "frame-ancestors 'self' https://os.teros.ai";
   let f1Handler: HttpShareHandler;
 
@@ -275,6 +276,7 @@ describe('GET /share/:shareId — inline containment headers (security F1)', () 
   }
 
   beforeAll(async () => {
+    VOL_F1 = await fs.mkdtemp(join(tmpdir(), 'share-f1-vol-'));
     await fs.mkdir(join(VOL_F1, 'reports'), { recursive: true });
     f1Handler = new HttpShareHandler(
       db,

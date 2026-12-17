@@ -12,6 +12,11 @@ describe("the Bash tool's text", () => {
     expect(bash).toMatch(/never skip/i);
   });
 
+  it('[ACTB-AC-5] it is not a way around a Teros app', () => {
+    expect(bash).toContain('not a way around a Teros app');
+    expect(bash).toContain('never look for its tokens, keys or credentials');
+  });
+
   it('[TOM-AC-22] it carries the no-destruction rule', () => {
     expect(bash).toContain('Never delete, overwrite or stop what you did not create');
   });

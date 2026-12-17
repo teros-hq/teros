@@ -87,6 +87,15 @@ describe('withPermissionSupport (render)', () => {
     expect(getByLabelText(tr("mca.permission.denyAlways"))).toBeTruthy()
   })
 
+  it('[WAIT-AC-11] "Allow" of a held tool does nothing on a click, and "Deny" is one click', async () => {
+    const { getByTestId, getByLabelText, callbacks } = renderWrapped({ irreversible: true })
+    await waitFor(() => expect(getByTestId('permission-allow')).toBeTruthy())
+    await userEvent.click(getByTestId('permission-allow'))
+    expect(callbacks.onGrant).not.toHaveBeenCalled()
+    await userEvent.click(getByLabelText(tr("mca.permission.deny")))
+    expect(callbacks.onDeny).toHaveBeenCalledTimes(1)
+  })
+
   it('does NOT render the ControlsBar when status is not pending_permission', () => {
     const { queryByLabelText } = renderWrapped({ status: 'completed', permissionRequestId: undefined })
     expect(queryByLabelText(tr("mca.permission.allow"))).toBeNull()

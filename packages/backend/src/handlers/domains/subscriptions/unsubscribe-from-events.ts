@@ -5,6 +5,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from '../../../auth/workspace-access'
 import type { WsHandlerContext } from '@teros/shared'
 import type { MCAEventSubscriptionService } from '../../../services/mca-event-subscription-service'
 import type { ChannelManager } from '../../../services/channel-manager'
@@ -38,6 +39,9 @@ export function createUnsubscribeFromEventsHandler(
     const hasAccess = await channelManager.canAccessChannel(sub.channelId, ctx.userId)
     if (!hasAccess) {
       throw new HandlerError('FORBIDDEN', 'No access to the channel associated with this subscription')
+    }
+    if (await channelManager.isReadOnlyInChannel(sub.channelId, ctx.userId)) {
+      throw new HandlerError(READ_ONLY_MEMBER, readOnlyMemberMessage('removing an event subscription'))
     }
 
     const deleted = await mcaEventSubscriptionService.deleteChannelSubscription(id)

@@ -2,63 +2,60 @@
  * Agent Apps Routes
  *
  * HTTP endpoints for Agent Apps station → host communication.
- *
- * POST /api/agent-apps/announce
- *   Stations call this when they start up or register new apps.
- *   Teros receives the announcement, updates the catalog, and broadcasts
- *   a WebSocket event to connected clients so they can refresh.
  */
 
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { Db } from 'mongodb';
 import type { AgentAppsBridge } from '../services/agent-apps-bridge';
-import type { AnnouncePayload, CallbackRequest } from '../services/agent-apps';
-import { isCallbackRequest, CallbackHandlers } from '../services/agent-apps';
 import { createLogger } from '../lib/logger';
+import { timingSafeStringEqual } from '../lib/http-security';
+import { listWorkspaceAgents } from './agent-apps-directory';
+import { handleMcaRelay, MCA_RELAY_PATH } from './agent-apps-mca-relay';
+import type { DecisionService } from '../services/decisions/decision-service';
+import { readLiveWork } from '../services/live-work';
 
 const log = createLogger('AgentAppsRoutes');
 
 export interface AgentAppsRoutesConfig {
   db: Db;
   bridge: AgentAppsBridge;
-  /** Token that stations must send to authenticate announcements */
+  /** Token the Teros Station sends on its calls; with none configured nobody may call. */
   announceToken?: string;
-  /** Optional callback to broadcast catalog updates to connected WS clients */
-  onCatalogUpdated?: () => void;
-  /** Callback handlers for storage/files/lifecycle (created if not provided) */
-  callbackHandlers?: CallbackHandlers;
-  /** Base path for object storage */
-  objectStoragePath?: string;
+  /** The register of decisions, for the live work; asked at each call, since it starts after the routes. */
+  decisions?: () => DecisionService;
+  /** Where people open Teros, for the links of the live work. */
+  appUrl?: string;
 }
 
 export function createAgentAppsRoutes(config: AgentAppsRoutesConfig) {
-  const { db, bridge, announceToken, onCatalogUpdated } = config;
-  const catalog = db.collection('mca_catalog');
-  const callbackHandlers = config.callbackHandlers ?? new CallbackHandlers({
-    db,
-    objectStoragePath: config.objectStoragePath,
-  });
+  const { db, bridge, announceToken } = config;
 
   return async function handleAgentAppsRoutes(
     req: IncomingMessage,
     res: ServerResponse,
     url: string,
   ): Promise<boolean> {
-    // POST /api/agent-apps/announce
-    if (url === '/api/agent-apps/announce' && req.method === 'POST') {
-      await handleAnnounce(req, res);
-      return true;
-    }
-
     // GET /api/agent-apps/stations
     if (url === '/api/agent-apps/stations' && req.method === 'GET') {
       await handleListStations(req, res);
       return true;
     }
 
-    // POST /api/agent-apps/callback
-    if (url === '/api/agent-apps/callback' && req.method === 'POST') {
-      await handleCallback(req, res);
+    // POST /api/agent-apps/directory/agents — the Teros Station, for app.teros.core
+    if (url === '/api/agent-apps/directory/agents' && req.method === 'POST') {
+      await handleDirectoryAgents(req, res);
+      return true;
+    }
+
+    // POST /api/agent-apps/work — the Teros Station, for app.teros.core
+    if (url === '/api/agent-apps/work' && req.method === 'POST') {
+      await handleWork(req, res);
+      return true;
+    }
+
+    // POST /api/agent-apps/mca-relay — the Teros Station, for a moved MCA's relay app (AASTN-REQ-18)
+    if (url === MCA_RELAY_PATH && req.method === 'POST') {
+      await handleMcaRelay(req, res, bridge, announceToken);
       return true;
     }
 
@@ -66,135 +63,109 @@ export function createAgentAppsRoutes(config: AgentAppsRoutesConfig) {
   };
 
   // ---------------------------------------------------------------------------
-  // POST /api/agent-apps/announce
+  // POST /api/agent-apps/directory/agents
   // ---------------------------------------------------------------------------
 
-  async function handleAnnounce(
+  function reply(res: ServerResponse, status: number, body: unknown): void {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  }
+
+  function hasStationToken(req: IncomingMessage): boolean {
+    const authHeader = req.headers['authorization'];
+    return !!announceToken && !!authHeader && timingSafeStringEqual(authHeader, `Bearer ${announceToken}`);
+  }
+
+  /**
+   * The body of a call about one Workspace that only the Teros Station may
+   * make, with the Station token; with no token configured nobody may. Null
+   * when it was refused, already answered.
+   *
+   * @spec AAHOST-REQ-8
+   */
+  async function stationCall(
     req: IncomingMessage,
     res: ServerResponse,
-  ): Promise<void> {
+  ): Promise<(Record<string, unknown> & { workspaceId: string }) | null> {
+    if (!hasStationToken(req)) {
+      log.warn({ url: req.url }, 'Unauthorized Station request');
+      reply(res, 401, { error: 'Unauthorized: Invalid or missing token' });
+      return null;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    let body: Record<string, unknown>;
     try {
-      // 1. Authenticate
-      if (announceToken) {
-        const authHeader = req.headers['authorization'];
-        if (!authHeader || authHeader !== `Bearer ${announceToken}`) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized: Invalid or missing token' }));
-          log.warn('Unauthorized announce attempt');
-          return;
-        }
-      }
+      body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+    } catch {
+      reply(res, 400, { error: 'Invalid JSON' });
+      return null;
+    }
+    const { workspaceId } = body;
+    if (typeof workspaceId !== 'string' || !workspaceId) {
+      reply(res, 400, { error: 'Missing required field: workspaceId' });
+      return null;
+    }
+    return { ...body, workspaceId };
+  }
 
-      // 2. Parse body
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(chunk as Buffer);
-      }
-      const body = Buffer.concat(chunks).toString();
-      let payload: AnnouncePayload;
+  /**
+   * The live work of a Workspace, as `userId` sees it when a person looks.
+   *
+   * @spec AAWORK-REQ-1
+   */
+  async function handleWork(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await stationCall(req, res);
+    if (!body) return;
+    const { workspaceId, userId, closedSince } = body;
+    if (userId !== undefined && typeof userId !== 'string') {
+      reply(res, 400, { error: 'userId must be a string' });
+      return;
+    }
+    if (closedSince !== undefined && !Number.isFinite(closedSince)) {
+      reply(res, 400, { error: 'closedSince must be a time in milliseconds' });
+      return;
+    }
+    if (!config.decisions || !config.appUrl) {
+      reply(res, 503, { error: 'This Teros does not serve its live work' });
+      return;
+    }
+    try {
+      const work = await readLiveWork(
+        { db, decisions: config.decisions(), appUrl: config.appUrl },
+        { workspaceId, viewerId: userId || null, closedSince: closedSince as number | undefined },
+      );
+      if (work) reply(res, 200, work);
+      else reply(res, 404, { error: `Unknown workspace ${workspaceId}` });
+    } catch (err) {
+      log.error({ err }, 'Live work request failed');
+      reply(res, 500, { error: 'Live work request failed' });
+    }
+  }
 
-      try {
-        payload = JSON.parse(body);
-      } catch {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid JSON' }));
+  /**
+   * The agents of a Workspace, read live.
+   *
+   * @spec AAHOST-REQ-8
+   */
+  async function handleDirectoryAgents(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await stationCall(req, res);
+    if (!body) return;
+    const ids = body.ids;
+    if (ids !== undefined && (!Array.isArray(ids) || ids.some((i) => typeof i !== 'string') || ids.length > 500)) {
+      reply(res, 400, { error: 'ids must be an array of at most 500 strings' });
+      return;
+    }
+    try {
+      const agents = await listWorkspaceAgents(db, body.workspaceId, ids as string[] | undefined);
+      if (!agents) {
+        reply(res, 404, { error: `Unknown workspace ${body.workspaceId}` });
         return;
       }
-
-      // 3. Validate required fields
-      if (!payload.stationId || !payload.stationUrl || !Array.isArray(payload.apps)) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          error: 'Missing required fields: stationId, stationUrl, apps[]',
-        }));
-        return;
-      }
-
-      // 4. Process through the adapter (decoupled — no DB access)
-      const result = bridge.handleAnnounce(payload);
-
-      // 5. Persist discovered apps to mca_catalog (Teros-specific)
-      for (const app of result.discovered) {
-        const now = new Date().toISOString();
-        const announceApp = payload.apps.find((a) => a.appId === app.appId);
-
-        await catalog.updateOne(
-          { mcaId: app.appId },
-          {
-            $set: {
-              name: announceApp?.name ?? app.name,
-              description: announceApp?.description ?? `Agent App: ${app.name}`,
-              tagline: announceApp?.tagline,
-              version: app.version,
-              author: announceApp?.author,
-              category: announceApp?.category ?? 'other',
-              icon: announceApp?.icon,
-              keywords: announceApp?.keywords ?? [],
-              tools: app.tools.map((t) => t.name),
-              toolsDetailed: app.tools.map((t) => ({
-                name: t.name,
-                description: t.description,
-              })),
-              status: 'active',
-              updatedAt: now,
-              'runtime.transport': 'agent-apps',
-              'runtime.stationUrl': app.stationUrl,
-              'runtime.stationId': app.stationId,
-              'runtime.version': app.version,
-              availability: {
-                enabled: true,
-                hidden: false,
-                system: false,
-                multi: true,
-                role: 'user',
-              },
-            },
-            $setOnInsert: {
-              mcaId: app.appId,
-              createdAt: now,
-            },
-          },
-          { upsert: true },
-        );
-      }
-
-      // 6. Populate static tools cache on the bridge
-      for (const app of result.discovered) {
-        bridge.setStaticToolsForMca(app.appId, app.tools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: {
-            type: 'object' as const,
-            properties: (t.parameters as any)?.properties ?? {},
-            required: (t.parameters as any)?.required,
-          },
-          ...(t.annotations ? { annotations: t.annotations as any } : {}),
-        })));
-      }
-
-      // 7. Notify connected clients
-      if (result.discovered.length > 0 && onCatalogUpdated) {
-        onCatalogUpdated();
-      }
-
-      log.info({
-        stationId: payload.stationId,
-        accepted: result.accepted,
-        rejected: result.rejected.length,
-        stationRegistered: result.stationRegistered,
-      }, 'Announce processed');
-
-      // 8. Respond
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        accepted: result.accepted,
-        rejected: result.rejected,
-        stationRegistered: result.stationRegistered,
-      }));
-    } catch (error: any) {
-      log.error({ err: error }, 'Error handling announce');
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: error.message ?? 'Internal server error' }));
+      reply(res, 200, { agents });
+    } catch (err) {
+      log.error({ err }, 'Directory request failed');
+      reply(res, 500, { error: 'Directory request failed' });
     }
   }
 
@@ -213,59 +184,6 @@ export function createAgentAppsRoutes(config: AgentAppsRoutesConfig) {
     } catch (error: any) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: error.message }));
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // POST /api/agent-apps/callback
-  // ---------------------------------------------------------------------------
-
-  async function handleCallback(
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<void> {
-    try {
-      // Parse body
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(chunk as Buffer);
-      }
-      const body = Buffer.concat(chunks).toString();
-      let payload: unknown;
-
-      try {
-        payload = JSON.parse(body);
-      } catch {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'Invalid JSON' }));
-        return;
-      }
-
-      // Validate that this is a callback request
-      if (!isCallbackRequest(payload)) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          success: false,
-          error: 'Invalid callback request: missing or unknown type',
-        }));
-        return;
-      }
-
-      // Dispatch to the appropriate handler
-      const response = await callbackHandlers.handle(payload as CallbackRequest);
-
-      log.debug({
-        type: (payload as any).type,
-        installationId: (payload as any).installationId,
-        success: response.success,
-      }, 'Callback processed');
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(response));
-    } catch (error: any) {
-      log.error({ err: error }, 'Error handling callback');
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: error.message ?? 'Internal server error' }));
     }
   }
 }

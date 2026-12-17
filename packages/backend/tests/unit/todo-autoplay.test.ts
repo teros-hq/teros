@@ -549,6 +549,16 @@ describe('buildTodoInitialMessage', () => {
   ) as { tools: Array<{ name: string }> };
   const toolNames = new Set(toolsJson.tools.map((t) => t.name));
 
+  it('[WAIT-AC-5] tells the agent what the person said on giving the task back', () => {
+    const task = (log: Any[]) =>
+      ({ nodeId: 'tn_1', workspaceId: WS, text: 'Call the accountant', kind: 'task', state: 'pending', log }) as Any;
+    const entry = (text: string) => ({ timestamp: 1, text, actor: { kind: 'user', id: 'u1' } });
+    const msg = buildTodoInitialMessage(task([entry('Handed back: Not me'), entry('Handed back: You call them')]), { path: [] });
+    expect(msg).toContain('who gave it back and said: "You call them"');
+    expect(msg).not.toContain('Not me');
+    expect(buildTodoInitialMessage(task([entry('Assigned to Ana')]), { path: [] })).not.toContain('gave it back');
+  });
+
   it('[TODOAP-AC-6] names the input file, asks for a form through todo-list_set-output and names only todo-list tools', () => {
     const msg = buildTodoInitialMessage(
       {
@@ -650,7 +660,9 @@ describe('buildTodoInitialMessage', () => {
     expect(howTo.indexOf(rule)).toBe(howTo.indexOf('\n', stuck) + 1);
     expect(howTo).toContain('Permission needed: assign the task to a user');
 
-    const rewake = buildTodoRewakeMessage({ text: 'Z' });
+    const rewake = buildTodoRewakeMessage({ text: 'Z', nodeId: 'tn_z' });
+    // The id survives a compaction of the first message (TODOAP-REQ-42).
+    expect(rewake).toContain('Task "Z" (id tn_z) is still in progress.');
     expect(rewake).toContain(
       'If something you need is missing (a denied permission, access, a decision), set the state to blocked with the exact need as the reason — never send to review what you could not finish.',
     );
@@ -745,7 +757,7 @@ describe('TodoAutoplayService — re-wake', () => {
     expect(wake).toHaveBeenCalledTimes(1);
     expect(wake.mock.calls[0][0]).toBe('ch_s');
     expect(wake.mock.calls[0][2]).toBe(
-      'Task "t_stuck" is still in progress. Continue where you left off. The operator appreciates being kept informed of progress — update the percentage with set-progress after each significant step. If you are blocked or need help, set the state to blocked with your question. If something you need is missing (a denied permission, access, a decision), set the state to blocked with the exact need as the reason — never send to review what you could not finish. If you hit the execution limit, add a progress note summarising what is done and what remains — this resets your execution counter so you can continue.',
+      'Task "t_stuck" (id t_stuck) is still in progress. Continue where you left off. The operator appreciates being kept informed of progress — update the percentage with set-progress after each significant step. If you are blocked or need help, set the state to blocked with your question. If something you need is missing (a denied permission, access, a decision), set the state to blocked with the exact need as the reason — never send to review what you could not finish. If you hit the execution limit, add a progress note summarising what is done and what remains — this resets your execution counter so you can continue.',
     );
     expect(wake.mock.calls[0][3]).toBe('autorun');
     expect((await raw('t_stuck')).autoWakeCount).toBe(1);
@@ -759,6 +771,20 @@ describe('TodoAutoplayService — re-wake', () => {
     expect(blocked.blockedReason).toBe(exhaustedReason(CAP));
     expect(blocked.blockedReason).toBe(`Stopped after ${CAP} automatic wake-ups without finishing. Reply to continue.`);
     expect(blocked.running).toBe(false);
+  });
+
+  it('[TODOAP-AC-60] a task whose conversation has a live turn is neither re-woken nor blocked, whatever its own flag says', async () => {
+    await runner(ATLAS, 1, true);
+    await db.collection('channels').insertOne({ channelId: 'ch_live', workspaceId: WS, agentId: ATLAS, running: true });
+    await agentTask('t_live', ATLAS, day(-1), { state: 'working', channelId: 'ch_live', running: false, autoWakeCount: CAP });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(wake).not.toHaveBeenCalled();
+    expect((await raw('t_live')).state).toBe('working');
+
+    await db.collection('channels').updateOne({ channelId: 'ch_live' }, { $set: { running: false } });
+    await db.collection('todo_nodes').updateOne({ nodeId: 't_live' }, { $set: { autoWakeCount: 0 } });
+    await svc.scheduleAgentTasks(WS, ATLAS);
+    expect(wake).toHaveBeenCalledTimes(1);
   });
 
   it('[TODOAP-AC-23] with one slot, a turn ending on a working task starts and re-wakes nothing; the cycle re-wakes it and starts the pending task only once it is auto-blocked', async () => {

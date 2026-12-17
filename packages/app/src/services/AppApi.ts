@@ -14,6 +14,17 @@ import type { ToolDetailsResponse } from '../types/tool-details'
 // Shared types
 // ============================================================================
 
+export interface PlannedDependency {
+  mcaId: string
+  name: string
+  reason?: string
+  requiredBy: string
+  appId?: string
+  optional?: boolean
+  action: 'install' | 'present' | 'skip'
+  skipReason?: string
+}
+
 export interface AppData {
   appId: string
   name: string
@@ -84,7 +95,7 @@ export interface CatalogMcaDetail {
   changelog: Array<{ version: string; date: string; notes: string }>
   keywords: string[]
   verified: boolean
-  /** Catalog MCA ids this MCA depends on (e.g. ["mca.teros.bash"]) — the UI warns when unsatisfied. */
+  /** Catalog app ids this app needs in its workspace, installed with it (APPDEP-REQ-1) */
   dependencies: string[]
   tools: string[]
   toolsDetailed: Array<{ name: string; description: string; group?: string }>
@@ -163,6 +174,10 @@ export interface ToolData {
   fullName: string
   description: string
   inputSchema: unknown
+  /** MCP annotations, when the tool declares them: an Agent App UI's policy reads them (AAUI-REQ-5). */
+  annotations?: Record<string, unknown>
+  /** Who may call it, served only in an app UI's own list. @spec AAUI-REQ-3 */
+  visibility?: ("model" | "app")[]
 }
 
 export interface ToolsListResponse {
@@ -181,6 +196,87 @@ export interface ToolResult {
   success: boolean
   result: unknown
   mcaId?: string
+  /** The tool's typed result, for an Agent App UI (AAUI-REQ-3). */
+  structuredContent?: unknown
+  /** The text the model gets, when the tool returned `structuredContent` too (AAUI-REQ-3). */
+  content?: string
+}
+
+/** Who made a tool call: an Agent App UI sends `{ kind: 'ui' }` (AAUI-REQ-3). */
+export interface ToolCallOrigin {
+  kind: "ui"
+  mount?: string
+  component?: string
+}
+
+/** An installation that can fulfil, or is bound to, a requirement. */
+export interface AppBindingTarget {
+  appId: string
+  name: string
+  mcaId: string
+}
+
+/** One requirement of an Agent App and the installation bound to it (AASTN-REQ-15). */
+export interface AppRequirementView {
+  name: string
+  tools: string[]
+  optional: boolean
+  suggest?: string
+  suggestName?: string
+  binding: {
+    targetAppId: string
+    target: AppBindingTarget | null
+    problem:
+      | 'target_missing'
+      | 'target_other_workspace'
+      | 'target_not_served'
+      | 'target_lacks_tools'
+      | null
+  } | null
+  candidates: AppBindingTarget[]
+}
+
+/** An Agent App's UI as its Station serves it (AAUI-REQ-1). */
+export interface AppUiResponse {
+  appId: string
+  mcaId: string
+  name: string
+  /** The workspace the app is installed in. */
+  workspaceId: string
+  /** The manifest's `ui` section (agentapps IFACE), or null when the app has none. */
+  ui: AppUiManifest | null
+  /** Files by path relative to `ui/`: `integrity.json` and the web entry. */
+  files: Record<string, string>
+  /** The app's icon, a plain SVG as a data URI, or null (AAUI-REQ-8). */
+  icon?: string | null
+}
+
+export interface AppUiManifest {
+  kit: string
+  bridge: number[]
+  integrity: string
+  artifacts: { web?: { path: string; entry: string } }
+  csp?: { connectDomains?: string[]; resourceDomains?: string[]; frameDomains?: string[] }
+  windows?: Array<{
+    name: string
+    title: string
+    description?: string
+    icon?: string
+    launcher?: boolean
+  }>
+  elements?: Array<{ name: string; description?: string }>
+  /** Elements bound to tools: drawn inline on the tool's card in the chat (AAUI-REQ-7). */
+  renderers?: Array<{ name: string; element: string; tools: string[] }>
+}
+
+/** A window an Agent App puts in the Launcher (AAUI-REQ-2). */
+export interface LauncherUiWindow {
+  appId: string
+  appName: string
+  window: string
+  title: string
+  description?: string
+  icon?: string
 }
 
 // ============================================================================
@@ -275,22 +371,33 @@ export class AppApi {
     return this.transport.request('app.install', { mcaId, ...(name ? { name } : {}) })
   }
 
-  /** Uninstall an installed app */
-  uninstallApp(appId: string): Promise<{ appId: string }> {
-    return this.transport.request('app.uninstall', { appId })
+  /** Uninstall an installed app; `force` removes it even when other apps need it (APPDEP-REQ-5) */
+  uninstallApp(appId: string, opts: { force?: boolean } = {}): Promise<{ appId: string }> {
+    return this.transport.request('app.uninstall', { appId, ...(opts.force ? { force: true } : {}) })
   }
 
-  /** Rename an installed app (optionally update context) */
-  renameApp(
-    appId: string,
-    name: string,
-    context?: string,
-  ): Promise<{ appId: string; name: string; context?: string }> {
-    return this.transport.request('app.rename', {
-      appId,
-      name,
-      ...(context !== undefined ? { context } : {}),
-    })
+  /** What installing an app would install with it, and why (APPDEP-REQ-3) */
+  planInstall(mcaId: string, workspaceId?: string): Promise<{ dependencies: PlannedDependency[] }> {
+    return this.transport.request('app.plan-install', { mcaId, ...(workspaceId ? { workspaceId } : {}) })
+  }
+
+  /** The installed apps that need this one (APPDEP-REQ-5) */
+  listDependents(appId: string): Promise<{ dependents: Array<{ appId: string; name: string; mcaId: string }> }> {
+    return this.transport.request('app.list-dependents', { appId })
+  }
+
+  /** Rename an installed app */
+  renameApp(appId: string, name: string): Promise<{ appId: string; name: string }> {
+    return this.transport.request('app.rename', { appId, name })
+  }
+
+  /**
+   * Save an installed app's instructions, which reach the agents that have it.
+   * The name is not sent, so it stays as it is.
+   * @spec AINS-REQ-1
+   */
+  updateAppInstructions(appId: string, context: string): Promise<{ appId: string; context: string }> {
+    return this.transport.request('app.rename', { appId, context })
   }
 
   /**
@@ -391,20 +498,53 @@ export class AppApi {
     tool: string,
     input?: Record<string, unknown>,
     requestId?: string,
+    origin?: ToolCallOrigin,
   ): Promise<ToolResult> {
     return this.transport.request('app.execute-tool', {
       appId,
       tool,
       ...(input ? { input } : {}),
       ...(requestId ? { requestId } : {}),
+      ...(origin ? { origin } : {}),
     })
   }
 
-  /** List available tools for an app (via McaManager) */
-  listTools(appId: string, requestId?: string): Promise<ToolsListResponse> {
+  /** An Agent App's UI and the files of its web build (AAUI-REQ-1). */
+  getUi(appId: string): Promise<AppUiResponse> {
+    return this.transport.request('app.get-ui', { appId })
+  }
+
+  /** What an Agent App requires of other apps, and the app bound to each (AASTN-REQ-15). */
+  listBindings(
+    appId: string,
+  ): Promise<{ appId: string; canManage: boolean; requirements: AppRequirementView[] }> {
+    return this.transport.request('app.list-bindings', { appId })
+  }
+
+  /** Bind a requirement to one installation, and no other (AASTN-REQ-15). */
+  setBinding(
+    appId: string,
+    requirement: string,
+    targetAppId: string,
+  ): Promise<{ appId: string; requirements: AppRequirementView[] }> {
+    return this.transport.request('app.set-binding', { appId, requirement, targetAppId })
+  }
+
+  removeBinding(appId: string, requirement: string): Promise<{ appId: string; removed: boolean }> {
+    return this.transport.request('app.remove-binding', { appId, requirement })
+  }
+
+  /** The windows the Agent Apps of a workspace put in the Launcher (AAUI-REQ-2). */
+  listUiWindows(workspaceId: string): Promise<{ windows: LauncherUiWindow[] }> {
+    return this.transport.request('app.list-ui-windows', { workspaceId })
+  }
+
+  /** List available tools for an app (via McaManager); `forUi` asks for the app UI's own list (AAUI-REQ-3). */
+  listTools(appId: string, requestId?: string, options?: { forUi?: boolean }): Promise<ToolsListResponse> {
     return this.transport.request('app.list-tools', {
       appId,
       ...(requestId ? { requestId } : {}),
+      ...(options?.forUi ? { forUi: true } : {}),
     })
   }
 

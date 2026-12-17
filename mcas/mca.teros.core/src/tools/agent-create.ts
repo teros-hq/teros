@@ -3,7 +3,7 @@ import type { ToolConfig } from '@teros/mca-sdk';
 export const agentCreate: ToolConfig = {
   annotations: { readOnlyHint: false },
   description:
-    'Create a new agent instance. The core is assigned automatically by scope (no workspace → super-agent; workspace → agent).',
+    'Create a new agent instance. A superagent creates one in the workspace it names, or another superagent when it names none. An agent of a workspace creates agents in its own workspace only.',
   parameters: {
     type: 'object',
     properties: {

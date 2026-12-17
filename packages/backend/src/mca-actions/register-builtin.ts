@@ -12,6 +12,7 @@
 import { evaluatorCapability } from './evaluator';
 import { feedbackAdminCapability } from './feedback-admin';
 import { memoryCapability } from './memory';
+import { requestsCapability } from './requests';
 import { subscriptionsCapability } from './subscriptions';
 import { todoCapability } from './todo';
 import { workflowsCapability } from './workflows';
@@ -36,6 +37,7 @@ const BUILTIN: Array<[string, McaBoundCapability]> = [
   ['evaluator', evaluatorCapability],
   ['feedback-admin', feedbackAdminCapability],
   ['memory', memoryCapability],
+  ['requests', requestsCapability],
   ['todo', todoCapability],
   ['workflows', workflowsCapability],
   ['subscriptions', subscriptionsCapability],

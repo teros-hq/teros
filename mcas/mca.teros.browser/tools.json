@@ -128,7 +128,8 @@
         }
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {
@@ -291,7 +292,8 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {
@@ -528,7 +530,8 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {
@@ -585,7 +588,7 @@
           },
           "filename": {
             "type": "string",
-            "description": "File name for the screenshot (e.g., \"screenshot.png\"). Saved to /workspace/. Defaults to screenshot-{timestamp}.{png|jpeg}."
+            "description": "Path for the screenshot, relative to the workspace (e.g., \"screenshot.png\" or \"shots/home.png\"). No absolute paths, no \"..\", nothing under .apps/. Defaults to screenshot-{timestamp}.{png|jpeg}."
           },
           "element": {
             "type": "string",
@@ -602,7 +605,8 @@
         }
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {
@@ -613,12 +617,13 @@
         "properties": {
           "filename": {
             "type": "string",
-            "description": "Save snapshot to markdown file in /workspace/ instead of returning it in the response (e.g., \"snapshot.md\")."
+            "description": "Save the snapshot to a markdown file instead of returning it, at a path relative to the workspace (e.g., \"snapshot.md\"). No absolute paths, no \"..\", nothing under .apps/."
           }
         }
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {
@@ -792,7 +797,8 @@
         ]
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": false,
+        "safeWriteHint": true
       }
     },
     {
@@ -845,8 +851,8 @@
           },
           "outputDir": {
             "type": "string",
-            "default": "/workspace/videos",
-            "description": "Directory to save the video file (default: /workspace/videos)"
+            "default": "videos",
+            "description": "Directory for the video, relative to the workspace (default: videos). No absolute paths, no \"..\", nothing under .apps/."
           }
         }
       },

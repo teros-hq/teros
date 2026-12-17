@@ -32,6 +32,11 @@
       "import": "./dist/bridge/index.js",
       "types": "./dist/bridge/index.d.ts"
     },
+    "./code-engine": {
+      "bun": "./src/code-engine/index.ts",
+      "import": "./dist/code-engine/index.js",
+      "types": "./dist/code-engine/index.d.ts"
+    },
     "./handlers": {
       "bun": "./src/handlers/index.ts",
       "import": "./dist/handlers/index.js",
@@ -45,9 +50,12 @@
     "test": "bun test test/"
   },
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@teros/shared": "*",
-    "mongodb": "^6.11.0",
+    "mongodb": "^6.22.0",
     "nanoid": "^5.0.0",
+    "quickjs-emscripten-core": "0.32.0",
+    "sucrase": "3.35.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

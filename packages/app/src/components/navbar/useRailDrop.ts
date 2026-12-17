@@ -40,6 +40,10 @@ const IDLE: RailDropState = { active: false, kind: null, zone: null, beforeId: n
 
 export function useRailDrop(opts: {
   onEnter?: (kind: RailDragKind) => void
+  /** The drag left the rail, or ended, without a drop. */
+  onLeave?: () => void
+  /** The rail's width when its box does not say it: hidden, or sliding in (NAV-REQ-28). */
+  reach?: number
   onDrop: (zone: NavbarPinScope, beforeId: string | null, windowId: string) => void
   /** A rail row dropped in a zone (NAV-REQ-19). */
   onDropPin?: (zone: NavbarPinScope, beforeId: string | null, pinId: string) => void
@@ -70,7 +74,9 @@ export function useRailDrop(opts: {
       const node = nodeRef.current
       if (!node) return false
       const r = node.getBoundingClientRect()
-      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+      const reach = optsRef.current.reach
+      const [left, right] = reach === undefined ? [r.left, r.right] : [0, reach]
+      return e.clientX >= left && e.clientX <= right && e.clientY >= r.top && e.clientY <= r.bottom
     }
     const locate = (e: DragEvent): Pick<RailDropState, "zone" | "beforeId"> => {
       const node = nodeRef.current
@@ -98,11 +104,16 @@ export function useRailDrop(opts: {
       setState(IDLE)
     }
 
+    const leave = () => {
+      reset()
+      optsRef.current.onLeave?.()
+    }
+
     const onDragOver = (e: DragEvent) => {
       const kind = kindOf(e)
       if (!kind) return
       if (!inside(e)) {
-        if (activeRef.current) reset()
+        if (activeRef.current) leave()
         return
       }
       // Accept the drop anywhere over the rail (phase 2).
@@ -138,7 +149,7 @@ export function useRailDrop(opts: {
       optsRef.current.onDrop(loc.zone, loc.beforeId, id)
     }
     const onDragEnd = () => {
-      if (activeRef.current) reset()
+      if (activeRef.current) leave()
     }
 
     document.addEventListener("dragover", onDragOver, true)

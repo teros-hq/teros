@@ -56,6 +56,13 @@ export interface ToolCallRendererProps {
 
   /** Attachments from tool execution (images, files, etc.) — rendered inline */
   attachments?: Array<{ url: string; mime: string; filename?: string }>;
+
+  /**
+   * An Agent App tool's structured result (MCP `structuredContent`), drawn by
+   * the app's inline renderer.
+   * @spec AAUI-REQ-7
+   */
+  structuredContent?: unknown;
 }
 
 /**

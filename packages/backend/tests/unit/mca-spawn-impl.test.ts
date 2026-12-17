@@ -9,11 +9,17 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { delimiter, join } from 'path'
+import { MCA_AUTH_REVISION } from '@teros/shared'
 
 const listToolsMock = mock(async () => ({
   tools: [] as Array<{ name: string; description?: string; parameters?: { properties?: Record<string, unknown>; required?: string[] } }>,
 }))
+const healthCheckMock = mock(async (): Promise<{ status: string; authRevision?: number }> => ({
+  status: 'ready',
+  authRevision: MCA_AUTH_REVISION,
+}))
 const httpClientInstances: Array<{ baseUrl: string }> = []
+const httpClientSigningSecrets: Array<string | undefined> = []
 
 // Capture the REAL module before mocking: `bun test tests/` runs all
 // files in the same process and mock.module persists — without the afterAll
@@ -23,11 +29,13 @@ const realMcaHttpClientModule = { ...(await import('../../src/services/mca-http-
 mock.module('../../src/services/mca-http-client', () => ({
   McaHttpClient: class {
     baseUrl: string
-    constructor(opts: { baseUrl: string }) {
+    constructor(opts: { baseUrl: string; signingSecret?: string }) {
       this.baseUrl = opts.baseUrl
       httpClientInstances.push({ baseUrl: opts.baseUrl })
+      httpClientSigningSecrets.push(opts.signingSecret)
     }
     listTools = listToolsMock
+    healthCheck = healthCheckMock
   },
 }))
 
@@ -35,9 +43,9 @@ afterAll(() => {
   mock.module('../../src/services/mca-http-client', () => realMcaHttpClientModule)
 })
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { SpawnContext } from '../../src/services/mca-manager.spawn'
 import { buildExecutionConfig, spawnContainer } from '../../src/services/mca-manager.spawn-impl'
 import type { App, McpCatalogEntry } from '../../src/types/database'
@@ -126,12 +134,12 @@ function makeCtx(opts: CtxOptions = {}): {
       getWorkspace: async (id: string) => (id === WORKSPACE_ID ? { workspaceId: WORKSPACE_ID, volumeId: 'vol_work_1' } : null),
     }, authManager } as any,
     // biome-ignore lint/suspicious/noExplicitAny: minimal manager fake.
-    // getCallbackToken/stop: required since f7a53c0e0 (stale callback tokens,
-    // incident-2026-08-14 Layer B) — spawn-impl signs HTTP requests with the
-    // per-container callback token and may stop+restart to get a fresh one.
+    // getRequestSigningSecret/stop: spawn-impl signs HTTP requests with the
+    // per-container signing key from getRequestSigningSecret (see MCAKEY-REQ-2
+    // and incident-2026-08-14 Layer B) and may stop+restart to get a fresh one.
     containerManager: {
       getOrStart: getOrStartMock,
-      getCallbackToken: mock(() => 'test-callback-token'),
+      getRequestSigningSecret: mock(() => 'test-request-signing-secret'),
       stop: mock(async () => {}),
       // stdio callback-token registration (401 storm fix, 2026-09-20..24) —
       // buildExecutionConfig registers a per-app token for stdio MCAs.
@@ -181,7 +189,7 @@ const ENV_KEYS = [
   // the "no connectionManager → undefined" assertion and fails it. Wipe them
   // per-test so the suite is hermetic anywhere it runs.
   'MCA_WS_URL',
-  'MCA_WS_TOKEN',
+  'MCA_WS_SECRET',
   'MCA_BACKEND_URL',
   'MCA_CALLBACK_URL',
   'MCA_APP_ID',
@@ -204,7 +212,10 @@ beforeEach(() => {
   process.env.MONGODB_DATABASE = 'teros'
   listToolsMock.mockReset()
   listToolsMock.mockImplementation(async () => ({ tools: [] }))
+  healthCheckMock.mockReset()
+  healthCheckMock.mockImplementation(async () => ({ status: 'ready', authRevision: MCA_AUTH_REVISION }))
   httpClientInstances.length = 0
+  httpClientSigningSecrets.length = 0
 })
 
 afterEach(() => {
@@ -261,18 +272,18 @@ describe('buildExecutionConfig', () => {
     await expect(buildExecutionConfig(ctx, makeApp(), makeMca())).rejects.toThrow(/MCA_WORKSPACE_PATH/)
   })
 
-  it('MCA_WS_URL/TOKEN solo si hay connectionManager (stdio usa localhost)', async () => {
+  it('MCA_WS_URL/SECRET solo si hay connectionManager (stdio usa localhost)', async () => {
     const { ctx } = makeCtx()
     const { environment } = await buildExecutionConfig(ctx, makeApp(), makeMca())
     expect(environment.MCA_WS_URL).toBe(
-      `ws://localhost:10001/mca?appId=${APP_ID}&token=ws-token-123`,
+      `ws://localhost:10001/mca?appId=${APP_ID}`,
     )
-    expect(environment.MCA_WS_TOKEN).toBe('ws-token-123')
+    expect(environment.MCA_WS_SECRET).toBe('ws-token-123')
 
     const { ctx: sinCm } = makeCtx({ withConnectionManager: false })
     const { environment: env2 } = await buildExecutionConfig(sinCm, makeApp(), makeMca())
     expect(env2.MCA_WS_URL).toBeUndefined()
-    expect(env2.MCA_WS_TOKEN).toBeUndefined()
+    expect(env2.MCA_WS_SECRET).toBeUndefined()
   })
 
   it('[BURL-AC-2] MCA_BACKEND_URL comes from STATIC_BASE_URL, or this server port', async () => {
@@ -436,6 +447,25 @@ describe('buildExecutionConfig', () => {
 // ===========================================================================
 
 describe('spawnContainer', () => {
+  it('refuses a runtime that predates the current MCA auth protocol, with a cause the user can act on, and stops it', async () => {
+    const { ctx } = makeCtx()
+    healthCheckMock.mockImplementation(async () => ({ status: 'ready' }))
+
+    await expect(spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)).rejects.toThrow(
+      /MCA runtime .*older than this backend.*pull the MCA runtime images/,
+    )
+    expect(ctx.mcas.get(APP_ID)?.status).toBe('error')
+    expect(listToolsMock).not.toHaveBeenCalled()
+    expect((ctx.containerManager as unknown as { stop: ReturnType<typeof mock> }).stop).toHaveBeenCalledWith('mca.teros.bash')
+  })
+
+  it('accepts a runtime that speaks the current MCA auth protocol', async () => {
+    const { ctx } = makeCtx()
+    const managed = await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
+    expect(managed.status).toBe('ready')
+    expect(healthCheckMock).toHaveBeenCalledTimes(1)
+  })
+
   it('arranque OK resetea restartCount a 0 (un MCA que se recupera tras fallos) — TER-559', async () => {
     const { ctx } = makeCtx()
     listToolsMock.mockImplementation(async () => ({ tools: [] }))
@@ -484,8 +514,18 @@ describe('spawnContainer', () => {
     expect(env.MCA_OWNER_ID).toBe(WORKSPACE_ID)
     expect(env.MCA_OWNER_TYPE).toBe('workspace')
     expect(env.MCA_WORKSPACE_ID).toBe(WORKSPACE_ID)
-    expect(env.MCA_WS_URL).toBe(`ws://host.docker.internal:10001/mca?appId=${APP_ID}&token=ws-token-123`)
+    expect(env.MCA_WS_URL).toBe(`ws://host.docker.internal:10001/mca?appId=${APP_ID}`)
+    expect(env.MCA_WS_SECRET).toBe('ws-token-123')
     expect(env.MCA_BACKEND_URL).toBe('http://localhost:10001')
+  })
+
+  it('[MCAKEY-AC-2] the HTTP client signs with the request signing secret, not the callback token', async () => {
+    const { ctx } = makeCtx()
+    await spawnContainer(ctx, APP_ID, makeApp(), makeMca(), 0)
+    expect(httpClientSigningSecrets).toEqual(['test-request-signing-secret'])
+    // biome-ignore lint/suspicious/noExplicitAny: fake manager
+    const manager = ctx.containerManager as any
+    expect(manager.getRequestSigningSecret).toHaveBeenCalledWith('mca.teros.bash')
   })
 
   it('[MCAWS-AC-2] HTTP spawn does not start the container when no workspace can be determined', async () => {
@@ -741,6 +781,55 @@ describe('spawnContainer', () => {
       { hostPath: '/srv/volumes/vol_work_1', containerPath: '/workspace', readOnly: false },
     ])
     expect(options.environment.MCA_WORKSPACE_PATH).toBe('/workspace')
+  })
+
+  it('[WPATH-AC-3] mca.teros.browser (real manifest) gets /workspace and MCA_WORKSPACE_PATH', async () => {
+    const browserManifest = JSON.parse(
+      readFileSync(resolve(__dirname, '../../../../mcas/mca.teros.browser/manifest.json'), 'utf-8'),
+    )
+    const base = mkdtempSync(join(tmpdir(), 'wpath-browser-'))
+    const tmp = join(base, 'vol_work_1')
+    mkdirSync(tmp)
+    try {
+      const { ctx, getOrStartMock } = makeCtx({ workspaceVolumeHostPath: tmp })
+      await spawnContainer(
+        ctx,
+        APP_ID,
+        makeApp({ mcaId: 'mca.teros.browser', name: 'browser' }),
+        makeMca({ mcaId: 'mca.teros.browser', runtime: browserManifest.runtime }),
+        0,
+      )
+      // biome-ignore lint/suspicious/noExplicitAny: shape verified by the asserts
+      const options = getOrStartMock.mock.calls[0][1] as any
+      expect(options.volumes).toContainEqual({ hostPath: tmp, containerPath: '/workspace', readOnly: false })
+      expect(options.environment.MCA_WORKSPACE_PATH).toBe('/workspace')
+      expect(options.volumes).toContainEqual({
+        hostPath: join(dirname(tmp), '.teros-empty'),
+        containerPath: '/workspace/.apps',
+        readOnly: true,
+      })
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  it('[WPATH-AC-5] the .apps mask refuses to start when its empty source is not empty', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'wpath-mask-'))
+    try {
+      const volume = join(base, 'vol_work_1')
+      mkdirSync(join(base, '.teros-empty', 'leak'), { recursive: true })
+      mkdirSync(volume)
+      const { ctx, getOrStartMock } = makeCtx({ workspaceVolumeHostPath: volume })
+      await expect(
+        spawnContainer(
+          ctx, APP_ID, makeApp(),
+          makeMca({ runtime: { transport: 'http', workspaceMount: true, workspaceHideAppData: true } }), 0,
+        ),
+      ).rejects.toThrow(/not empty/)
+      expect(getOrStartMock).not.toHaveBeenCalled()
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 
   it('[WPATH-AC-2] a container that needs a workspace does not start without the mount', async () => {

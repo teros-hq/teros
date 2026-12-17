@@ -156,7 +156,10 @@ export interface PruneResult {
  */
 export interface CompactionResult {
   success: boolean;
+  /** Absent when pruning alone was enough: the turn then continues with `messages`. */
   summary?: string;
+  /** The whole conversation with old tool outputs pruned, when no summary was needed. */
+  messages?: MessageWithParts[];
   messagesCompacted: number;
   tokensBefore: number;
   tokensAfter: number;
@@ -622,6 +625,7 @@ export class CompactionService {
       });
       return {
         success: true,
+        messages: prunedMessages,
         messagesCompacted: 0,
         tokensBefore,
         tokensAfter: tokensAfterPrune,
@@ -638,6 +642,7 @@ export class CompactionService {
         log.info('Compaction', 'No messages to compact');
         return {
           success: true,
+          messages: prunedMessages,
           messagesCompacted: 0,
           tokensBefore,
           tokensAfter: tokensAfterPrune,

@@ -60,5 +60,7 @@ export function createDockerContainerBackend(
     callbackHost: process.env.MCA_CALLBACK_HOST || undefined,
     backendContainerName: process.env.BACKEND_CONTAINER_NAME || undefined,
     agentContainerName: process.env.CONTAINER_AGENT_CONTAINER_NAME || undefined,
+    // Development only: the host's SDK build over the image's (DEP-REQ-21).
+    hostSdk: process.env.MCA_HOST_SDK === '1',
   });
 }

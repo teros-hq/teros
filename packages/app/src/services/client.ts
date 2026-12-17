@@ -30,6 +30,9 @@ import { FlowApi } from './FlowApi'
 import { ProfileApi } from './ProfileApi'
 import { ProviderApi } from './ProviderApi'
 import { WorkspaceApi } from './WorkspaceApi'
+import { AppRequestApi } from './AppRequestApi'
+import { DecisionApi } from './DecisionApi'
+import { WaitingApi } from './WaitingApi'
 import { NavbarApi } from './NavbarApi'
 import { SimpleEventBus } from './events/event-bus'
 import { WsTransport } from './transport/ws-transport'
@@ -43,6 +46,9 @@ export class TerosClient {
   readonly workspace: WorkspaceApi
   /** Navbar pins (NAV spec v2.0.0). */
   readonly navbar: NavbarApi
+  readonly appRequest: AppRequestApi
+  readonly decision: DecisionApi
+  readonly waiting: WaitingApi
   readonly provider: ProviderApi
   readonly channel: ChannelApi
   readonly app: AppApi
@@ -71,6 +77,9 @@ export class TerosClient {
     this.agent        = new AgentApi(transport)
     this.workspace    = new WorkspaceApi(transport)
     this.navbar       = new NavbarApi(transport)
+    this.appRequest   = new AppRequestApi(transport)
+    this.decision     = new DecisionApi(transport)
+    this.waiting      = new WaitingApi(transport)
     this.provider     = new ProviderApi(transport)
     this.channel      = new ChannelApi(transport, this.eventBus)
     this.app          = new AppApi(transport)
@@ -279,7 +288,15 @@ export class TerosClient {
     return `${base}/auth/mca/${appId}/connect`
   }
 
-  async connectAppOAuth(appId: string, backendUrl?: string): Promise<{ success: boolean }> {
+  /**
+   * The window to sign in with. Opened empty on the press itself, the browser
+   * does not block it when its address comes later.
+   */
+  openAuthWindow(url = ''): Window | null {
+    return window.open(url, 'mca_oauth', 'width=500,height=600,menubar=no,toolbar=no')
+  }
+
+  async connectAppOAuth(appId: string, backendUrl?: string, opened?: Window | null): Promise<{ success: boolean }> {
     const base = backendUrl || this.getBackendBaseUrl()
     const url = `${base}/auth/mca/${appId}/connect`
     const token = this.getSessionToken()
@@ -296,7 +313,8 @@ export class TerosClient {
     }
 
     const data = await res.json() as { url: string }
-    const popup = window.open(data.url, 'mca_oauth', 'width=500,height=600,menubar=no,toolbar=no')
+    if (opened && !opened.closed) opened.location.href = data.url
+    const popup = opened ?? this.openAuthWindow(data.url)
     if (!popup) throw new Error('Failed to open OAuth popup. Please allow popups for this site.')
 
     return new Promise((resolve, reject) => {
@@ -464,14 +482,6 @@ export class TerosClient {
     return apps
   }
 
-  /** @deprecated Use client.app.renameApp() */
-  async updateApp(appId: string, nameOrData: string | { name?: string; context?: string }, context?: string): Promise<{ appId: string; name: string; context?: string; error?: string }> {
-    if (typeof nameOrData === 'object') {
-      return this.app.renameApp(appId, nameOrData.name ?? '', nameOrData.context) as Promise<{ appId: string; name: string; context?: string; error?: string }>
-    }
-    return this.app.renameApp(appId, nameOrData, context) as Promise<{ appId: string; name: string; context?: string; error?: string }>
-  }
-
   /** @deprecated Use client.transport.request() directly for skill operations */
   async skillRequest(action: string, data: Record<string, unknown>): Promise<unknown> {
     return this.transport.request(action, data)
@@ -512,9 +522,15 @@ export class TerosClient {
       'workspace.created', 'workspace.updated', 'workspace.archived',
       // Membership realtime (MUW-REQ-20..23): panels refresh, removed/left users drop the workspace
       'workspace.members_changed', 'workspace.membership_removed',
+      // Pending invitations of this account changed (MUW-REQ-31): the banner reloads them
+      'workspace.invitations_changed',
       'app.installed', 'app.updated', 'app.uninstalled',
       // Navbar pins (NAV-REQ-17): a zone changed, reload the active workspace's pins
       'navbar.pins_changed',
+      // Decisions (DECI-REQ-8): one was asked, answered or undone
+      'decision.changed',
+      // Requests (PREQ-REQ-6): an app was asked for, or its request moved on or ended
+      'app-request.changed',
       'featureFlags.changed',
       'conversation.message.feedback.created',
       'conversation.message.action.executed',

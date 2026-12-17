@@ -18,9 +18,8 @@ export function parseAgentAppsStations(raw: string | undefined | null): AgentApp
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(`AGENT_APPS_STATIONS is not valid JSON: ${detail}`);
+  } catch {
+    throw new Error('AGENT_APPS_STATIONS is not valid JSON');
   }
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -29,5 +28,38 @@ export function parseAgentAppsStations(raw: string | undefined | null): AgentApp
     );
   }
 
+  for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+    const url = typeof entry === 'string' ? entry : (entry as { url?: unknown } | null)?.url;
+    if (!isStationUrl(url)) {
+      throw new Error(`AGENT_APPS_STATIONS: the station of ${JSON.stringify(id)} has no http(s) url`);
+    }
+    const token = typeof entry === 'object' && entry !== null ? (entry as { token?: unknown }).token : undefined;
+    if (token !== undefined && (typeof token !== 'string' || token.trim() === '')) {
+      throw new Error(`AGENT_APPS_STATIONS: the token of ${JSON.stringify(id)} is not a string`);
+    }
+  }
+
   return parsed as AgentAppsStations;
+}
+
+function isStationUrl(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.username === '' && url.password === '';
+  } catch {
+    return false;
+  }
+}
+
+const BUNDLED_STATION_HOSTS = new Set(['station', 'localhost', '127.0.0.1', '[::1]']);
+
+export function isBundledStationUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && BUNDLED_STATION_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
 }

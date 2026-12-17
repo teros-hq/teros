@@ -89,7 +89,7 @@ Entry points: `packages/backend/src/index.ts` (server), `packages/backend/src/co
 | `packages/app/src/types` | Type declarations |
 | `packages/app/src/changelog` | What's New entries |
 | `packages/app/src/editor-bundle`, `packages/app/src/terminal-bundle` | Separately built bundles for the code editor and the terminal |
-| `packages/app/src/test`, `packages/app/src/__tests__`, `packages/app/src/__harness__` | Render tests and their harness |
+| `packages/app/src/test`, `packages/app/src/__harness__` | Render tests and their harness |
 
 Routes (expo-router) live in `packages/app/app/`; the root layout is `packages/app/app/_layout.tsx`.
 

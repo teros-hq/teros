@@ -318,6 +318,15 @@ export const ToolExecutionMessageContentSchema = z.object({
   error: z.string().optional(),
   duration: z.number().optional(),
   /**
+   * An Agent App tool's structured result (MCP `structuredContent`), kept for
+   * the app's inline renderer. UI only: never sent to the model.
+   * @spec AAUI-REQ-7
+   */
+  structuredContent: z.unknown().optional(),
+  attachments: z
+    .array(z.object({ url: z.string(), mime: z.string(), filename: z.string().optional() }))
+    .optional(),
+  /**
    * TER-340: persisted alongside `status: 'pending_permission'` so the frontend can
    * rehydrate the `pendingPermissions` map at mount time without waiting for a live
    * WS broadcast. Allows a new tab opened via "Go to approve" with N pendings to
@@ -1857,6 +1866,8 @@ export const MessageChunkTypeSchema = z.enum([
   'text_chunk',
   'text_complete',
   'tool_call_start',
+  // What a running tool has done so far (RUNC-REQ-8)
+  'tool_call_progress',
   'tool_call_complete',
 ]);
 export type MessageChunkType = z.infer<typeof MessageChunkTypeSchema>;

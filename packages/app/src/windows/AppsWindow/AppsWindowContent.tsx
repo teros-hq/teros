@@ -8,6 +8,7 @@
  * `ui/ds` primitives.
  */
 
+import { oneRowPerApp } from "./oneRowPerApp"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
@@ -64,7 +65,8 @@ interface InstalledApp {
   category?: string
 }
 
-type Filter = "all" | "ready" | "attention" | "idle"
+/** @spec APPST-REQ-2 */
+type Filter = "all" | "ready" | "attention"
 
 interface AppsWindowContentProps extends AppsWindowProps {
   windowId: string
@@ -143,14 +145,14 @@ export function AppsWindowContent({
         // Keep icon/color/category from the backend response — it resolves them
         // from the FULL catalog (no hidden filter), unlike app.list-catalog which
         // excludes hidden system MCAs. The catalog below is only a fallback.
-        const real = wsApps.map((a) => ({
+        const real = oneRowPerApp(wsApps.map((a) => ({
           appId: a.appId,
           mcaId: a.mcaId,
           name: a.name,
           icon: a.icon,
           color: a.color,
           category: a.category,
-        }))
+        })))
         setInstalledApps(real)
         loadAllAuthStatuses(real)
       }
@@ -207,13 +209,10 @@ export function AppsWindowContent({
   }, [installedApps, catalog, authStatuses, loadingAuthStatus, t])
 
   const counts = useMemo(() => {
-    const n = { all: rows.length, ready: 0, attention: 0, idle: 0, usable: 0 }
+    const n = { all: rows.length, ready: 0, attention: 0 }
     for (const r of rows) {
       if (r.kind === "ready") n.ready++
       else if (r.kind === "attention") n.attention++
-      else if (r.kind === "idle") n.idle++
-      // "Usable" = an agent can call it right now: connected, or needs no credentials.
-      if (r.kind === "ready" || r.kind === "idle") n.usable++
     }
     return n
   }, [rows])
@@ -245,8 +244,6 @@ export function AppsWindowContent({
         return kind === "ready"
       case "attention":
         return kind === "attention"
-      case "idle":
-        return kind === "idle"
       default:
         return true
     }
@@ -314,7 +311,6 @@ export function AppsWindowContent({
       label: t("apps.filterAttention", { defaultValue: "Need attention" }),
       count: counts.attention,
     },
-    { key: "idle", label: t("apps.filterIdle", { defaultValue: "Idle" }), count: counts.idle },
   ]
 
   return (
@@ -324,7 +320,7 @@ export function AppsWindowContent({
         title={t("windows.myApps")}
         lead={t("apps.lead", {
           count: counts.all,
-          ready: counts.usable,
+          ready: counts.ready,
           defaultValue: "{{count}} installed · {{ready}} ready for your agents.",
         })}
         actions={

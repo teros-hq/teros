@@ -206,6 +206,7 @@ async function main() {
       displayName,
       email: email.toLowerCase(),
       conversationSummary: true, // CSUM-REQ-1
+      interfaceMode: "advanced", // FOCUS-REQ-1
     },
     status: "active",
     role,

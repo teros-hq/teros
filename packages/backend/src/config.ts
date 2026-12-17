@@ -11,8 +11,9 @@
  * .secrets/system/*.json and is accessed via SecretsManager at runtime.
  */
 
-import { isCloudEdition, parseAgentAppsStations } from "@teros/shared"
+import { isCloudEdition, parseAgentAppsStations, stationToken } from "@teros/shared"
 import { config as dotenvConfig } from "dotenv"
+import { existsSync, readFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { resolveTrustProxyDefault, withAppOrigin } from "./lib/http-security"
@@ -61,6 +62,13 @@ export function defaultCorsAllowedOrigins(env: Record<string, string | undefined
  * Parse a comma-separated env var into a trimmed, non-empty list.
  * Falls back to `fallback` when the var is unset or yields no items.
  */
+export function systemMasterKey(secretsPath: string): string | undefined {
+  const file = resolve(secretsPath, "system", "encryption.json")
+  if (!existsSync(file)) return undefined
+  const key = (JSON.parse(readFileSync(file, "utf8")) as { masterKey?: unknown }).masterKey
+  return typeof key === "string" ? key : undefined
+}
+
 function parseList(raw: string | undefined, fallback: string[]): string[] {
   if (raw === undefined) return fallback
   const items = raw
@@ -119,15 +127,15 @@ export const config = {
     kubernetesImage: optionalEnv("MCA_RUNTIME_IMAGE") || "teros/mca-runtime:latest",
   },
   agentApps: {
-    // Enable Agent Apps adapter (replaces McaManager with AgentAppsManager).
-    // When true, apps are loaded from remote Agent Apps stations over HTTP
-    // instead of local MCA processes.
-    enabled: optionalEnv("AGENT_APPS_ENABLED") === "true",
+    // Station connection settings (AAHOST-REQ-1, AAHOST-REQ-2). The bridge is
+    // wired when at least one Station is configured here, and an app a Station
+    // serves goes to it.
     // Default station URL for all Agent Apps.
     // Individual apps can override via AGENT_APPS_STATIONS JSON.
     defaultStationUrl: optionalEnv("AGENT_APPS_DEFAULT_STATION_URL"),
-    // Bearer token for station authentication
-    stationToken: optionalEnv("AGENT_APPS_STATION_TOKEN"),
+    stationToken: optionalEnv("AGENT_APPS_STATION_TOKEN")?.trim() || undefined,
+    localStationToken: stationToken(process.env, systemMasterKey(optionalEnv("SECRETS_PATH") || resolve(repoRoot, ".secrets"))),
+    stationDatabase: optionalEnv("AGENT_APPS_STATION_DATABASE")?.trim() || undefined,
     // JSON map of mcaId → { url, token? } for per-app station overrides.
     // Example: '{"mca.github":{"url":"http://github-station:3000"}}'
     // @spec ASTAT-REQ-1 — invalid JSON throws at load; it is not replaced with {}.
@@ -141,6 +149,8 @@ export const config = {
     // The backend uses this to construct permanent public URLs for objects.
     // Falls back to SERVER_BASE_URL (same as share.baseUrl) if not set.
     publicUrl: optionalEnv("BACKEND_PUBLIC_URL") || optionalEnv("SERVER_BASE_URL") || "http://localhost:3000",
+    // Where people open Teros: the links app.teros.core gives to tasks and decisions (AAWORK-REQ-5).
+    appUrl: optionalEnv("APP_URL") || "https://os.teros.ai",
   },
   volumes: {
     // Base path for workspace volumes

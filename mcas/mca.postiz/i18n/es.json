@@ -57,7 +57,8 @@
         "date": "Fecha de publicación (ISO 8601). Obligatoria para \"schedule\"; para \"now\"/\"draft\" se rellena sola.",
         "shortLink": "Acortar los enlaces del contenido (por defecto false).",
         "group": "Id de grupo opcional para vincular los posts por canal (de list-groups).",
-        "tags": "Etiquetas opcionales para el dashboard."
+        "tags": "Etiquetas opcionales para el dashboard.",
+        "settings": "Ajustes de la red, p. ej. { \"who_can_reply_post\": \"everyone\" } para X. Los campos permitidos y los obligatorios salen de get-integration-settings; algunas redes (Instagram, TikTok, YouTube, Reddit...) rechazan un post sin los suyos. Se aplican a todos los canales de la llamada, así que haz una llamada por red cuando pases ajustes. La red (__type) se rellena con la del canal, y en X puede responder todo el mundo si no indicas otra cosa."
       }
     },
     "list-posts": {

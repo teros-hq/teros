@@ -28,6 +28,10 @@ import { installTodoFx, replayAttr, tdx, web } from "../ui/todoFx"
 import { F, useTd } from "../ui/tokens"
 import { ActionBar, type BarRun } from "./ActionBar"
 import { CompleteChildrenPrompt } from "./Actions"
+import { LazyDecisionCard } from "../../../components/decisions/LazyDecisionCard"
+import { useTaskDecisions } from "../../../components/decisions/useDecision"
+import { LazyAppRequestCard } from "../../../components/requests/LazyAppRequestCard"
+import { useTaskAppRequests } from "../../../components/requests/useAppRequest"
 import { BlockedBox } from "./BlockedBox"
 import { SendBackBox } from "./SendBackBox"
 import { createWrite, decideMove, gestureWrite, type TaskWrite } from "../scope/taskGestures"
@@ -107,6 +111,8 @@ export function TodoNodeWindowContent({
 
   const node = useAppSlice(appId, (s) => (nodeId ? s.details[nodeId] : undefined))
   const status = useAppSlice(appId, (s) => (nodeId ? s.detailStatus[nodeId] : undefined))
+  const decisions = useTaskDecisions(workspaceId, nodeId, node?.state === "blocked")
+  const requestIds = useTaskAppRequests(workspaceId, nodeId, node?.state === "blocked")
   const index = useAppSlice(appId, (s) => s.index)
   const editTitleFor = useAppSlice(appId, (s) => s.editTitleFor)
   const { people, me, find } = usePeople(workspaceId)
@@ -654,7 +660,22 @@ export function TodoNodeWindowContent({
           ) : null}
 
           {/* Blocked box / send-back note / complete-children prompt (TODODH-REQ-1) */}
-          {!isGroup && state === "blocked" ? (
+          {decisions.map((d) => (
+            <View key={d.decisionId} style={{ marginTop: 14 }}>
+              <LazyDecisionCard workspaceId={d.workspaceId} decisionId={d.decisionId} place="task" />
+            </View>
+          ))}
+          {workspaceId
+            ? requestIds.map((requestId) => (
+                <View key={requestId} style={{ marginTop: 14 }}>
+                  <LazyAppRequestCard workspaceId={workspaceId} requestId={requestId} place="task" />
+                </View>
+              ))
+            : null}
+          {!isGroup &&
+          state === "blocked" &&
+          decisions.length === 0 &&
+          requestIds.length === 0 ? (
             <BlockedBox
               reason={node.blockedReason}
               returnsTo={node.blockedFrom}

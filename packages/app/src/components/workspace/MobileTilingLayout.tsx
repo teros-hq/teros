@@ -18,7 +18,7 @@ import { useNavbarStore } from "../../store/navbarStore"
 import { type ContainerNode, type LayoutNode, useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import { NewConversationModal } from "../NewConversationModal"
-import { PermissionIndicator } from "../navbar/PermissionIndicator"
+import { WaitingEntry } from "../waiting/WaitingEntry"
 import { TerosLogo } from "../TerosLogo"
 import { useColors } from "../mca/primitives/useColors"
 import { Btn, CountPill, IconBtn, Ph, T } from "../ui/ds"
@@ -190,7 +190,7 @@ export function MobileTilingLayout() {
             <T step="base">Teros</T>
           </XStack>
         )}
-        <PermissionIndicator collapsed />
+        <WaitingEntry collapsed onlyWaiting />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("nav.newChat", { defaultValue: "Nuevo chat" })}

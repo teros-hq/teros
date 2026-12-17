@@ -92,7 +92,7 @@ function buildAcceptHeader(format: string): string {
 }
 
 export const webfetch: ToolConfig = {
-  annotations: { readOnlyHint: false },
+  annotations: { readOnlyHint: true, openWorldHint: true },
   description:
     'Fetch content from a URL and convert to text, markdown, or HTML format. Supports intelligent content extraction and format conversion.',
   parameters: {

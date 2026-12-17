@@ -27,14 +27,24 @@
  */
 
 import type { Db } from "mongodb"
+import { COLLECTIONS, collection } from "../../db"
 import { reportError } from "../../lib/observability"
 import type { PermissionAskMarker } from "../../services/mca-tool-executor"
 import {
+  normalizedShortToolName,
   PendingApprovalsRegistry,
   type PendingPermission,
   type PendingPermissionSummary,
   type PermissionResolution,
 } from "./pending-approvals-registry"
+
+/**
+ * How old a pending request may be and still be decided by "Always allow" /
+ * "Always deny" of another request of the same tool. Pending requests never
+ * expire (PERMB-REQ-2), so this bound is the decision's own.
+ * @spec PERMB-REQ-5
+ */
+export const ALWAYS_DECISION_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 // Re-export for backwards compatibility — callers (message-handler, tests)
 // import these from permission-manager.
@@ -95,6 +105,8 @@ export type RestoredToolExecutor = (params: {
   input: Record<string, any>
   appId?: string
   workspaceId?: string
+  /** Aborted by a Stop in the channel (PERMB-REQ-6). */
+  signal?: AbortSignal
 }) => Promise<void>
 
 /**
@@ -110,7 +122,8 @@ function generatePermissionRequestId(): string {
 export interface PermissionManagerDeps {
   broadcastToChannel: (channelId: string, message: any) => void
   broadcastToUser?: (userId: string, message: any) => void
-  onExternalActionChange?: (channelId: string, requested: boolean) => void
+  /** A permission was asked or answered: what the conversation waits for has changed. @spec WAIT-REQ-13 */
+  onWaitingChange?: (channelId: string) => void
   /** Database for persisting permission state */
   db?: Db
   /**
@@ -219,7 +232,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
   const {
     broadcastToChannel,
     broadcastToUser,
-    onExternalActionChange,
+    onWaitingChange,
     db,
     validateToolExists,
     updateMessageStatus,
@@ -243,7 +256,13 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
    * executions, deny rewrites). In memory only: after a restart the wake
    * lists only the decisions made after it (PERMB-NFR-1).
    */
-  const batches = new Map<string, { outcomes: PermissionBatchOutcome[]; inFlight: number }>()
+  interface Batch {
+    outcomes: PermissionBatchOutcome[]
+    inFlight: number
+    /** Aborted by a Stop: the batch's executions end and it never wakes (PERMB-REQ-6). */
+    stop: AbortController
+  }
+  const batches = new Map<string, Batch>()
 
   /**
    * PERMB-REQ-3: granted tools of a batch execute ONE AT A TIME per channel,
@@ -269,7 +288,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
   function getBatch(channelId: string) {
     let batch = batches.get(channelId)
     if (!batch) {
-      batch = { outcomes: [], inFlight: 0 }
+      batch = { outcomes: [], inFlight: 0, stop: new AbortController() }
       batches.set(channelId, batch)
     }
     return batch
@@ -296,6 +315,27 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
   }
 
   /** Broadcast the user-scoped pending permissions count to the navbar indicator. */
+  /**
+   * The conversation is open (not closed or deleted), its workspace is not
+   * archived, and `userId` owns it or asked the request.
+   * @spec PERMB-REQ-5
+   */
+  async function channelDecidableBy(channelId: string, userId: string, askedBy?: string): Promise<boolean> {
+    if (!db) return false
+    const channel = await collection(db, COLLECTIONS.channels).findOne(
+      { channelId },
+      { projection: { _id: 0, userId: 1, status: 1, workspaceId: 1 } },
+    )
+    if (!channel || channel.status === "closed") return false
+    if (channel.userId !== userId && askedBy !== userId) return false
+    if (!channel.workspaceId) return true
+    const workspace = await collection(db, COLLECTIONS.workspaces).findOne(
+      { workspaceId: channel.workspaceId },
+      { projection: { _id: 0, status: 1 } },
+    )
+    return workspace?.status !== "archived"
+  }
+
   function emitUserPendingPermissionsChanged(userId: string): void {
     if (!broadcastToUser) return
     const permissions = registry.getUserPendingSummaries(userId)
@@ -311,7 +351,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
    * Broadcasts a permission-related event to the executor's channel and to the WHOLE chain
    * of observer channels (parent → grandparent → ...) up to the root or the hard
    * hop limit. Each emission includes an explicit `channelId: <target>` in the payload
-   * (without this the frontend early-returns in PendingApprovalsWindowContent), and in
+   * (without this the frontend cannot tell whose request it is), and in
    * the observer case also `observedChannelId: <original executor channel>`
    * so the frontend knows the card lives in another channel.
    *
@@ -420,7 +460,6 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
       channelId,
       externalActionRequested: requested,
     })
-    onExternalActionChange?.(channelId, requested)
   }
 
   return {
@@ -593,6 +632,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
 
         // Notify channel that external action is requested
         notifyExternalActionChange(channelId, true)
+        onWaitingChange?.(channelId)
 
         console.log(
           `[PermissionManager] Permission request sent: ${requestId} for ${toolName} (msg: ${context?.messageId}, tool: ${context?.toolCallId}) — turn ends, grant/deny arrives later`,
@@ -623,7 +663,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
       requestId: string,
       granted: boolean,
       restoredToolExecutor?: RestoredToolExecutor,
-    ): Promise<{ channelId: string; toolName: string; idempotent?: boolean } | null> {
+    ): Promise<{ channelId: string; toolName: string; toolCallId?: string; idempotent?: boolean } | null> {
       const pending = registry.get(requestId)
       if (!pending) {
         // GAP-7: distinguish "already resolved" from "never existed". A duplicate
@@ -655,6 +695,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
       if (!hasOtherPendingInChannel(pending.channelId)) {
         notifyExternalActionChange(pending.channelId, false)
       }
+      onWaitingChange?.(pending.channelId)
 
       console.log(
         `[PermissionManager] Permission ${granted ? "granted" : "denied"} for request: ${requestId} (restored: ${pending.restored}, nonBlocking: ${pending.nonBlocking})`,
@@ -701,6 +742,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
                     input: pending.input,
                     appId: pending.appId,
                     workspaceId: pending.workspaceId,
+                    signal: batch.stop.signal,
                   })
                 await runSequentially(pending.channelId, executeThis)
               } catch (error) {
@@ -777,9 +819,8 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
             // PERMB-REQ-3: this resolution is settled — record its outcome
             // and wake once if it completed the batch. Fire-and-forget
             // relative to the WS request (we are already detached from it).
-            const current = getBatch(pending.channelId)
             entry.outcome = outcome
-            current.inFlight = Math.max(0, current.inFlight - 1)
+            batch.inFlight--
             await maybeWakeBatch(pending.channelId)
           }
         })()
@@ -789,7 +830,21 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
         pending.resolve(granted ? 'granted' : 'denied')
       }
 
-      return { channelId: pending.channelId, toolName: pending.toolName }
+      return { channelId: pending.channelId, toolName: pending.toolName, toolCallId: pending.toolCallId }
+    },
+
+    /**
+     * Stop in the channel: the approved tools still running or queued are
+     * cancelled and their batch does not wake the agent. Requests nobody has
+     * decided stay pending. False when nothing was running.
+     * @spec PERMB-REQ-6
+     */
+    stopExecutions(channelId: string): boolean {
+      const batch = batches.get(channelId)
+      if (!batch || batch.inFlight === 0) return false
+      batches.delete(channelId)
+      batch.stop.abort()
+      return true
     },
 
     /**
@@ -808,6 +863,11 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
      */
     hasPendingInChannel(channelId: string): boolean {
       return hasOtherPendingInChannel(channelId)
+    },
+
+    /** The person decided it, even if its message still says it is pending. @spec WAIT-REQ-14 */
+    wasAnswered(requestId: string): boolean {
+      return registry.isResolved(requestId)
     },
 
     getPendingChannelId(requestId: string): string | undefined {
@@ -978,6 +1038,7 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
           if (!hasOtherPendingInChannel(pending.channelId)) {
             notifyExternalActionChange(pending.channelId, false)
           }
+          onWaitingChange?.(pending.channelId)
           // v4 permission cut: a nonBlocking pending has no executor promise
           // to resolve (the turn already ended) — the DB cleanup above is all
           // it needs. (The old @fixme about the parked promise hanging until
@@ -1066,6 +1127,77 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
     },
 
     /**
+     * Bring back the pending requests of one app tool that the person may
+     * decide with "Always allow"/"Always deny": asked in the last
+     * ALWAYS_DECISION_MAX_AGE_MS, in a conversation of theirs that is not
+     * closed, of a workspace that is not archived. After a restart a
+     * conversation that nobody opened has its requests only in `channel_messages`.
+     * @spec PERMB-REQ-3
+     * @spec PERMB-REQ-5
+     */
+    async restorePendingForTool(appId: string, toolName: string, userId: string): Promise<void> {
+      if (!db) return
+      const wanted = normalizedShortToolName(toolName)
+      const since = new Date(Date.now() - ALWAYS_DECISION_MAX_AGE_MS).toISOString()
+      const rows = await collection(db, COLLECTIONS.channelMessages)
+        .find(
+          {
+            "content.status": "pending_permission",
+            "content.type": "tool_execution",
+            "content.appId": appId,
+            $or: [
+              { "content.permissionRequestedAt": { $gte: since } },
+              { "content.permissionRequestedAt": null, timestamp: { $gte: since } },
+            ],
+          },
+          { projection: { _id: 0, channelId: 1, "content.toolName": 1 } },
+        )
+        .toArray()
+      const channelIds = new Set<string>(
+        rows
+          .filter((r) => normalizedShortToolName(r.content?.toolName ?? "") === wanted)
+          .map((r) => r.channelId),
+      )
+      for (const channelId of channelIds) {
+        if (await channelDecidableBy(channelId, userId)) await this.restorePendingApprovals(channelId)
+      }
+    },
+
+    /**
+     * The ones of `requestIds` that "Always allow"/"Always deny" of `userId`
+     * may decide. A request is the person's when they own its conversation or
+     * asked it; it is recent when its stored `permissionRequestedAt` (else the
+     * message `timestamp`; else, for one asked since this process started, its
+     * registration time) is within
+     * ALWAYS_DECISION_MAX_AGE_MS. The others stay pending, untouched.
+     * @spec PERMB-REQ-5
+     */
+    async requestIdsDecidableBy(requestIds: string[], userId: string): Promise<string[]> {
+      if (!db || requestIds.length === 0) return []
+      const rows = await collection(db, COLLECTIONS.channelMessages)
+        .find(
+          { "content.permissionRequestId": { $in: requestIds } },
+          { projection: { _id: 0, timestamp: 1, "content.permissionRequestId": 1, "content.permissionRequestedAt": 1 } },
+        )
+        .toArray()
+      const askedAt = new Map<string, number>()
+      for (const r of rows) {
+        const at = Date.parse(r.content?.permissionRequestedAt ?? r.timestamp ?? "")
+        if (r.content?.permissionRequestId && !Number.isNaN(at)) askedAt.set(r.content.permissionRequestId, at)
+      }
+      const oldest = Date.now() - ALWAYS_DECISION_MAX_AGE_MS
+      const decidable: string[] = []
+      for (const requestId of requestIds) {
+        const pending = registry.get(requestId)
+        if (!pending) continue
+        const at = askedAt.get(requestId) ?? (pending.restored ? undefined : pending.createdAt)
+        if (at === undefined || at < oldest) continue
+        if (await channelDecidableBy(pending.channelId, userId, pending.userId)) decidable.push(requestId)
+      }
+      return decidable
+    },
+
+    /**
      * Restore pending permission requests for a channel
      * Called when a user subscribes to a channel
      *
@@ -1092,6 +1224,10 @@ export function createPermissionManager(deps: PermissionManagerDeps) {
       let restoredCount = 0
 
       for (const approval of pendingApprovals) {
+        // Decided a moment ago: its row still says pending until the tool starts.
+        // Registering it again would let one decision run the tool twice.
+        if (registry.getResolved(approval.requestId)) continue
+
         const alreadyRegistered = registry.has(approval.requestId)
 
         // Verify the tool still exists for the app. The MCA may have been updated

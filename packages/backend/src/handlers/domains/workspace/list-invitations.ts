@@ -20,6 +20,11 @@ import type { UserService } from '../../../auth/user-service'
 /** Safe placeholder when an inviter's display name cannot be resolved. */
 const UNKNOWN_INVITER = 'Unknown'
 
+/**
+ * Build the `workspace.list_invitations` handler.
+ *
+ * @spec MUW-REQ-30
+ */
 export function createListInvitationsHandler(
   workspaceService: WorkspaceService,
   userService: UserService,

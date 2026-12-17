@@ -326,3 +326,132 @@ describe('workspace.add_member — Guard 6 rate limit', () => {
     expect(checkRateLimit(otherWorkspaceId, userId)).toBe(true)
   })
 })
+
+// ---------------------------------------------------------------------------
+// MUW-REQ-30..31 (v2.4): explicit acceptance + live invitations signal
+// ---------------------------------------------------------------------------
+
+describe('workspace invitations — live signal and normalisation (MUW-REQ-30, MUW-REQ-31)', () => {
+  const B_EMAIL = 'invitee@empresa.com'
+  const C_USER = 'user_invitations_other'
+  const C_EMAIL = 'other@empresa.com'
+  let sent: Array<{ userId: string; event: Record<string, unknown> }>
+
+  const signalsTo = (userId: string) =>
+    sent.filter((s) => s.userId === userId && s.event.type === 'workspace.invitations_changed')
+
+  beforeEach(async () => {
+    sent = []
+    service.setPubSubService({
+      broadcastToUser: (userId: string, event: Record<string, unknown>) => {
+        sent.push({ userId, event })
+      },
+      broadcastToWorkspace: async () => {},
+    } as any)
+    await db.collection('users').deleteMany({})
+    await db.collection('users').insertMany([
+      { userId: INVITEE, profile: { email: B_EMAIL } },
+      { userId: C_USER, profile: { email: C_EMAIL } },
+    ])
+  })
+
+  afterAll(() => {
+    service.setPubSubService(undefined as any)
+  })
+
+  it('[MUW-AC-26] inviting an email with an account signals that account once, with no token or workspace data', async () => {
+    await service.addMemberByEmail(WS, B_EMAIL, 'write', OWNER, INVITEE)
+
+    const signals = signalsTo(INVITEE)
+    expect(signals).toHaveLength(1)
+    expect(signals[0].event).toEqual({ type: 'workspace.invitations_changed' })
+
+    await service.addMemberByEmail(WS, B_EMAIL, 'write', OWNER, INVITEE)
+    expect(signalsTo(INVITEE)).toHaveLength(1)
+  })
+
+  it('[MUW-AC-29] inviting an email with no account sends no signal and no error', async () => {
+    const result = await service.addMemberByEmail(WS, 'nobody@empresa.com', 'write', OWNER, null)
+
+    expect(result.status).toBe('pending')
+    expect(sent.filter((s) => s.event.type === 'workspace.invitations_changed')).toHaveLength(0)
+  })
+
+  it('[MUW-AC-28] revoke, accept, decline and archive each signal the invitee', async () => {
+    await invite(B_EMAIL)
+    sent = []
+    await service.revokePendingMember(WS, B_EMAIL, OWNER)
+    expect(signalsTo(INVITEE)).toHaveLength(1)
+
+    await invite(B_EMAIL)
+    sent = []
+    await service.acceptInvitation(await tokenOf(B_EMAIL), INVITEE, B_EMAIL)
+    expect(signalsTo(INVITEE)).toHaveLength(1)
+
+    await invite(C_EMAIL)
+    sent = []
+    await service.declineInvitation(await tokenOf(C_EMAIL), C_USER, C_EMAIL)
+    expect(signalsTo(C_USER)).toHaveLength(1)
+
+    await invite(C_EMAIL)
+    sent = []
+    expect(await service.archiveWorkspace(WS, OWNER)).toBe(true)
+    expect(signalsTo(C_USER)).toHaveLength(1)
+    expect(await service.listPendingInvitationsForEmail(C_EMAIL)).toEqual([])
+  })
+
+  it('[MUW-AC-30] an email with spaces and capitals is stored trimmed and lowercased, and listed for the invitee', async () => {
+    const result = await service.addMemberByEmail(WS, '  Invitee@Empresa.COM ', 'write', OWNER, null)
+
+    expect(result.email).toBe(B_EMAIL)
+    expect(await pendingEntry(B_EMAIL)).not.toBeNull()
+    const listed = await service.listPendingInvitationsForEmail(B_EMAIL)
+    expect(listed.map((i) => i.workspaceId)).toEqual([WS])
+    expect(signalsTo(INVITEE)).toHaveLength(1)
+  })
+
+  it('[MUW-AC-31] another account gets no signal and cannot accept with the invitee token', async () => {
+    await invite(B_EMAIL)
+
+    expect(signalsTo(C_USER)).toHaveLength(0)
+    await expect(service.acceptInvitation(await tokenOf(B_EMAIL), C_USER, C_EMAIL)).rejects.toThrow(
+      'INVITATION_EMAIL_MISMATCH',
+    )
+    expect((await pendingEntry(B_EMAIL))?.status).toBe('pending')
+  })
+
+  it('[MUW-AC-27] the MCA workspace-member-add route signals the invitee too', async () => {
+    const { handleWorkspaceMemberAdd } = await import('../../src/routes/mca-resources-handlers')
+    const res = {
+      statusCode: 0,
+      body: '',
+      setHeader() {},
+      writeHead(code: number) {
+        this.statusCode = code
+        return this
+      },
+      end(chunk?: string) {
+        this.body = chunk ?? ''
+      },
+    }
+    const userService = {
+      getByEmail: async (email: string) =>
+        db.collection('users').findOne({ 'profile.email': email.toLowerCase() }),
+      getByUserId: async () => null,
+    }
+
+    await handleWorkspaceMemberAdd(
+      res as any,
+      { userId: OWNER } as any,
+      db,
+      WS,
+      { email: B_EMAIL, role: 'write' },
+      service,
+      userService as any,
+    )
+
+    expect(res.statusCode).toBe(201)
+    expect(signalsTo(INVITEE)).toHaveLength(1)
+    expect((await pendingEntry(B_EMAIL))?.userId).toBe(INVITEE)
+  })
+})

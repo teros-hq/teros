@@ -69,7 +69,7 @@ export const redactByValue: ToolConfig = {
       agentId: context.execution.agentId,
       // Caller channel — the backend uses it for the personal/shared scope gate.
       callerChannelId: context.execution.channelId,
-    });
+    }, undefined, context.execution);
 
     return {
       success: true,

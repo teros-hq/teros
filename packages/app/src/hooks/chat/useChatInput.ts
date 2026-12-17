@@ -108,7 +108,7 @@ async function deletePersistedAudioFile(uri: string): Promise<void> {
  *   https://github.com/expo/expo/issues/41656
  *   https://github.com/expo/expo/issues/37018
  */
-async function audioToBase64(
+export async function audioToBase64(
   audio: { uri?: string; blob?: Blob },
 ): Promise<{ base64Data: string; mimeType: string }> {
   // Prefer blob path (web) — already in memory, no file I/O needed

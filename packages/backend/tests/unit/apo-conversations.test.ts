@@ -49,7 +49,7 @@ function ctx(): Any {
 
 /** As the MCA connection manager calls it: the conversation's user and agent. */
 function action(name: string, params: Record<string, unknown>): Promise<Any> {
-  return handleConversationAction(ctx(), name, params, OWNER, A, { ownerId: OWNER } as Any);
+  return handleConversationAction(ctx(), name, params, { userId: OWNER, agentId: A, onlyWorkspaceId: W }, A, { ownerId: OWNER } as Any);
 }
 
 beforeAll(async () => {
@@ -148,8 +148,9 @@ describe('create-conversation (APO-REQ-4)', () => {
     expect((emit.mock.calls[0][1] as Any).channelId).toBe(res.channelId);
   });
 
-  it('[APO-AC-5] the workspace is the calling conversation\'s: a workspace id in the arguments is ignored', async () => {
-    const res = await action('create_channel', { agentId: B, callerChannelId: CALLER, workspaceId: OTHER });
+  it("[APO-AC-5] the workspace is the calling conversation's: an agent of W that names another is refused", async () => {
+    await expect(action('create_channel', { agentId: B, callerChannelId: CALLER, workspaceId: OTHER })).rejects.toThrow('Only a superagent');
+    const res = await action('create_channel', { agentId: B, callerChannelId: CALLER });
     expect((await db.collection('channels').findOne({ channelId: res.channelId }))?.workspaceId).toBe(W);
   });
 

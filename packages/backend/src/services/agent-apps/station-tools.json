@@ -1,0 +1,205 @@
+{
+  "app.company-os": {
+    "version": "1.4.8",
+    "tools": [
+      {
+        "name": "get-operations-review",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "get-role-brief",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "list-skill-pack",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "list-runs",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "get-run",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "create-run",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "update-run",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "submit-artifact",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "record-answer",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "authorize-outbound",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "get-daily-report",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "confirm-start-step",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "setup-company",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "get-org-chart",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "update-company",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "update-system",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "upsert-subsystem",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "upsert-artifact-type",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "upsert-process",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "update-stack",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "upsert-role",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "log-work",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "get-worklog",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "get-strategy-review",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "upsert-objective",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "update-key-result",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "upsert-initiative",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "log-idea",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "decide-idea",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "record-review",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "get-strategic-view",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "get-tactical-view",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "get-operational-view",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      }
+    ]
+  }
+}

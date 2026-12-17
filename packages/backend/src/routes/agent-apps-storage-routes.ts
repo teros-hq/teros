@@ -3,7 +3,7 @@
  *
  * Exposes the AgentApps CallbackHandlers (document store, object storage,
  * lifecycle) as individual HTTP endpoints that work WITHOUT requiring
- * AGENT_APPS_ENABLED=true. This allows existing MCAs to use the new storage
+ * a configured Station or the AgentAppsBridge. This allows existing MCAs to use the new storage
  * layer without migrating to the Agent Apps process system.
  *
  * Unlike agent-apps-routes.ts, these routes do NOT require the AgentAppsBridge —
@@ -40,7 +40,7 @@ import type { CallbackRequest, CallbackResponse } from '../services/agent-apps';
 import { ensureStorageIndexes as _ensureStorageIndexes } from '../services/agent-apps/storage-indexes';
 import { AGENT_APPS_CALLBACK_ROUTES } from './agent-apps-callback-paths';
 import { createLogger } from '../lib/logger';
-import { authenticateCallback } from './mca-callback-routes';
+import { authenticateCallback, resolveCallbackInstallation } from './mca-callback-routes';
 import type { McaContainerManager } from '../services/mca-container-manager';
 import { applyInlineSafetyHeaders, buildFrameAncestorsDirective } from '../lib/content-safety';
 import { config as globalConfig } from '../config';
@@ -172,19 +172,14 @@ export function createAgentAppsStorageRoutes(config: AgentAppsStorageRoutesConfi
         res.end(JSON.stringify({ success: false, error: 'Unauthorized' }));
         return;
       }
-      // The header appId is honoured ONLY when the app belongs to the verified
-      // mcaId, so a token can act only as its own mca's apps. The installation
-      // scope IS the trusted appId; the workspace is the app's ownerId.
-      let trustedAppId: string | undefined;
-      let trustedWorkspaceId: string | undefined;
-      if (auth.headerAppId) {
-        const app = await db.collection('apps').findOne({ appId: auth.headerAppId });
-        if (app && (app as any).mcaId === auth.mcaId) {
-          trustedAppId = auth.headerAppId;
-          trustedWorkspaceId =
-            typeof (app as any).ownerId === 'string' ? ((app as any).ownerId as string) : undefined;
-        }
+      const installation = await resolveCallbackInstallation(db, auth);
+      if (installation.refused) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: installation.refused }));
+        return;
       }
+      const trustedAppId = installation.appId;
+      const trustedWorkspaceId = installation.workspaceId;
       if (!trustedAppId) {
         // No installation scope derivable from the token → refuse rather than
         // fall back to a body-supplied (forgeable) installationId.
@@ -194,8 +189,8 @@ export function createAgentAppsStorageRoutes(config: AgentAppsStorageRoutesConfi
       }
       // Force server-derived scope; never trust the body's tenant selectors.
       payload.installationId = trustedAppId;
-      if (trustedWorkspaceId) payload.workspaceId = trustedWorkspaceId;
-      if (callbackType.startsWith('file_volume_') && !payload.workspaceId) {
+      payload.workspaceId = trustedWorkspaceId;
+      if (callbackType.startsWith('file_volume_') && !trustedWorkspaceId) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: 'No workspace scope for token' }));
         return;
@@ -380,7 +375,7 @@ export function createAgentAppsStorageRoutes(config: AgentAppsStorageRoutesConfi
 
 /**
  * Ensure MongoDB indexes for AgentApps storage collections.
- * Called during bootstrap (always — not gated behind AGENT_APPS_ENABLED).
+ * Called during bootstrap (always — not gated behind a configured Station).
  *
  * Delegates to the canonical implementation in
  * `services/agent-apps/storage-indexes.ts` which covers:

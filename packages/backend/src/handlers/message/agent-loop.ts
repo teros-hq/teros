@@ -28,6 +28,7 @@ import {
   isPermissionRequestedMarker,
   type StreamingHelpers,
   type StreamingState,
+  boundedStructuredContent,
   withoutToolResult,
 } from "./streaming-state"
 import type { TypingManager } from "./typing-manager"
@@ -170,11 +171,15 @@ export async function handleStreamEvent(
     const displayToolName = tunneled?.toolName ?? msg.toolName
     const displayInput = tunneled?.input ?? msg.input
     const mcaId = tunneled?.mcaId ?? toolExecutor?.getMcaIdForTool(msg.toolName)
+    // The installed app behind the tool: an Agent App's inline renderer loads
+    // its UI by it (AAUI-REQ-7).
+    const appId = toolExecutor?.getAppIdForTool(displayToolName)
     // startToolMessage saves to DB and broadcasts the message
     const toolMessageId = await streamHelpers.startToolMessage({
       toolCallId: msg.toolId,
       toolName: displayToolName,
       mcaId,
+      appId,
       input: displayInput,
     })
 
@@ -187,6 +192,7 @@ export async function handleStreamEvent(
       toolCallId: msg.toolId,
       toolName: displayToolName,
       mcaId,
+      ...(appId ? { appId } : {}),
       toolInput: displayInput,
       timestamp: Date.now(),
     })
@@ -203,6 +209,10 @@ export async function handleStreamEvent(
     // pending_permission (completeToolMessage leaves the record alone); the
     // grant/deny settles it later through its own chunks.
     const awaitingPermission = isPermissionRequestedMarker(msg.output)
+    // AAUI-REQ-7: an Agent App's structured result travels with the
+    // completion so an inline renderer can draw it; too large, it is dropped.
+    const structuredContent =
+      msg.status === "completed" ? boundedStructuredContent(msg.structuredContent) : undefined
     if (!awaitingPermission) {
       const chunk = {
         type: "message_chunk",
@@ -215,6 +225,7 @@ export async function handleStreamEvent(
         toolError: msg.error,
         toolDuration: msg.duration,
         ...(msg.attachments ? { attachments: msg.attachments } : {}),
+        ...(structuredContent !== undefined ? { structuredContent } : {}),
         timestamp: Date.now(),
       }
       await broadcastAboutMessage(ctx, channelId, messageId, chunk, () => withoutToolResult(chunk))
@@ -268,6 +279,7 @@ export async function handleStreamEvent(
         error: msg.error,
         duration: msg.duration,
         attachments: msg.attachments,
+        structuredContent,
       })
       .catch((err) => {
         log.error({ err }, "Error completing tool message")

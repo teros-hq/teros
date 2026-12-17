@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { signWsChallenge } from '@teros/shared';
 import { McaConnectionManager } from '../../src/services/mca-connection-manager';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -65,20 +66,47 @@ function makeDb(grants: Array<{ agentId: string; appId: string }> = []): any {
   };
 }
 
-function makeManager(opts?: { tokenExpiryMs?: number; grants?: Array<{ agentId: string; appId: string }> }) {
+function makeManager(opts?: {
+  tokenExpiryMs?: number;
+  authTimeoutMs?: number;
+  grants?: Array<{ agentId: string; appId: string }>;
+}) {
   return new McaConnectionManager(makeDb(opts?.grants), {
     tokenExpiryMs: opts?.tokenExpiryMs ?? 30_000,
+    authTimeoutMs: opts?.authTimeoutMs ?? 10_000,
   });
 }
 
-/** Simulates the incoming connection as the WebSocketServer fires it. */
-function connect(manager: McaConnectionManager, appId: string | null, token: string | null): FakeWs {
+/** Opens the socket as the WebSocketServer fires it; the URL carries only the appId. */
+function open(manager: McaConnectionManager, appId: string | null): FakeWs {
   const ws = new FakeWs();
   const params = new URLSearchParams();
   if (appId !== null) params.set('appId', appId);
-  if (token !== null) params.set('token', token);
   const req = { url: `/mca?${params.toString()}`, headers: { host: 'localhost:10001' } };
   (manager as any).handleConnection(ws, req);
+  return ws;
+}
+
+/** The auth_challenge the backend sent on this socket, if any. */
+function challengeOf(ws: FakeWs): { type: string; appId: string; nonce: string } | undefined {
+  return ws.sent.map((m) => JSON.parse(m)).find((m) => m.type === 'auth_challenge');
+}
+
+/** The MCA side: send a JSON message on the socket. */
+function reply(ws: FakeWs, message: unknown): void {
+  ws.trigger('message', Buffer.from(JSON.stringify(message)), false);
+}
+
+/**
+ * Connects like a real MCA (MCACONN-REQ-5): open with appId only, then answer
+ * the challenge with HMAC(secret, nonce). `secret === null` sends no answer.
+ */
+function connect(manager: McaConnectionManager, appId: string | null, secret: string | null): FakeWs {
+  const ws = open(manager, appId);
+  const challenge = challengeOf(ws);
+  if (challenge && secret !== null && appId !== null) {
+    reply(ws, { type: 'auth_response', signature: signWsChallenge({ appId, nonce: challenge.nonce }, secret) });
+  }
   return ws;
 }
 
@@ -103,7 +131,7 @@ describe('handshake — happy path', () => {
     expect(manager.isConnected('app_1')).toBe(true);
     expect(connected).toEqual(['app_1']);
 
-    const ack = JSON.parse(ws.sent[0]);
+    const ack = ws.lastSentJson();
     expect(ack).toEqual({
       type: 'connection_ack',
       appId: 'app_1',
@@ -137,14 +165,9 @@ describe('handshake — happy path', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('handshake — rejections', () => {
-  it('missing appId or token → 4001', () => {
+  it('missing appId → 4001', () => {
     const manager = makeManager();
-    expect(connect(manager, null, 'tok').closes).toEqual([
-      { code: 4001, reason: 'Missing appId or token' },
-    ]);
-    expect(connect(manager, 'app_1', null).closes).toEqual([
-      { code: 4001, reason: 'Missing appId or token' },
-    ]);
+    expect(connect(manager, null, 'tok').closes).toEqual([{ code: 4001, reason: 'Missing appId' }]);
   });
 
   it('no pending connection → 4002 (the documented smoke-cycle code)', () => {
@@ -159,7 +182,7 @@ describe('handshake — rejections', () => {
     const token = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
 
     const bad = connect(manager, 'app_1', 'wrong-token');
-    expect(bad.closes).toEqual([{ code: 4003, reason: 'Invalid token' }]);
+    expect(bad.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
 
     // The pending is NOT consumed with an invalid token — the good one still connects.
     const good = connect(manager, 'app_1', token);
@@ -186,7 +209,7 @@ describe('handshake — rejections', () => {
     expect(token1).not.toBe(token2);
 
     const stale = connect(manager, 'app_1', token1);
-    expect(stale.closes).toEqual([{ code: 4003, reason: 'Invalid token' }]);
+    expect(stale.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
 
     const fresh = connect(manager, 'app_1', token2);
     expect(fresh.closes).toEqual([]);
@@ -262,7 +285,7 @@ describe('replace and reconnection', () => {
     const ws2 = connect(manager, 'app_1', token);
     expect(ws2.closes).toEqual([]);
     expect(manager.isConnected('app_1')).toBe(true);
-    expect(JSON.parse(ws2.sent[0]).type).toBe('connection_ack');
+    expect(ws2.lastSentJson().type).toBe('connection_ack');
 
     // ...and again, as many times as the socket drops
     ws2.trigger('close', 1006, Buffer.from(''));
@@ -277,7 +300,7 @@ describe('replace and reconnection', () => {
     connect(manager, 'app_1', token).trigger('close', 1006, Buffer.from(''));
 
     const bad = connect(manager, 'app_1', 'wrong-token');
-    expect(bad.closes).toEqual([{ code: 4003, reason: 'Invalid token' }]);
+    expect(bad.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
     expect(manager.isConnected('app_1')).toBe(false);
   });
 
@@ -288,13 +311,13 @@ describe('replace and reconnection', () => {
 
     const newToken = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
     expect(connect(manager, 'app_1', oldToken).closes).toEqual([
-      { code: 4003, reason: 'Invalid token' },
+      { code: 4003, reason: 'Invalid signature' },
     ]);
     expect(connect(manager, 'app_1', newToken).closes).toEqual([]);
 
     // Once the new process connected, the old token stays dead
     expect(connect(manager, 'app_1', oldToken).closes).toEqual([
-      { code: 4003, reason: 'Invalid token' },
+      { code: 4003, reason: 'Invalid signature' },
     ]);
   });
 
@@ -496,5 +519,131 @@ describe('getStatus', () => {
         },
       ],
     });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HMAC challenge-response (MCACONN-REQ-5, TRS-08)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('handshake — HMAC challenge, no secret on the wire (MCACONN-REQ-5)', () => {
+  it('[MCACONN-AC-5] the first message is an auth_challenge with a fresh nonce; nothing else before the answer', () => {
+    const manager = makeManager();
+    manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = open(manager, 'app_1');
+
+    expect(ws.sent.length).toBe(1);
+    const challenge = challengeOf(ws)!;
+    expect(challenge.appId).toBe('app_1');
+    expect(challenge.nonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(manager.isConnected('app_1')).toBe(false);
+
+    const other = open(manager, 'app_1');
+    expect(challengeOf(other)!.nonce).not.toBe(challenge.nonce);
+  });
+
+  it('[MCACONN-AC-5] the right HMAC connects; the secret itself never appears in what the backend sends', () => {
+    const manager = makeManager();
+    const secret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = connect(manager, 'app_1', secret);
+
+    expect(ws.closes).toEqual([]);
+    expect(manager.isConnected('app_1')).toBe(true);
+    expect(ws.lastSentJson().type).toBe('connection_ack');
+    expect(ws.sent.join('')).not.toContain(secret);
+  });
+
+  it('[MCACONN-AC-5] a captured answer cannot be replayed on a new connection (new nonce) → 4003', () => {
+    const manager = makeManager();
+    const secret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const first = open(manager, 'app_1');
+    const captured = signWsChallenge({ appId: 'app_1', nonce: challengeOf(first)!.nonce }, secret);
+    reply(first, { type: 'auth_response', signature: captured });
+    first.trigger('close', 1006, Buffer.from(''));
+
+    const attacker = open(manager, 'app_1');
+    reply(attacker, { type: 'auth_response', signature: captured });
+
+    expect(attacker.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
+    expect(manager.isConnected('app_1')).toBe(false);
+  });
+
+  it('[MCACONN-AC-5] an HMAC made for another appId is rejected → 4003', () => {
+    const manager = makeManager();
+    const secret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = open(manager, 'app_1');
+    const nonce = challengeOf(ws)!.nonce;
+    reply(ws, { type: 'auth_response', signature: signWsChallenge({ appId: 'app_2', nonce }, secret) });
+
+    expect(ws.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
+  });
+
+  it('[MCACONN-AC-5] sending the secret itself as the answer is rejected → 4003', () => {
+    const manager = makeManager();
+    const secret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const plain = open(manager, 'app_1');
+    reply(plain, { type: 'auth_response', signature: secret });
+    expect(plain.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
+
+    expect(connect(manager, 'app_1', secret).closes).toEqual([]);
+  });
+
+  it('[MCACONN-AC-6] frames sent before the answer are ignored, and the answer after them still connects', () => {
+    const manager = makeManager();
+    const secret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = open(manager, 'app_1');
+    const nonce = challengeOf(ws)!.nonce;
+    reply(ws, { type: 'health_update', status: 'ready' });
+    reply(ws, { type: 'pong', mcaTime: 1 });
+    ws.trigger('message', Buffer.from([1, 2, 3]), true);
+    expect(ws.closes).toEqual([]);
+    expect(manager.isConnected('app_1')).toBe(false);
+
+    reply(ws, { type: 'auth_response', signature: signWsChallenge({ appId: 'app_1', nonce }, secret) });
+    expect(ws.closes).toEqual([]);
+    expect(manager.isConnected('app_1')).toBe(true);
+  });
+
+  it('[MCACONN-AC-6] only non-answers until the timeout → 4007, which the SDK retries', async () => {
+    const manager = makeManager({ authTimeoutMs: 20 });
+    manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = open(manager, 'app_1');
+    reply(ws, { type: 'pong', mcaTime: 1 });
+    await sleep(40);
+
+    expect(ws.closes).toEqual([{ code: 4007, reason: 'Authentication timeout' }]);
+  });
+
+  it('[MCACONN-AC-5] a token in the URL is ignored: without the answer the socket is closed (4007)', async () => {
+    const manager = makeManager({ authTimeoutMs: 20 });
+    const secret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = new FakeWs();
+    const req = { url: `/mca?appId=app_1&token=${secret}`, headers: { host: 'localhost:10001' } };
+    (manager as any).handleConnection(ws, req);
+    await sleep(40);
+
+    expect(ws.closes).toEqual([{ code: 4007, reason: 'Authentication timeout' }]);
+    expect(manager.isConnected('app_1')).toBe(false);
+  });
+
+  it('[MCACONN-AC-5] a secret retired by a new spawn while the answer is in flight → 4003', () => {
+    const manager = makeManager();
+    const oldSecret = manager.registerPendingConnection('app_1', 'mca.test', 'user_1');
+
+    const ws = open(manager, 'app_1');
+    const nonce = challengeOf(ws)!.nonce;
+    manager.registerPendingConnection('app_1', 'mca.test', 'user_1'); // respawn
+    reply(ws, { type: 'auth_response', signature: signWsChallenge({ appId: 'app_1', nonce }, oldSecret) });
+
+    expect(ws.closes).toEqual([{ code: 4003, reason: 'Invalid signature' }]);
+    expect(manager.isConnected('app_1')).toBe(false);
   });
 });

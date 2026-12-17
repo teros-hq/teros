@@ -7,6 +7,7 @@ import type { WsHandlerContext } from '@teros/shared'
 import type { WorkspaceService } from '../../../services/workspace-service'
 import type { McaService } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
+import { DependencyError, dependencyPorts, installWithDependencies, type InstalledDependency, type LinkedRequirement, type PlannedDependency } from '../../../services/app-dependencies'
 
 interface InstallWorkspaceAppData {
   workspaceId: string
@@ -32,15 +33,22 @@ export function createInstallWorkspaceAppHandler(
     }
 
     let app: any
+    let dependencies: InstalledDependency[] = []
+    let skipped: PlannedDependency[] = []
+    let linked: LinkedRequirement[] = []
     try {
-      app = await mcaService.createWorkspaceApp(
-        data.workspaceId,
-        data.mcaId,
-        data.name || '',
-        ctx.userId,
-        { mountPath: data.mountPath },
-      )
+      ;({ app, dependencies, skipped, linked } = await installWithDependencies(
+        dependencyPorts(mcaService['db'], mcaService),
+        { mcaId: data.mcaId, workspaceId: data.workspaceId, userId: ctx.userId },
+        () =>
+          mcaService.createWorkspaceApp(data.workspaceId, data.mcaId, data.name || '', ctx.userId, {
+            mountPath: data.mountPath,
+          }),
+      ))
     } catch (error: any) {
+      if (error instanceof DependencyError) {
+        throw new HandlerError(error.code, error.message)
+      }
       if (error.message?.includes('Permission denied')) {
         throw new HandlerError('PERMISSION_DENIED', error.message)
       }
@@ -49,6 +57,8 @@ export function createInstallWorkspaceAppHandler(
       }
       throw error
     }
+
+    await mcaService.grantAccessToUserSuperagents(ctx.userId, app.appId)
 
     const mca = await mcaService.getMcaFromCatalog(data.mcaId)
 
@@ -77,6 +87,9 @@ export function createInstallWorkspaceAppHandler(
     return {
       workspaceId: data.workspaceId,
       app: appPayload,
+      dependencies,
+      skipped,
+      linked,
     }
   }
 }

@@ -26,8 +26,11 @@ export interface TerosRoutingForTurn {
 }
 
 // Cache for LLM clients per provider and model
-// Key format: "providerId:modelString"
 const llmClientCache = new Map<string, ILLMClient>();
+
+function withOutputBudget(cacheKey: string, maxTokens: number | undefined): string {
+  return `${cacheKey}:mt=${maxTokens ?? 'default'}`;
+}
 
 export interface LLMClientManagerOptions {
   mockClient?: ILLMClient;
@@ -101,12 +104,15 @@ export function createLLMClientManager(options: LLMClientManagerOptions = {}) {
       // A turn client registered for this id (Teros) builds outside the
       // factory and a failure there propagates, matching the previous path.
       if (registry.hasTurnClient(provider)) {
-        const cacheKey = registry.cacheKeyFor(provider, {
-          providerId: resolvedCredentials.providerId,
-          modelString: config.modelString,
-          modelId: config.modelId,
-          terosRouting: opts.terosRouting,
-        });
+        const cacheKey = withOutputBudget(
+          registry.cacheKeyFor(provider, {
+            providerId: resolvedCredentials.providerId,
+            modelString: config.modelString,
+            modelId: config.modelId,
+            terosRouting: opts.terosRouting,
+          }),
+          config.maxTokens,
+        );
         const cached = llmClientCache.get(cacheKey);
         if (cached) return cached;
         const client = await registry.openTurn(
@@ -133,14 +139,17 @@ export function createLLMClientManager(options: LLMClientManagerOptions = {}) {
           ? modelSettingFor(config.providerConfig, config.modelString)?.temperature ??
             (isCloudEdition() ? undefined : config.temperatureUserOverride)
           : undefined;
-        const cacheKey = registry.cacheKeyFor(provider, {
-          providerId: resolvedCredentials.providerId,
-          modelString: config.modelString,
-          modelId: config.modelId,
-          reasoningEffort: config.reasoningEffort,
-          compatibleTemperature,
-          terosRouting: opts.terosRouting,
-        });
+        const cacheKey = withOutputBudget(
+          registry.cacheKeyFor(provider, {
+            providerId: resolvedCredentials.providerId,
+            modelString: config.modelString,
+            modelId: config.modelId,
+            reasoningEffort: config.reasoningEffort,
+            compatibleTemperature,
+            terosRouting: opts.terosRouting,
+          }),
+          config.maxTokens,
+        );
         if (llmClientCache.has(cacheKey)) {
           return llmClientCache.get(cacheKey)!;
         }

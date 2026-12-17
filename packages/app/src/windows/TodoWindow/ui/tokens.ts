@@ -14,8 +14,9 @@ export const F = { serif: FONT_SERIF, sans: FONT_SANS, mono: FONT_MONO }
 /** Task state colours (dots, bars, legends, chips). Same in both themes (Pablo, 2026-10-24). */
 const STATE_LIGHT = {
   planning: "#A9A3B8",
-  // Mint/300, as the prototype (tasks.jsx): Tailwind blue is not in the Teros palette.
-  pending: "#00D1A3",
+  // Blue on purpose, although it is outside the brand palette (Pablo, 2026-10-24
+  // and 2026-12-13; TODORF-REQ-1).
+  pending: "#3B82F6",
   working: "#F59E0B",
   blocked: "#EF4444",
   review: "#9C6BFF",
@@ -52,7 +53,7 @@ export const light = {
   green: "#1CA24D",
   progBg: "rgba(28,162,77,0.10)",
   progWorking: "rgba(245,158,11,0.10)",
-  progPending: "rgba(0,209,163,0.10)",
+  progPending: "rgba(59,130,246,0.10)",
   progBlocked: "rgba(239,68,68,0.10)",
   progFull: "rgba(28,162,77,0.15)",
   progRev: "rgba(156,107,255,0.16)",
@@ -106,7 +107,7 @@ export const dark: TodoTokens = {
   accent: "#9C6BFF",
   progBg: "rgba(28,162,77,0.13)",
   progWorking: "rgba(245,158,11,0.13)",
-  progPending: "rgba(0,209,163,0.13)",
+  progPending: "rgba(59,130,246,0.13)",
   progBlocked: "rgba(239,68,68,0.14)",
   progFull: "rgba(28,162,77,0.15)",
   progRev: "rgba(156,107,255,0.2)",

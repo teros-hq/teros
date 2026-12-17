@@ -7,8 +7,9 @@
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
-import { type McaService, TASKS_APP_REQUIRED } from '../../../services/mca-service'
+import { type McaService, STATION_APP_SHARED, TASKS_APP_REQUIRED } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from '../../../auth/workspace-access'
 
 interface SetScopeData {
   appId: string
@@ -45,6 +46,13 @@ export function createSetScopeHandler(
       if (e instanceof Error && e.message === TASKS_APP_REQUIRED) {
         // UTT-REQ-25: the Tasks app is shared with the whole workspace.
         throw new HandlerError(TASKS_APP_REQUIRED, 'The Tasks app is part of every workspace and stays shared')
+      }
+      if (e instanceof Error && e.message === STATION_APP_SHARED) {
+        // AASTN-REQ-9: install it again under your own name for your own account.
+        throw new HandlerError(STATION_APP_SHARED, 'This app runs on a Station and is shared with the workspace; install it again under your own name for your own account')
+      }
+      if (e instanceof Error && e.message === READ_ONLY_MEMBER) {
+        throw new HandlerError(READ_ONLY_MEMBER, readOnlyMemberMessage('changing the scope of an app'))
       }
       if (e instanceof Error && e.message === 'ACCESS_DENIED') {
         // MUW-REQ-11 / MUW-AC-5: only the app owner (installer) changes the scope.

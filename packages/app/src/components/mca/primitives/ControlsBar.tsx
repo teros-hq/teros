@@ -38,8 +38,12 @@
 
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import type { ViewStyle } from "react-native"
 import { XStack, YStack } from "tamagui"
+import { useToolDetails } from "../../../hooks/mca/useToolDetails"
 import { reportMessage } from "../../../lib/observability"
+import { HoldBtn } from "../../ui/ds/HoldBtn"
+import { holdLabel } from "../../ui/ds/HoldBtn.types"
 import { T } from "../../ui/ds/Text"
 import { usePermissionCallbacks } from "../types"
 import { ConfirmDialog } from "./ConfirmDialog"
@@ -71,10 +75,43 @@ export interface ControlsBarProps {
   appId?: string
   toolName: string
   confirm?: { allow: string; deny: string }
+  /** It destroys or reaches outside the company: Allow is held. @spec WAIT-REQ-11 */
+  irreversible?: boolean
+}
+
+/** Allow. Violet when it sends something out, red when it destroys. @spec WAIT-REQ-11 */
+function AllowPill({
+  appId,
+  toolName,
+  irreversible,
+  label,
+  onAllow,
+  style,
+}: Pick<ControlsBarProps, "appId" | "toolName" | "irreversible"> & {
+  label: string
+  onAllow: () => void
+  style?: ViewStyle
+}) {
+  const { t } = useTranslation()
+  const { details } = useToolDetails(irreversible ? appId : undefined, [toolName])
+  if (!irreversible) {
+    return <PillBtn variant="primary" icon={Check} label={label} onPress={onAllow} style={style} />
+  }
+  return (
+    <HoldBtn
+      size="sm"
+      tone={details[toolName]?.annotations?.outside ? "send" : "destroy"}
+      onHold={onAllow}
+      style={style}
+      testID="permission-allow"
+    >
+      {holdLabel(t, label)}
+    </HoldBtn>
+  )
 }
 
 /** @spec PERMW-REQ-1 */
-export function ControlsBar({ permissionRequestId, appId, toolName, confirm }: ControlsBarProps) {
+export function ControlsBar({ permissionRequestId, appId, toolName, confirm, irreversible }: ControlsBarProps) {
   const c = useColors()
   const { t } = useTranslation()
   const callbacks = usePermissionCallbacks()
@@ -123,7 +160,13 @@ export function ControlsBar({ permissionRequestId, appId, toolName, confirm }: C
         flexWrap="wrap"
         testID="controls-confirm"
       >
-        <PillBtn variant="primary" icon={Check} label={confirm.allow} onPress={handleAllow} />
+        <AllowPill
+          appId={appId}
+          toolName={toolName}
+          irreversible={irreversible}
+          label={confirm.allow}
+          onAllow={handleAllow}
+        />
         <PillBtn variant="sec" icon={X} label={confirm.deny} onPress={handleDeny} />
       </XStack>
     )
@@ -174,11 +217,12 @@ export function ControlsBar({ permissionRequestId, appId, toolName, confirm }: C
     />
   )
   const allowPill = (
-    <PillBtn
-      variant="primary"
-      icon={Check}
+    <AllowPill
+      appId={appId}
+      toolName={toolName}
+      irreversible={irreversible}
       label={t("mca.permission.allow")}
-      onPress={handleAllow}
+      onAllow={handleAllow}
       style={cell}
     />
   )
