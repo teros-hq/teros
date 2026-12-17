@@ -56,6 +56,7 @@ import type { SecretsManager } from "../secrets/secrets-manager"
 import { assertTerosHoursAvailable, getUserTerosProviderConfig } from "../services/billing-gate"
 import type { ChannelManager } from "../services/channel-manager"
 import { HandlerError } from "../ws-framework/WsRouter"
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from "../auth/workspace-access"
 import type { FeatureFlagService } from "../services/feature-flag-service"
 import type { McaManager } from "../services/mca-manager"
 import { ChannelRunningTracker } from "../services/channel-running-tracker"
@@ -112,23 +113,30 @@ import {
   type StreamingHelpers,
   type StreamingState,
 } from "./message"
-import type { AwaitingAuthRegistry } from "./message/awaiting-auth-registry"
+import type { ChannelWait, WaitingService } from "../services/waiting/waiting-service"
 import {
   blockTaskForApproval,
   conversationTurnPolicy,
-  isTaskConversation,
+  taskOfConversation,
   isTaskWorkConversation,
   resumeBlockedTask,
   settleTaskApproval,
   updateTodoNodeRunning,
 } from "./message/todo-running"
-import { broadcastAboutMessage, type OwnerEvent, withoutToolResult } from "./message/streaming-state"
+import { boundedStructuredContent, broadcastAboutMessage, type OwnerEvent, withoutToolResult } from "./message/streaming-state"
 import type { TodoAutoplayService } from "../services/todo-autoplay-service"
+import { decisionsContext } from "../services/decisions/decision-context"
+import type { DecisionService } from "../services/decisions/decision-service"
 import { createLogger } from '../lib/logger'
 import { isMemoryConfigured } from '../mca-actions/memory-settings'
 import { canManageProviders, NO_INSTANCE_MODEL, NO_MODEL_FOR_ADMIN } from "../services/instance-providers"
 
 const log = createLogger('MessageHandler')
+
+const STOPPED_BEFORE_START =
+  "Tool execution was cancelled: the user stopped the conversation before it ran. The action did not run."
+const STOPPED_WHILE_RUNNING =
+  "Tool execution was cancelled: the user stopped the conversation while it was running. It may have partly run; check before assuming whether any side effect was committed."
 
 let memoryNotConfiguredLogged = false
 
@@ -170,6 +178,7 @@ export class MessageHandler {
   // To Do autoplay (TODOAP-REQ-8): sets the running flag of the To Do task
   // linked to a channel around each agent turn. Wired post-construction.
   private todoAutoplayService?: TodoAutoplayService
+  private decisionService?: DecisionService
 
   // Voice handler — when set, text messages on channels with an active voice
   // session are NOT processed by the text engine (the voice handler owns the
@@ -190,7 +199,7 @@ export class MessageHandler {
   private terosGuardService: import("../services/teros-guard-service").TerosGuardService | null = null
   private terosGuardFlag?: { get(): boolean }
   private featureFlagService?: FeatureFlagService
-  private awaitingAuthRegistry: AwaitingAuthRegistry | null = null
+  private waitingService: WaitingService | null = null
 
   // Transcription logging — records every STT call to MongoDB for analytics & cost tracking
   private transcriptionLogService: TranscriptionLogService
@@ -290,11 +299,7 @@ export class MessageHandler {
     this.permissionManager = createPermissionManager({
       broadcastToChannel: this.broadcastToChannel.bind(this),
       broadcastToUser: this.broadcastToUser.bind(this),
-      onExternalActionChange: (channelId, requested) => {
-        this.broadcastChannelListStatus(channelId, "updated", {
-          externalActionRequested: requested,
-        })
-      },
+      onWaitingChange: (channelId) => void this.announceWaiting(channelId),
       db: this.db,
       // GAP-11: validate that restored permissions still target existing tools.
       validateToolExists: async (appId, toolName) => {
@@ -340,9 +345,6 @@ export class MessageHandler {
           return
         }
         await this.processAgentResponse(channelId, channel.agentId, buildPermissionBatchWakeText(outcomes))
-        // Recompute the channel's awaiting_user state — broadcasts the clear
-        // only if nothing else is pending.
-        this.broadcastAwaitingUserAfterResolution(channelId)
       },
       // PERMB-REQ-3: a deny replaces the marker in the agent's history with
       // the denial as an error result.
@@ -361,6 +363,7 @@ export class MessageHandler {
     // form_response user message + wakes the agent in a NEW turn.
     this.formManager = createFormManager({
       broadcastToChannel: this.broadcastToChannel.bind(this),
+      onWaitingChange: (channelId) => void this.announceWaiting(channelId),
       channelManager: this.channelManager,
       db: this.db,
       updateMessageContentFields: async (messageId, fields) => {
@@ -420,9 +423,6 @@ export class MessageHandler {
         })
         // Wake the agent in a NEW turn with the readable text.
         await this.processAgentResponse(channelId, channel.agentId, text, messageId)
-        // v2: recompute the channel's awaiting_user state (spec §Implementation
-        // design 5) — broadcasts the clear only if nothing else is pending.
-        this.broadcastAwaitingUserAfterResolution(channelId)
       },
     })
 
@@ -461,6 +461,16 @@ export class MessageHandler {
     this.todoAutoplayService = service
   }
 
+  /** @spec DECI-REQ-6, DECI-REQ-9 */
+  setDecisionService(service: DecisionService): void {
+    this.decisionService = service
+  }
+
+  /** @spec DECI-REQ-8 */
+  async waitingForDecision(channels: { channelId: string; workspaceId: string }[], userId: string): Promise<Set<string>> {
+    return this.decisionService ? this.decisionService.waitingIn(channels, userId) : new Set()
+  }
+
   setAgentUsageSessionService(
     service: import("../services/agent-usage-session-service").AgentUsageSessionService,
   ): void {
@@ -490,13 +500,18 @@ export class MessageHandler {
     this.terosGuardFlag = flag
   }
 
-  /**
-   * v2 non-blocking interactions: wire the awaiting-auth registry so the
-   * resolution hooks can compute the channel's full awaiting_user state
-   * (forms + permissions + auth) before broadcasting the clear.
-   */
-  setAwaitingAuthRegistry(registry: AwaitingAuthRegistry): void {
-    this.awaitingAuthRegistry = registry
+  setWaitingService(waiting: WaitingService): void {
+    this.waitingService = waiting
+  }
+
+  /** Whether the person already answered this permission or form. @spec WAIT-REQ-14 */
+  wasAnswered(requestId: string): boolean {
+    return this.permissionManager.wasAnswered(requestId) || this.formManager.wasAnswered(requestId)
+  }
+
+  /** What each of these conversations waits for. @spec ATTN-REQ-5 */
+  async waitingInChannels(channelIds: string[]): Promise<Map<string, ChannelWait[]>> {
+    return this.waitingService ? this.waitingService.inChannels(channelIds) : new Map()
   }
 
   /**
@@ -591,6 +606,15 @@ export class MessageHandler {
         return false
       }
     }
+    // @spec RUNC-REQ-1
+    const resolveRunCodeEnabled = async (): Promise<boolean> => {
+      try {
+        return (await this.featureFlagService?.resolve("tools.run-code", { userId, workspaceId })) === true
+      } catch (error) {
+        log.warn({ err: error }, "tools.run-code flag resolution failed, the agent does not get run-code")
+        return false
+      }
+    }
 
     const fresh = await this.toolExecutorCache.fresh(channelId, agentId)
     const cached = fresh ? { executor: fresh } : null
@@ -598,6 +622,7 @@ export class MessageHandler {
       {
         log.debug({ cacheKey }, "Using cached tool executor")
         cached.executor.setFlowsEnabled(await resolveFlowsEnabled())
+        cached.executor.setRunCodeEnabled(await resolveRunCodeEnabled())
         // Voice mode tools (F2b, REQ-8): session-scoped — pushed fresh on
         // every lookup so a session that started/ended between turns adds/
         // removes the tools on the very next turn (no restart, no re-init).
@@ -629,6 +654,7 @@ export class MessageHandler {
     }
 
     executor.setFlowsEnabled(await resolveFlowsEnabled())
+    executor.setRunCodeEnabled(await resolveRunCodeEnabled())
     // 🛡️ Teros Guard: wire service + flag + context/telemetry deps. Unwired
     // (service null) = guard off — same fail-open as a flag OFF.
     if (this.terosGuardService && this.terosGuardFlag) {
@@ -651,58 +677,6 @@ export class MessageHandler {
       log.error({ err: error, cacheKey, agentId }, "Failed to initialize tool executor")
       return null
     }
-  }
-
-  /**
-   * v2 non-blocking interactions: an app the user was asked to connect (via
-   * show-app-auth) just became ready — the OAuth callback completed. Wake the
-   * channel's agent with a synthetic event message so it can continue whatever
-   * it was blocked on. Called from server-bootstrap's onAppAuthReady wiring.
-   */
-  async handleAuthReadyWake(channelId: string, appId: string): Promise<void> {
-    const channel = await this.channelManager.getChannel(channelId)
-    if (!channel) {
-      log.error({ channelId }, "handleAuthReadyWake: channel not found")
-      return
-    }
-    // Resolve a human-readable app name for the message.
-    let appName = appId
-    try {
-      const app = await this.db.collection("apps").findOne({ appId })
-      if (app?.name) appName = app.name as string
-    } catch {
-      // best-effort — the appId is still a usable identifier
-    }
-    const text = `[Auth] The user connected '${appName}'. The app is now authenticated — you can continue with it.`
-    const messageId = this.channelManager.createMessageId()
-    const timestamp = new Date().toISOString()
-    const sender =
-      (await this.channelManager.getUserSender(channel.userId ?? "unknown")) ??
-      ({ type: "user" as const, id: channel.userId ?? "unknown", name: "User" } as const)
-    const message = {
-      messageId,
-      channelId,
-      role: "user" as const,
-      userId: channel.userId,
-      sender,
-      content: {
-        type: "event" as const,
-        eventType: "app_auth_ready",
-        eventData: { appId, appName },
-        description: text,
-      },
-      timestamp,
-    }
-    await this.channelManager.saveMessage(message as never)
-    this.broadcastToChannel(channelId, {
-      type: "message",
-      channelId,
-      message,
-    })
-    await this.processAgentResponse(channelId, channel.agentId, text, messageId)
-    // v2: recompute the channel's awaiting_user state (spec §Implementation
-    // design 5) — broadcasts the clear only if nothing else is pending.
-    this.broadcastAwaitingUserAfterResolution(channelId)
   }
 
   /**
@@ -745,8 +719,16 @@ export class MessageHandler {
    * For restored permissions, executes the tool if granted
    */
   async handlePermissionResponse(requestId: string, granted: boolean, userId: UserId): Promise<void> {
-    await this.assertCanAnswer(this.permissionManager.getPendingChannelId(requestId), userId)
+    const channelId = this.permissionManager.getPendingChannelId(requestId)
+    await this.assertCanAnswer(channelId, userId)
+    await this.assertNotReadOnlyIn(channelId, userId, "answering a permission request")
     await this.resolvePermissionRequest(requestId, granted)
+  }
+
+  private async assertNotReadOnlyIn(channelId: string | undefined, userId: UserId, action: string): Promise<void> {
+    if (channelId && (await this.channelManager.isReadOnlyInChannel(channelId, userId))) {
+      throw new HandlerError(READ_ONLY_MEMBER, readOnlyMemberMessage(action))
+    }
   }
 
   private async assertCanAnswer(channelId: string | undefined, userId: UserId): Promise<void> {
@@ -761,8 +743,8 @@ export class MessageHandler {
       granted,
       // Executor for restored tools — appId and workspaceId come from the
       // persisted permission request for exact app targeting (incident-2026-08-14).
-      async ({ channelId, messageId, toolCallId, toolName, input, appId, workspaceId }) => {
-        await this.executeRestoredTool(channelId, messageId, toolCallId, toolName, input, appId, workspaceId)
+      async ({ channelId, messageId, toolCallId, toolName, input, appId, workspaceId, signal }) => {
+        await this.executeRestoredTool(channelId, messageId, toolCallId, toolName, input, appId, workspaceId, signal)
       },
     )
 
@@ -770,6 +752,19 @@ export class MessageHandler {
       await settleTaskApproval(this.db, this.todoAutoplayService, result.channelId, requestId).catch((err) => {
         log.error({ err, requestId }, "Failed to settle the To Do task approval")
       })
+    }
+
+    // AASTN-REQ-7: a Station app's call the person denied is denied at the
+    // Station too (its Approval is ended there).
+    if (result && !granted && !result.idempotent && result.toolCallId) {
+      const stationApprovals = this.mcaManager as unknown as {
+        denyStationApproval?: (toolCallId: string) => Promise<void>
+      } | undefined
+      try {
+        await stationApprovals?.denyStationApproval?.(result.toolCallId)
+      } catch (err) {
+        log.error({ err, requestId }, "Failed to send the deny of a Station Approval")
+      }
     }
 
     // If the permission came from an observed channel, notify observer channels
@@ -799,21 +794,30 @@ export class MessageHandler {
 
   /**
    * Apply a freshly persisted per-tool permission to the requests of that
-   * tool that are ALREADY waiting for an answer. "Allow always" / "Deny
-   * always" must cover every pending request of the same (appId, toolName) —
-   * not only the widget the user clicked — otherwise the sibling widgets of
-   * a multi-call batch keep asking for something the user already decided.
-   * Each request goes through resolvePermissionRequest so restored tools
-   * execute and observer channels get their channel_resolved event.
+   * tool that are ALREADY waiting for an answer, so the sibling widgets of a
+   * multi-call batch do not keep asking for something the person decided.
+   * Only the requests the person may decide are touched: theirs, recent, in an
+   * open conversation (PERMB-REQ-5), also the ones asked before a restart.
+   * The others stay pending. Each goes through resolvePermissionRequest so
+   * restored tools execute and observer channels get their channel_resolved event.
    *
    * Returns the number of pending requests resolved.
+   * @spec PERMB-REQ-3
+   * @spec PERMB-REQ-5
    */
   async applyToolPermissionToPendingRequests(
     appId: string,
     toolName: string,
     permission: "allow" | "forbid",
+    userId: string,
   ): Promise<number> {
-    const requestIds = this.permissionManager.findPendingRequestIdsForTool(appId, toolName)
+    await this.permissionManager.restorePendingForTool(appId, toolName, userId).catch((err) => {
+      log.error({ err, appId, toolName }, "Failed to read the stored pending requests of the tool")
+    })
+    const requestIds = await this.permissionManager.requestIdsDecidableBy(
+      this.permissionManager.findPendingRequestIdsForTool(appId, toolName),
+      userId,
+    )
     if (requestIds.length === 0) return 0
 
     const granted = permission === "allow"
@@ -835,6 +839,26 @@ export class MessageHandler {
   }
 
   /**
+   * Show the agent as working in the channel until the answer is called.
+   * Leaves the indicator of a turn that is running alone.
+   * @spec PERMB-REQ-6
+   */
+  private showWorking(channelId: string, agentId: string): () => void {
+    if (this.typingHeartbeats.has(channelId)) return () => {}
+    const typing = createTypingManager(
+      channelId,
+      agentId,
+      { broadcastToChannel: this.broadcastToChannel.bind(this) },
+      this.typingHeartbeats,
+    )
+    typing.start()
+    const own = this.typingHeartbeats.get(channelId)
+    return () => {
+      if (this.typingHeartbeats.get(channelId) === own) typing.stop()
+    }
+  }
+
+  /**
    * Execute a restored tool (from a pending_permission that was approved after reload)
    */
   private async executeRestoredTool(
@@ -845,6 +869,7 @@ export class MessageHandler {
     input: Record<string, any>,
     appId?: string,
     workspaceId?: string,
+    signal?: AbortSignal,
   ): Promise<void> {
     log.info({ toolName, toolCallId, appId, workspaceId }, "Executing restored tool")
 
@@ -879,25 +904,28 @@ export class MessageHandler {
       throw new Error("Tool executor not available")
     }
 
+    const stoppedBeforeStart = signal?.aborted === true
     // Update status to running
-    await this.db.collection("channel_messages").updateOne(
-      { messageId },
-      {
-        $set: {
-          "content.status": "running",
-          "content.permissionRequestId": undefined,
+    if (!stoppedBeforeStart) {
+      await this.db.collection("channel_messages").updateOne(
+        { messageId },
+        {
+          $set: {
+            "content.status": "running",
+            "content.permissionRequestId": undefined,
+          },
         },
-      },
-    )
-    this.broadcastToChannel(channelId, {
-      type: "message_chunk",
-      channelId,
-      messageId,
-      chunkType: "tool_status_update",
-      toolCallId,
-      toolStatus: "running",
-      timestamp: Date.now(),
-    })
+      )
+      this.broadcastToChannel(channelId, {
+        type: "message_chunk",
+        channelId,
+        messageId,
+        chunkType: "tool_status_update",
+        toolCallId,
+        toolStatus: "running",
+        timestamp: Date.now(),
+      })
+    }
 
     // Get user profile for context
     let userDisplayName: string | undefined
@@ -919,29 +947,46 @@ export class MessageHandler {
       );
     }
 
+    // PERMB-REQ-6: the chat offers Stop only while the agent shows as working.
+    const endWorking = stoppedBeforeStart ? () => {} : this.showWorking(channelId, actingAgentId)
+
     // Execute the tool directly through McaManager (bypassing permission check)
     const startTime = Date.now()
     let result: {
       output: string;
       isError: boolean;
       attachments?: Array<{ url: string; mime: string; filename?: string }>;
+      structuredContent?: unknown;
     }
+    let started = false
 
     try {
+      if (signal?.aborted) throw new Error(STOPPED_BEFORE_START)
+      started = true
       result = await this.mcaManager!.executeTool(toolName, input, {
-        agentId: channel.agentId,
+        ...(signal ? { signal } : {}),
+        // The agent that made the call: a Station evaluates its Policy (AASTN-REQ-5).
+        agentId: actingAgentId,
         channelId,
         appId: resolvedAppId,
         userId: channel.userId,
         workspaceId: resolvedWorkspaceId,
         userDisplayName,
         userAvatarUrl,
+        // AASTN-REQ-7: the person allowed this very call; a Station app runs
+        // it with the Approval the Station raised for it.
+        toolCallId,
+        hostApproved: true,
       })
     } catch (error) {
       result = {
-        output: `Error: ${error instanceof Error ? error.message : String(error)}`,
+        output: signal?.aborted
+          ? started ? STOPPED_WHILE_RUNNING : STOPPED_BEFORE_START
+          : `Error: ${error instanceof Error ? error.message : String(error)}`,
         isError: true,
       }
+    } finally {
+      endWorking()
     }
 
     const duration = Date.now() - startTime
@@ -956,6 +1001,11 @@ export class MessageHandler {
     }
     if (!result.isError && result.attachments && result.attachments.length > 0) {
       updateSet["content.attachments"] = result.attachments
+    }
+    // AAUI-REQ-7: the structured result an inline renderer draws.
+    const structuredContent = result.isError ? undefined : boundedStructuredContent(result.structuredContent)
+    if (structuredContent !== undefined) {
+      updateSet["content.structuredContent"] = structuredContent
     }
     await this.db.collection("channel_messages").updateOne(
       { messageId },
@@ -975,6 +1025,7 @@ export class MessageHandler {
       ...(result.attachments && result.attachments.length > 0
         ? { attachments: result.attachments }
         : {}),
+      ...(structuredContent !== undefined ? { structuredContent } : {}),
       timestamp: Date.now(),
     }
     await broadcastAboutMessage(
@@ -1150,7 +1201,9 @@ export class MessageHandler {
     payload: FormResponsePayload,
     userId: UserId,
   ): Promise<{ channelId: string; idempotent?: boolean; errors?: string[] } | null> {
-    await this.assertCanAnswer(this.formManager.getPendingChannelId(formRequestId), userId)
+    const channelId = this.formManager.getPendingChannelId(formRequestId)
+    await this.assertCanAnswer(channelId, userId)
+    await this.assertNotReadOnlyIn(channelId, userId, "answering a form")
     return this.formManager.handleResponse(formRequestId, payload)
   }
 
@@ -1239,13 +1292,6 @@ export class MessageHandler {
         respondsToFormId = await this.formManager.resolvePendingInChannelAsAnsweredInChat(
           request.channelId,
         )
-        // The answered_in_chat path intentionally skips onFormResolved (the
-        // user's message itself wakes the agent), so the awaiting_user chip
-        // clear must happen here — same computation as the other resolution
-        // hooks (broadcasts only when nothing else is pending).
-        if (respondsToFormId) {
-          this.broadcastAwaitingUserAfterResolution(request.channelId)
-        }
       } catch (err) {
         log.error(
           { err, channelId: request.channelId },
@@ -1753,6 +1799,15 @@ export class MessageHandler {
   }
 
   /**
+   * Keep a voice note that is not a message of a conversation, with its transcript.
+   * @spec DECI-REQ-13
+   */
+  async keepVoiceNote(userId: UserId, audioData: string, mimeType: string): Promise<{ url: string; text: string }> {
+    const { filePath, fileUrl } = await this.saveAudioFile(userId, audioData, mimeType)
+    return { url: fileUrl, text: await this.transcribeAudioFile(filePath, { userId }) }
+  }
+
+  /**
    * Retry transcription for an existing voice message that previously failed.
    */
   async retryTranscription(
@@ -2027,6 +2082,13 @@ export class MessageHandler {
       return
     }
 
+    if (request.kind !== "queue_only" && this.permissionManager.stopExecutions(request.channelId)) {
+      log.info(
+        { channelId: request.channelId, kind: request.kind },
+        "handleStopMessage: approved tools stopped",
+      )
+    }
+
     const worker = getChannelWorkerRegistry().get(request.channelId)
     if (!worker) {
       log.info(
@@ -2242,6 +2304,8 @@ export class MessageHandler {
                 channelId,
                 userId: channel.userId,
                 workspaceId,
+                // An app's context prehook: the kernel's call, not the agent's (AASTN-REQ-18).
+                kernelCall: true,
               }),
           })
         }
@@ -2258,6 +2322,7 @@ export class MessageHandler {
           workspaceName,
           workspaceId,
           parentChannelId: channel.originChannelId,
+          decisions: this.decisionService ? await decisionsContext(this.decisionService, workspaceId) : undefined,
         },
         loadedSkillsContent,
         environmentContext,
@@ -2281,6 +2346,7 @@ export class MessageHandler {
           hasObserverChannel,
           (channel as any).scope,
         )
+        toolExecutor.setReadOnlyAuthor(await this.channelManager.readOnlyTurnAuthor(channelId))
       }
 
       // FASE 3: No channel-bound proxy needed — channelId is baked into the executor.
@@ -2489,6 +2555,23 @@ export class MessageHandler {
           ),
         )
 
+        // Only for who is watching: the card of `run-code` counts its calls while
+        // they happen, and the end of the call brings (and stores) the final count.
+        // @spec RUNC-REQ-8
+        toolExecutor.setToolProgressCallback((toolCallId, report) => {
+          const messageId = toolExecutor.getToolCallContext(toolCallId)?.messageId
+          if (!messageId) return
+          this.broadcastToChannel(channelId, {
+            type: "message_chunk",
+            channelId,
+            messageId,
+            chunkType: "tool_call_progress",
+            toolCallId,
+            structuredContent: report,
+            timestamp: Date.now(),
+          })
+        })
+
         // Before execute callback - update status to 'running' for tools with 'allow' permission
         // The callback is only invoked when permission is 'allow' (see mca-tool-executor.ts)
         // The toolCallId is now passed from the executor for proper concurrent tool tracking
@@ -2526,7 +2609,7 @@ export class MessageHandler {
         getChannelWorkerRegistry(),
         {
           // TODOAP-REQ-19: the session id of a turn is its conversation id.
-          isTaskRun: (sessionID: string) => isTaskConversation(this.db, workspaceId, sessionID),
+          taskOf: (sessionID: string) => taskOfConversation(this.db, workspaceId, sessionID),
           maxSteps: agentConfig.llm.maxSteps,
           enableStreaming: true,
           clock: this.clock,
@@ -2824,6 +2907,8 @@ export class MessageHandler {
         log.error({ err, channelId }, "Failed to update task running state")
       })
       this.updateTodoRunning(channelId, false)
+      // A form shown in this turn waits from now on: its card is already saved.
+      void this.announceWaiting(channelId)
     }
   }
 
@@ -3113,11 +3198,9 @@ export class MessageHandler {
   private startTodoTurn(channelId: string, taskRun: boolean): void {
     if (!this.todoAutoplayService) return
     const autoplay = this.todoAutoplayService
-    void (async () => {
+    this.enqueueTodoRunning(channelId, async () => {
       if (taskRun) await resumeBlockedTask(this.db, autoplay, channelId, "Unblocked: the conversation continued")
       await updateTodoNodeRunning(this.db, autoplay, channelId, true)
-    })().catch((err) => {
-      log.error({ err, channelId }, "Failed to update To Do task running state")
     })
   }
 
@@ -3126,11 +3209,9 @@ export class MessageHandler {
     if (executor.getTool(toolName)?.annotations?.readOnlyHint === true) return
     if (this.mcaManager?.getMcaIdForTool(toolName) === TASKS_MCA_ID) return
     const autoplay = this.todoAutoplayService
-    void (async () => {
+    this.enqueueTodoRunning(channelId, async () => {
       const resumed = await resumeBlockedTask(this.db, autoplay, channelId, `Unblocked: the agent kept working (${toolName})`)
       if (resumed) await updateTodoNodeRunning(this.db, autoplay, channelId, true)
-    })().catch((err) => {
-      log.error({ err, channelId }, "Failed to resume the blocked To Do task")
     })
   }
 
@@ -3150,11 +3231,33 @@ export class MessageHandler {
   }
 
   private updateTodoRunning(channelId: string, running: boolean): void {
-    if (!this.todoAutoplayService) return
-    updateTodoNodeRunning(this.db, this.todoAutoplayService, channelId, running).catch((err) => {
-      log.error({ err, channelId }, "Failed to update To Do task running state")
-    })
+    const autoplay = this.todoAutoplayService
+    if (!autoplay) return
+    this.enqueueTodoRunning(channelId, () => updateTodoNodeRunning(this.db, autoplay, channelId, running))
   }
+
+  /**
+   * Run the `running` writes of a channel one at a time, in call order: the
+   * `false` of a turn a message interrupted must not land after the `true` of
+   * the next turn, or the task looks idle while its agent works (TODOAP-REQ-8).
+   */
+  private enqueueTodoRunning(channelId: string, write: () => Promise<unknown>): void {
+    const queued = (this.todoRunningWrites.get(channelId) ?? Promise.resolve())
+      .then(write)
+      .then(
+        () => {},
+        (err) => {
+          log.error({ err, channelId }, "Failed to update To Do task running state")
+        },
+      )
+      .finally(() => {
+        if (this.todoRunningWrites.get(channelId) === queued) this.todoRunningWrites.delete(channelId)
+      })
+    this.todoRunningWrites.set(channelId, queued)
+  }
+
+  /** The last `running` write of each channel still in flight. */
+  private readonly todoRunningWrites = new Map<string, Promise<void>>()
 
   private async updateTaskRunning(channelId: string, running: boolean): Promise<void> {
     if (!this.eventHandler) return
@@ -3319,37 +3422,41 @@ export class MessageHandler {
   }
 
   /**
-   * Whether the conversation waits for the person: a pending permission, form
-   * or app sign-in. The conversation list carries it, so a page load shows
-   * what waits before any conversation is opened (ATTN-REQ-5).
-   * @spec ATTN-REQ-5
+   * Say what the conversation waits for: in the conversation, the first thing
+   * and how many more; in the lists, whether it waits at all. The single place
+   * that works it out, from the same list as "Waiting for you".
+   * @spec WAIT-REQ-8, WAIT-REQ-13
    */
-  isAwaitingUser(channelId: string): boolean {
-    return (
-      this.formManager.hasPendingInChannel(channelId) ||
-      this.permissionManager.hasPendingInChannel(channelId) ||
-      (this.awaitingAuthRegistry?.hasChannel(channelId) ?? false)
-    )
+  async announceWaiting(channelId: string): Promise<void> {
+    if (!this.waitingService) return
+    try {
+      const [waits, channel] = await Promise.all([
+        this.tellWaiting(channelId),
+        this.channelManager.getChannel(channelId),
+      ])
+      if (!channel) return
+      const decide = await this.waitingForDecision(
+        [{ channelId, workspaceId: channel.workspaceId }],
+        channel.userId,
+      )
+      await this.broadcastChannelListStatus(channelId, "updated", {
+        externalActionRequested: waits.length > 0 || decide.has(channelId),
+      })
+    } catch (err) {
+      log.error({ err, channelId }, "Could not say what the conversation waits for")
+    }
   }
 
-  /**
-   * v2 non-blocking interactions: after a form/permission/auth resolution,
-   * recompute the channel's awaiting_user state and broadcast the clear when
-   * nothing else is waiting for the user (spec §Implementation design 5).
-   * The enter broadcasts live in the managers (they fire at registration);
-   * this is the single clear point — it sees all three sources.
-   */
-  private broadcastAwaitingUserAfterResolution(channelId: string): void {
-    const formsPending = this.formManager.hasPendingInChannel(channelId)
-    const permissionsPending = this.permissionManager.hasPendingInChannel(channelId)
-    const authPending = this.awaitingAuthRegistry?.hasChannel(channelId) ?? false
-    if (!formsPending && !permissionsPending && !authPending) {
-      this.broadcastToChannel(channelId, {
-        type: "channel_status",
-        channelId,
-        awaitingUser: null,
-      })
-    }
+  /** Say it only to who has the conversation open. @spec WAIT-REQ-13 */
+  async tellWaiting(channelId: string): Promise<ChannelWait[]> {
+    const waits = (await this.waitingInChannels([channelId])).get(channelId) ?? []
+    if (!this.waitingService) return waits
+    this.broadcastToChannel(channelId, {
+      type: "channel_status",
+      channelId,
+      awaitingUser: waits.length ? { ...waits[0], more: waits.length - 1 } : null,
+    })
+    return waits
   }
 
   private sendResponse(ws: WebSocket, message: any): void {

@@ -1,0 +1,724 @@
+{
+  "$schema": "https://teros.ai/schemas/mca-tools.json",
+  "mcaId": "mca.teros.requests",
+  "tools": [
+    {
+      "name": "-health-check",
+      "description": "Internal health check. Verifies that the backend answers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "request-app",
+      "description": "Ask the user for an app you need and cannot use: it is not installed, not connected, or you have no access to it. The user gets a card with one button that installs it, connects it or gives you access; you are told when you can use it. This is the only way to ask for an app: never ask for it in a message, in a task or as a decision. If you can already use the app, or Teros does not have it, you are told at once and nobody is asked.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app: its name (Gmail) or its catalog id, as list-catalog-apps gives it."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 240,
+            "description": "What you want to do with it, in one or two plain sentences of at most 240 characters, in the user's language, for somebody who knows nothing about the matter. The user reads it on the card."
+          }
+        },
+        "required": [
+          "app",
+          "reason"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "safeWriteHint": true
+      }
+    },
+    {
+      "name": "decision-propose",
+      "description": "Ask a person to decide. Use it for a choice that changes how others work, costs money, goes outside or is costly to undo. Not for permission to run a tool, nor to collect data (request-user-input). The person sees a card with the question, your paragraph and the controls, and may not know anything about the matter: write for them in their language, with everyday words and short sentences, without internal names or work jargon, and do not say what they already know, such as today's date. In a task, the task stops until the answer arrives: end your turn. In a conversation, you are told the answer when it is final.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "One question, answered by the controls"
+          },
+          "context": {
+            "type": "string",
+            "description": "One paragraph of at most 320 characters: what happens, why it matters and what each side implies. Add your advice when the recommended answer does not explain itself."
+          },
+          "ask": {
+            "type": "object",
+            "description": "How the person answers. Every kind carries the answer you recommend. Use the fields of its kind only:\n- yes-no: yes, no (buttons), recommended \"yes\" | \"no\". Also to approve a document.\n- pick-one: options (2-4, each with label, detail and result), recommended (a label). Two options are two buttons that show only the label, so it starts with a verb: \"Wait until Monday\". Three or four are a list that shows label and detail; each also needs confirm, the words of its button (\"Set 20 a month\"). Give image when it has to be seen: then each picture has its button.\n- pick-several: options (2-8, label and detail), recommended (labels), max?, confirm (\"Stop {} channels\"), confirmOne (\"Stop 1 channel\"), result, none? (button for choosing nothing).\n- amount: recommended, min, max, step, unit (\"€ a month\"), means ({text: \"Enough for about {} recordings.\", times, plus}: {} is number*times+plus), confirm (\"Set {} €\"), result.\n- order: items (2-8, label and detail, in the recommended order), confirm, result ({} is the first one).\nMark with `outside` or `destroys` the button that sends something outside or destroys something. The person holds it instead of pressing it, and the card puts \"Hold to\" before its words, so write them as what is done, without \"yes\": \"Send it to the 14 customers\".",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "yes-no",
+                  "pick-one",
+                  "pick-several",
+                  "amount",
+                  "order"
+                ]
+              },
+              "yes": {
+                "type": "object",
+                "description": "yes-no",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "What will happen: \"Yes, at 23:00\". Never only \"OK\" or \"Confirm\"."
+                  },
+                  "result": {
+                    "type": "string",
+                    "description": "What the card says once pressed: \"Done. The app stops at 23:00.\""
+                  },
+                  "destroys": {
+                    "type": "boolean",
+                    "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                  }
+                },
+                "required": [
+                  "label",
+                  "result"
+                ]
+              },
+              "no": {
+                "type": "object",
+                "description": "yes-no",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "What will happen: \"Yes, at 23:00\". Never only \"OK\" or \"Confirm\"."
+                  },
+                  "result": {
+                    "type": "string",
+                    "description": "What the card says once pressed: \"Done. The app stops at 23:00.\""
+                  },
+                  "destroys": {
+                    "type": "boolean",
+                    "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                  }
+                },
+                "required": [
+                  "label",
+                  "result"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "The option"
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "One line: what it implies, without repeating the paragraph"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pick-one: what the card says once chosen"
+                    },
+                    "confirm": {
+                      "type": "string",
+                      "description": "pick-one of three or four: the words of its button"
+                    },
+                    "image": {
+                      "type": "string",
+                      "description": "pick-one: workspace path or https address of a picture"
+                    },
+                    "destroys": {
+                      "type": "boolean",
+                      "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                    },
+                    "outside": {
+                      "type": "boolean",
+                      "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "detail"
+                  ]
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "The item"
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "One line"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "detail"
+                  ]
+                }
+              },
+              "recommended": {
+                "description": "The answer you recommend: \"yes\"/\"no\", a label, labels or a number."
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "means": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "times": {
+                    "type": "number"
+                  },
+                  "plus": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "text",
+                  "times",
+                  "plus"
+                ]
+              },
+              "confirm": {
+                "type": "string"
+              },
+              "confirmOne": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string"
+              },
+              "none": {
+                "type": "object",
+                "description": "pick-several",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "What will happen: \"Yes, at 23:00\". Never only \"OK\" or \"Confirm\"."
+                  },
+                  "result": {
+                    "type": "string",
+                    "description": "What the card says once pressed: \"Done. The app stops at 23:00.\""
+                  },
+                  "destroys": {
+                    "type": "boolean",
+                    "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                  }
+                },
+                "required": [
+                  "label",
+                  "result"
+                ]
+              },
+              "destroys": {
+                "type": "boolean",
+                "description": "True when pressing it deletes or destroys something that cannot be recovered."
+              },
+              "outside": {
+                "type": "boolean",
+                "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "topic": {
+            "type": "string",
+            "description": "What it is about, one of the topics of the workspace. Leave it out when none fits."
+          },
+          "piece": {
+            "type": "object",
+            "description": "The one thing to look at before answering: {kind: \"text\", text} (the message to send) or {kind: \"image\", image}.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "image"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "documents": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Its name"
+                },
+                "target": {
+                  "type": "string",
+                  "description": "Workspace path (\"/workspace/…\") or https address"
+                }
+              },
+              "required": [
+                "title",
+                "target"
+              ]
+            }
+          },
+          "irreversible": {
+            "type": "boolean",
+            "description": "True when it cannot be reversed once done. It then takes effect the next morning at 9:00."
+          },
+          "replaces": {
+            "type": "string",
+            "description": "Id of the decision in force this one changes"
+          }
+        },
+        "required": [
+          "question",
+          "context",
+          "ask"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "safeWriteHint": true
+      }
+    },
+    {
+      "name": "decision-respond",
+      "description": "End what a person said about a decision you proposed, in their own words. Choose one outcome: \"decided\" when their words settle it and it stays inside the workspace; \"ask-again\" when what they changed goes outside, costs money or cannot be undone: give the new yes-no `ask` and the changed thing in `piece`, and do nothing until they say yes; \"answer\" when they asked something: the decision stays open. Only for their words: what they answer with the card arrives already closed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "decisionId": {
+            "type": "string",
+            "description": "The decision"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "decided",
+              "ask-again",
+              "answer"
+            ]
+          },
+          "understood": {
+            "type": "string",
+            "description": "decided: what was decided, as you understood it"
+          },
+          "result": {
+            "type": "string",
+            "description": "decided: what you will do, as the card says it"
+          },
+          "ask": {
+            "type": "object",
+            "description": "How the person answers. Every kind carries the answer you recommend. Use the fields of its kind only:\n- yes-no: yes, no (buttons), recommended \"yes\" | \"no\". Also to approve a document.\n- pick-one: options (2-4, each with label, detail and result), recommended (a label). Two options are two buttons that show only the label, so it starts with a verb: \"Wait until Monday\". Three or four are a list that shows label and detail; each also needs confirm, the words of its button (\"Set 20 a month\"). Give image when it has to be seen: then each picture has its button.\n- pick-several: options (2-8, label and detail), recommended (labels), max?, confirm (\"Stop {} channels\"), confirmOne (\"Stop 1 channel\"), result, none? (button for choosing nothing).\n- amount: recommended, min, max, step, unit (\"€ a month\"), means ({text: \"Enough for about {} recordings.\", times, plus}: {} is number*times+plus), confirm (\"Set {} €\"), result.\n- order: items (2-8, label and detail, in the recommended order), confirm, result ({} is the first one).\nMark with `outside` or `destroys` the button that sends something outside or destroys something. The person holds it instead of pressing it, and the card puts \"Hold to\" before its words, so write them as what is done, without \"yes\": \"Send it to the 14 customers\".",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "yes-no",
+                  "pick-one",
+                  "pick-several",
+                  "amount",
+                  "order"
+                ]
+              },
+              "yes": {
+                "type": "object",
+                "description": "yes-no",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "What will happen: \"Yes, at 23:00\". Never only \"OK\" or \"Confirm\"."
+                  },
+                  "result": {
+                    "type": "string",
+                    "description": "What the card says once pressed: \"Done. The app stops at 23:00.\""
+                  },
+                  "destroys": {
+                    "type": "boolean",
+                    "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                  }
+                },
+                "required": [
+                  "label",
+                  "result"
+                ]
+              },
+              "no": {
+                "type": "object",
+                "description": "yes-no",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "What will happen: \"Yes, at 23:00\". Never only \"OK\" or \"Confirm\"."
+                  },
+                  "result": {
+                    "type": "string",
+                    "description": "What the card says once pressed: \"Done. The app stops at 23:00.\""
+                  },
+                  "destroys": {
+                    "type": "boolean",
+                    "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                  }
+                },
+                "required": [
+                  "label",
+                  "result"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "The option"
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "One line: what it implies, without repeating the paragraph"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pick-one: what the card says once chosen"
+                    },
+                    "confirm": {
+                      "type": "string",
+                      "description": "pick-one of three or four: the words of its button"
+                    },
+                    "image": {
+                      "type": "string",
+                      "description": "pick-one: workspace path or https address of a picture"
+                    },
+                    "destroys": {
+                      "type": "boolean",
+                      "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                    },
+                    "outside": {
+                      "type": "boolean",
+                      "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "detail"
+                  ]
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "The item"
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "One line"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "detail"
+                  ]
+                }
+              },
+              "recommended": {
+                "description": "The answer you recommend: \"yes\"/\"no\", a label, labels or a number."
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "means": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "times": {
+                    "type": "number"
+                  },
+                  "plus": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "text",
+                  "times",
+                  "plus"
+                ]
+              },
+              "confirm": {
+                "type": "string"
+              },
+              "confirmOne": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string"
+              },
+              "none": {
+                "type": "object",
+                "description": "pick-several",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "What will happen: \"Yes, at 23:00\". Never only \"OK\" or \"Confirm\"."
+                  },
+                  "result": {
+                    "type": "string",
+                    "description": "What the card says once pressed: \"Done. The app stops at 23:00.\""
+                  },
+                  "destroys": {
+                    "type": "boolean",
+                    "description": "True when pressing it deletes or destroys something that cannot be recovered."
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+                  }
+                },
+                "required": [
+                  "label",
+                  "result"
+                ]
+              },
+              "destroys": {
+                "type": "boolean",
+                "description": "True when pressing it deletes or destroys something that cannot be recovered."
+              },
+              "outside": {
+                "type": "boolean",
+                "description": "True when pressing it makes something reach somebody outside the company: an email, a message, a publication."
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "piece": {
+            "type": "object",
+            "description": "The one thing to look at before answering: {kind: \"text\", text} (the message to send) or {kind: \"image\", image}.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "image"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "answer: your answer, short"
+          }
+        },
+        "required": [
+          "decisionId",
+          "outcome"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "safeWriteHint": true
+      }
+    },
+    {
+      "name": "decision-take",
+      "description": "Record a decision you take yourself, only on a topic you decide. Any other is proposed to a person.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "The topic"
+          },
+          "question": {
+            "type": "string",
+            "description": "What had to be decided"
+          },
+          "decided": {
+            "type": "string",
+            "description": "What you decided"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why"
+          },
+          "discarded": {
+            "type": "array",
+            "description": "The other options and why not",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "reason"
+              ]
+            }
+          },
+          "replaces": {
+            "type": "string",
+            "description": "Id of the decision in force this one changes"
+          }
+        },
+        "required": [
+          "topic",
+          "question",
+          "decided",
+          "why",
+          "discarded"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": false,
+        "safeWriteHint": true
+      }
+    },
+    {
+      "name": "decision-list",
+      "description": "List the decisions of the workspace, 50 at most. Without a status, those in force.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "approved",
+              "rejected",
+              "replaced"
+            ]
+          },
+          "topic": {
+            "type": "string",
+            "description": "Only this topic"
+          },
+          "text": {
+            "type": "string",
+            "description": "Only those that contain this text"
+          }
+        }
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "decision-read",
+      "description": "Read one decision: why, the options left out, who decided it and what the person said.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "decisionId": {
+            "type": "string",
+            "description": "The decision"
+          }
+        },
+        "required": [
+          "decisionId"
+        ]
+      },
+      "annotations": {
+        "version": "1.0.0",
+        "stability": "stable",
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

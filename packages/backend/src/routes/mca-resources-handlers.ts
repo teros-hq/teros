@@ -16,15 +16,19 @@ import {
   canAccessAgent,
   canAccessApp,
   canAccessWorkspace,
+  canWriteAgent,
+  canWriteApp,
+  canWriteWorkspace,
   getUserWorkspaceIds,
 } from '../auth/workspace-access';
 import type { AgentProvisioningService } from '../services/agent-provisioning-service';
 import { followCapability } from '../services/agent-capabilities';
+import { type StationAppRef, stationAccessFor } from '../services/station-access';
 import { runGrantHook } from '../services/grant-hooks';
 import type { McaOAuth } from '../auth/mca-oauth';
 import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from '../auth/credential-owner';
 import type { AuthManager } from '../auth/auth-manager';
-import type { AwaitingAuthRegistry } from '../handlers/message/awaiting-auth-registry';
+import type { AppRequestService } from '../services/app-requests/app-request-service';
 import type { McaService } from '../services/mca-service';
 import type { McaManager } from "../services/mca-manager";
 import type { PubSubService } from '../services/pubsub-service';
@@ -63,6 +67,8 @@ export interface ResourceContext {
    * conversation the secret was shared in, so it prefers this field.
    */
   callerChannelId?: string;
+  /** The agent that made the tool call. */
+  callerAgentId?: string;
 }
 
 // ============================================================================
@@ -94,6 +100,8 @@ export async function handleAgentList(
   ctx: ResourceContext,
   db: Db,
   body: { workspaceId?: string },
+  /** An agent of this workspace asks: its agents, without the superagents. @spec AWSCOPE-REQ-3 */
+  onlyWorkspaceId: string | null = null,
 ): Promise<void> {
   const userWorkspaceIds = await getUserWorkspaceIds(db, ctx.userId);
 
@@ -134,6 +142,8 @@ export async function handleAgentList(
       ],
     };
   }
+
+  if (onlyWorkspaceId !== null) query = { workspaceId: onlyWorkspaceId };
 
   const agents = await db.collection('agents').find(query).toArray();
 
@@ -212,7 +222,7 @@ export async function handleAgentCreate(
 
   // Verify workspace access if specified
   if (body.workspaceId) {
-    if (!(await canAccessWorkspace(db, ctx.userId, body.workspaceId))) {
+    if (!(await canWriteWorkspace(db, ctx.userId, body.workspaceId))) {
       sendJson(res, 403, { error: 'Access denied to workspace' });
       return;
     }
@@ -274,7 +284,7 @@ export async function handleAgentUpdate(
   },
   pubSubService: PubSubService,
 ): Promise<void> {
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -348,7 +358,7 @@ export async function handleAgentDelete(
   db: Db,
   agentId: string,
 ): Promise<void> {
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -379,6 +389,8 @@ export async function handleWorkspaceList(
   res: ServerResponse,
   ctx: ResourceContext,
   db: Db,
+  /** An agent of this workspace asks: only it is listed. @spec AWSCOPE-REQ-3 */
+  onlyWorkspaceId: string | null = null,
 ): Promise<void> {
   // Get workspaces where user is owner
   const ownedWorkspaces = await db
@@ -410,7 +422,7 @@ export async function handleWorkspaceList(
   }
 
   sendJson(res, 200, {
-    workspaces: allWorkspaces.map((w) => ({
+    workspaces: allWorkspaces.filter((w) => onlyWorkspaceId === null || w.workspaceId === onlyWorkspaceId).map((w) => ({
       workspaceId: w.workspaceId,
       name: w.name,
       description: w.description,
@@ -523,7 +535,7 @@ export async function handleWorkspaceUpdate(
   workspaceId: string,
   body: { name?: string; description?: string; context?: string },
 ): Promise<void> {
-  if (!(await canAccessWorkspace(db, ctx.userId, workspaceId))) {
+  if (!(await canWriteWorkspace(db, ctx.userId, workspaceId))) {
     sendJson(res, 403, { error: 'Access denied to workspace' });
     return;
   }
@@ -622,8 +634,9 @@ export async function handleWorkspaceMemberAdd(
     return;
   }
 
-  // Resolve existing account by email (case-insensitive) — same as the WS handler
-  const existingUser = await userService.getByEmail(email);
+  // Resolve existing account by email (case-insensitive), trimmed like the WS
+  // handler (MUW-REQ-30) so both entry points resolve the same account.
+  const existingUser = await userService.getByEmail(email.trim());
   const existingUserId = existingUser?.userId ?? null;
 
   // Best-effort invitation email (shared helper, NFR-5)
@@ -631,9 +644,9 @@ export async function handleWorkspaceMemberAdd(
     logTag: 'mca.workspaceMemberAdd',
   });
 
-  // Delegate to the canonical MUW-14 flow (WorkspaceService.addMemberByEmail):
-  // existing account → active member (+ volume access); no account → pending
-  // member + invitation email with inv_ token (activated on signup).
+  // Delegate to the canonical flow (WorkspaceService.addMemberByEmail,
+  // MUW-REQ-30): always a pending member + invitation email with an inv_ token,
+  // with or without an account; the invitee accepts it explicitly.
   const result = await workspaceService.addMemberByEmail(
     workspaceId,
     email,
@@ -825,7 +838,7 @@ export async function handleAppInstall(
   // contract as the WS app.install path and the install-app tool description.
   let ownerId = body.ownerId;
   if (ownerId) {
-    if (!(await canAccessWorkspace(db, ctx.userId, ownerId))) {
+    if (!(await canWriteWorkspace(db, ctx.userId, ownerId))) {
       sendJson(res, 403, { error: 'Access denied to workspace' });
       return;
     }
@@ -964,7 +977,7 @@ export async function handleAppUninstall(
   db: Db,
   appId: string,
 ): Promise<void> {
-  if (!(await canAccessApp(db, ctx.userId, appId))) {
+  if (!(await canWriteApp(db, ctx.userId, appId))) {
     sendJson(res, 403, { error: 'Access denied to app' });
     return;
   }
@@ -992,7 +1005,7 @@ export async function handleAppRename(
   appId: string,
   body: { name: string },
 ): Promise<void> {
-  if (!(await canAccessApp(db, ctx.userId, appId))) {
+  if (!(await canWriteApp(db, ctx.userId, appId))) {
     sendJson(res, 403, { error: 'Access denied to app' });
     return;
   }
@@ -1055,12 +1068,12 @@ export async function handleAccessGrant(
   }
 
   // Verify access to both agent and app
-  if (!(await canAccessAgent(db, ctx.userId, body.agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, body.agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
 
-  if (!(await canAccessApp(db, ctx.userId, body.appId))) {
+  if (!(await canWriteApp(db, ctx.userId, body.appId))) {
     sendJson(res, 403, { error: 'Access denied to app' });
     return;
   }
@@ -1101,6 +1114,21 @@ export async function handleAccessGrant(
     grantedAt: new Date().toISOString(),
     grantedBy: ctx.userId,
   };
+
+  // AASTN-REQ-6: for an app a Station serves, the agent's Policy must exist
+  // before its first call (as McaService.grantAccess does). Without it every
+  // call failed with "has no Policy" for agents given access by another agent.
+  const station = stationAccessFor(app.mcaId as string);
+  if (station) {
+    try {
+      await station.ensureAgentPolicy(body.agentId, app as unknown as StationAppRef);
+    } catch (err) {
+      sendJson(res, 502, {
+        error: `Could not create the agent's Policy in the Station: ${err instanceof Error ? err.message : String(err)}`,
+      });
+      return;
+    }
+  }
 
   await db.collection('agent_app_access').insertOne(access);
   await followCapability(db, body.agentId, app.mcaId as string, true);
@@ -1148,12 +1176,12 @@ export async function handleAccessRevoke(
   invalidateToolCache?: (agentId: string) => Promise<void>,
 ): Promise<void> {
   // Verify access to both agent and app
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
 
-  if (!(await canAccessApp(db, ctx.userId, appId))) {
+  if (!(await canWriteApp(db, ctx.userId, appId))) {
     sendJson(res, 403, { error: 'Access denied to app' });
     return;
   }
@@ -1167,6 +1195,11 @@ export async function handleAccessRevoke(
   const appName = (app?.name as string | undefined) ?? appId;
 
   if (app?.mcaId) await followCapability(db, agentId, app.mcaId as string, false);
+  // AASTN-REQ-6: removing access removes the agent's Rules on the installation.
+  const station = app?.mcaId ? stationAccessFor(app.mcaId as string) : null;
+  if (station && app) {
+    await station.removeAgentInstallation(agentId, app as unknown as StationAppRef);
+  }
   await db.collection('agent_app_access').deleteOne({ agentId, appId });
 
   // Hot-reload: invalidate the tool executor cache so active conversations
@@ -1487,12 +1520,7 @@ export async function handleAppShowAuth(
   db: Db,
   appId: string,
   mcaOAuth: McaOAuth | undefined,
-  /** v2 non-blocking interactions: register the (userId, appId) → channelId
-   * wake pointer so the OAuth callback can wake this channel's agent. */
-  awaitingAuth?: AwaitingAuthRegistry,
-  /** v2 non-blocking interactions: broadcast channel_status awaitingUser
-   * { kind: 'auth' } so the unified frontend chip can show the state. */
-  pubSubService?: PubSubService,
+  appRequests?: AppRequestService,
 ): Promise<void> {
   if (!(await canAccessApp(db, ctx.userId, appId))) {
     sendJson(res, 403, { error: 'Access denied to app' });
@@ -1517,22 +1545,12 @@ export async function handleAppShowAuth(
     }
   }
 
-  // v2: the widget is shown and the connection is pending — remember where to
-  // send the wake when the OAuth callback completes. Best-effort: skip when
-  // already connected or when the registry isn't wired (tests/legacy).
-  if (awaitingAuth && auth?.status !== 'ready' && auth?.status !== 'not_required') {
-    // Keyed like the OAuth callback that completes it: the installer (MUW-REQ-29).
-    awaitingAuth.register(credentialUserOf(app) ?? ctx.userId, appId, ctx.channelId);
-    // v2: the channel enters awaiting_user { kind: 'auth', pointer } — the
-    // unified frontend chip reads it (spec §Implementation design 5).
-    if (pubSubService && ctx.channelId) {
-      pubSubService.broadcastToTopic(`channel:${ctx.channelId}`, {
-        type: 'channel_status',
-        channelId: ctx.channelId,
-        awaitingUser: { kind: 'auth', pointer: appId },
-      });
-    }
-  }
+  // An app that is not connected is a request to the person, the same one
+  // Requests makes (PREQ-REQ-10). Only an agent asks, from its conversation.
+  const request =
+    appRequests && ctx.callerChannelId && ctx.callerAgentId && auth?.status !== 'ready' && auth?.status !== 'not_required'
+      ? await appRequests.askToConnect({ channelId: ctx.callerChannelId, agentId: ctx.callerAgentId }, app)
+      : null;
 
   console.log(`[Resources] app.show-auth: ${appId} shown to ${ctx.userId} (status=${auth?.status ?? 'unknown'})`);
   sendJson(res, 200, {
@@ -1541,6 +1559,12 @@ export async function handleAppShowAuth(
     appName: app.name,
     mcaId: app.mcaId,
     auth,
+    ...(request
+      ? {
+          workspaceId: request.workspaceId,
+          requestId: request.askers.find((a) => a.channelId === ctx.callerChannelId)?.asked,
+        }
+      : {}),
     note: 'An authentication widget for this app is now shown to the user inside the chat, with a connect/reconnect button. Tell the user what is wrong and ask them to complete the connection there.',
   });
 }
@@ -1836,7 +1860,7 @@ export async function handleAgentProvidersSet(
   },
   pubSubService?: PubSubService | null,
 ): Promise<void> {
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -1961,7 +1985,7 @@ export async function handleAgentModelSet(
   },
   pubSubService?: PubSubService | null,
 ): Promise<void> {
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -2081,7 +2105,7 @@ export async function handleAgentModelReset(
   body: { reason?: string },
   pubSubService?: PubSubService | null,
 ): Promise<void> {
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -2188,7 +2212,7 @@ export async function handleSkillCreate(
     return;
   }
 
-  if (!(await canAccessWorkspace(db, ctx.userId, workspaceId))) {
+  if (!(await canWriteWorkspace(db, ctx.userId, workspaceId))) {
     sendJson(res, 403, { error: 'Access denied to workspace' });
     return;
   }
@@ -2227,7 +2251,7 @@ export async function handleSkillUpdate(
     return;
   }
 
-  if (!(await canAccessWorkspace(db, ctx.userId, existing.workspaceId))) {
+  if (!(await canWriteWorkspace(db, ctx.userId, existing.workspaceId))) {
     sendJson(res, 403, { error: 'Access denied to workspace' });
     return;
   }
@@ -2266,7 +2290,7 @@ export async function handleSkillDelete(
     return;
   }
 
-  if (!(await canAccessWorkspace(db, ctx.userId, existing.workspaceId))) {
+  if (!(await canWriteWorkspace(db, ctx.userId, existing.workspaceId))) {
     sendJson(res, 403, { error: 'Access denied to workspace' });
     return;
   }
@@ -2299,7 +2323,7 @@ export async function handleSkillGrantAccess(
     return;
   }
 
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -2311,7 +2335,7 @@ export async function handleSkillGrantAccess(
     return;
   }
 
-  if (!(await canAccessWorkspace(db, ctx.userId, skill.workspaceId))) {
+  if (!(await canWriteWorkspace(db, ctx.userId, skill.workspaceId))) {
     sendJson(res, 403, { error: 'Access denied to skill workspace' });
     return;
   }
@@ -2349,7 +2373,7 @@ export async function handleSkillRevokeAccess(
     return;
   }
 
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -2399,7 +2423,7 @@ export async function handleSkillSetEnabled(
     return;
   }
 
-  if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+  if (!(await canWriteAgent(db, ctx.userId, agentId))) {
     sendJson(res, 403, { error: 'Access denied to agent' });
     return;
   }
@@ -2520,7 +2544,7 @@ export async function handleAppSetSecret(
 ): Promise<void> {
   const { key, value, scope = 'user', alsoRedact } = body ?? ({} as any);
 
-  if (!(await canAccessApp(db, ctx.userId, appId))) {
+  if (!(await canWriteApp(db, ctx.userId, appId))) {
     sendJson(res, 403, { error: 'Access denied to app' });
     return;
   }
@@ -2675,7 +2699,7 @@ export async function handleAppCopyAuth(
 
   // ── 1. The caller must have access to BOTH apps (cross-workspace OK —
   // canAccessApp walks the caller's workspace memberships).
-  if (!(await canAccessApp(db, ctx.userId, targetAppId))) {
+  if (!(await canWriteApp(db, ctx.userId, targetAppId))) {
     sendJson(res, 403, { error: `Access denied to target app '${targetAppId}'` });
     return;
   }

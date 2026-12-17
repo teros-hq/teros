@@ -554,6 +554,23 @@ describe('automate.list / get / list-executions', () => {
     expect(page2.nextCursor).toBeUndefined()
   })
 
+  it('list pagina sin saltarse starters creados en el mismo milisegundo', async () => {
+    const mk = (name: string) =>
+      h('automate.create-starter')(ctx(USER_ALICE), { workspaceId: WORKSPACE_A, name, trigger: { type: 'webhook' }, action: { type: 'channel-event', channelId: CH_A, agentId: AGENT_A, eventTemplate: 'Ping' } })
+    for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) await mk(name)
+    await db.collection('automate_starters').updateMany({ workspaceId: WORKSPACE_A }, { $set: { createdAt: '2026-12-16T10:00:00.000Z' } })
+
+    const seen: string[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 5; page++) {
+      const res = (await h('automate.list')(ctx(USER_ALICE), { workspaceId: WORKSPACE_A, limit: 2, cursor })) as any
+      seen.push(...res.starters.map((s: any) => s.name))
+      cursor = res.nextCursor
+      if (!cursor) break
+    }
+    expect(seen.sort()).toEqual(['Five', 'Four', 'One', 'Three', 'Two'])
+  })
+
   it('get devuelve nombres resueltos y stats; list-executions pagina el historial', async () => {
     const created = (await h('automate.create-starter')(ctx(USER_ALICE), {
       workspaceId: WORKSPACE_A,

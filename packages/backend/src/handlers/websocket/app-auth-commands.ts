@@ -5,6 +5,7 @@
  */
 
 import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from '../../auth/credential-owner';
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from '../../auth/workspace-access';
 import type { AppAuthInfo } from '@teros/core';
 import type { WebSocket } from 'ws';
 import type { AppAuthCommandsDeps } from './types';
@@ -112,6 +113,10 @@ export function createAppAuthCommands(deps: AppAuthCommandsDeps) {
 
         // MUW-REQ-29: only the installer changes the credentials, stored under them.
         const mca = await mcaService.getMcaFromCatalog(app.mcaId);
+        if (await mcaService.isReadOnlyMemberOfSharedApp(app, userId)) {
+          sendError(ws, READ_ONLY_MEMBER, readOnlyMemberMessage('changing the credentials of a shared app'));
+          return;
+        }
         if (!canChangeCredentials(app, userId)) {
           sendError(ws, 'ACCESS_DENIED', NOT_INSTALLER_MESSAGE);
           return;
@@ -168,6 +173,10 @@ export function createAppAuthCommands(deps: AppAuthCommandsDeps) {
           return;
         }
         const mca = await mcaService.getMcaFromCatalog(app.mcaId);
+        if (await mcaService.isReadOnlyMemberOfSharedApp(app, userId)) {
+          sendError(ws, READ_ONLY_MEMBER, readOnlyMemberMessage('changing the credentials of a shared app'));
+          return;
+        }
         if (!canChangeCredentials(app, userId)) {
           sendError(ws, 'ACCESS_DENIED', NOT_INSTALLER_MESSAGE);
           return;

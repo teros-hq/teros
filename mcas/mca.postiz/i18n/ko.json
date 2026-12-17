@@ -57,7 +57,8 @@
         "date": "게시 날짜 (ISO 8601). \"schedule\"에는 필수; \"now\"/\"draft\"는 자동 채움.",
         "shortLink": "콘텐츠의 링크를 짧게 줄임 (기본 false).",
         "group": "채널별 게시물을 연결할 그룹 id (선택, list-groups에서).",
-        "tags": "대시보드용 태그 (선택)."
+        "tags": "대시보드용 태그 (선택).",
+        "settings": "네트워크 설정, 예: X의 경우 { \"who_can_reply_post\": \"everyone\" }. 허용 필드와 필수 필드는 get-integration-settings에서 확인하세요. 일부 네트워크(Instagram, TikTok, YouTube, Reddit 등)는 필수 설정이 없는 게시물을 거부합니다. 호출의 모든 채널에 적용되므로 설정을 전달할 때는 네트워크마다 한 번씩 호출하세요. 네트워크(__type)는 채널에서 자동으로 채워지며, X에서는 지정하지 않으면 누구나 답글을 달 수 있습니다."
       }
     },
     "list-posts": {

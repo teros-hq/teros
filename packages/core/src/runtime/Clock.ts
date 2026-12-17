@@ -4,9 +4,8 @@
  * In production `SystemClock` (`Date.now()`). In deterministic tests
  * `FixedClock` freezes (or advances in a controlled way) the instant.
  *
- * Purposefully MINIMAL surface: only `now(): number`. The only point that
- * needs a deterministic time is the `[Current Context]` timestamp that
- * the prompt injects as a message hashed by the replay (TurnDriver). It is NOT a
+ * Purposefully MINIMAL surface: only `now(): number`. The engine uses it for
+ * the per-call latency measure (TurnDriver). It is NOT a
  * backend global clock — the rest of the system keeps using the real
  * `Date.now()` (message timestamps, TTLs, throttles). TER-563.
  */

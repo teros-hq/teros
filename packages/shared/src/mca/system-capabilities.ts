@@ -45,6 +45,8 @@ export const SYSTEM_CAPABILITIES: Record<string, SystemCapabilityDef> = {
   // ── Ambient (always on, no toggle) ──────────────────────────────────────
   messaging: { id: 'messaging', mcaIds: ['mca.teros.messaging'], group: 'ambient' },
   conversations: { id: 'conversations', mcaIds: ['mca.teros.conversations'], group: 'ambient' },
+  /** @spec PREQ-REQ-1 */
+  requests: { id: 'requests', mcaIds: ['mca.teros.requests'], group: 'ambient' },
   guide: { id: 'guide', mcaIds: ['mca.teros.guide'], group: 'ambient' },
   'file-processor': { id: 'file-processor', mcaIds: ['mca.teros.file-processor'], group: 'ambient' },
   datetime: { id: 'datetime', mcaIds: ['mca.teros.datetime'], group: 'ambient' },

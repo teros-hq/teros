@@ -19,7 +19,7 @@ import {
   type ElementHandle,
   type Page,
 } from 'playwright';
-import { resolveWorkspacePath, writeToWorkspace } from './workspace-persistence.js';
+import { ensureWorkspaceDir, saveToWorkspace } from './workspace-persistence.js';
 
 // =============================================================================
 // BROWSER STATE
@@ -670,7 +670,7 @@ server.tool('browser-console-errors', {
 // -----------------------------------------------------------------------------
 
 server.tool('browser-console-clear', {
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true },
   description: 'Clear all captured console messages',
   parameters: { type: 'object', properties: {} },
   handler: async () => {
@@ -1031,7 +1031,7 @@ server.tool('browser-navigate', {
 // -----------------------------------------------------------------------------
 
 server.tool('browser-navigate-back', {
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true },
   description: 'Go back to the previous page',
   parameters: { type: 'object', properties: {} },
   handler: async () => {
@@ -1116,7 +1116,7 @@ server.tool('browser-run-code', {
 // -----------------------------------------------------------------------------
 
 server.tool('browser-take-screenshot', {
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true },
   description:
     "Take a screenshot of the current page. You can't perform actions based on the screenshot, use browser_snapshot for actions. The screenshot is saved to /workspace/ (shared volume) and persisted to the object store (permanent URL in the result).",
   parameters: {
@@ -1131,7 +1131,7 @@ server.tool('browser-take-screenshot', {
       filename: {
         type: 'string',
         description:
-          'File name for the screenshot (e.g., "screenshot.png"). Saved to /workspace/. Defaults to screenshot-{timestamp}.{png|jpeg}.',
+          'Path for the screenshot, relative to the workspace (e.g., "screenshot.png" or "shots/home.png"). No absolute paths, no "..", nothing under .apps/. Defaults to screenshot-{timestamp}.{png|jpeg}.',
       },
       element: {
         type: 'string',
@@ -1192,8 +1192,7 @@ server.tool('browser-take-screenshot', {
     // Land the PNG on the workspace volume too (fb_caf71ae2958c312a): the
     // object store is permanent but not visible in /workspace — agents and
     // humans expect the file there. Best-effort: the object URL wins.
-    const wsPath = resolveWorkspacePath(requestedName, '', `screenshot-${Date.now()}.${format}`);
-    const wsResult = await writeToWorkspace(buffer, wsPath);
+    const wsResult = await saveToWorkspace(buffer, requestedName, '', `screenshot-${Date.now()}.${format}`);
     const wsNote = wsResult.ok
       ? ` Saved to ${wsResult.path}`
       : ` WARNING: workspace write failed (${wsResult.error}) — object URL is the source of truth`;
@@ -1217,7 +1216,7 @@ server.tool('browser-take-screenshot', {
 // -----------------------------------------------------------------------------
 
 server.tool('browser-snapshot', {
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true },
   description: 'Capture accessibility snapshot of the current page, this is better than screenshot',
   parameters: {
     type: 'object',
@@ -1225,7 +1224,7 @@ server.tool('browser-snapshot', {
       filename: {
         type: 'string',
         description:
-          'Save snapshot to markdown file in /workspace/ instead of returning it in the response (e.g., "snapshot.md").',
+          'Save the snapshot to a markdown file instead of returning it, at a path relative to the workspace (e.g., "snapshot.md"). No absolute paths, no "..", nothing under .apps/.',
       },
     },
   },
@@ -1234,24 +1233,9 @@ server.tool('browser-snapshot', {
     const snapshot = await getAccessibilitySnapshot(page);
 
     if (args.filename) {
-      const fs = await import('fs/promises');
-      const pathModule = await import('path');
-
-      let filename = args.filename as string;
-
-      // Always save to /workspace/ (shared volume)
-      if (!pathModule.isAbsolute(filename)) {
-        filename = pathModule.join('/workspace', filename);
-      } else if (!filename.startsWith('/workspace')) {
-        const basename = pathModule.basename(filename);
-        filename = pathModule.join('/workspace', basename);
-      }
-
-      const parentDir = pathModule.dirname(filename);
-      await fs.mkdir(parentDir, { recursive: true });
-
-      await fs.writeFile(filename, snapshot);
-      return `Snapshot saved to ${filename}`;
+      const saved = await saveToWorkspace(snapshot, args.filename as string, '', 'snapshot.md');
+      if (!saved.ok) throw new Error(`Snapshot not saved: ${saved.error}`);
+      return `Snapshot saved to ${saved.path}`;
     }
 
     return snapshot;
@@ -1451,7 +1435,7 @@ server.tool('browser-select-option', {
 // -----------------------------------------------------------------------------
 
 server.tool('browser-tabs', {
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: false, safeWriteHint: true },
   description: 'List, create, close, or select a browser tab.',
   parameters: {
     type: 'object',
@@ -1585,19 +1569,15 @@ server.tool('browser-start-recording', {
       },
       outputDir: {
         type: 'string',
-        default: '/workspace/videos',
-        description: 'Directory to save the video file (default: /workspace/videos)',
+        default: 'videos',
+        description: 'Directory for the video, relative to the workspace (default: videos). No absolute paths, no "..", nothing under .apps/.',
       },
     },
   },
   handler: async (args) => {
-    const fs = await import('fs/promises');
     const width = (args.width as number) || 1280;
     const height = (args.height as number) || 720;
-    const outputDir = (args.outputDir as string) || '/workspace/videos';
-
-    // Ensure output directory exists
-    await fs.mkdir(outputDir, { recursive: true });
+    const outputDir = await ensureWorkspaceDir(args.outputDir as string | undefined, 'videos');
 
     // Close existing context if any (this also saves any active recording)
     if (page && !page.isClosed()) {
@@ -1697,12 +1677,12 @@ server.tool('browser-stop-recording', {
       // Write-then-delete: the temp file is removed only after the durable
       // copies are done — never before.
       const hasDirComponent = targetName.includes('/');
-      const wsPath = resolveWorkspacePath(
+      const wsResult = await saveToWorkspace(
+        buffer,
         hasDirComponent ? targetName : undefined,
         'videos',
         targetName,
       );
-      const wsResult = await writeToWorkspace(buffer, wsPath);
 
       if (!objectResult.success) {
         // The temp file SURVIVES this branch: with no object copy, the

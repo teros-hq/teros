@@ -126,6 +126,8 @@ import {
   PROXY_TOOL_EXECUTE,
   PROXY_TOOL_LIST_APPS,
   PROXY_TOOL_LIST_APP_TOOLS,
+  PROXY_TOOL_LIST_CATALOG,
+  buildCatalogList,
   buildInstalledAppsSummary,
   buildProxyToolDefinitions,
   disabledCapabilityError,
@@ -139,6 +141,7 @@ import {
   systemCapabilityForAppRef,
   unknownToolError,
 } from './agent-proxy-tools';
+import { getSetupService } from './setup/setup-service';
 import { buildFormToolDefinition, isFormTool } from './agent-form-tool';
 import {
   buildVoiceModeToolDefinitions,
@@ -148,11 +151,13 @@ import {
   VOICE_SET_MODE_TOOL,
   type VoiceModeToolResult,
 } from './voice-mode-tools';
-import { FormSpecSchema, type FormSpec, isDirectExposureMca } from '@teros/shared';
+import { FormSpecSchema, type FormSpec, isDirectExposureMca, isDiscoveryMetaTool, reportedAppMcaId, type RunCodeReport } from '@teros/shared';
+import { buildRunCodeDefinition, type CodeApp, type CodeTarget, RUN_CODE_TOOL, runCode, unknownParameters, unknownParametersError } from './run-code';
 import { SkillService, type SkillInterpolationContext } from './skill-service';
 import { escapePromptBlockAttr } from './prompt-safety';
 import { createLogger } from '../lib/logger';
 import { COLLECTIONS } from '../db';
+import { READ_ONLY_MEMBER, readerMayRun, readOnlyMemberMessage } from '../auth/workspace-access';
 
 const log = createLogger('McaToolExecutor');
 
@@ -195,6 +200,16 @@ export interface PermissionCheckResult {
   permission: ToolPermission;
   appId?: string;
   reason?: string;
+  /**
+   * The app's calls go to a Station, which holds the agent's permissions and
+   * answers APPROVAL_REQUIRED when the person must decide (AASTN-REQ-6/7).
+   */
+  station?: boolean;
+}
+
+/** What the AgentAppsBridge answers about Station apps (absent on the local McaManager). */
+interface StationRouting {
+  routesThroughStation(appId: string, userId?: string): Promise<boolean>;
 }
 
 /**
@@ -314,6 +329,10 @@ export class McaToolExecutor implements IToolExecutor {
    * or manage flows even if the MCA is installed and granted.
    */
   private flowsEnabled = false;
+  /** Whether the agent has `run-code` (`tools.run-code` flag), pushed per turn like the flows gate. @spec RUNC-REQ-1 */
+  private runCodeEnabled = false;
+  /** Tells the conversation what a running tool has done so far. @spec RUNC-REQ-8 */
+  private onToolProgress?: (toolCallId: string, report: RunCodeReport) => void;
   /**
    * Voice mode tools seam (Voice Mode v2, F2b — REQ-8). When a native voice
    * session is active for this executor's (channelId, agentId),
@@ -351,6 +370,7 @@ export class McaToolExecutor implements IToolExecutor {
   private onBeforeExecute?: (toolName: string, toolCallId?: string) => Promise<void>;
   /** User context for tool execution */
   private userId?: string;
+  private readOnlyAuthor?: string;
   // channelId is declared as a constructor parameter (private)
   private workspaceId?: string;
   private userDisplayName?: string;
@@ -506,6 +526,16 @@ export class McaToolExecutor implements IToolExecutor {
     this.flowsEnabled = enabled;
   }
 
+  /** Give or take `run-code`. Takes effect on the next getTools()/executeTool() call. @spec RUNC-REQ-1 */
+  setRunCodeEnabled(enabled: boolean): void {
+    this.runCodeEnabled = enabled;
+  }
+
+  /** @spec RUNC-REQ-8 */
+  setToolProgressCallback(callback: (toolCallId: string, report: RunCodeReport) => void): void {
+    this.onToolProgress = callback;
+  }
+
   /**
    * Wire (or clear) the voice mode tools adapter (Voice Mode v2, F2b, REQ-8).
    * Pushed per turn by MessageHandler.getToolExecutor when a native voice
@@ -596,6 +626,10 @@ export class McaToolExecutor implements IToolExecutor {
     this.headless = headless ?? false;
     this.hasObserverChannel = hasObserverChannel ?? false;
     this.channelScope = channelScope;
+  }
+
+  setReadOnlyAuthor(userId: string | undefined): void {
+    this.readOnlyAuthor = userId;
   }
 
   /**
@@ -773,7 +807,9 @@ export class McaToolExecutor implements IToolExecutor {
       // are exposed directly; every other installed app goes through the
       // proxy meta-tools. App.toolExposure is not consulted (FFC-REQ-1).
       if (appInfo) {
-        const mcaId = appInfo.app.mca.mcaId;
+        // AASTN-REQ-18: a moved MCA's replacement is shown, exposed and
+        // checked as the MCA it replaces.
+        const mcaId = reportedAppMcaId({ mcaId: appInfo.app.mca.mcaId, movedFrom: appInfo.app.movedFrom });
         this.appInfoById.set(appId, {
           name: appInfo.app.name,
           mcaId,
@@ -786,7 +822,7 @@ export class McaToolExecutor implements IToolExecutor {
 
       this.appStatuses.push({
         appId,
-        mcaId: appInfo?.app.mca.mcaId || 'unknown',
+        mcaId: appInfo ? reportedAppMcaId({ mcaId: appInfo.app.mca.mcaId, movedFrom: appInfo.app.movedFrom }) : 'unknown',
         status: result.status,
         error: result.error,
       });
@@ -927,6 +963,7 @@ export class McaToolExecutor implements IToolExecutor {
       ...directTools,
       ...builtinTools,
       ...buildProxyToolDefinitions(this.buildInstalledAppsSummary()),
+      ...(this.runCodeEnabled ? [buildRunCodeDefinition()] : []),
     ];
   }
 
@@ -1041,6 +1078,14 @@ export class McaToolExecutor implements IToolExecutor {
       };
     }
 
+    // AASTN-REQ-6: for an app whose calls go to a Station, the agent's
+    // permissions are its Policy there: the Station decides, and asks through
+    // APPROVAL_REQUIRED (AASTN-REQ-7). Teros does not evaluate its own.
+    const routing = this.mcaManager as unknown as Partial<StationRouting>;
+    if (routing.routesThroughStation && (await routing.routesThroughStation(appId, this.userId))) {
+      return { allowed: true, permission: 'allow', appId, station: true };
+    }
+
     // Fetch fresh permissions from database (no caching)
     const app = await this.mcaService.getApp(appId);
     if (!app) {
@@ -1093,7 +1138,8 @@ export class McaToolExecutor implements IToolExecutor {
   private async enforcePermissionPolicy(
     toolName: string,
     input: Record<string, any>,
-    options?: { toolCallId?: string; signal?: AbortSignal },
+    /** `fromCode`: a call of a program. It never asks, and the guard judged its program (RUNC-REQ-4). */
+    options?: { toolCallId?: string; signal?: AbortSignal; fromCode?: boolean },
   ): Promise<{
     result?: {
       output: string;
@@ -1153,6 +1199,22 @@ export class McaToolExecutor implements IToolExecutor {
       }
     }
 
+    if (
+      this.readOnlyAuthor &&
+      appIdForGate &&
+      appIdForGate !== '__native__' &&
+      !readerMayRun(this.mcaManager.readerToolFacts?.(toolName) ?? { tool: toolName, readOnly: false })
+    ) {
+      return {
+        permCheck: { allowed: false, permission: 'forbid' as ToolPermission, appId: appIdForGate, reason: READ_ONLY_MEMBER },
+        result: {
+          output: readOnlyMemberMessage(`the tool '${toolName}' in a turn that answers them`),
+          isError: true,
+          permissionDenied: true,
+        },
+      };
+    }
+
     // Check permission before executing (fresh from database)
     const permCheck = await this.checkToolPermission(toolName);
 
@@ -1172,6 +1234,16 @@ export class McaToolExecutor implements IToolExecutor {
     }
 
     if (permCheck.permission === 'ask') {
+      if (options?.fromCode) {
+        return {
+          permCheck,
+          result: {
+            output: `'${toolName}' needs the person's permission, and a program cannot ask for it. Call the tool yourself.`,
+            isError: true,
+            permissionDenied: true,
+          },
+        };
+      }
       return this.runAskPermissionFlow(toolName, input, options, permCheck);
     }
 
@@ -1180,7 +1252,7 @@ export class McaToolExecutor implements IToolExecutor {
     // and BEFORE the access-revoked recheck. It can only degrade the call
     // (force_ask → the ask flow above / block → deny) — never upgrade. Flag OFF
     // (global flag or workspace settings) or unwatched app → zero change.
-    if (permCheck.permission === 'allow' && permCheck.appId) {
+    if (permCheck.permission === 'allow' && permCheck.appId && !options?.fromCode) {
       const preview = options?.toolCallId ? this.guardPreview.get(options.toolCallId) : undefined;
       if (options?.toolCallId) this.guardPreview.delete(options.toolCallId);
       const guardResult = preview ?? (await this.applyTerosGuard(toolName, input, permCheck));
@@ -1255,7 +1327,8 @@ export class McaToolExecutor implements IToolExecutor {
         // Look up the irreversible annotation from the cached tool definition
         // (Renderer UX Guide v2 §8).
         const toolDef = this.cachedTools.find((t) => t.name === toolName);
-        const irreversible = toolDef?.annotations?.irreversible ?? false;
+        // What goes outside cannot be taken back either (WAIT-REQ-11).
+        const irreversible = Boolean(toolDef?.annotations?.irreversible || toolDef?.annotations?.outside);
         console.log(`[McaToolExecutor] Requesting permission for tool '${toolName}' (toolCallId: ${options?.toolCallId}, irreversible: ${irreversible}${guardReason ? ', guard-forced' : ''})`);
         const resolution = await this.onAskPermission(toolName, check.appId!, input, irreversible, options?.toolCallId, guardReason);
 
@@ -1396,7 +1469,7 @@ export class McaToolExecutor implements IToolExecutor {
       if (!guardSettings?.enabled) return skip('workspace-disabled');
       const watched = guardSettings.apps?.length ? guardSettings.apps : DEFAULT_GUARD_APPS;
       const app = permCheck.appId ? await this.mcaService.getApp(permCheck.appId) : undefined;
-      const appKey: string = app?.mcaId ?? permCheck.appId ?? 'unknown';
+      const appKey: string = (app?.mcaId ? reportedAppMcaId(app) : undefined) ?? permCheck.appId ?? 'unknown';
       if (!watched.includes(appKey)) return skip('app-not-watched');
 
       // ZDR: the guard sends tool content to the model. A zdrOnly workspace
@@ -1545,9 +1618,12 @@ export class McaToolExecutor implements IToolExecutor {
   private async runInstrumented<T extends { output: string; isError: boolean }>(
     toolName: string,
     input: Record<string, any>,
-    options: { sessionUsageId?: string; stepIndex?: number; toolCallIndex?: number } | undefined,
+    options:
+      | { sessionUsageId?: string; stepIndex?: number; toolCallIndex?: number; parentToolExecutionId?: string }
+      | undefined,
     appId: string | undefined,
-    run: () => Promise<T>,
+    /** Gets the id of this record, for those of the calls it makes (RUNC-REQ-9). */
+    run: (toolExecutionId?: string) => Promise<T>,
   ): Promise<T> {
     const sessionUsageId = options?.sessionUsageId;
     const svc = this.toolExecutionService;
@@ -1565,6 +1641,7 @@ export class McaToolExecutor implements IToolExecutor {
           toolCallIndex: options?.toolCallIndex ?? 0,
           toolName,
           mcaId: this.mcaManager.getMcaIdForTool(toolName),
+          ...(options?.parentToolExecutionId ? { parentToolExecutionId: options.parentToolExecutionId } : {}),
           input,
         });
       } catch (err) {
@@ -1575,7 +1652,7 @@ export class McaToolExecutor implements IToolExecutor {
     }
 
     try {
-      const result = await run();
+      const result = await run(handle?.toolExecutionId);
       if (handle && svc) {
         try {
           // Service sanitises internally — pass raw errorMessage/output.
@@ -1636,6 +1713,8 @@ export class McaToolExecutor implements IToolExecutor {
     permissionDenied?: boolean;
     permissionRequired?: boolean;
     attachments?: Array<{ url: string; mime: string; filename?: string }>;
+    /** A Station app's structured result, passed through for the UI (AAUI-REQ-7). */
+    structuredContent?: unknown;
     /**
      * Awaiting-user marker (permission_requested / form_displayed): the
      * TurnDriver ends the turn deterministically at the step end.
@@ -1711,6 +1790,8 @@ export class McaToolExecutor implements IToolExecutor {
       return this.executeVoiceModeTool(toolName, input);
     }
 
+    if (toolName === RUN_CODE_TOOL && this.runCodeEnabled) return this.executeRunCode(input, options);
+
     if (isProxyTool(toolName)) {
       if (toolName === PROXY_TOOL_EXECUTE) {
         return this.executeProxiedTool(input, options);
@@ -1722,7 +1803,9 @@ export class McaToolExecutor implements IToolExecutor {
         return await this.runInstrumented(toolName, input, options, undefined, async () =>
           toolName === PROXY_TOOL_LIST_APPS
             ? this.listInstalledApps()
-            : this.listAppTools(input),
+            : toolName === PROXY_TOOL_LIST_CATALOG
+              ? this.listCatalogApps()
+              : this.listAppTools(input),
         );
       } catch (error: any) {
         return {
@@ -1779,6 +1862,8 @@ export class McaToolExecutor implements IToolExecutor {
             userDisplayName: this.userDisplayName,
             userAvatarUrl: this.userAvatarUrl,
             signal: options?.signal,
+            // A system call (memory hooks), not an agent's tool call (AASTN-REQ-18).
+            kernelCall: true,
           }),
         );
       } catch (error: any) {
@@ -1808,7 +1893,7 @@ export class McaToolExecutor implements IToolExecutor {
 
       // Pass appId to ensure we execute on the correct app for this agent
       // This prevents cross-user access when multiple users have apps with same name
-      return await this.runInstrumented(
+      const executed = await this.runInstrumented(
         toolName,
         input,
         options,
@@ -1822,8 +1907,11 @@ export class McaToolExecutor implements IToolExecutor {
           userDisplayName: this.userDisplayName,
           userAvatarUrl: this.userAvatarUrl,
           signal: options?.signal,
+          toolCallId: options?.toolCallId,
+          messageId: this.getToolCallContext(options?.toolCallId)?.messageId,
         }),
       );
+      return await this.askStationApproval(toolName, input, options, permCheck, executed);
     } catch (error: any) {
       // Return error with isError flag
       return {
@@ -1835,6 +1923,44 @@ export class McaToolExecutor implements IToolExecutor {
         isError: true,
       };
     }
+  }
+
+  /**
+   * A Station call answered APPROVAL_REQUIRED did not run: it is handled as
+   * any tool that needs permission (PERMB, PERMW) — the card on the tool, the
+   * turn closes, every ask of the step decided before one wake. The person's
+   * Allow re-runs it with its Approval (MessageHandler.executeRestoredTool),
+   * Deny denies it at the Station. Any other result passes through.
+   *
+   * @spec AASTN-REQ-7
+   */
+  private async askStationApproval<R extends { output: string; isError: boolean }>(
+    toolName: string,
+    input: Record<string, any>,
+    options: { toolCallId?: string; signal?: AbortSignal } | undefined,
+    permCheck: PermissionCheckResult,
+    executed: R,
+  ): Promise<R | { output: string; isError: boolean; permissionDenied?: boolean; permissionRequired?: boolean; endsTurn?: boolean; awaiting?: 'permission' | 'form' }> {
+    if (!permCheck.station || !(executed as { approvalRequired?: unknown }).approvalRequired) return executed;
+    const asked = await this.runAskPermissionFlow(toolName, input, options, {
+      ...permCheck,
+      allowed: false,
+      permission: 'ask',
+    });
+    if (asked.result) return asked.result;
+    // Granted at once (no v4 marker): run it now with its Approval.
+    return this.mcaManager.executeTool(toolName, input, {
+      agentId: this.agentId,
+      channelId: this.channelId,
+      appId: permCheck.appId,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+      userDisplayName: this.userDisplayName,
+      userAvatarUrl: this.userAvatarUrl,
+      signal: options?.signal,
+      toolCallId: options?.toolCallId,
+      hostApproved: true,
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -2100,6 +2226,19 @@ export class McaToolExecutor implements IToolExecutor {
         exposure: this.proxiedAppIds.has(status.appId) ? 'proxy' : 'direct',
       };
     });
+    return { output: JSON.stringify({ apps }), isError: false };
+  }
+
+  /**
+   * `list-catalog-apps` — the apps of the catalog, installed or not.
+   *
+   * @spec ACTB-REQ-10
+   */
+  private async listCatalogApps(): Promise<{ output: string; isError: boolean }> {
+    const catalog = await this.mcaService.listCatalog('active');
+    const own = new Set(this.appStatuses.map((status) => status.mcaId));
+    const setup = getSetupService();
+    const apps = buildCatalogList(catalog, own, (entry) => Boolean(setup?.catalogSetup(entry)));
     return { output: JSON.stringify({ apps }), isError: false };
   }
 
@@ -2388,29 +2527,13 @@ export class McaToolExecutor implements IToolExecutor {
     // MCA. This turns an opaque leaf error (e.g. "description is required")
     // into a precise, actionable message and avoids a wasted round-trip.
     const targetToolDef = this.cachedTools.find((t) => t.name === targetName);
-    const requiredParams = targetToolDef?.input_schema?.required as string[] | undefined;
-    if (requiredParams && requiredParams.length > 0) {
-      const targetProps = targetToolDef?.input_schema?.properties;
-      const missing = requiredParams.filter((p) => {
-        const value = targetInput[p];
-        // An explicit null is a PRESENT value when the tool's schema declares
-        // the parameter nullable (e.g. todo-list plan-node `day: null` — the
-        // documented "remove from its day" call). Only an undeclared null
-        // (schema not nullable / property unknown) counts as missing
-        // (fb_3083851078d1474c).
-        if (value === null) {
-          const propSchema = targetProps?.[p];
-          return !schemaAcceptsNull(propSchema);
-        }
-        return value === undefined || value === '';
-      });
-      if (missing.length > 0) {
-        // TCR-REQ-6: carry the compact schema in the error itself instead of
-        // pointing to list-app-tools, so the fix takes one step, not two.
-        return this.proxyError(
-          missingParametersError(toolRef.trim(), missing, targetToolDef?.input_schema),
-        );
-      }
+    const missing = this.missingParameters(targetToolDef, targetInput);
+    if (missing.length > 0) {
+      // TCR-REQ-6: carry the compact schema in the error itself instead of
+      // pointing to list-app-tools, so the fix takes one step, not two.
+      return this.proxyError(
+        missingParametersError(toolRef.trim(), missing, targetToolDef?.input_schema),
+      );
     }
 
     // TCR-REQ-15: an app found unusable earlier in this turn is not called again.
@@ -2420,6 +2543,129 @@ export class McaToolExecutor implements IToolExecutor {
     const result = await this.executeTool(targetName, targetInput, options);
     if (result.isError && isAppUnavailableError(result.output)) {
       this.unavailableApps.set(resolved.appId, { output: result.output, isError: true });
+    }
+    return result;
+  }
+
+  /** The required parameters of a tool that a call leaves out. */
+  private missingParameters(tool: ToolDefinition | undefined, input: Record<string, any>): string[] {
+    const required = tool?.input_schema?.required as string[] | undefined;
+    return (required ?? []).filter((p) => {
+      const value = input[p];
+      // An explicit null is a PRESENT value when the tool's schema declares
+      // the parameter nullable (e.g. todo-list plan-node `day: null` — the
+      // documented "remove from its day" call). Only an undeclared null
+      // (schema not nullable / property unknown) counts as missing
+      // (fb_3083851078d1474c).
+      if (value === null) return !schemaAcceptsNull(tool?.input_schema?.properties?.[p]);
+      return value === undefined || value === '';
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Run code (docs/specs/mca/20261214_run-code.md)
+  // -------------------------------------------------------------------------
+
+  /** The apps of the agent and their tools, as a program names them. */
+  private codeApps(): CodeApp[] {
+    const apps = new Map<string, CodeApp>();
+    for (const [appId, info] of this.appInfoById) {
+      apps.set(appId, { appId, name: info.name, mcaId: info.mcaId, tools: [] });
+    }
+    for (const tool of this.cachedTools) {
+      const app = apps.get(this.toolToAppId.get(tool.name) ?? '');
+      if (!app) continue;
+      const name = this.shortToolName(tool.name, app.name);
+      if (isPrivateTool(name) || (!this.flowsEnabled && this.isFlowsTool(tool.name))) continue;
+      app.tools.push({ name, fullName: tool.name, readOnly: tool.annotations?.readOnlyHint === true });
+    }
+    return [...apps.values()];
+  }
+
+  /**
+   * `run-code`: every call of the program goes through the gate of a direct one
+   * (conversation scope, permission, access to the app), without ever asking.
+   *
+   * @spec RUNC-REQ-4
+   */
+  private async executeRunCode(
+    input: Record<string, any>,
+    options?: Parameters<McaToolExecutor['executeTool']>[2],
+  ): Promise<Awaited<ReturnType<McaToolExecutor['executeTool']>>> {
+    const toolCallId = options?.toolCallId;
+    // The guard judges the whole program, once per app it watches.
+    const judged = new Map<string, Promise<string | null>>();
+    const judge = async (target: CodeTarget): Promise<string | null> => {
+      const permCheck = await this.checkToolPermission(target.tool.fullName);
+      if (permCheck.permission !== 'allow') return null;
+      const verdict = await this.applyTerosGuard(RUN_CODE_TOOL, { purpose: input?.purpose, code: input?.code }, permCheck);
+      if (verdict.result) return verdict.result.output;
+      if (verdict.permission !== 'ask') return null;
+      return `The Teros Guard wants the person to see this first${verdict.reason ? ` (${verdict.reason})` : ''}. Call the tool yourself.`;
+    };
+
+    if (this.onBeforeExecute) await this.onBeforeExecute(RUN_CODE_TOOL, toolCallId);
+    return this.runInstrumented(RUN_CODE_TOOL, input, options, undefined, (parentToolExecutionId) =>
+      runCode(input ?? {}, {
+        apps: () => this.codeApps(),
+        signal: options?.signal,
+        onProgress: (report) => {
+          if (toolCallId) this.onToolProgress?.(toolCallId, report);
+        },
+        call: async (target, args) => {
+          const { appId } = target.app;
+          const verdict = judged.get(appId) ?? judge(target);
+          judged.set(appId, verdict);
+          const blocked = await verdict;
+          if (blocked) return this.proxyError(blocked);
+          return this.callFromCode(target, args, { ...options, parentToolExecutionId });
+        },
+      }),
+    );
+  }
+
+  /** One call of a program. */
+  private async callFromCode(
+    target: CodeTarget,
+    args: Record<string, any>,
+    options: { signal?: AbortSignal; sessionUsageId?: string; stepIndex?: number; parentToolExecutionId?: string },
+  ): Promise<{ output: string; isError: boolean; structuredContent?: unknown }> {
+    const { appId } = target.app;
+    const toolName = target.tool.fullName;
+    // TCR-REQ-15: an app found unusable in this turn is not called again.
+    const known = this.unavailableApps.get(appId);
+    if (known) return known;
+    const tool = this.cachedTools.find((t) => t.name === toolName);
+    const input = coercePrimitiveArgs(args, tool?.input_schema);
+    const missing = this.missingParameters(tool, input);
+    if (missing.length > 0) {
+      return this.proxyError(missingParametersError(target.tool.name, missing, tool?.input_schema));
+    }
+    const unknown = unknownParameters(input, tool?.input_schema);
+    if (unknown.length > 0) {
+      return this.proxyError(unknownParametersError(target.tool.name, unknown, tool?.input_schema));
+    }
+    const policy = await this.enforcePermissionPolicy(toolName, input, { signal: options.signal, fromCode: true });
+    if (policy.result) return policy.result;
+    const result = await this.runInstrumented(toolName, input, options, appId, () =>
+      this.mcaManager.executeTool(toolName, input, {
+        agentId: this.agentId,
+        channelId: this.channelId,
+        appId,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+        userDisplayName: this.userDisplayName,
+        userAvatarUrl: this.userAvatarUrl,
+        signal: options.signal,
+        // The answer is for the program, which needs it whole.
+        skipTruncation: true,
+      }),
+    );
+    if ((result as { approvalRequired?: unknown }).approvalRequired) {
+      return this.proxyError(`'${target.tool.name}' needs the person's permission, and a program cannot ask for it. Call the tool yourself.`);
+    }
+    if (result.isError && isAppUnavailableError(result.output)) {
+      this.unavailableApps.set(appId, { output: result.output, isError: true });
     }
     return result;
   }
@@ -2448,7 +2694,7 @@ export class McaToolExecutor implements IToolExecutor {
     toolCallId: string,
   ): Promise<'concurrent' | 'serial'> {
     if (isFormTool(toolName)) return 'serial';
-    if (toolName === PROXY_TOOL_LIST_APPS || toolName === PROXY_TOOL_LIST_APP_TOOLS) {
+    if (isDiscoveryMetaTool(toolName)) {
       return 'concurrent';
     }
 

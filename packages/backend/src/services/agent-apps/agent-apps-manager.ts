@@ -23,15 +23,17 @@ import type {
   AnnounceResult,
   AdapterEvent,
   AdapterEventHandler,
-  RawUiResourceDefinition,
-  UiResourceData,
-  UiResourceSubmitResult,
+  AppUiBundle,
   Logger,
 } from './types';
 import { consoleLogger } from './types';
 import { StationRegistry } from './station-registry';
 import { SessionPool } from './session-pool';
 import { discoverAll, type SyncResult } from './catalog-sync';
+import { manifestIconPath, safeSvgIcon } from './app-icon';
+import * as protocol from './protocol-client';
+import type { StationPolicy, StationRule } from './protocol-client';
+import { agentPrincipalId } from './host-key';
 
 export class AgentAppsManager {
   private registry: StationRegistry;
@@ -67,6 +69,8 @@ export class AgentAppsManager {
 
     this.pool = new SessionPool({
       registry: this.registry,
+      host: config.host,
+      capabilities: config.capabilities,
       timeouts: {
         sessionOpenMs: config.timeouts?.sessionOpenMs,
         toolCallMs: config.timeouts?.toolCallMs,
@@ -137,80 +141,134 @@ export class AgentAppsManager {
   }
 
   // ---------------------------------------------------------------------------
-  // UI Resources
+  // UI (agentapps IFACE)
   // ---------------------------------------------------------------------------
 
   /**
-   * List UI resources available on an app.
-   * Opens a session if needed.
+   * The `ui` section of the manifest of `stationAppId`, from the Station that
+   * serves the installation; `null` when the App declares none.
+   *
+   * @spec AAUI-REQ-1
+   * @spec AAUI-REQ-2
    */
-  async listUiResources(appId: string): Promise<RawUiResourceDefinition[]> {
-    const session = await this.pool.getOrOpen(appId);
-    const stationInfo = this.registry.get(session.stationId);
-    const { listUiResources } = await import('./protocol-client');
-    const response = await listUiResources(
-      session.stationUrl,
-      session.sessionId,
-      stationInfo?.token,
-      undefined,
-      this.log,
-    );
-    const resources = (response as any).resources;
-    if (!Array.isArray(resources)) return [];
-    return resources as RawUiResourceDefinition[];
+  async fetchUiManifest(
+    installationId: string,
+    stationAppId: string,
+    workspaceId?: string,
+  ): Promise<Record<string, unknown> | null> {
+    const manifest = await this.fetchManifest(installationId, stationAppId, workspaceId);
+    const ui = manifest?.ui;
+    return ui && typeof ui === 'object' ? (ui as Record<string, unknown>) : null;
   }
 
   /**
-   * Get a specific UI resource's renderable data.
-   * Opens a session if needed.
+   * The id of the Station that serves the installation, asked to that Station.
+   *
+   * @spec AASTN-REQ-15
    */
-  async getUiResource(
-    appId: string,
-    name: string,
-    params: Record<string, unknown> = {},
-  ): Promise<UiResourceData> {
-    const session = await this.pool.getOrOpen(appId);
-    const stationInfo = this.registry.get(session.stationId);
-    const { getUiResource } = await import('./protocol-client');
-    const response = await getUiResource(
-      session.stationUrl,
-      session.sessionId,
-      name,
-      params,
-      stationInfo?.token,
-      undefined,
-      this.log,
-    );
-    const data = (response as any).data;
-    if (!data) throw new Error(`Station returned no data for UI resource '${name}'`);
-    return data as UiResourceData;
+  async stationIdOf(installationId: string, workspaceId?: string): Promise<string> {
+    const route = this.registry.resolve(installationId, workspaceId);
+    if (!route) throw new Error(`No Station serves app '${installationId}'`);
+    return protocol.getStationId(route.url, route.token);
+  }
+
+  /** The App's whole manifest, from the Station that serves the installation. */
+  async fetchManifest(
+    installationId: string,
+    stationAppId: string,
+    workspaceId?: string,
+  ): Promise<Record<string, unknown> | null> {
+    const route = this.registry.resolve(installationId, workspaceId);
+    if (!route) return null;
+    const text = await protocol.getStationAppFile(route.url, stationAppId, 'manifest', route.token, {
+      timeoutMs: 10_000,
+    });
+    if (!text) return null;
+    const body = JSON.parse(text) as { manifest?: Record<string, unknown> } & Record<string, unknown>;
+    return body.manifest ?? body;
   }
 
   /**
-   * Submit a form resource's values.
-   * Opens a session if needed.
+   * The App's UI: its manifest `ui` section, `ui/integrity.json` and the web
+   * entry, as the Station serves them, and its icon. Teros checks them before
+   * mounting (AAUI-REQ-4), not here.
+   *
+   * @spec AAUI-REQ-1
+   * @spec AAUI-REQ-8
    */
-  async submitUiResource(
+  async fetchUi(
+    installationId: string,
+    stationAppId: string,
+    workspaceId?: string,
+  ): Promise<AppUiBundle | null> {
+    const manifest = await this.fetchManifest(installationId, stationAppId, workspaceId);
+    const ui = manifest?.ui && typeof manifest.ui === 'object' ? (manifest.ui as Record<string, unknown>) : null;
+    const web = (ui?.artifacts as { web?: { path?: string; entry?: string } } | undefined)?.web;
+    if (!manifest || !ui || !web?.path || !web.entry) return null;
+    const route = this.registry.resolve(installationId, workspaceId);
+    if (!route) return null;
+    const entry = `${web.path.replace(/^ui\/?/, '').replace(/\/+$/, '')}/${web.entry}`.replace(/^\//, '');
+    const get = (path: string) =>
+      protocol.getStationAppFile(route.url, stationAppId, path, route.token, { timeoutMs: 15_000 });
+    const iconPath = manifestIconPath(manifest);
+    const [integrity, script, iconSvg] = await Promise.all([
+      get('ui/integrity.json'),
+      get(`ui/${entry}`),
+      iconPath ? get(`bundles/${iconPath}`).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (integrity === null || script === null) return null;
+    const icon = iconSvg ? safeSvgIcon(iconSvg) : null;
+    return { ui, files: { 'integrity.json': integrity, [entry]: script }, ...(icon ? { icon } : {}) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Approvals and Policies of agents (Teros as a delegating Host)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Send the person's decision on an Approval the Station raised for a call
+   * to `appId` of `workspaceId`. False when the Station no longer has it
+   * pending (expired, unknown or already decided).
+   *
+   * @spec AASTN-REQ-7
+   */
+  async decideApproval(
     appId: string,
-    name: string,
-    values: Record<string, unknown>,
-  ): Promise<UiResourceSubmitResult> {
-    const session = await this.pool.getOrOpen(appId);
-    const stationInfo = this.registry.get(session.stationId);
-    const { submitUiResource } = await import('./protocol-client');
-    const response = await submitUiResource(
-      session.stationUrl,
-      session.sessionId,
-      name,
-      values,
-      stationInfo?.token,
-      undefined,
-      this.log,
-    );
-    return {
-      success: (response as any).success ?? false,
-      message: (response as any).message,
-    };
+    workspaceId: string,
+    approvalId: string,
+    decision: 'approve' | 'deny',
+  ): Promise<boolean> {
+    const station = this.pool.delegatingStation(appId, workspaceId);
+    const { decided } = await protocol.decideApproval(station.url, approvalId, decision, station.key);
+    return decided;
+  }
+
+  /**
+   * An agent's Policy in the Station that serves `appId` of `workspaceId`,
+   * or null when it has none.
+   *
+   * @spec AASTN-REQ-6
+   */
+  async getAgentPolicy(appId: string, workspaceId: string, agentId: string): Promise<StationPolicy | null> {
+    const station = this.pool.delegatingStation(appId, workspaceId);
+    return protocol.getPolicy(station.url, agentPrincipalId(agentId), station.key);
+  }
+
+  /** Write an agent's Policy. @spec AASTN-REQ-6 */
+  async putAgentPolicy(
+    appId: string,
+    workspaceId: string,
+    agentId: string,
+    policy: { rules: StationRule[]; defaultEffect?: StationPolicy['defaultEffect'] },
+  ): Promise<StationPolicy> {
+    const station = this.pool.delegatingStation(appId, workspaceId);
+    return protocol.putPolicy(station.url, agentPrincipalId(agentId), policy, station.key);
+  }
+
+  /** Delete an agent's Policy. @spec AASTN-REQ-6 */
+  async deleteAgentPolicy(appId: string, workspaceId: string, agentId: string): Promise<boolean> {
+    const station = this.pool.delegatingStation(appId, workspaceId);
+    return protocol.deletePolicy(station.url, agentPrincipalId(agentId), station.key);
   }
 
   // ---------------------------------------------------------------------------
@@ -299,12 +357,7 @@ export class AgentAppsManager {
    */
   async removeStation(stationId: string): Promise<void> {
     // Drain sessions from this station
-    const sessions = this.pool.getAllSessions();
-    for (const s of sessions) {
-      if (s.stationId === stationId) {
-        await this.pool.close(s.appId, 'station_removed', s.workspaceId);
-      }
-    }
+    await this.pool.closeStation(stationId, 'station_removed');
     this.registry.removeStation(stationId);
   }
 

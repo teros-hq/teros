@@ -6,7 +6,7 @@
     },
     "list-agents": {
       "name": "list-agents",
-      "description": "List agents owned by the user or in their workspaces.",
+      "description": "List agents. A superagent gets the user's superagents and the agents of their workspaces; an agent of a workspace gets the agents of its own workspace.",
       "params": {
         "workspaceId": "Optional: Filter agents by workspace ID. If not provided, lists all accessible agents."
       }
@@ -20,7 +20,7 @@
     },
     "create-agent": {
       "name": "create-agent",
-      "description": "Create a new agent instance. The core is assigned automatically by scope (no workspace → super-agent; workspace → agent).",
+      "description": "Create a new agent instance. A superagent creates one in the workspace it names, or another superagent when it names none. An agent of a workspace creates agents in its own workspace only.",
       "params": {
         "name": "Short name for the agent (e.g., 'Alice')",
         "fullName": "Full name for the agent (e.g., 'Alice Evergreen')",
@@ -85,7 +85,7 @@
     },
     "list-workspaces": {
       "name": "list-workspaces",
-      "description": "List workspaces the user owns or is a member of."
+      "description": "List the workspaces the user owns or is a member of. An agent of a workspace gets its own workspace only."
     },
     "get-workspace": {
       "name": "get-workspace",
@@ -96,7 +96,7 @@
     },
     "create-workspace": {
       "name": "create-workspace",
-      "description": "Create a new workspace with its own volume.",
+      "description": "Create a new workspace with its own volume. Superagents only.",
       "params": {
         "name": "Name for the workspace",
         "description": "Optional description"

@@ -1,0 +1,67 @@
+{
+  "tools": {
+    "request-app": {
+      "name": "request-app",
+      "description": "Ask the user for an app you need and cannot use",
+      "params": {
+        "app": "The app: its name or its catalog id",
+        "reason": "What you want to do with it, in one or two plain sentences"
+      }
+    },
+    "decision-propose": {
+      "name": "decision-propose",
+      "description": "Ask a person to decide, with a card",
+      "params": {
+        "question": "One question, answered by the controls",
+        "context": "What happens, why it matters and what each side implies",
+        "ask": "How the person answers, and the answer you recommend",
+        "topic": "What it is about, one of the topics of the workspace",
+        "piece": "The one thing to look at before answering",
+        "documents": "Up to three documents",
+        "irreversible": "Whether it cannot be reversed once done",
+        "replaces": "The decision in force this one changes"
+      }
+    },
+    "decision-respond": {
+      "name": "decision-respond",
+      "description": "End what a person said about a decision in their own words",
+      "params": {
+        "decisionId": "The decision",
+        "outcome": "Decided, ask again or answer",
+        "understood": "What was decided, as you understood it",
+        "result": "What you will do",
+        "ask": "The new question",
+        "piece": "The changed thing to look at",
+        "text": "Your answer"
+      }
+    },
+    "decision-take": {
+      "name": "decision-take",
+      "description": "Record a decision you take on your own topic",
+      "params": {
+        "topic": "The topic",
+        "question": "What had to be decided",
+        "decided": "What you decided",
+        "why": "Why",
+        "discarded": "The other options and why not",
+        "replaces": "The decision in force this one changes"
+      }
+    },
+    "decision-list": {
+      "name": "decision-list",
+      "description": "List the decisions of the workspace",
+      "params": {
+        "status": "Only with this status",
+        "topic": "Only this topic",
+        "text": "Only those that contain this text"
+      }
+    },
+    "decision-read": {
+      "name": "decision-read",
+      "description": "Read one decision",
+      "params": {
+        "decisionId": "The decision"
+      }
+    }
+  }
+}

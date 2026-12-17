@@ -1,0 +1,1 @@
+export { waitingWindowDefinition } from "./definition"

@@ -74,6 +74,72 @@ describe("replay key", () => {
     expect(replayKey(turn("ch_2a919e35a1c8e3b7", "2026-11-30T12:00:00.000Z", "adiós"))).not.toBe(recorded)
   })
 
+  it("does not change with the volatile turn-context pair", () => {
+    const messages = turn("ch_833154d14d53b324", "2023-11-14T22:13:20.000Z", "hola")
+    const withTurnContext = [
+      ...messages,
+      {
+        info: { role: "user" },
+        parts: [
+          {
+            type: "text",
+            text: "<context>\nCurrent time: 2026-11-30T12:00:00.000Z\n</context>",
+            synthetic: true,
+            messageID: "synthetic-turn-context-1700000000000",
+          },
+        ],
+      },
+      {
+        info: { role: "assistant" },
+        parts: [
+          {
+            type: "text",
+            text: "I'll use this for this turn.",
+            synthetic: true,
+            messageID: "synthetic-turn-context-ack-1700000000000",
+          },
+        ],
+      },
+    ]
+    expect(replayKey(withTurnContext)).toBe(replayKey(messages))
+  })
+
+  it("replays a cassette recorded before the turn-context pair existed", async () => {
+    const recorded = turn("ch_833154d14d53b324", "2023-11-14T22:13:20.000Z", "hola")
+    const mock = new MockLLMAdapter(recordingFor(recorded))
+    const chunks: string[] = []
+    await mock.streamMessage({
+      messages: [
+        ...turn("ch_00e47055e1a39135", "2026-11-30T12:00:00.000Z", "hola"),
+        {
+          info: { role: "user" },
+          parts: [
+            {
+              type: "text",
+              text: "<context>\nCurrent time: 2026-11-30T12:00:00.000Z\n</context>",
+              synthetic: true,
+              messageID: "synthetic-turn-context-1700000000000",
+            },
+          ],
+        },
+        {
+          info: { role: "assistant" },
+          parts: [
+            {
+              type: "text",
+              text: "I'll use this for this turn.",
+              synthetic: true,
+              messageID: "synthetic-turn-context-ack-1700000000000",
+            },
+          ],
+        },
+      ],
+      tools: [],
+      callbacks: { onText: async (c: string) => void chunks.push(c) },
+    } as unknown as StreamMessageOptions)
+    expect(chunks).toEqual(["ok"])
+  })
+
   it("keeps any other synthetic part and any non-static URL in the key", () => {
     const withNote = (note: string) =>
       replayKey([

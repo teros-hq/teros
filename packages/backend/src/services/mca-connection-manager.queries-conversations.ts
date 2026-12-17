@@ -12,6 +12,8 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { extractSecretForMask, maskSecret, type Message } from '@teros/shared';
 import { redactMessageForViewer } from '../auth/redact-messages';
 import { uploadDir } from '../lib/static-paths';
+import { type AgentScope, assertInScope } from '../auth/agent-scope';
+import { canAccessWorkspace } from '../auth/workspace-access';
 import { assertCanCreateChannel } from './channel-authz';
 import type { ActiveConnection, QueryHandlerContext } from './mca-connection-manager.types';
 import { assertSafePath } from './volume-service';
@@ -66,6 +68,47 @@ async function assertCallerCanReadChannel(
   }
 }
 
+/**
+ * The workspace a list or a search covers: the agent's own; for a superagent the
+ * one it names, or every workspace of its person (undefined).
+ * @spec AWSCOPE-REQ-2
+ */
+async function workspaceFilter(
+  ctx: QueryHandlerContext,
+  scope: AgentScope,
+  params: Record<string, unknown>,
+): Promise<string | undefined> {
+  const named = params.workspaceId as string | undefined;
+  if (named) {
+    assertInScope(scope, named, `workspace ${named}`);
+    if (!(await canAccessWorkspace(ctx.db, scope.userId, named))) throw new Error('Access denied to workspace');
+  }
+  return scope.onlyWorkspaceId ?? named;
+}
+
+/**
+ * The workspace `list_channels` covers. A workspace agent gets its own. A superagent gets
+ * the calling conversation's workspace unless it names one, or every workspace of its
+ * person when it passes `workspaceId: "*"`.
+ * @spec AWSCOPE-REQ-5
+ */
+async function listChannelsWorkspace(
+  ctx: QueryHandlerContext,
+  scope: AgentScope,
+  params: Record<string, unknown>,
+  connection?: ActiveConnection,
+): Promise<string | undefined> {
+  if (params.workspaceId === '*') {
+    assertInScope(scope, '*', 'every workspace');
+    return undefined;
+  }
+  if (scope.onlyWorkspaceId || params.workspaceId) return workspaceFilter(ctx, scope, params);
+  const callerChannelId = (params.callerChannelId as string | undefined) ?? connection?.currentChannelId;
+  const caller = callerChannelId ? await ctx.channelManager!.getChannel(callerChannelId) : null;
+  const here = (caller?.workspaceId as string | undefined) ?? connection?.currentWorkspaceId;
+  return here;
+}
+
 async function readMessagesForAgent(
   ctx: QueryHandlerContext,
   channelId: string,
@@ -90,7 +133,9 @@ function agentView(message: Message): Message {
 /**
  * Handle conversation/channel query actions.
  * `create_channel` creates a normal conversation in the calling conversation's
- * workspace, never a child of it, and wakes nobody.
+ * workspace (or in the one a superagent names), never a child of it, and wakes
+ * nobody. `scope` says which workspaces the call reaches.
+ * @spec AWSCOPE-REQ-2
  * @spec APO-REQ-3
  * @spec APO-REQ-4
  * @returns result data to send back to the MCA
@@ -99,11 +144,12 @@ export async function handleConversationAction(
   ctx: QueryHandlerContext,
   action: string,
   params: Record<string, unknown>,
-  userId: string,
+  scope: AgentScope,
   effectiveAgentId: string | undefined,
   connection?: import('./mca-connection-manager.types').ActiveConnection, // always provided by dispatcher
 ): Promise<unknown> {
   let data: unknown;
+  const { userId } = scope;
 
   switch (action) {
 case 'search_messages': {
@@ -120,6 +166,7 @@ case 'search_messages': {
   const callerScope = await resolveCallerScope(ctx, params, connection);
   const results = await ctx.channelManager!.searchMessages(userId, query, limit, {
     includePersonal: callerScope !== 'shared',
+    workspaceId: await workspaceFilter(ctx, scope, params),
   });
 
   // Filter out the current channel if specified
@@ -138,7 +185,7 @@ case 'list_channels': {
 
   const listResult = await ctx.channelManager!.listUserChannels(userId, status, {
     limit,
-    workspaceId: connection!.currentWorkspaceId,
+    workspaceId: await listChannelsWorkspace(ctx, scope, params, connection),
     viewerKind: 'agent',
   });
 
@@ -161,6 +208,7 @@ case 'list_channels': {
       channelId: c.channelId,
       name: c.metadata?.name || 'Chat',
       agentId: c.agentId,
+      workspaceId: c.workspaceId,
       status: c.status,
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
@@ -186,6 +234,7 @@ case 'get_channel_messages': {
   if (!channel) {
     throw new Error('Channel not found');
   }
+  assertInScope(scope, channel.workspaceId, `conversation ${channelId}`);
   const canAccess = await ctx.channelManager!.canAccessChannel(channelId, userId, effectiveAgentId);
   if (!canAccess) {
     throw new Error('Access denied');
@@ -233,6 +282,7 @@ case 'get_channel_summary': {
   if (!channel) {
     throw new Error('Channel not found');
   }
+  assertInScope(scope, channel.workspaceId, `conversation ${channelId}`);
   const canAccess = await ctx.channelManager!.canAccessChannel(channelId, userId, effectiveAgentId);
   if (!canAccess) {
     throw new Error('Access denied');
@@ -291,9 +341,8 @@ case 'create_channel': {
   // other, never the child of the caller (APO-REQ-3: no originChannelId, no
   // subscription of the caller to it). No message is sent and nobody is woken;
   // the agent gives it work with send_message.
-  // Workspace is sovereign (ENGINEERING-PRINCIPLES.md): the workspace is the
-  // calling conversation's, which the MCA reads from its execution context
-  // (`callerChannelId`), never from the model's arguments.
+  // The workspace is the calling conversation's, which the MCA reads from its
+  // execution context (`callerChannelId`); a superagent may name another.
   const agentId = params.agentId as string;
   const name = params.name as string | undefined;
   const callerChannelId = params.callerChannelId as string | undefined;
@@ -316,16 +365,20 @@ case 'create_channel': {
   if (!(await ctx.channelManager!.canAccessChannel(callerChannelId, userId, effectiveAgentId))) {
     throw new Error('Access denied');
   }
+  // Another workspace only when a superagent names it (AWSCOPE-REQ-2).
+  const workspaceId = (params.workspaceId as string | undefined) || callerChannel.workspaceId;
+  assertInScope(scope, workspaceId, `workspace ${workspaceId}`);
   // The caller must be a member of the workspace and allowed to use the agent in it (SEC-2).
-  await assertCanCreateChannel(ctx.db, ctx.workspaceService ?? null, userId, callerChannel.workspaceId, agentId);
+  await assertCanCreateChannel(ctx.db, ctx.workspaceService ?? null, userId, workspaceId, agentId);
 
   const newChannel = await ctx.channelManager!.createChannel(userId, agentId, name ? { name } : undefined, {
-    workspaceId: callerChannel.workspaceId,
+    workspaceId,
   });
 
   data = {
     channelId: newChannel.channelId,
     agentId: newChannel.agentId,
+    workspaceId: newChannel.workspaceId,
     name: newChannel.metadata?.name || 'New conversation',
     status: newChannel.status,
     createdAt: newChannel.createdAt,
@@ -363,6 +416,7 @@ case 'send_message': {
   if (!channel) {
     throw new Error('Channel not found');
   }
+  assertInScope(scope, channel.workspaceId, `conversation ${channelId}`);
   const canAccess = await ctx.channelManager!.canAccessChannel(channelId, userId, effectiveSenderId);
   if (!canAccess) {
     throw new Error('Access denied');
@@ -444,6 +498,7 @@ case 'rename_channel': {
   if (!channel) {
     throw new Error('Channel not found');
   }
+  assertInScope(scope, channel.workspaceId, `conversation ${channelId}`);
 
   // Verify access
   const canAccess = await ctx.channelManager!.canAccessChannel(channelId, userId, effectiveAgentId);
@@ -484,6 +539,7 @@ case 'import_channel_attachment': {
   if (!channel) {
     throw new Error('Channel not found');
   }
+  assertInScope(scope, channel.workspaceId, `conversation ${channelId}`);
   const canAccess = await ctx.channelManager!.canAccessChannel(channelId, userId, effectiveAgentId);
   if (!canAccess) {
     throw new Error('Access denied');
@@ -639,6 +695,7 @@ case 'redact_by_value': {
   if (!channel) {
     throw new Error('Channel not found');
   }
+  assertInScope(scope, channel.workspaceId, `conversation ${channelId}`);
   const canAccess = await ctx.channelManager!.canAccessChannel(channelId, userId, effectiveAgentId);
   if (!canAccess) {
     throw new Error('Access denied');

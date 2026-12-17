@@ -25,6 +25,7 @@ import type { MessageCompleteCallback, StreamCallback, StreamPublisher } from ".
 import type { IToolExecutor } from "../tools/IToolExecutor"
 import { OperationTimeoutError, runWithStall, withOperationTimeout } from "../util/operationTimeout"
 import { reportCompactionTruncation } from "./compaction-truncation-report"
+import { StepLimitError } from "../errors/AgentError"
 import type { PromptInput } from "./ConversationManager"
 import type { TurnInterruptStrategy } from "./InterruptStrategy"
 import { MessageProcessor, synthesizeOrphans } from "./MessageProcessor"
@@ -84,6 +85,18 @@ const TASK_COMPLETION_REPORT_CLAUSES: Record<string, { completion: string; opera
   "block-my-task": { completion: "", operator: "block-my-task with your question" },
 }
 
+/**
+ * How many responses a turn may still give once it is out of steps, without a
+ * progress note that resets the counter, before it ends with an error.
+ * @spec TODOAP-REQ-42
+ */
+const MAX_RESPONSES_AT_LIMIT = 5
+
+/** The task a conversation runs or reviews. */
+export interface TaskRef {
+  id: string
+}
+
 export interface LockHandle {
   signal: AbortSignal
 }
@@ -112,14 +125,14 @@ export interface TurnDriverDeps {
   interruptStrategy: TurnInterruptStrategy
   maxStepsReached: Map<string, boolean>
   /**
-   * Whether the conversation runs or reviews a task. Only there does the
+   * The task the conversation runs or reviews, or null. Only in one does the
    * max-steps block exempt progress-note and task-completion tools, reset the
    * step counter on a progress note and use the runner block message; any
    * other conversation gets the conversational message. Resolved once per
    * turn, the first time the turn reaches the limit.
    * @spec TODOAP-REQ-19
    */
-  isTaskRun: (sessionID: string) => Promise<boolean>
+  taskOf: (sessionID: string) => Promise<TaskRef | null>
   /**
    * Shared mutable flag set by executeOneTool when a progress-note tool runs
    * while maxStepsReached is active. The main loop checks it after
@@ -153,9 +166,8 @@ export interface TurnDriverDeps {
    */
   toolExecutionMode: "sequential" | "parallel"
   /**
-   * Injectable clock for the `[Current Context]` timestamp. Default
-   * `Date.now()` when not injected; in replay/record a `FixedClock` makes it
-   * deterministic so the LLM input hash matches. TER-563.
+   * Injectable clock for the per-call latency measure. Default `Date.now()`
+   * when not injected; a `FixedClock` keeps it deterministic in tests. TER-563.
    */
   clock?: Clock
   /**
@@ -205,10 +217,13 @@ export interface TurnDriverDeps {
 
 export class TurnDriver {
   /**
-   * `deps.isTaskRun` of the turn in progress, per session: set the first time
+   * `deps.taskOf` of the turn in progress, per session: set the first time
    * the turn reaches max steps, cleared when the turn ends (TODOAP-REQ-19).
    */
-  private taskRunByTurn = new Map<string, boolean>()
+  private taskByTurn = new Map<string, TaskRef | null>()
+
+  /** Responses given at the step limit since the last reset, per session (TODOAP-REQ-42). */
+  private responsesAtLimit = new Map<string, number>()
 
   constructor(private deps: TurnDriverDeps) {}
 
@@ -291,8 +306,8 @@ export class TurnDriver {
           // TODOAP-REQ-19: what the block exempts and says depends on
           // whether this conversation runs or reviews a task — resolved once
           // per turn, here, never per tool call.
-          if (!this.taskRunByTurn.has(input.sessionID)) {
-            this.taskRunByTurn.set(input.sessionID, await this.deps.isTaskRun(input.sessionID))
+          if (!this.taskByTurn.has(input.sessionID)) {
+            this.taskByTurn.set(input.sessionID, await this.deps.taskOf(input.sessionID))
           }
           this.deps.maxStepsReached.set(input.sessionID, true)
         }
@@ -775,6 +790,7 @@ export class TurnDriver {
           if (this.deps.stepResetRequested.get(input.sessionID)) {
             this.deps.stepResetRequested.delete(input.sessionID)
             this.deps.maxStepsReached.delete(input.sessionID)
+            this.responsesAtLimit.delete(input.sessionID)
             step = 0
             log.info("ConversationManager", "Step counter reset by progress note", {
               sessionID: input.sessionID,
@@ -801,6 +817,25 @@ export class TurnDriver {
             }
             return result
           }
+          // TODOAP-REQ-42: out of steps and still calling tools. Every such
+          // response re-sends the whole conversation, so the turn ends here.
+          if (this.deps.maxStepsReached.get(input.sessionID)) {
+            const responses = (this.responsesAtLimit.get(input.sessionID) ?? 0) + 1
+            this.responsesAtLimit.set(input.sessionID, responses)
+            if (responses >= MAX_RESPONSES_AT_LIMIT) {
+              log.warn("TurnDriver", "Ending turn: it kept calling tools at the step limit", {
+                sessionID: input.sessionID,
+                responses,
+              })
+              // Same as the 'break' path: without this the turn's usage is lost.
+              if (this.deps.streamPublisher) {
+                result.parts = await this.deps.sessionStore.listParts(result.info.id)
+                result.streamingUsed = true
+                await this.publishCompletedTurn(input, result, turnAcc)
+              }
+              throw new StepLimitError(this.deps.maxSteps, responses, { sessionID: input.sessionID })
+            }
+          }
           continue // Next LLM call with tool results
         }
 
@@ -823,7 +858,8 @@ export class TurnDriver {
       // so the next turn never inherits a stale max-steps or reset flag.
       this.deps.maxStepsReached.delete(input.sessionID)
       this.deps.stepResetRequested.delete(input.sessionID)
-      this.taskRunByTurn.delete(input.sessionID)
+      this.taskByTurn.delete(input.sessionID)
+      this.responsesAtLimit.delete(input.sessionID)
       // endsTurn marker flag (permission_requested / form_displayed): the turn
       // ended because the user must respond — the next turn (the wake) starts
       // clean. Never let the cut leak into an unrelated later turn.
@@ -1193,7 +1229,8 @@ export class TurnDriver {
       // input.tool (or input for discovery). The shared helpers handle both
       // direct and proxied calls.
       const toolInput = toolPart.state.input as Record<string, any> | undefined
-      const taskRun = this.taskRunByTurn.get(input.sessionID) === true
+      const task = this.taskByTurn.get(input.sessionID) ?? null
+      const taskRun = task !== null
       const isNote = taskRun && isProgressNoteTool(toolPart.tool, toolInput)
       const isCompletion = taskRun && isTaskCompletionTool(toolPart.tool, toolInput)
       const isDiscovery = isDiscoveryMetaTool(toolPart.tool)
@@ -1241,7 +1278,7 @@ export class TurnDriver {
           .map((name) => TASK_COMPLETION_REPORT_CLAUSES[name]?.operator)
           .filter(Boolean) as string[]
         const noteClause = noteTool
-          ? `Add a progress note with ${noteTool} (what you accomplished, what remains) — this resets your execution counter so you can continue working`
+          ? `Call ${noteTool} now for this task (id "${task?.id}") with what you accomplished and what remains — this resets your execution counter so you can continue working`
           : null
         // "A and B" for two clauses, "A, B and C" for three — natural English.
         const joinClauses = (clauses: string[]): string =>
@@ -1252,9 +1289,9 @@ export class TurnDriver {
         if (noteTool && completionClauses.length > 0) {
           // DEFAULT: progress note first (reset → keep working); delivery only
           // if actually complete; blocked if the operator is needed.
-          action = `You've reached the step limit without finishing. ${noteClause!}. Only if the work is actually complete: ${joinClauses(completionClauses)}. If you need something from the operator: ${joinClauses(operatorClauses)}. No other tools.`
+          action = `You've reached the step limit without finishing. ${noteClause!}. Only if the work is actually complete: ${joinClauses(completionClauses)}. If you need something from the operator: ${joinClauses(operatorClauses)}. Every other tool is blocked, also the ones that look the task up.`
         } else if (noteTool) {
-          action = `Add a progress note with ${noteTool} summarizing what you accomplished and what remains — this resets your execution counter so you can continue working. Do not call any other tools.`
+          action = `${noteClause!}. Every other tool is blocked, also the ones that look the task up.`
         } else if (completionClauses.length > 0) {
           // No note tool (counter can't be reset): delivery is the only way
           // out — guide straight to it, with the operator path as fallback.
@@ -1269,7 +1306,7 @@ export class TurnDriver {
           noteTool && completionClauses.length > 0
             ? ""
             : ` You have reached the execution limit${noteTool || completionClauses.length ? "" : " for this turn"}.`
-        const output = `Tool execution blocked: maximum steps (${this.deps.maxSteps}) reached.${situation} ${action}`
+        const output = `Tool execution blocked: maximum steps (${this.deps.maxSteps}) reached.${situation} ${action} This is blocked response ${(this.responsesAtLimit.get(input.sessionID) ?? 0) + 1} of ${MAX_RESPONSES_AT_LIMIT}: at the last one the turn ends with an error.`
         await processor.handleToolResult({
           toolCallId: toolPart.callID,
           output,
@@ -1305,6 +1342,9 @@ export class TurnDriver {
         toolCallId: toolPart.callID,
         output: toolResult.output,
         isError: toolResult.isError,
+        ...(toolResult.structuredContent !== undefined
+          ? { structuredContent: toolResult.structuredContent }
+          : {}),
         attachments: toolResult.attachments?.map(
           (a) =>
             ({
@@ -1323,7 +1363,7 @@ export class TurnDriver {
       if (
         !toolResult.isError &&
         this.deps.maxStepsReached.get(input.sessionID) &&
-        this.taskRunByTurn.get(input.sessionID) === true &&
+        this.taskByTurn.get(input.sessionID) != null &&
         isProgressNoteTool(toolPart.tool, toolPart.state.input as Record<string, any> | undefined)
       ) {
         this.deps.stepResetRequested.set(input.sessionID, true)
@@ -1557,6 +1597,9 @@ export class TurnDriver {
       if (!(err instanceof OperationTimeoutError)) throw err
       return this.truncateAfterFailedSummary(input, messages, "timeout", err.message)
     }
+    // TPROV-REQ-16: pruning old tool outputs was enough, so no summary was
+    // asked for. That is not a failure: keep every message, pruned.
+    if (result.success && !result.summary) return result.messages ?? messages
     if (!result.success || !result.summary) {
       return this.truncateAfterFailedSummary(input, messages, "error", result.error)
     }
@@ -1659,11 +1702,6 @@ export class TurnDriver {
         summary,
         messages,
         memory: memoryContext || undefined,
-        context: {
-          channelId: input.channelId,
-          threadId: input.threadId,
-          timestamp: this.deps.clock?.now() ?? Date.now(),
-        },
       },
       {
         latestMessageCount: PROMPT_RECENT_WINDOW,

@@ -16,8 +16,9 @@ import { FONT_SERIF } from "../../components/mca/primitives/fonts"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { Avatar } from "../../components/Avatar"
 import { getTerosClient } from "../../services/terosClientSingleton"
-import type { AgentAccess } from "../../services/AppApi"
+import type { AgentAccess, AppRequirementView } from "../../services/AppApi"
 import {
+  AppBindings,
   AuthPanel,
   type CredentialField,
   DisconnectButton,
@@ -197,7 +198,7 @@ function deriveConnection(
   }
 }
 
-type Tab = "overview" | "permissions" | "agents" | "settings"
+type Tab = "overview" | "links" | "permissions" | "agents" | "settings"
 
 export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowContentProps) {
   const { t } = useTranslation()
@@ -240,6 +241,12 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
   const [agentAccess, setAgentAccess] = useState<AgentAccess[]>([])
   const [agentAccessLoading, setAgentAccessLoading] = useState(false)
   const [togglingAgentId, setTogglingAgentId] = useState<string | null>(null)
+
+  // What the app requires of other apps, and the app linked to each (AASTN-REQ-15).
+  const [requirements, setRequirements] = useState<AppRequirementView[]>([])
+  const [canManageLinks, setCanManageLinks] = useState(false)
+  const [linksError, setLinksError] = useState<string | null>(null)
+  const [savingLink, setSavingLink] = useState<string | null>(null)
 
   // Rename state
   const [isEditing, setIsEditing] = useState(false)
@@ -414,6 +421,34 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
     },
     [client],
   )
+
+  const loadLinks = useCallback(
+    async (targetAppId: string) => {
+      try {
+        const res = await client.app.listBindings(targetAppId)
+        setRequirements(res.requirements)
+        setCanManageLinks(res.canManage)
+        setLinksError(null)
+      } catch (err) {
+        setLinksError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [client],
+  )
+
+  const changeLink = async (requirement: string, change: (appId: string) => Promise<unknown>) => {
+    if (!app || savingLink) return
+    setSavingLink(requirement)
+    try {
+      await change(app.appId)
+    } catch (err) {
+      toast.error(t("apps.bindingError"), err instanceof Error ? err.message : String(err))
+    } finally {
+      // What is stored, never what was asked for.
+      await loadLinks(app.appId)
+      setSavingLink(null)
+    }
+  }
 
   const handleToggleAgent = useCallback(
     async (agentId: string, nextHasAccess: boolean) => {
@@ -608,13 +643,9 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
 
     setIsContextSaving(true)
     try {
-      const result = await client.updateApp(app.appId, { context: contextText.trim() })
-
-      if (result.error) {
-        toast.error(t("apps.error"), result.error || t("apps.errorUpdatingContext"))
-        return
-      }
-
+      const context = contextText.trim()
+      await client.app.updateAppInstructions(app.appId, context)
+      setApp((prev) => (prev ? { ...prev, context } : prev))
       toast.success(t("apps.saved"), t("apps.contextUpdated"))
       setEditContextOpen(false)
       setContextText("")
@@ -802,6 +833,7 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
           loadAuthStatus(found.appId)
           loadPermissions(found.appId)
           loadAgentAccess(found.appId)
+          loadLinks(found.appId)
         } else {
           setError(t("apps.appNotFound", { appId }))
         }
@@ -920,6 +952,9 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
       label: t("apps.tabOverview", { defaultValue: "Overview" }),
       icon: "plugs-connected",
     },
+    ...(requirements.length > 0 || linksError
+      ? [{ key: "links" as Tab, label: t("apps.bindings"), icon: "link", count: requirements.length || undefined }]
+      : []),
     {
       key: "permissions",
       label: t("apps.permissions", "Permissions"),
@@ -1131,6 +1166,46 @@ export function AppWindowContent({ windowId, appId, workspaceId }: AppWindowCont
                     ) : undefined
                   }
                 />
+              </View>
+            ) : null}
+
+            {/* ── LINKED APPS ─────────────────────────────────────────────
+              Which app fulfils each requirement (AASTN-REQ-15). */}
+            {tab === "links" ? (
+              <View>
+                <SectionLabel label={t("apps.bindings")} count={requirements.length || undefined} />
+                <T step="12" tone="text3" style={{ marginBottom: 12 }}>
+                  {t("apps.bindingsHint")}
+                </T>
+                {linksError ? (
+                  <EmptyState
+                    icon="warning"
+                    title={t("apps.bindingsLoadError")}
+                    text={linksError}
+                    action={
+                      <Btn variant="sec" icon="arrows-clockwise" onPress={() => loadLinks(app.appId)}>
+                        {t("common.retry")}
+                      </Btn>
+                    }
+                  />
+                ) : (
+                  <AppBindings
+                    requirements={requirements}
+                    canManage={canManageLinks}
+                    saving={savingLink}
+                    onBind={(requirement, targetAppId) =>
+                      changeLink(requirement, (id) => client.app.setBinding(id, requirement, targetAppId))
+                    }
+                    onUnbind={(requirement) =>
+                      changeLink(requirement, (id) => client.app.removeBinding(id, requirement))
+                    }
+                    onOpenCatalog={(mcaId) =>
+                      mcaId
+                        ? openWindow("catalog-detail", { mcaId, workspaceId }, false)
+                        : openWindow("catalog", {}, false)
+                    }
+                  />
+                )}
               </View>
             ) : null}
 

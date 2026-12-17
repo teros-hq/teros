@@ -101,7 +101,8 @@ export function assertSafeSkillText(text: string, field: string): void {
 
 /**
  * Neutralizes the structural tags the system prompt uses as a wrapper
- * (`<skill>`, `<project>`, `<context>`, `<available_skills>`, `<file>`), so
+ * (`<skill>`, `<project>`, `<context>`, `<available_skills>`, `<file>`, `<decisions_in_force>`,
+ * `<app_instructions>`, `<app_rules>`, `<app_context>`, `<environment>`), so
  * that the content CANNOT emit a literal `</skill>` (etc.) and escape its
  * block or forge a new one. Only the `<` of one of our known tag
  * names is escaped to `&lt;`; any other `<` (markdown / normal code) stays
@@ -109,8 +110,9 @@ export function assertSafeSkillText(text: string, field: string): void {
  * `&lt;` as `<`, so the text reads the same; it only loses the ability to
  * break the structure.
  */
-const PROMPT_BLOCK_TAG = /<(\/?)(available_skills|skill|loaded_skill|project|context|file)\b/gi
+const PROMPT_BLOCK_TAG = /<(\/?)(available_skills|skill|loaded_skill|project|context|file|decisions_in_force|app_instructions|app_rules|app_context|environment)\b/gi
 
+/** @spec AINS-REQ-3, MINS-REQ-4 */
 export function neutralizePromptTags(text: string): string {
   return text.replace(PROMPT_BLOCK_TAG, "&lt;$1$2")
 }

@@ -2,7 +2,7 @@
  * automate.list — list starters in a workspace (v2 trigger/action shape).
  *
  * Optional filters: trigger, action, status (active|disabled), search (name),
- * limit (≤200) + cursor (createdAt of the last item) for paging; the
+ * limit (≤200) + cursor (`createdAt|starterId` of the last item) for paging; the
  * response carries `nextCursor` while there may be more.
  *
  * Each starter is enriched with grid stats (2026-10 redesign):
@@ -50,7 +50,8 @@ export function createListHandler(
       limit,
       cursor: typeof d.cursor === 'string' ? d.cursor : undefined,
     })
-    const nextCursor = limit && starters.length === limit ? starters[starters.length - 1].createdAt : undefined
+    const last = starters[starters.length - 1]
+    const nextCursor = limit && starters.length === limit ? `${last.createdAt}|${last.starterId}` : undefined
 
     // Grid stats: one aggregate over the execution audit log for the whole
     // workspace (7-day window), then merged per starter.

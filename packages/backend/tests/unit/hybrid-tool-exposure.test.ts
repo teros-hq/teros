@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, mock } from "bun:test"
-import { PROXY_TOOL_EXECUTE, PROXY_TOOL_LIST_APPS, PROXY_TOOL_LIST_APP_TOOLS } from "../../src/services/agent-proxy-tools"
+import { PROXY_TOOL_EXECUTE, PROXY_TOOL_LIST_APPS, PROXY_TOOL_LIST_APP_TOOLS, PROXY_TOOL_LIST_CATALOG } from "../../src/services/agent-proxy-tools"
 import type { McaManager } from "../../src/services/mca-manager"
 import type { McaService } from "../../src/services/mca-service"
 import { McaToolExecutor } from "../../src/services/mca-tool-executor"
@@ -105,7 +105,7 @@ async function buildExecutor(apps: AppFix[]) {
 
 function directPrefix(exec: McaToolExecutor): string {
   const tools = exec.getTools()
-  const cut = tools.findIndex((tool) => tool.name === PROXY_TOOL_LIST_APPS)
+  const cut = tools.findIndex((tool) => tool.name === PROXY_TOOL_LIST_CATALOG)
   return JSON.stringify(tools.slice(0, cut))
 }
 
@@ -150,5 +150,24 @@ describe("hybrid tool exposure", () => {
     expect(directPrefix(after)).toBe(prefix)
     const description = after.getTools().find((tool) => tool.name === PROXY_TOOL_EXECUTE)?.description ?? ""
     expect(description).toContain("- slack — Slack: post-message(text*)")
+  })
+
+  it("[PREQ-AC-11] decisions come only from Requests, listed directly, and the call says its message", async () => {
+    const none = await buildExecutor([CORE])
+    expect(none.getTools().filter((tool) => tool.name.includes("decision"))).toEqual([])
+
+    const requests = {
+      appId: "app_requests",
+      name: "requests",
+      mcaId: "mca.teros.requests",
+      tools: [{ name: "decision-propose" }],
+      permissions: { tools: {}, defaultPermission: "allow" },
+    }
+    const exec = await buildExecutor([CORE, requests as AppFix])
+    expect(exec.getTools().map((tool) => tool.name)).toContain("requests_decision-propose")
+    exec.trackToolCall("tc_1", "msg_1", "requests_decision-propose")
+    await exec.executeTool("requests_decision-propose", {}, { toolCallId: "tc_1" })
+    const manager = (exec as unknown as { mcaManager: { executeTool: ReturnType<typeof mock> } }).mcaManager
+    expect(manager.executeTool.mock.calls[0][2]).toMatchObject({ messageId: "msg_1", appId: "app_requests" })
   })
 })

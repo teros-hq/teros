@@ -82,6 +82,7 @@ export function getGcsFuseAccessRequest(
   const mounts = options?.volumes ?? [];
   const workspaceMounts = mounts.filter((mount) => mount.containerPath === '/workspace');
   const appDataMounts = mounts.filter((mount) => mount.containerPath === '/app-data');
+  const appDataMasks = mounts.filter((mount) => mount.containerPath === '/workspace/.apps' && mount.readOnly);
   if (!workspaceMounts.length && !appDataMounts.length) return undefined;
 
   const appId = options?.appId;
@@ -96,8 +97,10 @@ export function getGcsFuseAccessRequest(
     throw new Error('Workspace or app-data installation is not authorized for the GCS FUSE POC');
   }
 
-  if (mounts.length !== workspaceMounts.length + appDataMounts.length ||
+  if (mounts.length !== workspaceMounts.length + appDataMounts.length + appDataMasks.length ||
       appDataMounts.length > 1 ||
+      appDataMasks.length > 1 ||
+      (appDataMasks.length > 0 && !workspaceMounts.length) ||
       workspaceMounts.some((mount) => mount.readOnly) ||
       appDataMounts.some((mount) => mount.readOnly)) {
     throw new Error('GCS FUSE POC requires only writable workspace and app-data mounts');
@@ -134,6 +137,7 @@ export function getGcsFuseAccessRequest(
     volumeId,
     workspaceMount: workspaceMounts.length > 0,
     appDataMount: appDataMounts.length > 0,
+    ...(appDataMasks.length > 0 ? { hideAppData: true } : {}),
   };
 }
 
@@ -169,8 +173,8 @@ export function configureGcsFusePocPod(
 
   const allowedEnvironment = new Set([
     'MCA_TRANSPORT', 'MCA_HTTP_PORT', 'MCA_HTTP_HOST', 'MCA_CALLBACK_BASE_URL',
-    'MCA_CALLBACK_URL', 'MCA_CALLBACK_TOKEN', 'MCA_ID', 'MCA_APP_ID', 'MCA_APP_NAME',
-    'MCA_MCP_ID', 'MCA_OWNER_ID', 'MCA_OWNER_TYPE', 'MCA_WS_URL', 'MCA_WS_TOKEN',
+    'MCA_CALLBACK_URL', 'MCA_CALLBACK_TOKEN', 'MCA_REQUEST_SIGNING_SECRET', 'MCA_ID', 'MCA_APP_ID', 'MCA_APP_NAME',
+    'MCA_MCP_ID', 'MCA_OWNER_ID', 'MCA_OWNER_TYPE', 'MCA_WS_URL', 'MCA_WS_SECRET',
     'MCA_BACKEND_URL', 'MCA_WORKSPACE_PATH',
   ]);
   const blockedEnvironment = new Set([
@@ -206,6 +210,10 @@ export function configureGcsFusePocPod(
       },
     });
     container.volumeMounts.push({ name: 'workspace', mountPath: '/workspace' });
+    if (request.hideAppData) {
+      spec.volumes.push({ name: 'apps-mask', emptyDir: { sizeLimit: '1Mi' } });
+      container.volumeMounts.push({ name: 'apps-mask', mountPath: '/workspace/.apps', readOnly: true });
+    }
     startupChecks.push('grep -q " /workspace .* - fuse" /proc/self/mountinfo',
       'test "$(cat /workspace/.teros-volume-id)" = "$TEROS_EXPECTED_VOLUME_ID"');
   }

@@ -661,6 +661,29 @@ describe("conversation icon", () => {
     expect(onPress).not.toHaveBeenCalled()
   })
 
+  it("tree row: the row's actions take their own place before the avatar, shown on selection, never over the icon", async () => {
+    const { TreeRow } = await import("../tree/TreeRow")
+    const row = (selected: boolean) => (
+      <TreeRow
+        row={{ node: node({ channelId: "ch_1" }), depth: 1, hasKids: false, closed: false }}
+        {...rowProps}
+        selected={selected}
+        onArchive={() => {}}
+        onPress={() => {}}
+        onOpenConversation={() => {}}
+      />
+    )
+    const shown = renderWithTamagui(row(true))
+    const actions = shown.getByTestId("tree-actions-n1")
+    expect(actions.childElementCount).toBe(4) // complete, focus, archive, add
+    expect(actions.nextElementSibling).toBe(shown.container.querySelector('[aria-label="Atlas"]'))
+    expect(getComputedStyle(actions).position).not.toBe("absolute")
+    expect(getComputedStyle(actions).display).toBe("flex")
+    shown.unmount()
+    const resting = renderWithTamagui(row(false))
+    expect(getComputedStyle(resting.getByTestId("tree-actions-n1")).display).toBe("none")
+  })
+
   it("[TODOAP-AC-14] tree row: no icon without a conversation", async () => {
     const { TreeRow } = await import("../tree/TreeRow")
     const { queryByTestId } = renderWithTamagui(

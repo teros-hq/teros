@@ -10,6 +10,8 @@ describe("row progress fill (TODORF)", () => {
       expect(progressFill(td, "pending")).toBe(td.progPending)
       expect(progressFill(td, "review")).toBe(td.progRev)
       expect(td.progBlocked).toMatch(/^rgba\(239,68,68,/)
+      expect(td.st.pending).toBe("#3B82F6")
+      expect(td.progPending).toMatch(/^rgba\(59,130,246,/)
     }
   })
 })

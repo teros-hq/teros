@@ -35,6 +35,7 @@ import {
 } from "../lib/mca-presentation"
 import { fileURLToPath } from "url"
 import { config } from "../config"
+import { instanceEnabledMcas } from "../lib/instance-enabled-mcas"
 import { applyMcaIdRenames } from "../migrations/20261104_001_rename_browser_mca"
 import { applyThirdPartyMcaRenames } from "../migrations/20261130_001_rename_third_party_mcas"
 import "../config"
@@ -344,6 +345,19 @@ function loadDeclaredEvents(mcaDir: string, manifest: MCAManifest): NonNullable<
   return manifest.events ?? []
 }
 
+/**
+ * Whether a catalog entry was written by the backend's Station discovery
+ * (`runtime.transport: 'agent-apps'`), not from an MCA manifest.
+ *
+ * @spec AASTN-REQ-18
+ */
+export function isStationCatalogEntry(entry: { runtime?: unknown }): boolean {
+  const runtime = entry.runtime as { transport?: unknown } | undefined
+  return runtime?.transport === "agent-apps"
+}
+
+export { instanceEnabledMcas }
+
 export function manifestToCatalogEntry(
   manifest: MCAManifest,
   mcaDir: string,
@@ -352,6 +366,7 @@ export function manifestToCatalogEntry(
   accentColors: string[],
   mcaI18n?: Record<string, any>,
   edition: TerosEdition = TEROS_EDITION,
+  enabledHere: ReadonlySet<string> = instanceEnabledMcas(),
 ): McpCatalogEntry {
   const now = new Date().toISOString()
 
@@ -369,7 +384,9 @@ export function manifestToCatalogEntry(
   // Availability from manifest (now required)
   const availability = {
     // An MCA limited to other editions is stored disabled here (CADM-REQ-1).
-    enabled: manifest.availability.enabled && isOfferedInEdition(manifest.availability.editions, edition),
+    enabled:
+      enabledHere.has(manifest.id) ||
+      (manifest.availability.enabled && isOfferedInEdition(manifest.availability.editions, edition)),
     multi: manifest.availability.multi,
     system: manifest.availability.system,
     hidden: manifest.availability.hidden ?? false,
@@ -425,6 +442,8 @@ export function manifestToCatalogEntry(
     // Context prehook (Phase 2 — app context in the prompt): declared in the
     // manifest, consumed by model-service when building the system prompt.
     ...(manifest.contextPrehook ? { contextPrehook: manifest.contextPrehook } : {}),
+    // The app's own rules for its agents (MINS-REQ-1).
+    ...(manifest.agentInstructions ? { agentInstructions: manifest.agentInstructions } : {}),
     // MCA streams (spec MCS-REQ-1): the relay refuses streams from MCAs without it.
     streams: manifest.layers?.streams === true,
     // Functional dependencies on other catalog MCAs (manifest `dependencies`).
@@ -710,7 +729,13 @@ async function syncMcas(
     // A folder that is there but could not be read is not an orphan: keep its entry
     // (and its installed apps) until it is fixed or removed.
     const rejectedDirs = new Set(rejected.map((r) => r.dir))
-    const orphans = existing.filter((e) => !manifestIds.has(e.mcaId) && !rejectedDirs.has(e.execution?.cwd ?? ""))
+    // A Station app (an Agent App, e.g. a moved MCA's replacement) has no
+    // manifest here: the backend's Station discovery writes its entry. It is
+    // not an orphan, and neither are its installations and their grants.
+    const stationAppIds = new Set(existing.filter(isStationCatalogEntry).map((e) => e.mcaId))
+    const orphans = existing.filter(
+      (e) => !manifestIds.has(e.mcaId) && !rejectedDirs.has(e.execution?.cwd ?? "") && !stationAppIds.has(e.mcaId),
+    )
 
     // Report changes
     console.log("📋 Changes:")
@@ -744,7 +769,11 @@ async function syncMcas(
 
       // Update existing entries
       for (const entry of toUpdate) {
-        await catalogCollection.updateOne({ mcaId: entry.mcaId }, { $set: entry })
+        await catalogCollection.updateOne(
+          { mcaId: entry.mcaId },
+          // Rules the manifest no longer has do not stay in the catalog (MINS-REQ-1).
+          { $set: entry, ...(entry.agentInstructions ? {} : { $unset: { agentInstructions: "" } }) },
+        )
       }
 
       // Event-catalog guard (2026-10-30): a manifest that declares `events`
@@ -792,6 +821,7 @@ async function syncMcas(
       const activeMcaIds = new Set([
         ...manifests.keys(),
         ...existing.filter((e) => rejectedDirs.has(e.execution?.cwd ?? "")).map((e) => e.mcaId),
+        ...stationAppIds,
       ])
       const { deleted } = await mcaService.deleteOrphanedApps(activeMcaIds)
 

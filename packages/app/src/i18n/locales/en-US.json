@@ -1200,6 +1200,198 @@
       "verifiedAt": "Policy verified on {{date}}"
     }
   },
+  "hold": {
+    "to": "Hold to {{action}}",
+    "hint": "Don't let go until it fills up",
+    "how": "Press and hold for a bit more than a second to confirm. With the keyboard, hold Space or Enter."
+  },
+  "requests": {
+    "ask": {
+      "connect_one": "Shall we connect {{app}} for {{names}}?",
+      "connect_other": "Shall we connect {{app}} for {{names}}?",
+      "install_one": "Shall we install {{app}} for {{names}}?",
+      "install_other": "Shall we install {{app}} for {{names}}?",
+      "access_one": "Shall we let {{names}} use {{app}}?",
+      "access_other": "Shall we let {{names}} use {{app}}?"
+    },
+    "installAndConnect": "Install and connect",
+    "install": "Install",
+    "connect": "Connect",
+    "access": "Give access",
+    "notNow": "Not now",
+    "installing": "Installing {{app}}…",
+    "connecting": "Connecting {{app}}…",
+    "inWindow": "Finish in the {{via}} window that has just opened.",
+    "halfDone": "{{app}} is installed, but you still have to sign in.",
+    "halfDoneKey": "{{app}} is installed, but its key is missing.",
+    "which": "With which account?",
+    "shares": "Everyone in {{company}} will use it with the account you connect.",
+    "waits": "Waiting for whoever can answer it.",
+    "key": {
+      "label": "Key of {{app}}",
+      "paste": "Paste it here",
+      "safe_one": "It is kept in Teros. {{names}} uses the app but never sees the key.",
+      "safe_other": "It is kept in Teros. {{names}} use the app but never see the key."
+    },
+    "done": {
+      "title_one": "{{names}} can use {{app}}",
+      "title_other": "{{names}} can use {{app}}",
+      "text_one": "{{names}} knows and goes on working.",
+      "text_other": "They know and go on working."
+    },
+    "refused": {
+      "title_one": "{{names}} will not use {{app}}",
+      "title_other": "{{names}} will not use {{app}}",
+      "text_one": "{{names}} knows and will look for another way.",
+      "text_other": "They know and will look for another way."
+    },
+    "said": {
+      "title_one": "{{names}} has your answer",
+      "title_other": "{{names}} have your answer",
+      "text_one": "If the app is still needed, {{names}} will ask for it again.",
+      "text_other": "If they still need the app, they will ask for it again."
+    },
+    "notice": {
+      "done": "{{app}} can be used now",
+      "refused": "{{name}} said not now to {{app}}",
+      "said": "{{name}} answered about {{app}}"
+    },
+    "error": {
+      "install": "{{app}} could not be installed: {{why}}",
+      "noWrite": "You are not allowed to add apps in {{company}}.",
+      "blocked": "The browser did not let the window open. Allow pop-ups and try again."
+    },
+    "loadFailed": "This request could not be loaded."
+  },
+  "waiting": {
+    "title": "Waiting for you",
+    "tabs": {
+      "pending": "Pending",
+      "decided": "Decided",
+      "who": "Who decides"
+    },
+    "kind": {
+      "decision": "Decision",
+      "permission": "Permission",
+      "form": "Information",
+      "app": "App",
+      "question": "Question",
+      "review": "To review",
+      "task": "Your task",
+      "terminal": "Terminal"
+    },
+    "permissionTitle": "Do you let {{name}} use “{{tool}}”?",
+    "permission": {
+      "allowed": "{{name}} can use “{{tool}}”",
+      "allowedOnce": "You allowed it this time.",
+      "allowedAlways": "You allowed it for good. You will not be asked again.",
+      "denied": "{{name}} cannot use “{{tool}}”",
+      "deniedOnce": "You denied it this time.",
+      "deniedAlways": "You denied it for good. You will not be asked again."
+    },
+    "options": "What you could choose",
+    "chosen": "{{option}}, chosen",
+    "terminalTitle": "{{name}} is waiting in a terminal",
+    "someAgent": "An agent",
+    "stopped_one": "{{name}} cannot go on",
+    "stopped_other": "{{name}} cannot go on",
+    "due": "for {{date}}",
+    "noDate": "no date",
+    "all": "All",
+    "filter": "Who asks",
+    "emptyTitle": "Nothing is waiting for you.",
+    "emptyText": "Your agents are getting on by themselves.",
+    "loadFailed": "What is waiting could not be loaded.",
+    "retry": "Try again",
+    "failed": "It could not be saved. Try again.",
+    "gone": "It is no longer waiting.",
+    "review": {
+      "accept": "It's fine",
+      "accepted": "You accepted it. The task is done.",
+      "changes": "Ask for changes",
+      "sentBack": "Sent back. {{name}} corrects it and gives it to you again.",
+      "tell": "Tell {{name}} what to change",
+      "empty": "It has nothing delivered. Open the task to see it."
+    },
+    "task": {
+      "done": "It's done",
+      "finished": "The task is done.",
+      "else": "Something else",
+      "handedBack": "Understood. {{name}} has the task again.",
+      "tell": "Tell {{name}}"
+    },
+    "question": {
+      "tell": "Answer {{name}}",
+      "sent": "Answered. {{name}} goes on.",
+      "task": "Task: {{name}}"
+    },
+    "count_one": "{{count}} thing is waiting for you",
+    "count_other": "{{count}} things are waiting for you",
+    "decided": {
+      "search": "Search",
+      "searchLabel": "Search for a decision",
+      "topics": "Topic",
+      "all": "All",
+      "replaced": "No longer valid, {{when}}",
+      "none": "Nothing with those words.",
+      "noneYet": "Nothing has been decided yet."
+    },
+    "who": {
+      "lead": "Whoever decides a topic does not ask you: they decide and write it down in “Decided”. You can change it whenever you want.",
+      "label": "Who decides: {{topic}}",
+      "admins": "Owner and admins",
+      "none": "There are no topics yet. The agents decide with you one by one.",
+      "people": "People",
+      "agents": "Agents"
+    },
+    "alwaysPerson": "Always a person",
+    "by": "{{name}}, {{when}}",
+    "now": "just now",
+    "backToList": "Back to the list",
+    "loading": "Loading…",
+    "taskFailed": "The task could not be loaded. Open it to see it."
+  },
+  "decisions": {
+    "origin": {
+      "task": "Task",
+      "conversation": "Conversation",
+      "open": "See where it came from: {{name}}"
+    },
+    "you": "You",
+    "hasDecided": "{{name}} has decided",
+    "somethingElse": "Something else",
+    "back": "Back",
+    "tell": "Tell {{name}} what to do",
+    "undo": "Undo",
+    "reading": "{{name}} is reading it…",
+    "listening": "{{name}} is listening to it…",
+    "sending": "Sending…",
+    "moreInfo": "More info",
+    "lessInfo": "Less info",
+    "undoUntil": "You can undo it until {{when}}.",
+    "undoFor_one": "You can undo it: {{count}} second left.",
+    "undoFor_other": "You can undo it: {{count}} seconds left.",
+    "moment_one": "{{day}} at {{time}}",
+    "moment_other": "{{day}} at {{time}}",
+    "locked": "It can no longer be undone",
+    "replaced": "No longer valid: a newer one replaces it.",
+    "showNew": "See the new one",
+    "waits": "Waiting for whoever decides it.",
+    "openDocument": "Open {{name}}",
+    "tooMany_one": "{{count}} too many",
+    "tooMany_other": "{{count}} too many",
+    "chooseOne": "Choose at least one",
+    "range": "It has to be between {{min}} and {{max}}.",
+    "chooseAmount": "Choose an amount",
+    "less": "Less",
+    "more": "More",
+    "up": "Move up: {{name}}",
+    "down": "Move down: {{name}}",
+    "failed": "It could not be saved. Try again.",
+    "loadFailed": "This decision could not be loaded.",
+    "retry": "Try again",
+    "voiceNote": "Voice note, {{time}}"
+  },
   "formWidget": {
     "title": "A few details needed",
     "notesLabel": "Notes",
@@ -1219,6 +1411,20 @@
     "no": "No",
     "review": "Review your answers",
     "reviewEmpty": "—"
+  },
+  "runCode": {
+    "title": "Looking into the data",
+    "calls_one": "{{count}} call",
+    "calls_other": "{{count}} calls",
+    "times_one": "once",
+    "times_other": "{{count}} times",
+    "failed_one": "{{count}} failed",
+    "failed_other": "{{count}} failed",
+    "apps": "What it read",
+    "program": "Program",
+    "notes": "Notes",
+    "result": "Result",
+    "error": "What went wrong"
   },
   "chatView": {
     "typing": {
@@ -1398,6 +1604,40 @@
     "hidePassword": "Hide password",
     "showPassword": "Show password"
   },
+  "focus": {
+    "ask": "Ask for something",
+    "recent": "Recent",
+    "askBox": "What do you need?",
+    "sendFailed": "It could not be sent. Try again.",
+    "menu": "Menu",
+    "back": "Back",
+    "hello": "Hello{{name}}.",
+    "helloNew": "Hello{{name}}. I'm {{agent}}.",
+    "sub": "Everything is up to date.",
+    "subNew": "Ask me for what you need, in your own words.",
+    "subWaiting": "Some things are waiting for you.",
+    "lastDone": "The last things we did",
+    "unsavedPanel": "There are unsaved changes",
+    "discard": "Discard them",
+    "keepEditing": "Keep editing",
+    "examples": {
+      "title": "If you don't know where to start, try one of these",
+      "write": "Help me write a difficult email",
+      "writeHint": "I'll show it to you before sending anything",
+      "plan": "Help me organise my week",
+      "planHint": "You tell me what you have and we put it in order",
+      "learn": "Tell me what you can do for me",
+      "learnHint": "With examples from your work"
+    },
+    "waitingAll": "See all {{count}}",
+    "mode": {
+      "focus": "Focus mode",
+      "advanced": "Advanced mode",
+      "recording": "Finish the recording before changing the mode.",
+      "unsaved": "You have unsaved changes. Save them before changing the mode.",
+      "saveFailed": "The mode could not be changed."
+    }
+  },
   "nav": {
     "agents": "Agents",
     "projects": "Projects",
@@ -1438,17 +1678,16 @@
     "inactive": "Inactive",
     "archived": "Archived",
     "newChat": "New chat",
-    "collapse": "Collapse",
-    "expand": "Expand",
-    "pendingApprovals_one": "{{count}} pending approval",
-    "pendingApprovals_other": "{{count}} pending approvals",
+    "resize": "Drag to change its width",
+    "widen": "Make the sidebar wide",
+    "hide": "Hide the sidebar",
+    "show": "Show the sidebar",
+    "waiting": "Something needs your attention",
     "home": "Home",
     "workspaceSettings": "Workspace settings",
     "viewAll": "View all",
     "search": "Search",
     "themeToggle": "Toggle theme",
-    "pendingNotices_one": "{{count}} notice waiting",
-    "pendingNotices_other": "{{count}} notices waiting",
     "zoneWorkspace": "Workspace",
     "zonePersonal": "Just for you",
     "visibleToAll": "Visible to everyone in {{name}}",
@@ -1562,6 +1801,7 @@
       }
     },
     "normalized": {
+      "stepLimit": "The agent used all its steps for this turn and kept calling tools, so the turn was ended. A task is picked up again on its own; in a chat, write to it to continue.",
       "mongoConnectionRefused": "We're running a little slow right now. Give it a moment and try again.",
       "connectionRefused": "Couldn't connect just now. Try again in a few seconds.",
       "connectionReset": "The connection dropped midway. Give it another go.",
@@ -1828,6 +2068,8 @@
     "awaitingForm": "Waiting for you — form",
     "awaitingPermission": "Waiting for you — approval",
     "awaitingAuth": "Waiting for you — connection",
+    "awaitingApp": "Waiting for you — connect {{app}}",
+    "awaitingMore": "and {{count}} more",
     "formResponseDismissed": "Form dismissed",
     "formResponseTitle": "Form response",
     "formResponseNotes": "Notes",
@@ -2168,7 +2410,6 @@
     "newTab": "New tab",
     "fileBrowser": "File Browser",
     "chat": "Chat",
-    "pendingApprovals": "Pending Approvals",
     "splitLeft": "Split left",
     "splitRight": "Split right",
     "splitBottom": "Split bottom",
@@ -2933,6 +3174,26 @@
     "requiresSetup": "Requires setup",
     "sessionExpired": "Session expired",
     "agents": "Agents",
+    "bindings": "Linked apps",
+    "bindingsHint": "Other apps this one needs. You choose which one it uses: Teros never picks or changes one by itself.",
+    "bindingsLoadError": "The linked apps could not be read",
+    "bindingError": "The link could not be changed",
+    "bindingOptional": "Optional",
+    "bindingRequired": "Required",
+    "bindingNeeds": "Uses: {{tools}}",
+    "bindingUnbound": "Not linked. Choose an app:",
+    "bindingBroken": "Broken link",
+    "bindingBrokenHint": "Calls fail until you choose another app or remove the link.",
+    "bindingUnbind": "Remove link",
+    "bindingNoCandidates": "No app in this workspace offers what it needs.",
+    "bindingNoCandidatesSuggest": "No app in this workspace offers what it needs. The recommended one is {{app}}.",
+    "bindingCannotManage": "Only someone who manages this app can change its links.",
+    "bindingProblem": {
+      "target_missing": "{{name}} is no longer installed.",
+      "target_other_workspace": "{{name}} belongs to another workspace.",
+      "target_not_served": "{{name}} is not available on the Station.",
+      "target_lacks_tools": "{{name}} no longer offers the tools it needs."
+    },
     "agentsHint": "Choose which agents in this workspace can use this app.",
     "configured": "Configured",
     "pendingSetup": "Pending setup",
@@ -3005,7 +3266,6 @@
       "configureCredentials": "Set up credentials",
       "telegramInstructions": "This app connects through the agent. Ask it in the chat to link your Telegram account: it asks for your phone number, sends a verification code to your Telegram and you type it in the chat (if you have 2FA on, it also asks for the password). You can also ask it to check the connection or to disconnect the account."
     },
-    "idle": "Idle",
     "noAuthRequired": "No auth required",
     "connectionError": "Connection error",
     "disconnect": "Disconnect",
@@ -3030,7 +3290,6 @@
     "filterAll": "All",
     "filterReady": "Ready",
     "filterAttention": "Need attention",
-    "filterIdle": "Idle",
     "eyebrow": "Apps",
     "lead_one": "{{count}} installed · {{ready}} ready for your agents.",
     "lead_other": "{{count}} installed · {{ready}} ready for your agents.",
@@ -5896,7 +6155,6 @@
     "greetingMorning": "Good morning",
     "greetingAfternoon": "Good afternoon",
     "greetingNight": "Good evening",
-    "pillApprovals": "await your permission",
     "pillReview": "to review",
     "pillWorking": "agents working",
     "askPlaceholder": "Ask {{name}} something…",
@@ -5906,12 +6164,6 @@
     "sugWeek": "Plan my week",
     "sugBlocked": "What's blocked?",
     "waiting": "Waiting for you",
-    "waitingLead": "actions pending your permission",
-    "waitingEmpty": "Nothing pending. Your agents are on it.",
-    "anAgent": "An agent",
-    "wants": "wants",
-    "openInChat": "Open in chat",
-    "moreApprovals": "+{{n}} more",
     "team": "Your team right now",
     "active": "active",
     "noAgents": "No agents yet.",
@@ -5923,9 +6175,11 @@
     "kpiChatsToday": "chats today",
     "kpiOpenTasks": "open tasks",
     "kpiWorking": "active agents",
-    "kpiApprovals": "approvals",
-    "waitingLeadAny_one": "thing waiting for your answer",
-    "waitingLeadAny_other": "things waiting for your answer"
+    "waitingLead_one": "thing is waiting for you",
+    "waitingLead_other": "things are waiting for you",
+    "waitingPill": "waiting for you",
+    "waitingMore": "+{{n}} more",
+    "waitingEmpty": "Nothing is waiting. Your agents are getting on by themselves."
   },
   "automate": {
     "title": "Automate",
@@ -6115,13 +6369,6 @@
       "skipped": "skipped"
     }
   },
-  "permissions": {
-    "waitTitleAny": "Waiting for you.",
-    "waitTitle": "Waiting for your permission.",
-    "openChat": "Open the chat",
-    "allow": "Allow",
-    "deny": "Deny"
-  },
   "markdownViewer": {
     "share": {
       "button": "Share",
@@ -6138,19 +6385,6 @@
       "formatted": "Show formatted",
       "source": "Show source"
     }
-  },
-  "pendingApprovals": {
-    "headline": "Waiting for your permission.",
-    "headlineAccent": "permission.",
-    "lead": "Sensitive tools ask for permission (Ask) by default. Nothing expires: they stay here until you decide.",
-    "loading": "Loading permissions…",
-    "emptyTitle": "No pending permissions",
-    "emptyText": "When an agent needs a permission, it shows up here for you to approve.",
-    "summary": "{{tools}} tools in {{convs}} conversations",
-    "hint": "Each permission is decided separately",
-    "toolCount_one": "{{count}} tool",
-    "toolCount_other": "{{count}} tools",
-    "openChat": "Open chat"
   },
   "authPanel": {
     "title": "Authentication",
@@ -6645,6 +6879,10 @@
       "name": "Guide",
       "desc": "Platform self-knowledge — the agent looks up how Teros works."
     },
+    "requests": {
+      "name": "Requests",
+      "desc": "Asks you for what it needs to go on, such as an app."
+    },
     "file-processor": {
       "name": "File processor",
       "desc": "OCR, transcription and file conversion pipelines."
@@ -6736,7 +6974,6 @@
       "new-chat": "Pick an agent and start",
       "conversations": "Search the content of every chat",
       "archived-conversations": "What you've already closed",
-      "pending-approvals": "What your agents are waiting for you to approve",
       "create-agent": "Role templates to start with",
       "board": "Boards and Autoplay",
       "todo": "Your pending tasks",
@@ -6748,7 +6985,8 @@
       "profile": "Your account and preferences",
       "console": "Live logs and events",
       "terminal": "A shell in the volume",
-      "flowList": "Step-by-step automations"
+      "flowList": "Step-by-step automations",
+      "waiting": "What your agents need from you"
     },
     "title": "What shall we open?",
     "eyebrow": "Launcher"
@@ -7318,5 +7556,13 @@
       "noSelfUpdate": "This install (.deb) cannot update itself: you are told when a new package is out.",
       "section": "Desktop app"
     }
+  },
+  "agentAppUi": {
+    "windowTitle": "App",
+    "webOnly": "This app view is available on the web.",
+    "confirmTool": "{{app}} wants to run “{{tool}}”. Allow it?",
+    "noUi": "This app has no UI, or its Station is not answering.",
+    "loadFailed": "The app's UI was not mounted: {{message}}",
+    "unknownWindow": "{{app}} has no window named {{window}}."
   }
 }

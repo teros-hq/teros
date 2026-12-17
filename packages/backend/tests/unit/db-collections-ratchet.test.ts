@@ -22,7 +22,8 @@ const SRC = resolve(__dirname, "../../src")
 // src/auth/api-tokens.ts moved its four raw calls to COLLECTIONS +
 // collection<T>() (GOV-1, plan step 26). Earlier history, still all upward:
 // +1: mca-connection-manager resolves the MCA stream viewer directly (MCA streams, 804553c16, 2026-11-04); prior +4: agent mailbox lifecycle (tn_PcquTN30AawbK8uE, 2026-11-01) — grantAccess hook + connection-manager secret resolution + provision-mailbox endpoint, all on COLLECTIONS-registered collections; prior pre-existing drift (712 vs 669) unrelated to this task; prior +6: feedback-triage lifecycle views + out-of-band intake read/write todo nodes and feedback docs directly (4a7e9254a, 2026-10-28); prior +1: costs_access_logs audit logger (task_6de67c22b163387a, 2026-10-27); prior +4: evaluator consent-gate reads users/agent_usage_sessions directly (5191e74de, 2026-10-26)
-const RAW_CALLS_BASELINE = 651
+// 651 -> 655 (2026-12-12): Agent Apps UI/bindings (agent-apps-bridge, agent-apps-bindings, agent-apps-directory, app/bindings, app/list-ui-windows) and MCA callback/resource routes added calls; board-era files shrank.
+const RAW_CALLS_BASELINE = 655
 
 const CALL = /\.collection(?:<[^>]*>)?\(/g
 const LITERAL = /\.collection(?:<[^>]*>)?\(\s*['"]([A-Za-z_]+)['"]/g

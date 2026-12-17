@@ -37,13 +37,22 @@ override_text() {
   printf 'services:\n  mongodb:\n    ports: !reset []\n  qdrant:\n    ports: !reset []\n'
 }
 
-is_ours() {
+hides_ports() {
   [ -f "$OVERRIDE" ] && [ "$(cat "$OVERRIDE")" = "$(override_text)" ]
 }
 
+is_ours() {
+  hides_ports || override_is_stub "$OVERRIDE"
+}
+
+put_stub() {
+  printf '%s\n' "$TEROS_OVERRIDE_STUB" > "$OVERRIDE.tmp"
+  mv "$OVERRIDE.tmp" "$OVERRIDE"
+}
+
 remove_ours() {
-  if is_ours; then
-    rm -f "$OVERRIDE"
+  if hides_ports; then
+    put_stub
     return 0
   fi
   return 1
@@ -59,6 +68,7 @@ ports_hidden() {
   ! printf '%s\n' "$cfg" | grep -Eq "$PUBLISHED"
 }
 
+ensure_override_stub
 command -v docker >/dev/null 2>&1 || exit 0
 
 tree_default_edition() {
@@ -104,7 +114,7 @@ if [ -f "$OVERRIDE" ] && ! is_ours; then
 fi
 
 had=0
-is_ours && had=1
+hides_ports && had=1
 override_text > "$OVERRIDE.tmp"
 mv "$OVERRIDE.tmp" "$OVERRIDE"
 
@@ -115,9 +125,9 @@ if ports_hidden; then
   exit 0
 fi
 
-rm -f "$OVERRIDE"
+put_stub
 if compose_config >/dev/null; then
   version=$(docker compose version --short 2>/dev/null || echo unknown)
-  echo "Docker Compose $version could not apply $OVERRIDE (it needs 2.19 or newer and no COMPOSE_FILE in .env), so MongoDB and Qdrant stay published on 127.0.0.1:$MP and 127.0.0.1:$QP."
+  echo "Docker Compose $version could not apply $OVERRIDE (it needs 2.19 or newer, and a COMPOSE_FILE in .env must name it), so MongoDB and Qdrant stay published on 127.0.0.1:$MP and 127.0.0.1:$QP."
 fi
 exit 0

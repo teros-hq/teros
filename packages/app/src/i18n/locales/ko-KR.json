@@ -795,6 +795,40 @@
     "resetSignsOut": "로그인되며 다른 기기에서는 로그아웃됩니다.",
     "footerAbout": "정보"
   },
+  "focus": {
+    "ask": "요청하기",
+    "recent": "최근",
+    "askBox": "무엇이 필요하세요?",
+    "sendFailed": "보내지 못했습니다. 다시 시도하세요.",
+    "menu": "메뉴",
+    "back": "뒤로",
+    "hello": "안녕하세요{{name}}.",
+    "helloNew": "안녕하세요{{name}}. 저는 {{agent}}입니다.",
+    "sub": "모두 최신 상태입니다.",
+    "subNew": "필요한 것을 편하게 말씀해 주세요.",
+    "subWaiting": "확인을 기다리는 항목이 있습니다.",
+    "lastDone": "최근에 완료한 일",
+    "unsavedPanel": "저장하지 않은 변경 사항이 있습니다",
+    "discard": "버리기",
+    "keepEditing": "계속 편집",
+    "examples": {
+      "title": "어디서 시작할지 모르겠다면 하나 골라 보세요",
+      "write": "어려운 이메일 쓰는 것을 도와줘",
+      "writeHint": "보내기 전에 먼저 보여 드립니다",
+      "plan": "이번 주 정리를 도와줘",
+      "planHint": "할 일을 알려 주시면 함께 정리합니다",
+      "learn": "나를 위해 무엇을 할 수 있는지 알려줘",
+      "learnHint": "업무 예시와 함께"
+    },
+    "waitingAll": "{{count}}개 모두 보기",
+    "mode": {
+      "focus": "포커스 모드",
+      "advanced": "고급 모드",
+      "recording": "모드를 바꾸기 전에 녹음을 끝내세요.",
+      "unsaved": "저장하지 않은 변경 사항이 있습니다. 모드를 바꾸기 전에 저장하세요.",
+      "saveFailed": "모드를 바꾸지 못했습니다."
+    }
+  },
   "nav": {
     "agents": "에이전트",
     "projects": "프로젝트",
@@ -834,16 +868,16 @@
     "inactive": "비활성",
     "archived": "보관됨",
     "newChat": "새 채팅",
-    "collapse": "접기",
-    "expand": "펼치기",
-    "pendingApprovals_one": "대기 중인 승인 {{count}}건",
-    "pendingApprovals_other": "대기 중인 승인 {{count}}건",
+    "resize": "드래그하여 너비 조절",
+    "widen": "사이드바 넓게",
+    "hide": "사이드바 숨기기",
+    "show": "사이드바 표시",
+    "waiting": "확인이 필요한 항목이 있습니다",
     "home": "홈",
     "workspaceSettings": "워크스페이스 설정",
     "viewAll": "모두 보기",
     "search": "검색",
     "themeToggle": "테마 전환",
-    "pendingNotices_other": "알림 {{count}}개 대기 중",
     "zoneWorkspace": "워크스페이스",
     "zonePersonal": "나만을 위해",
     "visibleToAll": "{{name}}의 모든 구성원에게 표시",
@@ -950,6 +984,7 @@
       }
     },
     "normalized": {
+      "stepLimit": "에이전트가 이번 턴의 단계를 모두 사용한 뒤에도 도구를 계속 호출해서 턴을 종료했어요. 작업이라면 자동으로 다시 이어지고, 채팅이라면 메시지를 보내 계속하게 해 주세요.",
       "mongoConnectionRefused": "지금 조금 느려요. 잠시 후 다시 시도할게요.",
       "connectionRefused": "지금은 연결하지 못했어요. 몇 초 후 다시 시도해 주세요.",
       "connectionReset": "연결이 중간에 끊겼어요. 다시 시도해 주세요.",
@@ -1513,7 +1548,6 @@
     "newTab": "새 탭",
     "fileBrowser": "파일 브라우저",
     "chat": "채팅",
-    "pendingApprovals": "대기 중인 승인",
     "splitLeft": "왼쪽 분할",
     "splitRight": "오른쪽 분할",
     "splitBottom": "아래 분할",
@@ -2181,6 +2215,26 @@
     "requiresSetup": "설정 필요",
     "sessionExpired": "세션 만료됨",
     "agents": "에이전트",
+    "bindings": "연결된 앱",
+    "bindingsHint": "이 앱에 필요한 다른 앱입니다. 사용할 앱은 직접 선택하세요. Teros가 임의로 선택하거나 변경하지 않습니다.",
+    "bindingsLoadError": "연결된 앱을 불러올 수 없습니다",
+    "bindingError": "연결을 변경할 수 없습니다",
+    "bindingOptional": "선택 사항",
+    "bindingRequired": "필수",
+    "bindingNeeds": "사용: {{tools}}",
+    "bindingUnbound": "연결되지 않음. 앱을 선택하세요:",
+    "bindingBroken": "끊어진 연결",
+    "bindingBrokenHint": "다른 앱을 선택하거나 연결을 제거할 때까지 호출이 실패합니다.",
+    "bindingUnbind": "연결 제거",
+    "bindingNoCandidates": "이 워크스페이스에 필요한 기능을 제공하는 앱이 없습니다.",
+    "bindingNoCandidatesSuggest": "이 워크스페이스에 필요한 기능을 제공하는 앱이 없습니다. 권장 앱: {{app}}.",
+    "bindingCannotManage": "이 앱의 관리자만 연결을 변경할 수 있습니다.",
+    "bindingProblem": {
+      "target_missing": "{{name}}은(는) 더 이상 설치되어 있지 않습니다.",
+      "target_other_workspace": "{{name}}은(는) 다른 워크스페이스의 앱입니다.",
+      "target_not_served": "{{name}}은(는) Station에서 사용할 수 없습니다.",
+      "target_lacks_tools": "{{name}}은(는) 필요한 도구를 더 이상 제공하지 않습니다."
+    },
     "agentsHint": "이 워크스페이스에서 이 앱을 사용할 수 있는 에이전트를 선택하세요.",
     "configured": "구성됨",
     "pendingSetup": "설정 대기 중",
@@ -2649,6 +2703,198 @@
       }
     }
   },
+  "hold": {
+    "to": "길게 눌러서 {{action}}",
+    "hint": "가득 찰 때까지 떼지 마세요",
+    "how": "1초 조금 넘게 길게 눌러 확인하세요. 키보드에서는 스페이스나 엔터를 길게 누르세요."
+  },
+  "requests": {
+    "ask": {
+      "connect_one": "{{names}}을(를) 위해 {{app}}을(를) 연결할까요?",
+      "connect_other": "{{names}}을(를) 위해 {{app}}을(를) 연결할까요?",
+      "install_one": "{{names}}을(를) 위해 {{app}}을(를) 설치할까요?",
+      "install_other": "{{names}}을(를) 위해 {{app}}을(를) 설치할까요?",
+      "access_one": "{{names}}이(가) {{app}}을(를) 사용하게 할까요?",
+      "access_other": "{{names}}이(가) {{app}}을(를) 사용하게 할까요?"
+    },
+    "installAndConnect": "설치하고 연결",
+    "install": "설치",
+    "connect": "연결",
+    "access": "사용 허용",
+    "notNow": "나중에",
+    "installing": "{{app}} 설치 중…",
+    "connecting": "{{app}} 연결 중…",
+    "inWindow": "방금 열린 {{via}} 창에서 마무리하세요.",
+    "halfDone": "{{app}}은(는) 설치되었지만 아직 로그인해야 합니다.",
+    "halfDoneKey": "{{app}}은(는) 설치되었지만 키가 없습니다.",
+    "which": "어느 계정으로 할까요?",
+    "shares": "{{company}}의 모든 사람이 연결한 계정으로 사용합니다.",
+    "waits": "답할 수 있는 사람의 답변을 기다리고 있습니다.",
+    "key": {
+      "label": "{{app}} 키",
+      "paste": "여기에 붙여넣기",
+      "safe_one": "Teros에 저장됩니다. {{names}}은(는) 앱을 사용하지만 키는 볼 수 없습니다.",
+      "safe_other": "Teros에 저장됩니다. {{names}}은(는) 앱을 사용하지만 키는 볼 수 없습니다."
+    },
+    "done": {
+      "title_one": "{{names}}이(가) {{app}}을(를) 사용할 수 있습니다",
+      "title_other": "{{names}}이(가) {{app}}을(를) 사용할 수 있습니다",
+      "text_one": "이미 알고 있으며 작업을 계속합니다.",
+      "text_other": "이미 알고 있으며 작업을 계속합니다."
+    },
+    "refused": {
+      "title_one": "{{names}}은(는) {{app}}을(를) 사용하지 않습니다",
+      "title_other": "{{names}}은(는) {{app}}을(를) 사용하지 않습니다",
+      "text_one": "이미 알고 있으며 다른 방법을 찾습니다.",
+      "text_other": "이미 알고 있으며 다른 방법을 찾습니다."
+    },
+    "said": {
+      "title_one": "{{names}}에게 답변을 전했습니다",
+      "title_other": "{{names}}에게 답변을 전했습니다",
+      "text_one": "그래도 앱이 필요하면 다시 요청합니다.",
+      "text_other": "그래도 앱이 필요하면 다시 요청합니다."
+    },
+    "notice": {
+      "done": "이제 {{app}}을(를) 사용할 수 있습니다",
+      "refused": "{{name}} 님이 {{app}}을(를) 나중에 하기로 했습니다",
+      "said": "{{name}} 님이 {{app}}에 대해 답했습니다"
+    },
+    "error": {
+      "install": "{{app}}을(를) 설치하지 못했습니다: {{why}}",
+      "noWrite": "{{company}}에 앱을 추가할 권한이 없습니다.",
+      "blocked": "브라우저가 창을 열지 못하게 했습니다. 팝업을 허용하고 다시 시도하세요."
+    },
+    "loadFailed": "이 요청을 불러오지 못했습니다."
+  },
+  "waiting": {
+    "title": "나를 기다리는 일",
+    "tabs": {
+      "pending": "대기 중",
+      "decided": "결정됨",
+      "who": "결정하는 사람"
+    },
+    "kind": {
+      "decision": "결정",
+      "permission": "권한",
+      "form": "정보 요청",
+      "app": "앱",
+      "question": "질문",
+      "review": "검토",
+      "task": "내 작업",
+      "terminal": "터미널"
+    },
+    "permissionTitle": "{{name}}이(가) “{{tool}}”을(를) 사용하도록 허용할까요?",
+    "permission": {
+      "allowed": "{{name}}이(가) “{{tool}}”을(를) 사용할 수 있습니다",
+      "allowedOnce": "이번에만 허용했습니다.",
+      "allowedAlways": "항상 허용했습니다. 다시 묻지 않습니다.",
+      "denied": "{{name}}이(가) “{{tool}}”을(를) 사용할 수 없습니다",
+      "deniedOnce": "이번에만 거부했습니다.",
+      "deniedAlways": "항상 거부했습니다. 다시 묻지 않습니다."
+    },
+    "options": "선택할 수 있던 항목",
+    "chosen": "{{option}}, 선택됨",
+    "terminalTitle": "{{name}}이(가) 터미널에서 기다리고 있습니다",
+    "someAgent": "에이전트",
+    "stopped_one": "{{name}}이(가) 진행할 수 없습니다",
+    "stopped_other": "{{name}}이(가) 진행할 수 없습니다",
+    "due": "{{date}}까지",
+    "noDate": "날짜 없음",
+    "all": "전체",
+    "filter": "요청한 에이전트",
+    "emptyTitle": "기다리는 일이 없습니다.",
+    "emptyText": "에이전트들이 알아서 일하고 있습니다.",
+    "loadFailed": "기다리는 일을 불러오지 못했습니다.",
+    "retry": "다시 시도",
+    "failed": "저장하지 못했습니다. 다시 시도하세요.",
+    "gone": "더 이상 기다리지 않습니다.",
+    "review": {
+      "accept": "좋습니다",
+      "accepted": "수락했습니다. 작업이 완료되었습니다.",
+      "changes": "변경 요청",
+      "sentBack": "돌려보냈습니다. {{name}}이(가) 고쳐서 다시 드립니다.",
+      "tell": "{{name}}에게 바꿀 점을 알려 주세요",
+      "empty": "전달된 결과가 없습니다. 작업을 열어 확인하세요."
+    },
+    "task": {
+      "done": "다 했습니다",
+      "finished": "작업이 완료되었습니다.",
+      "else": "다른 의견",
+      "handedBack": "알겠습니다. {{name}}이(가) 작업을 다시 맡습니다.",
+      "tell": "{{name}}에게 말하기"
+    },
+    "question": {
+      "tell": "{{name}}에게 답하기",
+      "sent": "답했습니다. {{name}}이(가) 계속합니다.",
+      "task": "작업: {{name}}"
+    },
+    "count_one": "{{count}}건이 기다리고 있습니다",
+    "count_other": "{{count}}건이 기다리고 있습니다",
+    "decided": {
+      "search": "검색",
+      "searchLabel": "결정 검색",
+      "topics": "주제",
+      "all": "전체",
+      "replaced": "더 이상 유효하지 않음, {{when}}",
+      "none": "그 단어로 찾은 것이 없습니다.",
+      "noneYet": "아직 결정된 것이 없습니다."
+    },
+    "who": {
+      "lead": "주제를 결정하는 쪽은 묻지 않고 결정한 뒤 “결정됨”에 적어 둡니다. 언제든지 바꿀 수 있습니다.",
+      "label": "결정하는 사람: {{topic}}",
+      "admins": "소유자와 관리자",
+      "none": "아직 주제가 없습니다. 에이전트들이 하나씩 함께 결정합니다.",
+      "people": "사람",
+      "agents": "에이전트"
+    },
+    "alwaysPerson": "항상 사람",
+    "by": "{{name}}, {{when}}",
+    "now": "방금",
+    "backToList": "목록으로",
+    "loading": "불러오는 중…",
+    "taskFailed": "작업을 불러오지 못했습니다. 작업을 열어 확인하세요."
+  },
+  "decisions": {
+    "origin": {
+      "task": "작업",
+      "conversation": "대화",
+      "open": "출처 보기: {{name}}"
+    },
+    "you": "나",
+    "hasDecided": "{{name}} 님이 결정했습니다",
+    "somethingElse": "다른 의견",
+    "back": "뒤로",
+    "tell": "{{name}}에게 할 일을 알려 주세요",
+    "undo": "실행 취소",
+    "reading": "{{name}} 님이 읽고 있습니다…",
+    "listening": "{{name}} 님이 듣고 있습니다…",
+    "sending": "보내는 중…",
+    "moreInfo": "자세히",
+    "lessInfo": "간단히",
+    "undoUntil": "{{when}}까지 취소할 수 있습니다.",
+    "undoFor_one": "취소할 수 있습니다: {{count}}초 남음",
+    "undoFor_other": "취소할 수 있습니다: {{count}}초 남음",
+    "moment_one": "{{day}} {{time}}",
+    "moment_other": "{{day}} {{time}}",
+    "locked": "더 이상 취소할 수 없습니다",
+    "replaced": "더 새로운 결정으로 대체되어 유효하지 않습니다.",
+    "showNew": "새 결정 보기",
+    "waits": "결정권자의 답변을 기다리고 있습니다.",
+    "openDocument": "{{name}} 열기",
+    "tooMany_one": "{{count}}개 초과",
+    "tooMany_other": "{{count}}개 초과",
+    "chooseOne": "하나 이상 선택하세요",
+    "range": "{{min}}에서 {{max}} 사이여야 합니다.",
+    "chooseAmount": "수량을 선택하세요",
+    "less": "줄이기",
+    "more": "늘리기",
+    "up": "위로 이동: {{name}}",
+    "down": "아래로 이동: {{name}}",
+    "failed": "저장하지 못했습니다. 다시 시도하세요.",
+    "loadFailed": "이 결정을 불러오지 못했습니다.",
+    "retry": "다시 시도",
+    "voiceNote": "음성 메모, {{time}}"
+  },
   "formWidget": {
     "title": "몇 가지 정보가 필요합니다",
     "notesLabel": "메모",
@@ -2668,6 +2914,20 @@
     "no": "아니요",
     "review": "답변을 확인하세요",
     "reviewEmpty": "—"
+  },
+  "runCode": {
+    "title": "데이터를 살펴보는 중",
+    "calls_one": "호출 {{count}}회",
+    "calls_other": "호출 {{count}}회",
+    "times_one": "{{count}}회",
+    "times_other": "{{count}}회",
+    "failed_one": "{{count}}건 실패",
+    "failed_other": "{{count}}건 실패",
+    "apps": "읽은 내용",
+    "program": "프로그램",
+    "notes": "메모",
+    "result": "결과",
+    "error": "문제 내용"
   },
   "chatView": {
     "typing": {
@@ -4707,7 +4967,6 @@
     "greetingMorning": "좋은 아침이에요",
     "greetingAfternoon": "좋은 오후예요",
     "greetingNight": "좋은 저녁이에요",
-    "pillApprovals": "승인 대기 중",
     "pillReview": "검토 필요",
     "pillWorking": "작업 중인 에이전트",
     "askPlaceholder": "{{name}}에게 요청하기…",
@@ -4717,12 +4976,6 @@
     "sugWeek": "이번 주 계획",
     "sugBlocked": "무엇이 막혀 있나요?",
     "waiting": "기다리는 중",
-    "waitingLead": "승인 대기 중인 작업",
-    "waitingEmpty": "대기 중인 항목 없음.",
-    "anAgent": "에이전트",
-    "wants": "요청",
-    "openInChat": "채팅에서 보기",
-    "moreApprovals": "+{{n}} 더",
     "team": "지금 팀",
     "active": "활성",
     "noAgents": "아직 에이전트가 없습니다.",
@@ -4734,7 +4987,11 @@
     "kpiChatsToday": "오늘 채팅",
     "kpiOpenTasks": "열린 작업",
     "kpiWorking": "활성 에이전트",
-    "kpiApprovals": "승인"
+    "waitingLead_one": "건이 기다리고 있습니다",
+    "waitingLead_other": "건이 기다리고 있습니다",
+    "waitingPill": "기다리는 일",
+    "waitingMore": "+{{n}}개 더",
+    "waitingEmpty": "기다리는 일이 없습니다. 에이전트들이 알아서 일하고 있습니다."
   },
   "automate": {
     "title": "Automate",
@@ -4914,11 +5171,6 @@
       "skipped": "건너뜀"
     }
   },
-  "permissions": {
-    "waitTitleAny": "당신을 기다리는 중.",
-    "waitTitle": "당신의 허가를 기다리는 중.",
-    "openChat": "채팅 열기"
-  },
   "markdownViewer": {
     "share": {
       "button": "공유",
@@ -4935,18 +5187,6 @@
       "formatted": "서식 보기",
       "source": "원본 보기"
     }
-  },
-  "pendingApprovals": {
-    "headline": "당신의 허가를 기다리는 중.",
-    "headlineAccent": "허가",
-    "lead": "민감한 도구는 기본적으로 허가를 요청합니다(Ask). 만료되지 않습니다: 결정할 때까지 여기에 남아 있습니다.",
-    "loading": "권한 불러오는 중…",
-    "emptyTitle": "대기 중인 권한 없음",
-    "emptyText": "에이전트에게 권한이 필요하면 여기에 표시되어 승인할 수 있습니다.",
-    "summary": "대화 {{convs}}개에 도구 {{tools}}개",
-    "hint": "각 권한은 개별로 결정됩니다",
-    "toolCount_other": "도구 {{count}}개",
-    "openChat": "채팅 열기"
   },
   "terosProvider": {
     "title": "Teros 프로바이더",

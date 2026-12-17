@@ -10,11 +10,12 @@ import {
 const VECTOR = new Float32Array([0.5, 1])
 const VECTOR_B64 = Buffer.from(VECTOR.buffer).toString('base64')
 
-function embeddingResponse(): Response {
+function embeddingResponse(init?: RequestInit): Response {
+  const floats = JSON.parse(String(init?.body ?? '{}')).encoding_format === 'float'
   return new Response(
     JSON.stringify({
       object: 'list',
-      data: [{ object: 'embedding', index: 0, embedding: VECTOR_B64 }],
+      data: [{ object: 'embedding', index: 0, embedding: floats ? Array.from(VECTOR) : VECTOR_B64 }],
       model: 'text-embedding-3-small',
       usage: { prompt_tokens: 1, total_tokens: 1 },
     }),
@@ -57,12 +58,12 @@ describe('generateEmbeddings batch failure', () => {
     })
     initializeOpenAI('test-key', {
       baseUrl: 'http://embeddings.test/v1',
-      fetch: (async () => {
+      fetch: (async (_url: unknown, init?: RequestInit) => {
         calls += 1
         if (calls === 1) {
           return errorResponse(400, "This model's maximum context length is 8192 tokens", 'context_length_exceeded')
         }
-        return embeddingResponse()
+        return embeddingResponse(init)
       }) as typeof fetch,
     })
 

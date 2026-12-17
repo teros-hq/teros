@@ -124,3 +124,61 @@ export async function canUseVolumeContext(
     ? canWriteWorkspace(db, userId, workspaceId)
     : canAccessWorkspace(db, userId, workspaceId)
 }
+
+export async function isReadOnlyMember(db: Db, userId: string, workspaceId: string): Promise<boolean> {
+  const workspace = await collection(db, COLLECTIONS.workspaces).findOne({ workspaceId, status: 'active' })
+  if (!workspace || workspace.ownerId === userId) return false
+  const membership = await collection(db, COLLECTIONS.workspaceMembers).findOne({ workspaceId, userId })
+  if (!membership || (membership.status ?? 'active') !== 'active') return false
+  return membership.role !== 'admin' && membership.role !== 'write'
+}
+
+export const READ_ONLY_MEMBER = 'READ_ONLY_MEMBER'
+
+export interface ReaderToolCall {
+  mcaId?: string
+  tool: string
+  readOnly: boolean
+  ownPersonalApp?: boolean
+  writesWorkspaceFiles?: boolean
+}
+
+const READER_NEVER = new Set([
+  'mca.teros.ui',
+  'mca.teros.bash',
+  'mca.teros.filesystem',
+  'mca.teros.terminal',
+  'mca.teros.todo-list',
+  'mca.teros.core',
+  'mca.teros.memory',
+  'mca.teros.remote',
+  'mca.teros.mca-manager',
+  'mca.teros.workflows',
+  'mca.teros.automate',
+])
+
+export function readerMayRun(call: ReaderToolCall): boolean {
+  if (call.mcaId !== undefined && READER_NEVER.has(call.mcaId)) return false
+  if (call.readOnly) return true
+  if (call.writesWorkspaceFiles) return false
+  return call.ownPersonalApp === true
+}
+
+export function readOnlyMemberMessage(action: string): string {
+  return `${READ_ONLY_MEMBER}: you have read-only access to this workspace, so ${action} is not allowed. Ask an owner or a member with write access.`
+}
+
+export async function canWriteAgent(db: Db, userId: string, agentId: string): Promise<boolean> {
+  const agent = await collection(db, COLLECTIONS.agents).findOne({ agentId })
+  if (!agent) return false
+  if (!agent.workspaceId) return agent.ownerId === userId
+  return canWriteWorkspace(db, userId, agent.workspaceId)
+}
+
+export async function canWriteApp(db: Db, userId: string, appId: string): Promise<boolean> {
+  const app = await collection(db, COLLECTIONS.apps).findOne({ appId })
+  if (!app) return false
+  if ((app as { ownerType?: string }).ownerType === 'user') return app.ownerId === userId
+  if (app.ownerType === 'workspace') return canWriteWorkspace(db, userId, app.ownerId)
+  return false
+}

@@ -604,6 +604,17 @@ export async function _blockStartFailedTask(self: TodoAutoplayService, workspace
 
 
 /**
+ * A reply nobody wrote: it is told in the conversation as an event with its own
+ * card, not as words of the person, and the agent wakes with `prompt`.
+ * @spec DECI-REQ-4
+ */
+export interface ReplyNotice {
+  eventType: string;
+  eventData: Record<string, unknown>;
+  prompt: string;
+}
+
+/**
  * Post the operator's reply (or send-back note, already composed by the
  * caller) in the task's conversation as the caller's message. Who wakes
  * the agent (TODOAP-REQ-24): when `task` names an agent with a playing
@@ -621,19 +632,29 @@ export async function deliverReply(self: TodoAutoplayService,
     userId: string,
     text: string,
     task?: { workspaceId: string; nodeId: string; agentId: string | null },
+    notice?: ReplyNotice,
   ): Promise<void> {
   const channel = await self.channelManager.getChannel(channelId);
   if (!channel) throw new McaActionError('NOT_FOUND', `Conversation "${channelId}" not found.`, 404);
   const sender = await self.channelManager.getUserSender(userId);
-  await self.channelManager.saveMessage({
+  const message = {
     messageId: self.channelManager.createMessageId(),
     channelId,
-    role: 'user' as const,
+    role: notice ? ('system' as const) : ('user' as const),
     userId,
     ...(sender ? { sender } : {}),
-    content: { type: 'text' as const, text },
+    content: notice
+      ? {
+          type: 'event' as const,
+          eventType: notice.eventType,
+          eventData: { ...notice.eventData, by: { id: userId, name: sender?.name ?? userId } },
+          description: text,
+        }
+      : { type: 'text' as const, text },
     timestamp: new Date().toISOString(),
-  } as Parameters<ChannelManager['saveMessage']>[0]);
+  } as Parameters<ChannelManager['saveMessage']>[0];
+  await self.channelManager.saveMessage(message);
+  if (notice) self.pubSubService.broadcastToTopic(`channel:${channelId}`, { type: 'message', channelId, message });
   if (task?.agentId) {
     const rel = await self.getRunner(task.workspaceId, task.agentId);
     // A runner only holds the reply when a cycle will actually re-wake it:
@@ -652,7 +673,7 @@ export async function deliverReply(self: TodoAutoplayService,
     console.warn(`[TodoAutoplayService] wakeUpCallback not set — reply saved in ${channelId} but agent not notified`);
     return;
   }
-  self.wakeUpCallback(channelId, channel.agentId as string, text, 'user_message').catch((err) => {
+  self.wakeUpCallback(channelId, channel.agentId as string, notice?.prompt ?? text, 'user_message').catch((err) => {
     console.error(`[TodoAutoplayService] reply wakeUpCallback error for channel ${channelId}:`, err);
   });
   console.log(

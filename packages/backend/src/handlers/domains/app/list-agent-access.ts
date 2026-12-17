@@ -74,7 +74,12 @@ export function createListAgentAccessHandler(
     const coreAvatar = new Map(cores.map((c) => [c.coreId as string, c.avatarUrl as string | undefined]))
 
     // One query for all access rows of this app → O(1) lookup per agent.
-    const accessRows = await mcaService.getAppAccessList(appId)
+    // AASTN-REQ-20: while a moved app's replacement is in effect, it holds the grants.
+    const twin = await mcaService.liveRelayOf(appId)
+    const accessRows = [
+      ...(await mcaService.getAppAccessList(appId)),
+      ...(twin ? await mcaService.getAppAccessList(twin.appId) : []),
+    ]
     const granted = new Set(accessRows.map((a) => a.agentId))
 
     return {

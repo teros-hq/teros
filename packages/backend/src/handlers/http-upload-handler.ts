@@ -10,7 +10,7 @@ import type { Collection, Db } from 'mongodb';
 import { extname, join } from 'path';
 import { config } from '../config';
 import type { AuthService } from '../auth/auth-service';
-import { canAccessAgent } from '../auth/workspace-access';
+import { canWriteAgent } from '../auth/workspace-access';
 import { broadcastAgentUpdated, buildAgentUpdatedPayload } from '../lib/agent-payload';
 import type { AgentInstance } from '../types/database';
 import { buildAvatarUrl } from '../lib/avatar-url';
@@ -375,7 +375,7 @@ async function handleAvatarUpload(
     // helper so this matches the sibling update path (handleAgentUpdate,
     // mca-resources-handlers.ts). Check BEFORE parsing/persisting so an
     // unauthorized request never writes an orphan file.
-    if (!(await canAccessAgent(db, userId, agentId))) {
+    if (!(await canWriteAgent(db, userId, agentId))) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: 'Access denied to agent' }));
       return;

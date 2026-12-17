@@ -268,6 +268,8 @@ describe('Feedback WS handlers', () => {
     });
 
     it('submits a report and returns bugReportId', async () => {
+      const previousAppUrl = process.env.APP_URL;
+      process.env.APP_URL = 'https://pre-os.teros.ai';
       const requestId = 'act-report-1';
       sendRequest(ownerClient, requestId, 'conversation.message.action', {
         messageId: MESSAGE_ID,
@@ -277,6 +279,8 @@ describe('Feedback WS handlers', () => {
       });
 
       const response = await waitForResponse(ownerClient, requestId);
+      if (previousAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = previousAppUrl;
       expect(response.type).toBe('response');
       expect(response.data.action).toBe('report');
       expect(response.data.bugReportId).toBe('bug_123');
@@ -293,6 +297,8 @@ describe('Feedback WS handlers', () => {
       expect(input.description).toContain('The assistant gave wrong info'); // user's text
       expect(input.description).toContain(MESSAGE_ID); // reported-message link
       expect(input.description).toContain(CHANNEL_ID); // conversation link
+      expect(input.description).toContain(`https://pre-os.teros.ai/workspace/${WORKSPACE_ID}`);
+      expect(input.description).not.toContain('/chat/');
       expect(context.appId).toBe('app_feedback');
       expect(context.workspaceId).toBe(WORKSPACE_ID);
       expect(context.channelId).toBe(CHANNEL_ID);

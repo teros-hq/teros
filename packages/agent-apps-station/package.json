@@ -1,0 +1,29 @@
+{
+  "name": "@teros/agent-apps-station",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Teros Station: an Agent Apps Station run as its own process, with a Secret Store and a Data Store over the Teros database. Spec: AASTN (docs/specs/agent-apps/20261127_teros-station.md).",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@agentapps/app.company-os": "file:./vendor/agentapps-app.company-os-1.4.8.tgz",
+    "@agentapps/app.hello": "file:./vendor/agentapps-app.hello-1.0.2.tgz",
+    "@agentapps/app.teros.datetime": "file:./vendor/agentapps-app.teros.datetime-1.0.0.tgz",
+    "@agentapps/app.teros.guide": "file:./vendor/agentapps-app.teros.guide-1.0.1.tgz",
+    "@agentapps/protocol": "file:./vendor/agentapps-protocol-0.4.0-teros.1.tgz",
+    "@agentapps/sdk": "0.3.0",
+    "@agentapps/station": "file:./vendor/agentapps-station-0.4.0-teros.1.tgz",
+    "@teros/shared": "workspace:*",
+    "dotenv": "^16.4.7",
+    "mongodb": "^6.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

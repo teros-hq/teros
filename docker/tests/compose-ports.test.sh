@@ -33,13 +33,16 @@ backend=$(service_block backend)
 frontend=$(service_block frontend)
 printf '%s\n' "$backend" | grep -qF -- '- "127.0.0.1:${TEROS_BACKEND_PORT:-10001}:3000"' || fail "the backend does not publish TEROS_BACKEND_PORT"
 printf '%s\n' "$frontend" | grep -qF -- '- "127.0.0.1:${TEROS_APP_PORT:-10002}:80"' || fail "the frontend does not publish TEROS_APP_PORT"
-printf '%s\n' "$backend" | grep -qF 'STATIC_BASE_URL: http://localhost:${TEROS_BACKEND_PORT:-10001}/static' || fail "STATIC_BASE_URL is not built from TEROS_BACKEND_PORT"
+public_backend='${SERVER_BASE_URL:-${EXPO_PUBLIC_BACKEND_URL:-http://localhost:${TEROS_BACKEND_PORT:-10001}}}'
+printf '%s\n' "$backend" | grep -qxF "      SERVER_BASE_URL: $public_backend" || fail "SERVER_BASE_URL is not built from SERVER_BASE_URL, EXPO_PUBLIC_BACKEND_URL, then TEROS_BACKEND_PORT"
+printf '%s\n' "$backend" | grep -qxF "      STATIC_BASE_URL: $public_backend/static" || fail "STATIC_BASE_URL does not follow SERVER_BASE_URL"
+grep -qE '^# SERVER_BASE_URL=' "$ROOT/.env.example" || fail ".env.example does not document SERVER_BASE_URL"
 printf '%s\n' "$backend" | grep -qF 'APP_URL: ${APP_URL:-http://localhost:${TEROS_APP_PORT:-10002}}' || fail "APP_URL is not built from TEROS_APP_PORT"
 printf '%s\n' "$frontend" | grep -qF 'TEROS_BACKEND_URL: ${EXPO_PUBLIC_BACKEND_URL-http://localhost:${TEROS_BACKEND_PORT:-10001}}' || fail "the web app's backend address is not built from TEROS_BACKEND_PORT"
 printf '%s\n' "$frontend" | grep -qF 'TEROS_WS_URL: ${EXPO_PUBLIC_WS_URL-ws://localhost:${TEROS_BACKEND_PORT:-10001}/ws}' || fail "the web app's websocket address is not built from TEROS_BACKEND_PORT"
 echo "ok - published ports and every address follow TEROS_BACKEND_PORT and TEROS_APP_PORT, with today's values as defaults"
 
-for key in APP_URL EXPO_PUBLIC_BACKEND_URL EXPO_PUBLIC_WS_URL STATIC_BASE_URL; do
+for key in APP_URL EXPO_PUBLIC_BACKEND_URL EXPO_PUBLIC_WS_URL STATIC_BASE_URL SERVER_BASE_URL; do
   if grep -E "^$key=" "$ROOT/.env.example" | grep -qE '(localhost|127\.0\.0\.1):[0-9]'; then
     fail ".env.example sets $key to a localhost address with a literal port"
   fi

@@ -13,7 +13,8 @@
  *   <PendingInvitationsBanner /> — full-width strip for authenticated users
  *   whose email has pending invitations that did NOT come from the URL
  *   (invited-with-account, or the signup happened after the invite).
- *   Accept / Decline inline.
+ *   Accept / Decline on every row, kept live by `workspace.invitations_changed`
+ *   (MUW-REQ-31, MUW-REQ-32).
  *
  * Identity model (backend): the wire carries ONLY the token; the backend
  * resolves the account's email server-side and matches it against the invited
@@ -24,7 +25,7 @@
  * upsert-safe).
  */
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { View } from "react-native"
 import { AppSpinner } from "../ui/AppSpinner"
@@ -199,19 +200,35 @@ export function PendingInvitationsScreen({
 // Banner (authenticated user with pending invitations)
 // ----------------------------------------------------------------------------
 
+/**
+ * Strip at the top of the workspace layout listing the session's pending
+ * invitations, each with its own Accept and Decline (MUW-REQ-32).
+ *
+ * It reloads `workspace.list_invitations` on mount, on every
+ * `workspace.invitations_changed` signal and on every re-authentication of the
+ * socket (MUW-REQ-31): the signal is not replayed after a disconnect, so a
+ * reconnection is the only way to catch one that was missed.
+ *
+ * @spec MUW-REQ-31, MUW-REQ-32
+ */
 export function PendingInvitationsBanner() {
   const { t } = useTranslation()
   const c = useColors()
   const [invitations, setInvitations] = useState<PendingInvitation[] | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  // One entry per row in flight: a decision blocks only its own row.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<NonNullable<DecisionState["error"]> | null>(null)
+  // Tokens being resolved or already resolved. A reload that lands while a
+  // decision is in flight still lists the row on the server; filtering by
+  // token keeps it from coming back (its token is spent once resolved).
+  const settledTokens = useRef<Set<string>>(new Set())
 
   const load = useCallback(() => {
     const client = getTerosClient()
     client.workspace
       .listInvitations()
       .then(({ invitations }) => {
-        setInvitations(invitations)
+        setInvitations(invitations.filter((i) => !settledTokens.current.has(i.inviteToken)))
       })
       .catch(() => {
         // Best-effort: a failed lookup just means no banner.
@@ -221,23 +238,43 @@ export function PendingInvitationsBanner() {
 
   useEffect(() => {
     load()
+    const client = getTerosClient()
+    client.on("workspace.invitations_changed", load)
+    client.on("authenticated", load)
+    return () => {
+      client.off("workspace.invitations_changed", load)
+      client.off("authenticated", load)
+    }
   }, [load])
 
+  const setBusy = (workspaceId: string, busy: boolean) =>
+    setBusyIds((prev) => {
+      const next = new Set(prev)
+      if (busy) next.add(workspaceId)
+      else next.delete(workspaceId)
+      return next
+    })
+
   const resolve = async (invitation: PendingInvitation, action: Decision) => {
-    if (busyId) return
-    setBusyId(invitation.workspaceId)
+    // Guard on the ref, not on state: a fast double click lands before the
+    // busy state re-renders.
+    if (settledTokens.current.has(invitation.inviteToken)) return
+    setBusy(invitation.workspaceId, true)
     setError(null)
+    settledTokens.current.add(invitation.inviteToken)
     const result = await decide(invitation.inviteToken, action)
     if (result.done) {
       setInvitations((prev) =>
-        (prev ?? []).filter((i) => i.workspaceId !== invitation.workspaceId),
+        (prev ?? []).filter((i) => i.inviteToken !== invitation.inviteToken),
       )
     } else if (result.error) {
       setError(result.error)
+      // A not-found token is spent for good; any other failure may be retried.
+      if (result.error !== "not-found") settledTokens.current.delete(invitation.inviteToken)
       // The listed invitation is stale — reload the source of truth.
       load()
     }
-    setBusyId(null)
+    setBusy(invitation.workspaceId, false)
   }
 
   if (!invitations || invitations.length === 0) return null
@@ -259,14 +296,38 @@ export function PendingInvitationsBanner() {
       }}
     >
       <Ph name="envelope-open" size={16} color={tint.tx} />
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         {invitations.map((inv) => (
-          <T key={inv.workspaceId} step="sm">
-            {t("invitations.bannerTitle", {
-              workspace: inv.workspaceName,
-              inviter: inv.invitedBy,
-            })}
-          </T>
+          <View
+            key={inv.workspaceId}
+            testID="invite-banner-row"
+            style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+          >
+            <T step="sm" style={{ flex: 1, minWidth: 0 }}>
+              {t("invitations.bannerTitle", {
+                workspace: inv.workspaceName,
+                inviter: inv.invitedBy,
+              })}
+            </T>
+            <Btn
+              testID="invite-banner-accept"
+              size="sm"
+              variant="primary"
+              icon="check"
+              disabled={busyIds.has(inv.workspaceId)}
+              onPress={() => resolve(inv, "accept")}
+            >
+              {t("invitations.accept")}
+            </Btn>
+            <IconBtn
+              testID="invite-banner-decline"
+              icon="x"
+              plain
+              accessibilityLabel={t("invitations.decline")}
+              disabled={busyIds.has(inv.workspaceId)}
+              onPress={() => resolve(inv, "decline")}
+            />
+          </View>
         ))}
         {error ? (
           <T testID="invite-banner-error" step="12" tone="text2">
@@ -274,27 +335,6 @@ export function PendingInvitationsBanner() {
           </T>
         ) : null}
       </View>
-      {invitations.length === 1 ? (
-        <>
-          <Btn
-            testID="invite-banner-accept"
-            size="sm"
-            variant="primary"
-            icon="check"
-            disabled={busyId === invitations[0].workspaceId}
-            onPress={() => resolve(invitations[0], "accept")}
-          >
-            {t("invitations.accept")}
-          </Btn>
-          <IconBtn
-            icon="x"
-            plain
-            accessibilityLabel={t("invitations.decline")}
-            disabled={busyId === invitations[0].workspaceId}
-            onPress={() => resolve(invitations[0], "decline")}
-          />
-        </>
-      ) : null}
     </View>
   )
 }

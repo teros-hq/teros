@@ -9,7 +9,11 @@
  * Conversations · Apps · Account · Admin used to be, the workspace zone (same
  * for every member, edited by owner/admins) and the personal zone.
  *
- * @spec NAV-REQ-1, NAV-REQ-9, NAV-REQ-13, NAV-REQ-14, NAV-REQ-15, NAV-REQ-17
+ * It is wide, a 64px rail or hidden. Hidden, it stays mounted off screen (its
+ * menus and live widgets keep their state) and slides over the content when the
+ * pointer rests on the screen's left edge.
+ *
+ * @spec NAV-REQ-1, NAV-REQ-9, NAV-REQ-13, NAV-REQ-14, NAV-REQ-15, NAV-REQ-17, NAV-REQ-26, NAV-REQ-27, NAV-REQ-28, NAV-REQ-29
  */
 import { LinearGradient } from "expo-linear-gradient"
 import { useRouter } from "expo-router"
@@ -44,7 +48,12 @@ import { NewConversationModal } from "../NewConversationModal"
 import { TerosLogo } from "../TerosLogo"
 import { TerosWordmark } from "../TerosWordmark"
 import { WorkspaceIcon } from "../WorkspaceIcon"
-import { PermissionIndicator } from "../navbar/PermissionIndicator"
+import { openWaiting } from "../waiting/openWaiting"
+import { useWaitingCounts } from "../waiting/useWaiting"
+import { WaitingCount, WaitingEntry } from "../waiting/WaitingEntry"
+import { askForSomething } from "../focus/askRequest"
+import { AskButton, FocusNav } from "../focus/FocusNav"
+import { useInterfaceMode } from "../focus/useInterfaceMode"
 import { VoicePresenceBlock } from "../voice/VoicePresenceBlock"
 import { FrameMelt } from "../workspace/FrameMelt"
 import { useColors } from "../mca/primitives/useColors"
@@ -60,7 +69,10 @@ import { UserMenu } from "./UserMenu"
 import { useAdminAttention } from "../navbar/adminAttention"
 import { anchorOf, ZoneList } from "./ZoneList"
 import { useRailDrop } from "./useRailDrop"
-import { legacyTasksWindow } from "../../windows/TodoWindow/scope/legacyWindows"
+import { NavbarCorner, NavbarEdge, NavbarHideButton, type NavbarSize } from "./NavbarControls"
+import { useNavbarPeek, useNavbarShortcut } from "./navbarVisibility"
+import { isMac } from "../workspace/floating/useFloatShortcut"
+import { LEGACY_APPROVALS_WINDOW, legacyTasksWindow } from "../../windows/TodoWindow/scope/legacyWindows"
 import { openTasks } from "../../windows/TodoWindow/scope/openTasks"
 import {
   COLLAPSED_WIDTH,
@@ -82,6 +94,9 @@ interface NavbarProps {
   children?: React.ReactNode
 }
 
+/** A tab dragged this close to the screen's edge brings a hidden navbar. */
+const DRAG_EDGE = 24
+
 type MenuState =
   | { kind: "pin"; pin: NavbarPinData; anchor: MenuAnchor }
   | { kind: "picker"; zone: NavbarPinScope; anchor: MenuAnchor }
@@ -99,21 +114,28 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
   const router = useRouter()
   const client = getTerosClient()
   const toast = useToast()
+  const setInterfaceMode = useInterfaceMode()
+  const focusMode = useTilingStore((s) => s.shell === "focus")
+  const closeDrawer = () => setMobileMenuOpen(false)
   const { shouldOpenInNewTab } = useClickModifiers()
 
   const {
     agents,
     workspaces,
     isLoaded,
-    isExpanded,
+    isExpanded: storedExpanded,
+    isHidden,
     isMobileMenuOpen,
     setAgents,
     setWorkspaces,
     setLoaded,
     setExpanded,
+    toggleHidden,
     setMobileMenuOpen,
     loadExpandedState,
   } = useNavbarStore()
+  // The rail is left by dragging its edge, which only the web has.
+  const isExpanded = storedExpanded || Platform.OS !== "web"
   const { openWindow } = useTilingStore()
   const { activeWorkspaceId, setActiveWorkspace, hydrateActiveWorkspace } = useWorkspaceStore()
 
@@ -269,6 +291,10 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
   const activeContainerId = useTilingStore(selectActiveContainerId)
   const activeLayout = useTilingStore((s) => s.desktops[s.activeDesktopIndex]?.layout ?? null)
   const tilingWindows = useTilingStore((s) => s.windows)
+  const waitingOn = useMemo(
+    () => tilingWindows[findActiveWindowId(activeLayout, activeContainerId) ?? ""]?.type === "waiting",
+    [activeLayout, activeContainerId, tilingWindows],
+  )
   const activeKey = useMemo(() => {
     const id = findActiveWindowId(activeLayout, activeContainerId)
     const w = id ? tilingWindows[id] : null
@@ -293,6 +319,7 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
     }
     const inNewTab = forceNewTab || (e ? shouldOpenInNewTab(e) : false)
     // @spec TASKW-REQ-12 — a pin of a board / project / projects window opens the Tasks window on its scope.
+    if (pin.window.type === LEGACY_APPROVALS_WINDOW) return openWaiting()
     const legacy = legacyTasksWindow(pin.window.type, pin.window.props ?? {})
     if (legacy) return openTasks(legacy.props.workspaceId, { scopeId: legacy.props.scopeId ?? null, view: legacy.props.view }, { inNewTab })
     openWindow(pin.window.type, openProps(pin), inNewTab)
@@ -344,11 +371,60 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
     }
   }
 
+  // ── Hidden navbar: ⌘B and the peek from the screen's edge ───────────────
+  const hidden = isHidden && !isMobile
+  const [waiting, setWaiting] = useState(0)
+  const waitingCounts = useWaitingCounts()
+  useNavbarShortcut(!isMobile)
+  const peek = useNavbarPeek({ hidden, width: sidebarWidth, hold: menu !== null || showWorkspaceDropdown })
+  const shown = !hidden || peek.peeking
+  const shortcut = isMac() ? "⌘B" : "Ctrl+B"
+  const onToggleHidden = () => {
+    setMenu(null)
+    setShowWorkspaceDropdown(false)
+    toggleHidden()
+  }
+
+  /** The rail's button: wide and docked, also from a peek (NAV-REQ-26). */
+  const onWiden = () => {
+    setMenu(null)
+    setShowWorkspaceDropdown(false)
+    setExpanded(true)
+    if (hidden) toggleHidden()
+  }
+  // The width when the pointer went down: a drag that hides the navbar goes
+  // through the rail, and showing it again must not leave it there.
+  const widthBefore = useRef(isExpanded)
+  useEffect(() => {
+    if (Platform.OS !== "web") return
+    const onDown = () => {
+      widthBefore.current = useNavbarStore.getState().isExpanded
+    }
+    document.addEventListener("pointerdown", onDown, true)
+    return () => document.removeEventListener("pointerdown", onDown, true)
+  }, [])
+  /**
+   * Reads the store, not this render: one drag goes through several sizes.
+   * @spec NAV-REQ-29
+   */
+  const onSize = (size: NavbarSize) => {
+    const now = useNavbarStore.getState()
+    const hide = size === "hidden"
+    if (hide) peek.hush()
+    if (hide !== now.isHidden) now.setHidden(hide)
+    const wide = hide ? widthBefore.current : size === "wide"
+    if (wide !== now.isExpanded) now.setExpanded(wide)
+  }
+
   /** @spec NAV-REQ-15 — phase 3: the dropped tab's window becomes a pin. */
   const { drop, setDropNode } = useRailDrop({
     onEnter: (kind) => {
-      if (kind === "window" && !isExpanded) setExpanded(true)
+      if (kind !== "window") return
+      if (hidden) peek.open()
+      if (!isExpanded) setExpanded(true)
     },
+    onLeave: peek.close,
+    reach: hidden ? (peek.peeking ? sidebarWidth : DRAG_EDGE) : undefined,
     onDrop: (zone, beforeId, windowId) => {
       const w = useTilingStore.getState().windows[windowId]
       if (!w) return
@@ -433,6 +509,10 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
                   <Text style={[styles.menuItemText, isActive && { color: c.accent }]} numberOfLines={1}>
                     {ws.name}
                   </Text>
+                  {/* @spec WAIT-REQ-8 — the open one has its number in its own row. */}
+                  {isActive ? null : (
+                    <WaitingCount n={waitingCounts[ws.workspaceId] ?? 0} testID={`navbar-workspace-waiting-${ws.workspaceId}`} />
+                  )}
                   <Text style={styles.menuItemMeta}>{ws.role?.toUpperCase?.() ?? ""}</Text>
                   {isActive ? <Ph name="check" size={13} color={c.accent} /> : null}
                 </Pressable>
@@ -495,6 +575,8 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
         onWhatsNew={onWhatsNew}
         onAbout={onAbout}
         onLogout={onLogout}
+        mode={focusMode ? "focus" : "advanced"}
+        onMode={(next) => void setInterfaceMode(next)}
       />
     )
   }
@@ -515,17 +597,26 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
   // ── Collapsed rail (`.rail`) ────────────────────────────────────────────
   const renderRail = () => (
     <View style={styles.rail} testID="navbar-rail">
+      <IconBtn
+        icon="sidebar-simple"
+        plain
+        sm
+        testID="navbar-widen"
+        onPress={onWiden}
+        title={t("nav.widen")}
+        accessibilityLabel={t("nav.widen")}
+      />
       <TouchableOpacity style={styles.railLogo} onPress={openHome} accessibilityLabel={t("nav.home")}>
         <TerosLogo size={26} animated={false} />
       </TouchableOpacity>
       <TouchableOpacity
         style={styles.railNew}
-        accessibilityLabel={t("nav.newChat")}
-        onPress={(e) => (firstSuperAgent ? startChatWith(firstSuperAgent, e) : handleNewConversation())}
+        accessibilityLabel={focusMode ? t("focus.ask") : t("nav.newChat")}
+        onPress={(e) => (focusMode ? askForSomething() : firstSuperAgent ? startChatWith(firstSuperAgent, e) : handleNewConversation())}
       >
         <Ph name="plus" size={18} color={c.inkPillText} />
       </TouchableOpacity>
-      <PermissionIndicator collapsed />
+      {focusMode && workspaces.length < 2 ? null : (
       <RailBtn
         label={activeWs?.name ?? t("nav.workspace")}
         leading={
@@ -538,15 +629,25 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
         onPress={() => setShowWorkspaceDropdown(!showWorkspaceDropdown)}
         testID="navbar-workspace-rail"
       />
+      )}
       {renderWorkspaceMenu(true)}
+      {/* In Focus it is one of the places (FOCUS-REQ-9). */}
+      {focusMode ? null : <WaitingEntry collapsed on={waitingOn} onCount={setWaiting} onOpen={closeDrawer} />}
       <ScrollView style={styles.railStories} contentContainerStyle={styles.railStoriesIn} showsVerticalScrollIndicator={false}>
-        <ZoneList {...zoneProps("workspace", true)} />
-        <View style={{ width: 28, height: 1, backgroundColor: c.borderStrong, marginVertical: 4 }} />
-        <ZoneList {...zoneProps("personal", true)} />
+        {focusMode ? (
+          <FocusNav collapsed onNavigate={closeDrawer} onCount={setWaiting} />
+        ) : (
+          <>
+            <ZoneList {...zoneProps("workspace", true)} />
+            <View style={{ width: 28, height: 1, backgroundColor: c.borderStrong, marginVertical: 4 }} />
+            <ZoneList {...zoneProps("personal", true)} />
+          </>
+        )}
       </ScrollView>
       <View style={styles.railFoot}>
         <VoicePresenceBlock collapsed />
-        <DesktopIndicator collapsed />
+        {/* Focus has no desktops (FOCUS-REQ-8). */}
+        {focusMode ? null : <DesktopIndicator collapsed />}
         <TouchableOpacity
           onPress={() => setMenu({ kind: "user" })}
           accessibilityLabel={userLabel}
@@ -557,7 +658,6 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
             {attentionMark("navbar-user-attention-rail")}
           </View>
         </TouchableOpacity>
-        {!isMobile && <IconBtn icon="sidebar-simple" plain onPress={() => setExpanded(true)} title={t("nav.expand")} />}
       </View>
       {renderMenus(true)}
     </View>
@@ -576,44 +676,47 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
           {isMobile ? (
             <IconBtn icon="x" plain sm onPress={() => setMobileMenuOpen(false)} />
           ) : (
-            <IconBtn icon="sidebar-simple" plain sm onPress={() => setExpanded(false)} title={t("nav.collapse")} />
+            <NavbarHideButton hidden={hidden} shortcut={shortcut} onPress={onToggleHidden} />
           )}
         </View>
 
-        <View style={styles.agentRow}>
-          <TouchableOpacity
-            style={styles.agentSwitch}
-            activeOpacity={0.85}
-            onPress={(e) => (firstSuperAgent ? handleOpenAgent(firstSuperAgent.agentId, e) : handleNewConversation())}
-          >
-            {firstSuperAgent ? (
-              <Avatar name={firstSuperAgent.name} imageUrl={firstSuperAgent.avatarUrl} size={36} isAgent />
-            ) : (
-              <View style={styles.agentSwitchPlaceholder}>
-                <Ph name="sparkle" size={16} color={c.accent} />
+        {focusMode ? (
+          <AskButton onNavigate={closeDrawer} />
+        ) : (
+          <View style={styles.agentRow}>
+            <TouchableOpacity
+              style={styles.agentSwitch}
+              activeOpacity={0.85}
+              onPress={(e) => (firstSuperAgent ? handleOpenAgent(firstSuperAgent.agentId, e) : handleNewConversation())}
+            >
+              {firstSuperAgent ? (
+                <Avatar name={firstSuperAgent.name} imageUrl={firstSuperAgent.avatarUrl} size={36} isAgent />
+              ) : (
+                <View style={styles.agentSwitchPlaceholder}>
+                  <Ph name="sparkle" size={16} color={c.accent} />
+                </View>
+              )}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.agentSwitchName} numberOfLines={1}>
+                  {superFirstName ?? t("nav.agents")}
+                </Text>
               </View>
-            )}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.agentSwitchName} numberOfLines={1}>
-                {superFirstName ?? t("nav.agents")}
-              </Text>
-            </View>
-            {extraSuperAgents > 0 ? <Text style={styles.agentSwitchExtra}>+{extraSuperAgents}</Text> : null}
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.newChat, { backgroundColor: isDark ? semanticColors.purple300 : semanticColors.main400 }]}
-            accessibilityLabel={t("nav.newChat")}
-            onPress={(e) => (firstSuperAgent ? startChatWith(firstSuperAgent, e) : handleNewConversation())}
-          >
-            <Halo color={isDark ? semanticColors.purple300 : semanticColors.main400} size="md" />
-            <View style={{ zIndex: 1 }}>
-              <Ph name="plus" size={16} color={isDark ? "#FFFFFF" : "#201C27"} />
-            </View>
-          </TouchableOpacity>
-        </View>
+              {extraSuperAgents > 0 ? <Text style={styles.agentSwitchExtra}>+{extraSuperAgents}</Text> : null}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.newChat, { backgroundColor: isDark ? semanticColors.purple300 : semanticColors.main400 }]}
+              accessibilityLabel={t("nav.newChat")}
+              onPress={(e) => (firstSuperAgent ? startChatWith(firstSuperAgent, e) : handleNewConversation())}
+            >
+              <Halo color={isDark ? semanticColors.purple300 : semanticColors.main400} size="md" />
+              <View style={{ zIndex: 1 }}>
+                <Ph name="plus" size={16} color={isDark ? "#FFFFFF" : "#201C27"} />
+              </View>
+            </TouchableOpacity>
+          </View>
+        )}
 
-        <PermissionIndicator />
-
+        {focusMode && workspaces.length < 2 ? null : (
         <View ref={workspaceSelectorRef} style={styles.wsRow}>
           <SelectField
             testID="navbar-workspace"
@@ -629,11 +732,11 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
             meta={activeWs?.role ? activeWs.role.toUpperCase() : undefined}
             onPress={() => setShowWorkspaceDropdown(!showWorkspaceDropdown)}
           />
-          {activeWorkspaceId ? (
+          {activeWorkspaceId && !focusMode ? (
             <IconBtn icon="gear-six" plain onPress={() => openFromMenu("workspace", { workspaceId: activeWorkspaceId })} title={t("nav.workspaceSettings")} />
           ) : null}
           {/* The selector is the workspace zone's header: its "+" lives here (NAV-REQ-11). */}
-          {canEditWorkspaceZone ? (
+          {focusMode ? null : canEditWorkspaceZone ? (
             <IconBtn
               icon="plus"
               plain
@@ -651,7 +754,9 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
             </View>
           )}
         </View>
+        )}
         {renderWorkspaceMenu(false)}
+        {focusMode ? null : <WaitingEntry on={waitingOn} onCount={setWaiting} onOpen={closeDrawer} />}
 
         {/* The two zones (NAV-REQ-1) */}
         <View style={styles.sidebarContentWrapper}>
@@ -667,17 +772,25 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
             onContentSizeChange={handleContentSizeChange}
             scrollEventThrottle={16}
           >
-            <ZoneList {...zoneProps("workspace", false)} />
-            <ZoneList {...zoneProps("personal", false)} />
+            {focusMode ? (
+              <FocusNav onNavigate={closeDrawer} onCount={setWaiting} />
+            ) : (
+              <>
+                <ZoneList {...zoneProps("workspace", false)} />
+                <ZoneList {...zoneProps("personal", false)} />
+              </>
+            )}
           </ScrollView>
           {scrollState.canScrollDown && (
             <LinearGradient colors={["transparent", c.bgFrame]} style={[styles.scrollGradientBottom, { pointerEvents: "none" }]} />
           )}
         </View>
 
-        <View style={styles.layoutSeg}>
-          <DesktopIndicator />
-        </View>
+        {focusMode ? null : (
+          <View style={styles.layoutSeg}>
+            <DesktopIndicator />
+          </View>
+        )}
         <VoicePresenceBlock />
 
         {/* User row → the person's menu (NAV-REQ-13) */}
@@ -711,7 +824,7 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
 
   return (
     <View style={styles.container} {...fx("shell")}>
-      {!isMobile && isExpanded && Platform.OS === "web" ? (
+      {!isMobile && isExpanded && !hidden && Platform.OS === "web" ? (
         <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: sidebarWidth }}>
           <FrameMelt side="side" frame={c.bgFrame} sheet={c.bgSheet} />
         </View>
@@ -720,7 +833,13 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
         <View
           ref={setDropNode as any}
           testID="navbar"
-          style={[styles.sidebar, { width: sidebarWidth, paddingTop: insets.top, paddingBottom: insets.bottom }]}
+          style={[
+            styles.sidebar,
+            { width: sidebarWidth, paddingTop: insets.top, paddingBottom: insets.bottom },
+            hidden && styles.sidebarOver,
+            !shown && styles.sidebarAway,
+            !shown && peek.slides && styles.sidebarSlidesAway,
+          ]}
         >
           {renderSidebarContent(!isExpanded)}
           {/* Phase 2 of the gesture: the link chip follows the cursor (NAV-REQ-15); a row drag has none (NAV-REQ-19) */}
@@ -757,6 +876,19 @@ export function Navbar({ userName = "User", userRole = "user", onLogout, onWhats
       <View style={styles.mainContent}>
         <View style={[styles.pageContent, !isMobile && { paddingTop: insets.top }]}>{children}</View>
       </View>
+
+      {!isMobile && Platform.OS === "web" ? (
+        <NavbarEdge
+          at={shown ? sidebarWidth : 0}
+          hidden={!shown}
+          onSize={onSize}
+          onRest={peek.openSoon}
+          onLeave={peek.cancelOpen}
+        />
+      ) : null}
+      {hidden && !peek.peeking ? (
+        <NavbarCorner waiting={waiting > 0} top={insets.top} shortcut={shortcut} onPress={onToggleHidden} />
+      ) : null}
 
       {isMobile && (
         <Modal visible={isMobileMenuOpen} transparent animationType="fade" onRequestClose={() => setMobileMenuOpen(false)}>

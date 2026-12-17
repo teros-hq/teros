@@ -15,6 +15,8 @@ export interface CuratedAnnotation {
   summary?: string;
   group?: string;
   intentTemplate?: string;
+  /** Reaches somebody outside the company. @spec WAIT-REQ-11 */
+  outside?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function mergeCuratedAnnotations(
     if (!merged.group && curated.group) merged.group = curated.group;
     if (!merged.intentTemplate && curated.intentTemplate)
       merged.intentTemplate = curated.intentTemplate;
+    if (merged.outside === undefined && curated.outside) merged.outside = true;
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
 }

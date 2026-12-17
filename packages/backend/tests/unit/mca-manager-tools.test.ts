@@ -228,6 +228,24 @@ describe('getMcaIdForTool / getToolsForApp / getCachedHealthIfNotReady', () => {
     expect(await getToolsForApp(ctx, 'app_s')).toEqual({ tools, status: 'standby' });
   });
 
+  it('a running app keeps the annotations of its tools.json, the confirmation lock included', async () => {
+    writeToolsJson('mca.marks', [
+      { name: 'read_file', description: '', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+      { name: 'wipe', description: '', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: false, alwaysAsk: true } },
+    ]);
+    const ctx = makeCtx();
+    const input_schema = { type: 'object' as const, properties: {} };
+    const tools = ['files_read-file', 'files_wipe', 'files_unlisted'].map((name) => ({ name, description: '', input_schema }));
+    ctx.mcas.set('app_x', makeManaged({ mcaId: 'mca.marks', appName: 'files', tools }));
+    const result = await getToolsForApp(ctx, 'app_x');
+    expect(result.status).toBe('ready');
+    expect(result.tools.map((t) => [t.annotations?.readOnlyHint, t.annotations?.alwaysAsk])).toEqual([
+      [true, undefined],
+      [false, true],
+      [undefined, undefined],
+    ]);
+  });
+
   it('getToolsForApp sin managed: resuelve vía app + tools.json → standby', async () => {
     writeToolsJson('mca.test', [VALID_TOOL]);
     const ctx = makeCtx({
@@ -542,6 +560,8 @@ describe('executeToolViaHttp', () => {
     const result = await executeToolViaHttp(ctx, managed, 't', {}, httpClient, { userId: 'user_1' });
     expect(result.isError).toBe(true);
     expect(result.output).toContain('cancelled before completion');
+    expect(result.output).toContain('may have partly run');
+    expect(result.output).not.toContain('did not run');
     expect(result.output).not.toContain('http://localhost:4000');
   });
 

@@ -8,7 +8,7 @@ import type { TodoActionRegistry } from './registry';
 import type { TodoAutoplayService } from '../../services/todo-autoplay-service';
 import { shareIo, unshareIo } from '../../handlers/domains/todo-share';
 import { COLLECTIONS, collection } from '../../db';
-import { SYSTEM_ACTOR, pushLogEntry, resolveActor } from '../todo-log';
+import { SYSTEM_ACTOR, assignedLog, pushLogEntry, resolveActor } from '../todo-log';
 import { advanceWorkflowOfTask } from '../../services/workflow-action-bridge';
 import {
   actorFromLogActor,
@@ -1250,7 +1250,7 @@ export async function assignNode(ctx: McaActionCtx, db: Db, body: Record<string,
   const assignActor = await resolveActor(db, wsId, ctx, body);
   const updated = await writeNode(db, wsId, input.nodeId, {
     $set: { assignee: { kind: next.kind, id: next.id }, assignedAt: Date.now() },
-    log: { text: `Assigned to ${name}`, actor: assignActor },
+    log: { text: assignedLog(name), actor: assignActor },
   });
   if (!updated) return nodeNotFound(input.nodeId);
   // todo.task_assigned (todo/events spec — board parity with task_assigned).

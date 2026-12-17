@@ -1,11 +1,17 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import { createKelifyClient, type KelifyClient } from '../src/index.js';
+import { createKelifyClient, type KelifyClient } from '../src/client.js';
 
 let kelifyClient: KelifyClient | null = null;
+let kelifyKey: string | undefined;
+
+export function useApiKey(apiKey: string): void {
+  if (apiKey !== kelifyKey) kelifyClient = null;
+  kelifyKey = apiKey;
+}
 
 function getClient(): KelifyClient {
   if (!kelifyClient) {
-    const apiKey = process.env.KELIFY_API_KEY;
+    const apiKey = kelifyKey ?? process.env.KELIFY_API_KEY;
     if (!apiKey) {
       throw new Error('KELIFY_API_KEY environment variable is required');
     }

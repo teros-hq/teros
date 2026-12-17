@@ -18,6 +18,7 @@ import { createSessionStore } from './session/createSessionStore'
 import { destroySession } from './session/SessionManager'
 import { suppressAutologinAfterSignOut } from "../lib/dev-autologin"
 import { storage, STORAGE_KEYS, shouldPersistSessionToken } from "../services/storage"
+import type { InterfaceMode } from "./focusShell"
 
 /**
  * Broadcast the session token to other tabs via BroadcastChannel.
@@ -75,7 +76,7 @@ export function normalizeAuthUser(
   data: {
     userId?: string
     user?: {
-      profile?: { displayName?: string; email?: string; avatarUrl?: string; locale?: string; timezone?: string }
+      profile?: { displayName?: string; email?: string; avatarUrl?: string; locale?: string; timezone?: string; interfaceMode?: InterfaceMode }
       role?: string
       termsAcceptedAt?: string
       onboardingCompletedAt?: string
@@ -104,6 +105,8 @@ export function normalizeAuthUser(
       accessGranted: data.user?.accessGranted ?? data.accessGranted,
       lastChangelogSeen: data.user?.lastChangelogSeen,
       locale: data.user?.profile?.locale,
+      // FOCUS-REQ-2: known before the first screen, so the app opens in the person's frame.
+      ...(data.user?.profile?.interfaceMode ? { interfaceMode: data.user.profile.interfaceMode } : {}),
       // ONB-REQ-1: edition arrives with every auth result (login, signup, OAuth, cookie restore).
       ...(data.user?.edition ? { edition: data.user.edition } : {}),
     },
@@ -132,6 +135,8 @@ export interface User {
   lastChangelogSeen?: string
   /** Show the agent's summary on a new conversation (CSUM-REQ-3); unset until the profile syncs. */
   conversationSummary?: boolean
+  /** The frame the app shows (FOCUS-REQ-2); unset means Advanced. */
+  interfaceMode?: InterfaceMode
 }
 
 export interface ImpersonationMeta {

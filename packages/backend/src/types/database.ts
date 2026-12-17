@@ -680,6 +680,8 @@ export interface McpCatalogEntry {
    * that have it installed. Consumed by model-service.buildSystemPrompt().
    */
   contextPrehook?: MCAContextPrehook;
+  /** The app's own rules for the agents that have it (manifest `agentInstructions`, spec MINS-REQ-1). */
+  agentInstructions?: string;
   /** The MCA may open MCA streams (manifest `layers.streams`, spec MCS-REQ-1). */
   streams?: boolean;
   /** Functional dependencies on other catalog MCAs (manifest `dependencies`) — the install UI warns when unsatisfied. */
@@ -754,6 +756,7 @@ export interface McpCatalogEntry {
      * /workspace. Grants the MCA full access to the user's workspace files.
      */
     workspaceMount?: boolean;
+    workspaceHideAppData?: boolean;
     /**
      * Container resource limits (Docker --cpus / --memory). When omitted, the
      * backend-wide defaults apply (MCA_CONTAINER_CPUS / MCA_CONTAINER_MEMORY_MB).
@@ -1092,6 +1095,23 @@ export interface App {
 
   /** App status */
   status?: 'active' | 'disabled';
+
+  /**
+   * The MCA a move of the table made this installation for, when its app has
+   * tools of its own (`app.teros.core` for `mca.teros.core`). Unset on an
+   * installation made for the app itself.
+   * @spec AASTN-REQ-18
+   */
+  movedFrom?: string;
+
+  /**
+   * The MCA app this installation replaces, when a move of the table made it
+   * for an app people install themselves (a connector, a user Teros app):
+   * every call runs in that app, which keeps the credentials and is the one
+   * people see and configure. Such an installation is never listed.
+   * @spec AASTN-REQ-20
+   */
+  relayOf?: string;
 
   /** Metadata */
   createdAt: string;
@@ -3073,6 +3093,8 @@ export interface ToolStartedPayload {
   toolCallIndex: number;
   toolName: string;
   mcaId?: string;
+  /** The `run-code` run that made this call. @spec RUNC-REQ-9 */
+  parentToolExecutionId?: string;
   startedAt: Date;
   /** Buffer.byteLength(JSON.stringify(input), 'utf8'). Optional if calc fails. */
   inputSizeBytes?: number;
@@ -3332,6 +3354,8 @@ export interface ToolExecution {
   toolCallIndex: number;
   toolName: string;
   mcaId?: string;
+  /** The `run-code` run that made this call. @spec RUNC-REQ-9 */
+  parentToolExecutionId?: string;
   startedAt: Date;
   endedAt: Date | null;
   durationMs: number | null;

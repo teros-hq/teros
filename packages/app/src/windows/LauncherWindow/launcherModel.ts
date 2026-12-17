@@ -28,7 +28,7 @@ export const SECTION_OF: Record<string, SectionKey> = {
   "create-agent": "work",
   conversations: "work",
   "archived-conversations": "work",
-  "pending-approvals": "work",
+  waiting: "work",
   // The Agents list (NAV-REQ-12): launchable without context. Projects are a view of Tasks (TASKW-REQ-12).
   agents: "work",
   flowList: "work",

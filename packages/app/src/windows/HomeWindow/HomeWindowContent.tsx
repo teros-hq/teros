@@ -3,13 +3,12 @@
  *
  *   ┌──────────────────────────────┬────────────────┐
  *   │ HERO  date · greeting        │ TE ESPERAN     │
- *   │       pills · ask · chips    │ N · approvals  │
+ *   │       pills · ask · chips    │ N · the first 3 │
  *   ├──────────┬──────────┬────────┴────────────────┤
  *   │ EQUIPO   │ PROYECTOS│ PULSO                   │
  *   └──────────┴──────────┴─────────────────────────┘
  *
- * Everything is live data: pending permissions (usePendingPermissions) and
- * terminals waiting for an answer (useTerminalNeeds, the chat's needs-you card),
+ * Everything is live data: what waits for the person (useWaiting, WAIT-REQ-9),
  * agents + channels (navbar/chat stores), projects + board summaries
  * (board API). Narrow panes stack the cards in one column.
  */
@@ -22,11 +21,10 @@ import { colors as semantic } from "../../components/mca/primitives/colors"
 import { FONT_SANS, FONT_SERIF } from "../../components/mca/primitives/fonts"
 import { Avatar } from "../../components/Avatar"
 import { Btn, Card, ChipBtn, EmptyHint, IconBtn, Ph, T } from "../../components/ui/ds"
-import { usePendingPermissions } from "../../hooks/usePendingPermissions"
 import { agentStateKey, agentStateRank, useAgentStateColor, useAgentStates } from "../../hooks/useAgentStates"
-import { TerminalNeedRow } from "../../components/needsYou/TerminalNeedRow"
-import { terminalNeedKey } from "../../components/needsYou/terminalNeeds"
-import { useTerminalNeeds } from "../../components/needsYou/useTerminalNeeds"
+import { openWaiting } from "../../components/waiting/openWaiting"
+import { useWaiting } from "../../components/waiting/useWaiting"
+import { WaitingItemRow } from "../../components/waiting/WaitingItemRow"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import type { ProjectSummary } from "../TodoWindow/data/todoStore"
 import { useProjects } from "../TodoWindow/data/useProjects"
@@ -67,27 +65,8 @@ function isToday(iso?: string | null): boolean {
   )
 }
 
-/** First human-readable string in a tool input — the "→ marta@acme.com" of the prototype. */
-function targetOf(input: Record<string, unknown> | undefined): string | undefined {
-  if (!input) return undefined
-  for (const k of [
-    "to",
-    "recipient",
-    "email",
-    "title",
-    "name",
-    "path",
-    "query",
-    "url",
-    "channel",
-    "subject",
-  ]) {
-    const v = input[k]
-    if (typeof v === "string" && v.trim()) return v.trim()
-  }
-  const first = Object.values(input).find((v) => typeof v === "string" && (v as string).trim())
-  return typeof first === "string" ? first.trim() : undefined
-}
+/** The card shows the first ones; the rest are in their window. */
+const WAITING_SHOWN = 3
 
 export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Props) {
   const { t, i18n } = useTranslation()
@@ -104,8 +83,7 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
   const user = useAuthStore((s) => s.user)
   const agents = useNavbarStore((s) => s.agents)
   const channels = useChatStore((s) => s.channels)
-  const { pendingPermissions, handleApprove, handleDeny } = usePendingPermissions()
-  const terminalNeeds = useTerminalNeeds()
+  const { rows: waiting } = useWaiting(workspaceId)
 
   // ── Agents: superagent first, then the workspace's ───────────────────────
   const teamAgents = useMemo(() => {
@@ -201,13 +179,8 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
     month: "long",
   })
 
-  // Terminals first (an answer unblocks a running agent), then approvals: three at most.
-  const approvalsCount = pendingPermissions.length + terminalNeeds.length
-  const shownNeeds = terminalNeeds.slice(0, 3)
-  const shownPermissions = pendingPermissions.slice(0, 3 - shownNeeds.length)
   const workingCount = teamAgents.filter((a) => workingByAgent.has(a.agentId)).length
 
-  const openApprovals = () => openWindow("pending-approvals", { workspaceId }, false)
   const openConversations = () => openWindow("conversations", { workspaceId }, false)
   const openAgent = (agentId: string) => openWindow("agent", { agentId, workspaceId }, false)
   const openProject = (p: ProjectSummary) =>
@@ -281,11 +254,11 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           <HeroPill
             dot={semantic.amber}
-            n={approvalsCount}
-            label={t("home.pillApprovals", { defaultValue: "esperan tu permiso" })}
-            on={approvalsCount > 0}
+            n={waiting.length}
+            label={t("home.waitingPill")}
+            on={waiting.length > 0}
             tone="a"
-            onPress={openApprovals}
+            onPress={() => openWaiting()}
           />
           <HeroPill
             dot={semantic.purple200}
@@ -407,12 +380,12 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
         padding: narrow ? 16 : 20,
         gap: 14,
       }}
-      {...fx(approvalsCount > 0 ? "hc cloud" : "hc", { d: "1" })}
+      {...fx(waiting.length > 0 ? "hc cloud" : "hc", { d: "1" })}
     >
       <CardHead
-        icon="shield-check"
-        title={t("home.waiting", { defaultValue: "Te esperan" })}
-        onGo={openApprovals}
+        icon="bell"
+        title={t("waiting.title")}
+        onGo={() => openWaiting()}
       />
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 10 }}>
         <T
@@ -424,96 +397,31 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
             color: c.text,
           }}
         >
-          {approvalsCount}
+          {waiting.length}
         </T>
         <T step="sm" tone="text2" style={{ flexShrink: 1 }}>
-          {terminalNeeds.length
-            ? t("home.waitingLeadAny", {
-                defaultValue: "things waiting for your answer",
-                count: approvalsCount,
-              })
-            : t("home.waitingLead", {
-                defaultValue: "acciones pendientes de tu permiso",
-                count: approvalsCount,
-              })}
+          {t("home.waitingLead", { count: waiting.length })}
         </T>
       </View>
       <View style={{ flex: 1 }} />
-      {approvalsCount === 0 ? (
+      {waiting.length === 0 ? (
         <T step="sm" color={c.tint.g.tx} style={{ paddingVertical: 8 }}>
-          {t("home.waitingEmpty", { defaultValue: "Nada pendiente. Tus agentes van solos." })}
+          {t("home.waitingEmpty")}
         </T>
       ) : (
         <View style={{ gap: 8 }}>
-          {shownNeeds.map((need) => (
-            <TerminalNeedRow key={terminalNeedKey(need)} need={need} />
+          {waiting.slice(0, WAITING_SHOWN).map((row) => (
+            <WaitingItemRow key={row.id} row={row} />
           ))}
-          {shownPermissions.map((p) => {
-            const target = targetOf(p.input)
-            return (
-              <View
-                key={p.requestId}
-                style={{ borderRadius: 16, backgroundColor: c.nest, padding: 12, gap: 10 }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-                  {p.agentAvatarUrl || p.agentName ? (
-                    <Avatar
-                      name={p.agentName ?? "A"}
-                      imageUrl={p.agentAvatarUrl}
-                      size={20}
-                      isAgent
-                    />
-                  ) : null}
-                  <T step="12" tone="text3" ellipsis style={{ flex: 1 }}>
-                    <T step="12" tone="text">
-                      {p.agentName ?? t("home.anAgent", { defaultValue: "Un agente" })}
-                    </T>{" "}
-                    {t("home.wants", { defaultValue: "quiere" })}{" "}
-                    <T step="code" tone="text">
-                      {p.toolName}
-                    </T>
-                    {target ? ` → ${target}` : ""}
-                  </T>
-                </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Btn
-                    variant="primary"
-                    size="sm"
-                    icon="check"
-                    onPress={() => handleApprove(p.requestId)}
-                  >
-                    {t("permissions.allow", { defaultValue: "Permitir" })}
-                  </Btn>
-                  <Btn variant="sec" size="sm" onPress={() => handleDeny(p.requestId)}>
-                    {t("permissions.deny", { defaultValue: "Denegar" })}
-                  </Btn>
-                  <View style={{ flex: 1 }} />
-                  <IconBtn
-                    icon="arrow-up-right"
-                    plain
-                    sm
-                    onPress={() =>
-                      openWindow(
-                        "chat",
-                        { channelId: p.channelId, agentName: p.agentName, workspaceId },
-                        false,
-                      )
-                    }
-                    title={t("home.openInChat", { defaultValue: "Ver en el chat" })}
-                  />
-                </View>
-              </View>
-            )
-          })}
-          {approvalsCount > 3 ? (
+          {waiting.length > WAITING_SHOWN ? (
             <Btn
               variant="ghost"
               size="sm"
               iconRight="arrow-right"
-              onPress={openApprovals}
+              onPress={() => openWaiting()}
               style={{ alignSelf: "flex-end" }}
             >
-              {t("home.moreApprovals", { defaultValue: "+{{n}} más", n: approvalsCount - 3 })}
+              {t("home.waitingMore", { n: waiting.length - WAITING_SHOWN })}
             </Btn>
           ) : null}
         </View>
@@ -665,9 +573,9 @@ export function HomeWindowContent({ windowId, workspaceId: propWorkspaceId }: Pr
         <Kpi v={openTasks} label={t("home.kpiOpenTasks", { defaultValue: "tareas abiertas" })} />
         <Kpi v={workingCount} label={t("home.kpiWorking", { defaultValue: "agentes activos" })} />
         <Kpi
-          v={pendingPermissions.length}
-          label={t("home.kpiApprovals", { defaultValue: "aprobaciones" })}
-          tone={pendingPermissions.length > 0 ? "warn" : undefined}
+          v={waiting.length}
+          label={t("home.waitingPill")}
+          tone={waiting.length > 0 ? "warn" : undefined}
         />
       </View>
     </Card>

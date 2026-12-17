@@ -30,7 +30,7 @@ vi.mock("../../contexts/VoiceSessionContext", () => ({ useVoiceSession: () => nu
 vi.mock("../voice/VoicePresenceBlock", () => ({ VoicePresenceBlock: () => null }))
 vi.mock("../DesktopIndicator", () => ({ DesktopIndicator: () => null }))
 vi.mock("../NewConversationModal", () => ({ NewConversationModal: () => null }))
-vi.mock("./PermissionIndicator", () => ({ PermissionIndicator: () => null }))
+vi.mock("../waiting/WaitingEntry", () => ({ WaitingEntry: () => null, WaitingCount: () => null }))
 vi.mock("../workspace/FrameMelt", () => ({ FrameMelt: () => null }))
 vi.mock("../Toast", () => ({ useToast: () => ({}) }))
 vi.mock("../../services/terosClientSingleton", () => {

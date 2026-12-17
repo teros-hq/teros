@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url'
 import type { Db } from 'mongodb'
 import { config } from '../config'
 import { applyDownloadSafetyHeaders, withTextCharset } from '../lib/content-safety'
-import { parseResizeOptions, isResizableImage, resizeImage } from '../lib/image-resize'
+import { IMAGE_MAX_AGE_SECONDS, parseResizeOptions, isResizableImage, resizeImage } from '../lib/image-resize'
 import { buildHstsHeader, extractClientIp, isIpAllowed, isOriginAllowed, resolveAllowedOrigin, shouldSetHsts, timingSafeStringEqual, isMetricsRequestAllowed } from '../lib/http-security'
 import { enforceHttpRateLimit, type RateLimiter } from '../services/rate-limiter'
 import { checkApiKeyScope, costsAccessLogger } from '../services/costs-auth'
@@ -38,6 +38,7 @@ import { resolveFeedbackRecipient } from '../services/feedback-notification'
 import { McaManager } from '../services/mca-manager'
 import { MCAEventSubscriptionService } from '../services/mca-event-subscription-service'
 import { SessionManager } from '../services/session-manager'
+import { redactMcaCallGrants } from '../services/mca-call-grants'
 import { generateId } from '@teros/core'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -271,7 +272,7 @@ export function createHttpHandler(handlers: HttpHandlers) {
 
     // Debug log for callback routes
     if (url.startsWith('/mca/callback/')) {
-      console.log(`[HTTP] Received MCA callback: ${method} ${url}`)
+      console.log(`[HTTP] Received MCA callback: ${method} ${redactMcaCallGrants(url)}`)
     }
 
     // CORS — reflect only allowlisted origins for the API/WS (never a bare '*').
@@ -782,7 +783,8 @@ async function handleStaticFile(
       const headers = applyDownloadSafetyHeaders(
         {
           'Content-Type': result.contentType,
-          'Cache-Control': 'public, max-age=31536000, immutable',
+          // Not `immutable`: the URL stays the same when the image is replaced.
+          'Cache-Control': `public, max-age=${IMAGE_MAX_AGE_SECONDS}`,
           'X-Cache': result.cached ? 'HIT' : 'MISS',
         },
         result.contentType,

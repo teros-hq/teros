@@ -187,6 +187,15 @@ const BASE_FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     category: 'voice',
   },
   // `teros.fallback` retired (TPROV-NFR-2): failover lives in the Teros provider config (admin window).
+  // @spec RUNC-REQ-1
+  'tools.run-code': {
+    key: 'tools.run-code',
+    type: 'boolean',
+    defaultValue: false,
+    description:
+      'Give agents the run-code tool: a program that calls the tools that only read of their apps, so many pages or several apps are gone through without filling the context.',
+    category: 'tools',
+  },
   'flows.enabled': {
     key: 'flows.enabled',
     type: 'boolean',

@@ -311,7 +311,7 @@ async function runMca(options: RunOptions): Promise<RunResult> {
       MCA_APP_NAME: manifest.name || options.mcaId,
       MCA_MCP_ID: options.mcaId,
       MCA_WS_ENABLED: 'true',
-      MCA_WS_URL: `ws://localhost:${wsPort}/mca?appId=${options.appId}&token=mock_token`,
+      MCA_WS_URL: `ws://localhost:${wsPort}/mca?appId=${options.appId}`,
       MCA_BACKEND_URL: `http://localhost:${wsPort}`,
     };
 

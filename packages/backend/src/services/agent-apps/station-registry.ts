@@ -12,6 +12,7 @@
  */
 
 import type {
+  HostCapabilities,
   StationEndpoint,
   StationState,
   StationStatus,
@@ -29,7 +30,7 @@ export interface StationRegistryConfig {
   stations: StationEndpoint[];
   globalToken?: string;
   host: { name: string; version: string };
-  capabilities?: { directConnection?: boolean; platformActions?: string[] };
+  capabilities: HostCapabilities;
   initializeTimeoutMs?: number;
   pingIntervalMs?: number;
   failureThreshold?: number;
@@ -59,7 +60,7 @@ export class StationRegistry {
   private log: Logger;
   private globalToken?: string;
   private host: { name: string; version: string };
-  private capabilities: { directConnection?: boolean; platformActions?: string[] };
+  private capabilities: HostCapabilities;
   private initializeTimeoutMs: number;
   private failureThreshold: number;
   private recoveryThreshold: number;
@@ -70,7 +71,7 @@ export class StationRegistry {
     this.log = config.logger ?? consoleLogger;
     this.globalToken = config.globalToken;
     this.host = config.host;
-    this.capabilities = config.capabilities ?? {};
+    this.capabilities = config.capabilities;
     this.initializeTimeoutMs = config.initializeTimeoutMs ?? 30_000;
     this.failureThreshold = config.failureThreshold ?? 3;
     this.recoveryThreshold = config.recoveryThreshold ?? 1;
@@ -148,6 +149,15 @@ export class StationRegistry {
   /**
    * Initialize ALL stations (best-effort, does not throw).
    */
+  /**
+   * Forget that a Station was initialized, so the next Session opens with a
+   * new handshake. A restarted Station forgets its Host and its Sessions.
+   */
+  forgetHandshake(stationId: string): void {
+    const entry = this.entries.get(stationId);
+    if (entry) entry.initialized = false;
+  }
+
   async initializeAll(): Promise<{ ok: string[]; failed: string[] }> {
     const ok: string[] = [];
     const failed: string[] = [];
