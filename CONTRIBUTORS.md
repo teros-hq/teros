@@ -21,6 +21,7 @@ Ordered by number of contributions.
 - María Rosado García ([@mariarosadog](https://github.com/mariarosadog))
 - Pablo Borja Hernández ([@pabloborh](https://github.com/pabloborh))
 - Félix García ([@NoSoyKeJaY](https://github.com/NoSoyKeJaY))
+- Jonas Fernández ([@jonas-fernandez-muraia](https://github.com/jonas-fernandez-muraia))
 
 ## Teros agents
 
