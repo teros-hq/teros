@@ -11,6 +11,7 @@
  */
 
 import { z } from 'zod'
+import { AppDependencyDeclarationSchema } from './app-dependencies'
 import { AppGrantHookSchema, AppNetworkSchema } from './app-manifest-flags';
 
 // ============================================================================
@@ -448,6 +449,7 @@ export const MCARuntimeSchema = z.object({
    * Combine with appDataMount for app-private state (bash uses both).
    */
   workspaceMount: z.boolean().optional(),
+  workspaceHideAppData: z.boolean().optional(),
   /**
    * Container resource limits (Docker: --cpus / --memory).
    * When omitted, the backend-wide defaults apply (MCA_CONTAINER_CPUS /
@@ -660,13 +662,18 @@ export const MCAManifestSchema = z.object({
   contextPrehook: MCAContextPrehookSchema.optional(),
 
   /**
-   * Other catalog MCAs this MCA functionally depends on (e.g. Terminal needs
-   * mca.teros.bash in the workspace to host its PTY sessions). Informational
-   * today: the catalog sync propagates it and the install UI warns when a
-   * dependency is not installed in the workspace. Auto-installation is a
-   * product decision still pending (audit 2026-10-18, T-002).
+   * The app's own rules for the agents that have it (`<app_rules>` in their prompt).
+   * What people write for an installation is separate and wins over it.
+   * @spec MINS-REQ-1
    */
-  dependencies: z.array(z.string().regex(MCA_ID_REGEX, 'Dependency must be a valid MCA ID')).optional(),
+  agentInstructions: z.string().trim().min(1).max(4000).optional(),
+
+  /**
+   * Other catalog apps this one needs in its workspace: an id, or `{ appId, reason }`.
+   * Installing it installs them too and its grants reach them.
+   * @spec APPDEP-REQ-1
+   */
+  dependencies: z.array(AppDependencyDeclarationSchema).optional(),
 
   /** Theme color (hex) */
   color: z

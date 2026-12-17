@@ -222,6 +222,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },
@@ -250,6 +251,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },

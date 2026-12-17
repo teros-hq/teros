@@ -46,8 +46,7 @@ export const getChannelSummary: ToolConfig = {
         agentId: context.execution.agentId,
         // Caller channel — lets the backend gate personal history out of a shared context.
         callerChannelId: context.execution.channelId,
-      },
-    );
+      }, undefined, context.execution);
 
     return {
       success: true,

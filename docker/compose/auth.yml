@@ -15,7 +15,8 @@
 #     docker/mongo-init/ creates teros_rw (readWrite) and teros_ro (read) on a
 #     FRESH volume; on an EXISTING volume use scripts/security/mongo-create-users.sh.
 #   - qdrant: requires QDRANT__SERVICE__API_KEY.
-#   - backend (compose-run only): connects as the rw role user, not root.
+#   - backend and station (compose-run only): connect as the rw role user, not root.
+#     The rw user also holds readWrite on the Station database (agentapps).
 #     A pm2/host backend reads the URI from MONGODB_URI or the `database`
 #     system secret instead — see the runbook.
 services:
@@ -31,11 +32,16 @@ services:
       MONGO_RW_PASSWORD: ${MONGO_RW_PASSWORD:?MONGO_RW_PASSWORD is required (openssl rand -hex 32)}
       MONGO_RO_USER: ${MONGO_RO_USER:-teros_ro}
       MONGO_RO_PASSWORD: ${MONGO_RO_PASSWORD:?MONGO_RO_PASSWORD is required (openssl rand -hex 32)}
+      MONGO_STATION_DATABASE: ${AGENT_APPS_STATION_DATABASE:-agentapps}
     volumes:
       - ./docker/mongo-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "mongosh -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --quiet --eval \"db.adminCommand('ping')\""]
+      test: ["CMD-SHELL", "mongosh --quiet --norc --eval \"db.adminCommand('ping').ok\" | grep -qx 1"]
 
   backend:
+    environment:
+      MONGODB_URI: mongodb://${MONGO_RW_USER:-teros_rw}:${MONGO_RW_PASSWORD}@mongodb:27017/teros?authSource=admin
+
+  station:
     environment:
       MONGODB_URI: mongodb://${MONGO_RW_USER:-teros_rw}:${MONGO_RW_PASSWORD}@mongodb:27017/teros?authSource=admin

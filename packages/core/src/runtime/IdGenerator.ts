@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'crypto';
  * `SeededIdGenerator` produces a reproducible sequence.
  *
  * Makes deterministic the IDs that end up inside the input hashed by the
- * LLM replay — in practice the `channelId` of the `[Current Context]`. The
+ * LLM replay — in practice the `channelId` of the `<context>` block. The
  * rest of the system IDs stay random unless the deterministic generator is
  * injected (test mode only). TER-563.
  */

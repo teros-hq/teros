@@ -13,7 +13,7 @@
 
 import { generateId, generateWorkspaceId } from '@teros/core';
 import { auditLogger } from '../lib/audit-logger';
-import { COLLECTIONS, ensureCollectionIndexes } from '../db';
+import { COLLECTIONS, collection, ensureCollectionIndexes, notDeleted } from '../db';
 import { isValidWorkspaceColor, isValidWorkspaceIcon } from '@teros/shared';
 import type { UserId } from '@teros/shared';
 import type { Collection, Db } from 'mongodb';
@@ -135,6 +135,40 @@ export class WorkspaceService {
       });
     } catch (err) {
       console.warn('[WorkspaceService] membership_removed broadcast failed:', err);
+    }
+  }
+
+  /**
+   * Tell the account behind an invited email that its pending invitations
+   * changed (MUW-REQ-31), so the pending-invitations banner reloads them live.
+   *
+   * The event is a bare signal: no token, workspace or inviter travels with it;
+   * the client re-reads `workspace.list_invitations`, which applies the
+   * session's own email. The account is resolved from the email at send time,
+   * not from the entry's `userId`, because an invitee may have signed up after
+   * the invitation was created. An email with no account gets nothing.
+   * Never throws: a failed broadcast must not undo the change that caused it.
+   *
+   * @param email     The invited email, already normalised.
+   * @param knownUserId  The account when the caller already has it (the
+   *                     invitee's own accept/decline), skipping the lookup.
+   * @spec MUW-REQ-31
+   */
+  private async notifyInvitationsChanged(email: string, knownUserId?: string): Promise<void> {
+    if (!this.pubSubService) return;
+    try {
+      const userId =
+        knownUserId ??
+        (
+          await collection(this.db, COLLECTIONS.users).findOne(
+            { 'profile.email': email, ...notDeleted() },
+            { projection: { userId: 1 } },
+          )
+        )?.userId;
+      if (!userId) return;
+      this.pubSubService.broadcastToUser(userId as UserId, { type: 'workspace.invitations_changed' });
+    } catch (err) {
+      console.warn('[WorkspaceService] invitations_changed broadcast failed:', err);
     }
   }
 
@@ -468,6 +502,8 @@ export class WorkspaceService {
   /**
    * Archive a workspace (soft delete)
    * Only the owner can archive a workspace
+   *
+   * @spec MUW-REQ-31
    */
   async archiveWorkspace(workspaceId: string, userId: string): Promise<boolean> {
     const workspace = await this.getWorkspace(workspaceId);
@@ -493,6 +529,15 @@ export class WorkspaceService {
 
     if (result.modifiedCount > 0) {
       console.log(`[WorkspaceService] Archived workspace: ${workspaceId}`);
+      // Pending invitations of an archived workspace are no longer listed
+      // (listPendingInvitationsForEmail), so their invitees' banners must drop
+      // them live (MUW-REQ-31).
+      const pending = await this.membersCollection
+        .find({ workspaceId, status: 'pending' }, { projection: { email: 1 } })
+        .toArray();
+      for (const entry of pending) {
+        if (entry.email) await this.notifyInvitationsChanged(entry.email);
+      }
       return true;
     }
 
@@ -800,6 +845,8 @@ export class WorkspaceService {
    * @param emailSendFn  Async function that sends the invitation email.
    *                     Called fire-and-forget by the handler; the result
    *                     determines `invitationEmailSent`.
+   *
+   * @spec MUW-REQ-30, MUW-REQ-31
    */
   async addMemberByEmail(
     workspaceId: string,
@@ -809,7 +856,10 @@ export class WorkspaceService {
     existingUserId: string | null,
     emailSendFn?: (to: string, vars: Record<string, string>) => Promise<boolean>,
   ): Promise<AddMemberByEmailResult> {
-    const normalizedEmail = email.toLowerCase();
+    // Trim as well as lowercase (MUW-REQ-30): an invitation stored with a
+    // stray space never matches the invitee's account email, so it never
+    // shows in their banner and cannot be accepted.
+    const normalizedEmail = email.trim().toLowerCase();
 
     // Authorization: only owner or admin can add members
     if (!(await this.canManageMembers(workspaceId, addedBy))) {
@@ -886,6 +936,7 @@ export class WorkspaceService {
     // Instrumentation: workspace.invite_sent
     this.audit('workspace.invite_sent', { workspaceId, actorUserId: addedBy, targetUserId: existingUserId ?? undefined, email: normalizedEmail, role, hasAccount: !!existingUserId });
     this.notifyMembersChanged(workspaceId);
+    await this.notifyInvitationsChanged(normalizedEmail);
 
     // Send invitation email (best-effort, non-blocking — NFR-5). Same email for
     // invitees with and without an account (unified flow).
@@ -917,6 +968,8 @@ export class WorkspaceService {
    *
    * A revoked workspace will NEVER appear for the invitee, even if they
    * create an account with that email afterwards (the entry is gone).
+   *
+   * @spec MUW-REQ-17, MUW-REQ-31
    */
   async revokePendingMember(
     workspaceId: string,
@@ -957,6 +1010,7 @@ export class WorkspaceService {
     // Instrumentation: workspace.invite_revoked
     this.audit('workspace.invite_revoked', { workspaceId, actorUserId: revokedBy, email: normalizedEmail });
     this.notifyMembersChanged(workspaceId);
+    await this.notifyInvitationsChanged(normalizedEmail);
 
     console.log(
       `[WorkspaceService] Revoked pending member ${normalizedEmail} from workspace ${workspaceId}`,
@@ -1058,6 +1112,8 @@ export class WorkspaceService {
    * invitation token IS included: it is the invitee's own token (matched by
    * their own verified email), and the banner needs it to accept/decline
    * through the same token-validated path as the email CTA.
+   *
+   * @spec MUW-REQ-30
    */
   async listPendingInvitationsForEmail(email: string): Promise<
     Array<{
@@ -1131,6 +1187,8 @@ export class WorkspaceService {
    *         the workspace was archived).
    * @throws 'INVITATION_EMAIL_MISMATCH' when the accepting account's email is
    *         not the invited email.
+   *
+   * @spec MUW-REQ-30, MUW-REQ-31
    */
   async acceptInvitation(
     token: string,
@@ -1200,6 +1258,8 @@ export class WorkspaceService {
 
     this.audit('workspace.invite_accepted', { workspaceId: pending.workspaceId, actorUserId: userId, targetUserId: userId, email: pending.email, role: pending.role });
     this.notifyMembersChanged(pending.workspaceId);
+    // The invitee's other tabs drop the row too (MUW-REQ-31).
+    await this.notifyInvitationsChanged(pending.email, userId);
 
     // Realtime: notify every open session of the accepter so the frontend
     // live-refreshes the workspace list (Navbar). Same event shape as
@@ -1246,6 +1306,8 @@ export class WorkspaceService {
    * session-resolved email must match the invited email.
    *
    * @throws 'INVITATION_NOT_FOUND' when no pending entry matches the token.
+   *
+   * @spec MUW-REQ-30, MUW-REQ-31
    */
   async declineInvitation(
     token: string,
@@ -1289,6 +1351,7 @@ export class WorkspaceService {
     // Instrumentation: workspace.invite_declined
     this.audit('workspace.invite_declined', { workspaceId: pending.workspaceId, actorUserId: userId, email: pending.email });
     this.notifyMembersChanged(pending.workspaceId);
+    await this.notifyInvitationsChanged(pending.email, userId);
 
     return { workspaceId: pending.workspaceId };
   }

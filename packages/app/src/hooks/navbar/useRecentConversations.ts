@@ -10,7 +10,7 @@
  *
  * @spec NAV-REQ-22
  */
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { belongsInWorkspaceList } from "@teros/shared"
 import { displayChannelName } from "../../lib/channelTitle"
@@ -141,6 +141,18 @@ export function useRecentConversations() {
       }),
     )
   }, [client, t])
+
+  // A decision or an app was asked for or answered: the list says which conversations wait for
+  // the person (ATTN-REQ-5), so it is read again. @spec DECI-REQ-8, PREQ-REQ-6
+  useEffect(() => {
+    const onChanged = () => void refreshConversations()
+    client.on("decision.changed", onChanged)
+    client.on("app-request.changed", onChanged)
+    return () => {
+      client.off("decision.changed", onChanged)
+      client.off("app-request.changed", onChanged)
+    }
+  }, [client, refreshConversations])
 
   // Realtime NavBar sync (TER-304) — conversations are local state with
   // NavBar-specific logic (top-10, buckets), so the events land here.

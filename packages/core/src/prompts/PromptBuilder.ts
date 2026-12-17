@@ -9,8 +9,8 @@
  * │ 4. Summary     — compacted old conversation          🟢 CACHED │
  * │ 5. Previous    — older messages (before last N)      🟢 CACHED │
  * ├─────────────────── CACHE BREAKPOINT ────────────────────────┤
- * │ 6. Memory      — RAG retrieved knowledge             🟣 DYNAMIC │
- * │ 7. Context     — channelId, date/time, env           🟣 DYNAMIC │
+ * │ 6. Context     — turn context: env, <context>, time  🟣 DYNAMIC │
+ * │ 7. Memory      — RAG retrieved knowledge             🟣 DYNAMIC │
  * │ 8. Latest      — last N messages                     🟣 DYNAMIC │
  * │ 9. Output      — assistant response                  🟣 DYNAMIC │
  * └─────────────────────────────────────────────────────────────┘
@@ -73,14 +73,6 @@ export interface PromptComponents {
 
   /** 6. RAG retrieved knowledge */
   memory?: string;
-
-  /** 7. Runtime context (channelId, date/time, env) */
-  context?: {
-    channelId: string;
-    threadId?: number;
-    timestamp?: number;
-    environment?: Record<string, string>;
-  };
 }
 
 /**
@@ -89,9 +81,6 @@ export interface PromptComponents {
 export interface PromptBuilderConfig {
   /** Number of recent messages to keep in "Latest" (default: 20) */
   latestMessageCount?: number;
-
-  /** Whether to include timestamps in context (default: true) */
-  includeTimestamp?: boolean;
 
   /**
    * Cache block size for stable breakpoints (mod-N strategy).
@@ -176,7 +165,6 @@ export const PROMPT_RECENT_WINDOW = 10;
 
 const DEFAULT_CONFIG: Required<PromptBuilderConfig> = {
   latestMessageCount: PROMPT_RECENT_WINDOW,
-  includeTimestamp: true,
   cacheBlockSize: PROMPT_RECENT_WINDOW,
   provider: '',
 };
@@ -388,40 +376,13 @@ export function buildPrompt(
     effectiveCacheBlockSize = 0;
   }
 
-  // After the breakpoint: volatile turn context, then the current-context
-  // message, then memory, then the latest messages (FFC-REQ-7).
+  // After the breakpoint: the volatile turn context as one user message, with
+  // no invented reply, then memory, then the latest messages (FFC-REQ-7).
   if (components.turnContext) {
     builtMessages.push(
       createSyntheticMessage('user', components.turnContext, 'turn-context'),
     );
-    builtMessages.push(
-      createSyntheticMessage('assistant', "I'll use this for this turn.", 'turn-context-ack'),
-    );
-    syntheticCount += 2;
-  }
-
-  // Block 7: Context (as synthetic user message)
-  if (components.context) {
-    const contextParts: string[] = [];
-    contextParts.push(`Channel: ${components.context.channelId}`);
-    if (components.context.threadId) {
-      contextParts.push(`Thread: ${components.context.threadId}`);
-    }
-    if (cfg.includeTimestamp) {
-      const ts = components.context.timestamp || Date.now();
-      contextParts.push(`Current time: ${new Date(ts).toISOString()}`);
-    }
-    if (components.context.environment) {
-      for (const [key, value] of Object.entries(components.context.environment)) {
-        contextParts.push(`${key}: ${value}`);
-      }
-    }
-
-    builtMessages.push(
-      createSyntheticMessage('user', `[Current Context]\n\n${contextParts.join('\n')}`, 'context'),
-    );
-    builtMessages.push(createSyntheticMessage('assistant', 'Understood.', 'context-ack'));
-    syntheticCount += 2;
+    syntheticCount += 1;
   }
 
   // Block 6: Memory (as synthetic user message, if present)
@@ -450,11 +411,8 @@ export function buildPrompt(
   const summaryTokens = estimateTokens(components.summary || '', provider);
   const memoryTokens = estimateTokens(components.memory || '', provider);
 
-  // Context tokens
-  let contextTokens = 0;
-  if (components.context) {
-    contextTokens = estimateTokens(JSON.stringify(components.context), provider);
-  }
+  // Context tokens: the per-request turn context (FFC-REQ-7)
+  const contextTokens = estimateTokens(components.turnContext || '', provider);
 
   // Previous conversation tokens
   let previousTokens = 0;

@@ -15,6 +15,8 @@ import { z } from 'zod';
 
 export const MCA_PROTOCOL_VERSION = '1.0' as const;
 
+export const MCA_AUTH_REVISION = 2 as const;
+
 // ============================================================================
 // BASE MESSAGE ENVELOPE
 // ============================================================================
@@ -77,6 +79,13 @@ export const McaToolAnnotationsSchema = z.object({
    * via the Zod parse at manifest load time.
    */
   irreversible: z.boolean().optional(),
+  /**
+   * What the tool does reaches somebody outside the company: an email, a
+   * message to a customer, a publication. It cannot be taken back, so a person
+   * allows it by holding the button. Curated in `tools.json`.
+   * @spec WAIT-REQ-11
+   */
+  outside: z.boolean().optional(),
   /**
    * Policy flag (not a hint) — when `true` the tool can NEVER run without
    * explicit human confirmation. `getEffectiveToolPermission` clamps the
@@ -211,18 +220,25 @@ export const McaExecutionContextSchema = z.object({
   userAvatarUrl: z.string().optional(),
   /**
    * Unique identifier for this specific tool call (incident-2026-08-14, Layer B).
-   * Included in the HMAC signature so a signed request cannot be replayed
-   * against a different tool call. Optional for backward compatibility during
-   * rollout — the MCA HTTP server rejects unsigned requests once enforcement
-   * is enabled.
+   * Included in the HMAC signature; the MCA HTTP server accepts each id once
+   * (MCASIG-REQ-4). Optional in the schema — the MCA HTTP server rejects
+   * requests without it when signature enforcement is on.
    */
   toolCallId: z.string().optional(),
   /**
-   * HMAC-SHA256 signature over `userId:workspaceId:appId:toolCallId`
-   * using the per-container callback token as the secret
-   * (incident-2026-08-14, Layer B). Optional during rollout — the MCA HTTP
-   * server will reject requests missing a valid signature once enforcement
-   * is enabled.
+   * When the backend signed this tool call, epoch milliseconds (MCASIG-REQ-3).
+   * Part of the HMAC signature; the MCA HTTP server rejects a request whose
+   * `signedAt` is outside the accepted window.
+   */
+  signedAt: z.number().optional(),
+  /**
+   * HMAC-SHA256 signature over userId, workspaceId, appId, toolCallId, the
+   * tool name, the SHA-256 of the canonical arguments and `signedAt`
+   * (see `buildSignaturePayload` in mca-request-auth.ts, MCASIG-REQ-1),
+   * keyed with the per-container request signing secret
+   * (MCA_REQUEST_SIGNING_SECRET, MCAKEY-REQ-1).
+   * Optional in the schema — the MCA HTTP server rejects requests without a
+   * valid signature when enforcement is on.
    */
   signature: z.string().optional(),
   /**
@@ -474,6 +490,7 @@ export const McaHealthStatusResponseSchema = McaMessageBaseSchema.extend({
   version: z.string().optional(),
   /** Memory usage in bytes */
   memoryUsage: z.number().optional(),
+  authRevision: z.number().optional(),
 });
 
 export type McaHealthStatusResponse = z.infer<typeof McaHealthStatusResponseSchema>;
@@ -847,7 +864,7 @@ export type McaSecretResponse = z.infer<typeof McaSecretResponseSchema>;
 /**
  * Names of the tool-execution proxy meta-tools injected by the backend's
  * McaToolExecutor (docs/specs/20260704_tool-execution-proxy.md). Shared so
- * the frontend can special-case them (the two list tools render as nothing;
+ * the frontend can special-case them (the list tools render as nothing;
  * execute-tool calls are tunneled to the target tool's renderer backend-side).
  * Invariant: these names contain NO underscore, so they can never collide
  * with namespaced app tools (`${appName}_${tool}`).
@@ -855,8 +872,35 @@ export type McaSecretResponse = z.infer<typeof McaSecretResponseSchema>;
 export const PROXY_TOOL_NAMES = {
   listInstalledApps: 'list-installed-apps',
   listAppTools: 'list-app-tools',
+  /** Apps of the catalog, installed or not. @spec ACTB-REQ-10 */
+  listCatalogApps: 'list-catalog-apps',
   execute: 'execute-tool',
+  /** Runs a program that calls the agent's tools. @spec RUNC-REQ-1 */
+  runCode: 'run-code',
 } as const;
+
+/** A call a program made to a tool. */
+export interface RunCodeCall {
+  app: string;
+  appId: string;
+  mcaId: string;
+  tool: string;
+  status: 'running' | 'completed' | 'failed';
+  error?: string;
+  /** ms */
+  duration?: number;
+}
+
+/**
+ * A `run-code` run for its card: while it runs and once it ends. Never the
+ * answers of the tools.
+ * @spec RUNC-REQ-8
+ */
+export interface RunCodeReport {
+  kind: 'run-code';
+  calls: RunCodeCall[];
+  log: string[];
+}
 
 /**
  * Meta-tools that the chat UI hides entirely (discovery is invisible).
@@ -869,11 +913,12 @@ export const PROXY_TOOL_NAMES = {
 export const UI_HIDDEN_PROXY_TOOLS: readonly string[] = [
   PROXY_TOOL_NAMES.listInstalledApps,
   PROXY_TOOL_NAMES.listAppTools,
+  PROXY_TOOL_NAMES.listCatalogApps,
   PROXY_TOOL_NAMES.execute,
 ];
 
 /**
- * Discovery meta-tools: `list-installed-apps` and `list-app-tools`.
+ * Discovery meta-tools: `list-installed-apps`, `list-app-tools` and `list-catalog-apps`.
  * These are local, free, read-only reads — they should never be blocked by
  * the maxSteps safety valve, and round-trips whose ONLY tool calls are these
  * should not consume the step budget.
@@ -881,11 +926,12 @@ export const UI_HIDDEN_PROXY_TOOLS: readonly string[] = [
 export const DISCOVERY_META_TOOLS: readonly string[] = [
   PROXY_TOOL_NAMES.listInstalledApps,
   PROXY_TOOL_NAMES.listAppTools,
+  PROXY_TOOL_NAMES.listCatalogApps,
 ];
 
 const DISCOVERY_META_TOOL_SET: ReadonlySet<string> = new Set(DISCOVERY_META_TOOLS);
 
-/** True for the two discovery meta-tools (list-installed-apps, list-app-tools). */
+/** True for the discovery meta-tools (list-installed-apps, list-app-tools, list-catalog-apps). */
 export function isDiscoveryMetaTool(toolName: string): boolean {
   return DISCOVERY_META_TOOL_SET.has(toolName);
 }

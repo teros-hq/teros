@@ -6,6 +6,8 @@
  */
 
 import { createServer } from 'http'
+import { createDecisionService, startSettlingDecisions } from '../services/decisions/decision-wiring'
+import { WaitingService } from '../services/waiting/waiting-service'
 import { NavbarPinsService } from '../services/navbar-pins-service'
 import { resolve } from 'path'
 import type { Db, MongoClient } from 'mongodb'
@@ -61,7 +63,8 @@ import { AutomateModel } from '../models/automate'
 import { AutomateRunner } from '../services/automate-runner'
 import { wireAutomateQuota } from '../services/automate-quota'
 import { createMcaCallbackRoutes } from '../routes/mca-callback-routes'
-import { AwaitingAuthRegistry } from '../handlers/message/awaiting-auth-registry'
+import { createAppRequestService, startSweepingAppRequests } from '../services/app-requests/app-request-wiring'
+import type { AppRequestService } from '../services/app-requests/app-request-service'
 import { setMcaActionDeps } from '../mca-actions'
 import { createProviderOAuthRoutes } from '../routes/provider-oauth-routes'
 import { createG2Routes } from '../routes/g2-routes'
@@ -106,9 +109,14 @@ import { registerBuiltinAppCapabilities } from '../mca-actions/register-builtin'
 import { TodoEventRecorder } from '../services/todo-event-recorder'
 import { TodoAutoArchiveService } from '../services/todo-auto-archive-service'
 import { runMcaBootSync } from '../services/mca-boot-sync'
+import { currentStationAccess } from '../services/station-access'
+import { discoverUntilAnswered, type DiscoveryAttempt } from './station-discovery'
+import { catalogTools, isMovedReplacement } from '../services/moved-mcas'
+import { stationCatalogPresentation } from '../services/agent-apps/station-catalog-entry'
 import { runMigrations } from '../migrations/runner'
 import { ensureAllIndexes } from '../db/indexes'
 import { createHttpHandler } from './http-server'
+import { recordStationDependencies } from '../services/app-dependencies'
 import { registerDependencies } from './container-setup'
 import { notifyProcessManagerReady } from './process-manager'
 import { killForeignPortHolders } from '../lib/port-ownership'
@@ -124,6 +132,8 @@ import {
   seedBillingAtBoot,
   startBillingJobs,
 } from './billing-runtime'
+import { configuredStations } from '../services/agent-apps-bridge'
+import { stationDatabaseProblem } from '../services/agent-apps-bindings'
 import { resolveApiToken } from '../auth/api-tokens'
 
 export interface BootstrapInput {
@@ -334,8 +344,12 @@ export async function bootstrapServer({
   await seedBillingAtBoot(db, secretsManager.system<{ apiKey: string }>('fireworks')?.apiKey)
 
   const mcaManager = container.has(Tokens.McaManager) ? container.get(Tokens.McaManager) : null
+  // AAHOST-REQ-2: the bridge and the Station routes exist iff a Station is configured.
+  const stationsConfigured = configuredStations(config.agentApps).length > 0
+  const stationDbProblem = await stationDatabaseProblem(db, config.agentApps.stationDatabase)
+  if (stationDbProblem) console.error(`[AgentApps] ${stationDbProblem}`)
   if (mcaManager) {
-    if (config.agentApps.enabled) {
+    if (stationsConfigured) {
       const stationCount = Object.keys(config.agentApps.stations).length
       const defaultUrl = config.agentApps.defaultStationUrl ?? 'none'
       console.log(`Agent Apps Bridge initialized (${stationCount} stations, default: ${defaultUrl})`)
@@ -343,51 +357,53 @@ export async function bootstrapServer({
       // Fire-and-forget catalog discovery from all stations
       const bridge = mcaManager as any
       if (typeof bridge.discoverApps === 'function') {
-        setImmediate(async () => {
-          try {
-            const result = await bridge.discoverApps()
-            console.log(`[AgentApps] Catalog discovery: ${result.discovered.length} apps found, ${result.errors.length} errors`)
+        const discover = async (): Promise<DiscoveryAttempt> => {
+          const result = await bridge.discoverApps()
+          console.log(`[AgentApps] Catalog discovery: ${result.discovered.length} apps found, ${result.errors.length} errors`)
 
-            // Persist discovered apps to mca_catalog
-            for (const app of result.discovered) {
-              const now = new Date().toISOString()
-              await db.collection('mca_catalog').updateOne(
-                { mcaId: app.appId },
-                {
-                  $set: {
-                    name: app.name,
-                    description: `Agent App: ${app.name}`,
-                    tools: app.tools.map((t: any) => t.name),
-                    status: 'active',
-                    updatedAt: now,
-                    'runtime.transport': 'agent-apps',
-                    'runtime.stationUrl': app.stationUrl,
-                    'runtime.stationId': app.stationId,
-                    'runtime.version': app.version,
-                    availability: { enabled: true, hidden: false, system: false, multi: true, role: 'user' },
-                  },
-                  $setOnInsert: { mcaId: app.appId, createdAt: now },
+          // Persist discovered apps to mca_catalog
+          for (const app of result.discovered) {
+            const now = new Date().toISOString()
+            await db.collection('mca_catalog').updateOne(
+              { mcaId: app.appId },
+              {
+                $set: {
+                  ...stationCatalogPresentation(app),
+                  tools: catalogTools(app.appId, app.tools as Array<{ name: string }>).map((t) => t.name),
+                  status: 'active',
+                  updatedAt: now,
+                  'runtime.transport': 'agent-apps',
+                  'runtime.stationUrl': app.stationUrl,
+                  'runtime.stationId': app.stationId,
+                  'runtime.version': app.version,
+                  // AASTN-REQ-17: a moved MCA's replacement is hidden, as the MCA is.
+                  availability: { enabled: true, hidden: isMovedReplacement(app.appId), system: false, multi: true, role: 'user' },
                 },
-                { upsert: true },
-              )
+                $setOnInsert: { mcaId: app.appId, createdAt: now },
+              },
+              { upsert: true },
+            )
+            await recordStationDependencies(db, app.appId, () => bridge.stationManifest(app.stationId, app.appId))
 
-              // Populate static tools cache on the bridge
-              if (typeof bridge.setStaticToolsForMca === 'function') {
-                bridge.setStaticToolsForMca(app.appId, app.tools.map((t: any) => ({
-                  name: t.name,
-                  description: t.description,
-                  inputSchema: {
-                    type: 'object',
-                    properties: t.parameters?.properties ?? {},
-                    required: t.parameters?.required,
-                  },
-                  ...(t.annotations ? { annotations: t.annotations } : {}),
-                })))
-              }
+            // Populate static tools cache on the bridge
+            if (typeof bridge.setStaticToolsForMca === 'function') {
+              bridge.setStaticToolsForMca(app.appId, app.tools.map((t: any) => ({
+                name: t.name,
+                description: t.description,
+                inputSchema: {
+                  type: 'object',
+                  properties: t.parameters?.properties ?? {},
+                  required: t.parameters?.required,
+                },
+                ...(t.annotations ? { annotations: t.annotations } : {}),
+                ...(t.ui ? { ui: t.ui } : {}),
+              })))
             }
-          } catch (err) {
-            console.error('[AgentApps] Catalog discovery failed:', err)
           }
+          return { found: result.discovered.length, errors: result.errors }
+        }
+        setImmediate(() => {
+          void discoverUntilAnswered(discover, () => currentStationAccess()?.syncAllPolicies())
         })
       }
     } else {
@@ -462,10 +478,11 @@ export async function bootstrapServer({
     actionBridgeManager: null, // injected below once ActionBridgeManager exists
   })
   const automateRoutes = createAutomateRoutes({ model: automateModel, runner: automateRunner, db })
-  // v2 non-blocking interactions: awaiting-auth wake pointers, shared between
-  // the resource routes (show-app-auth registers) and the OAuth callback
-  // (setOnAppAuthReady below consumes + wakes).
-  const awaitingAuth = new AwaitingAuthRegistry()
+  // Created after httpHandler: what needs it reads it when it runs.
+  let wsHandlerRef: WebSocketHandler | null = null
+
+  // Created once the tasks can be resumed (below): what needs it reads it when it runs.
+  let appRequests: AppRequestService | undefined
   const mcaCallbackRoutes = createMcaCallbackRoutes({
     db,
     secretsManager,
@@ -497,43 +514,19 @@ export async function bootstrapServer({
         await wsHandlerRef.getMessageHandler().invalidateToolCache(agentId)
       }
     },
-    // v2 non-blocking interactions: awaiting-auth wake pointers. show-app-auth
-    // registers (userId, appId) → channelId; the OAuth callback consumes the
-    // entry and wakes the channel's agent ("the user connected X").
-    awaitingAuth,
+    appRequests: () => appRequests,
     // Agent secret tools (20261031): set-app-secret's post-write redaction
     // sweep runs over the calling channel through the ChannelManager.
     channelManager,
   })
   const providerOAuthRoutes = createProviderOAuthRoutes({ db, providerService, sessionManager })
 
-  // G2 routes — lazy wakeUpCallback (wsHandler created after httpHandler)
-  let wsHandlerRef: WebSocketHandler | null = null
-
-  // v2 non-blocking interactions (docs/specs/20261024_non-blocking-user-interactions.md):
-  // auth-ready return path. show-app-auth registers (userId, appId) → channelId
-  // in the awaitingAuth registry (passed to mcaCallbackRoutes above); when the
-  // OAuth callback completes, this hook consumes the entry and wakes that
-  // channel's agent with "the user connected X". Lazy binding via
-  // wsHandlerRef because the MessageHandler is created later in the boot.
-  mcaOAuth?.setOnAppAuthReady((userId: string, appId: string) => {
-    const entry = awaitingAuth.consume(userId, appId)
-    if (!entry) return
-    const authLog = createLogger('AppAuthReady')
-    authLog.info({ channelId: entry.channelId, appId, userId }, 'Auth ready — waking awaiting channel')
-    void (async () => {
-      try {
-        if (!wsHandlerRef) {
-          authLog.warn({ channelId: entry.channelId }, 'Auth-ready wake: wsHandler not ready yet')
-          return
-        }
-        const messageHandler = wsHandlerRef.getMessageHandler()
-        await messageHandler.handleAuthReadyWake(entry.channelId, appId)
-      } catch (err) {
-        authLog.error({ err, channelId: entry.channelId, appId }, 'Auth-ready wake failed')
-      }
-    })()
-  })
+  // An app was connected, by whatever way: whoever asked for it goes on (PREQ-REQ-8).
+  authManager.onSaved = (_userId, appId) => {
+    appRequests?.appChanged(appId).catch((err) => {
+      console.error(`[app-requests] could not go on after connecting ${appId}:`, err)
+    })
+  }
   const g2Routes = createG2Routes({
     db,
     channelManager,
@@ -612,29 +605,22 @@ export async function bootstrapServer({
     ? new RateLimiter(db, createLogger('RateLimiter'))
     : null
 
-  // Agent Apps routes (station → host push announcements)
+  // Agent Apps routes (the Teros Station's calls to the host)
   let agentAppsRoutes: ((req: import('http').IncomingMessage, res: import('http').ServerResponse, url: string) => Promise<boolean>) | undefined
-  if (config.agentApps.enabled && mcaManager) {
+  if (stationsConfigured && mcaManager) {
     const { createAgentAppsRoutes } = await import('../routes/agent-apps-routes')
     agentAppsRoutes = createAgentAppsRoutes({
       db,
       bridge: mcaManager as any,
-      announceToken: config.agentApps.stationToken,
-      objectStoragePath: config.agentApps.objectStoragePath,
-      onCatalogUpdated: () => {
-        // Broadcast to all connected WebSocket clients that the catalog changed.
-        // Clients will refetch app.list-catalog on receiving this.
-        const msg = JSON.stringify({ type: 'event', event: 'catalog:updated' })
-        for (const client of wss.clients) {
-          if (client.readyState === 1) client.send(msg)
-        }
-      },
+      announceToken: config.agentApps.localStationToken,
+      decisions: () => decisionService,
+      appUrl: config.agentApps.appUrl,
     })
   }
 
   // Agent Apps storage routes — ALWAYS registered (no bridge needed).
   // These expose the CallbackHandlers as standalone HTTP endpoints so any
-  // MCA can use the storage layer without AGENT_APPS_ENABLED=true.
+  // MCA can use the storage layer whether or not a Station is configured.
   const agentAppsStorageRoutes = createAgentAppsStorageRoutes({
     db,
     objectStoragePath: config.agentApps.objectStoragePath,
@@ -647,7 +633,7 @@ export async function bootstrapServer({
     security: { corsAllowedOrigins: config.security.corsAllowedOrigins },
   })
 
-  // AgentApps storage routes are always on (not gated behind AGENT_APPS_ENABLED).
+  // AgentApps storage routes are always on (not gated behind a Station being configured).
   // The static collection indexes are now created via migration
   // 20260920_001_agent_apps_storage_indexes (registered in the migration runner).
   // Dynamic collection indexes are still ensured at runtime by CallbackHandlers
@@ -762,10 +748,6 @@ export async function bootstrapServer({
 
   wsHandlerRef = wsHandler
 
-  // v2 non-blocking interactions: the MessageHandler needs the awaiting-auth
-  // registry so its resolution hooks can compute the full awaiting_user state
-  // (forms + permissions + auth) before broadcasting the clear.
-  wsHandler.getMessageHandler().setAwaitingAuthRegistry(awaitingAuth)
 
   eventHandler.setAgentWakeUpCallback(wsHandler.getAgentWakeUpCallback())
   // To Do autoplay (TODOAP), the only autoplay (UTT-REQ-11): 60 s scheduler;
@@ -773,7 +755,37 @@ export async function bootstrapServer({
   // and the todo actions reach the service through the MCA action deps.
   todoAutoplayService.setWakeUpCallback(wsHandler.getAgentWakeUpCallback())
   wsHandler.getMessageHandler().setTodoAutoplayService(todoAutoplayService)
-  setMcaActionDeps({ todoAutoplay: todoAutoplayService, todoSubscriptions: todoSubscriptionService })
+  const decisionService = createDecisionService({
+    db,
+    autoplay: todoAutoplayService,
+    channelManager,
+    pubSub: pubSubService,
+    dispatch: (event) => mcaEventSubscriptionService.dispatch(event),
+    wake: wsHandler.getAgentWakeUpCallback(),
+  })
+  wsHandler.setDecisionService(db, decisionService)
+  appRequests = createAppRequestService({
+    db,
+    mcas: mcaService,
+    oauth: mcaOAuth,
+    workspaces: workspaceService,
+    autoplay: todoAutoplayService,
+    channelManager,
+    pubSub: pubSubService,
+    announce: (channelId) => void wsHandler.getMessageHandler().announceWaiting(channelId),
+  })
+  wsHandler.setAppRequestService(db, appRequests)
+  const stopSweepingAppRequests = startSweepingAppRequests(appRequests)
+  wsHandler.setWaitingService(
+    db,
+    new WaitingService(db, {
+      decisions: decisionService,
+      appRequests,
+      answered: (requestId) => wsHandler.getMessageHandler().wasAnswered(requestId),
+    }),
+  )
+  const stopSettlingDecisions = startSettlingDecisions(decisionService)
+  setMcaActionDeps({ appRequests, decisions: decisionService, todoAutoplay: todoAutoplayService, todoSubscriptions: todoSubscriptionService })
   // Claude Code runner (CCR): tasks of `runner: 'claude-code'` agents are worked
   // by a Claude Code session in the workspace's terminal host. The session
   // reaches the tasks MCP endpoint the way MCA containers reach the backend
@@ -1420,6 +1432,18 @@ export async function bootstrapServer({
   }
 
   // -------------------------------------------------------------------------
+  // STATION POLICIES (background, non-blocking) — AASTN-REQ-6: agents given
+  // access before the permission seed get the installation's permissions, so
+  // harmless tools stop asking. Delayed so the Station is up.
+  // -------------------------------------------------------------------------
+
+  setTimeout(() => {
+    currentStationAccess()
+      ?.syncAllPolicies()
+      .catch((err) => console.warn('[station] Could not sync agent Policies:', err))
+  }, 15_000).unref?.()
+
+  // -------------------------------------------------------------------------
   // ONE-TIME BACKFILL: core default apps for agents remapped by the
   // consolidate-agent-cores migration (TER-385). The migration only re-points
   // `coreId`, so super-agents never received their core's defaultApps
@@ -1540,6 +1564,8 @@ export async function bootstrapServer({
     shutdownWatchdog.unref?.()
 
     automateRunner.stop()
+    stopSettlingDecisions()
+    stopSweepingAppRequests()
 
     // Stop the background jobs first; then flush pending usage events before
     // closing the DB so we don't lose the tail of the queue.

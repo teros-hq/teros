@@ -2,7 +2,7 @@ import type { ToolConfig } from '@teros/mca-sdk';
 
 export const workspaceCreate: ToolConfig = {
   annotations: { readOnlyHint: false },
-  description: 'Create a new workspace with its own volume.',
+  description: 'Create a new workspace with its own volume. Superagents only.',
   parameters: {
     type: 'object',
     properties: {

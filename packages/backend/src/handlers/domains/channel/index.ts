@@ -82,7 +82,11 @@ export function register(router: WsRouter, deps: ChannelDomainDeps): void {
 
   router.register(
     'channel.list',
-    createListChannelsHandler(channelManager, (channelId) => messageHandler.isAwaitingUser(channelId)),
+    createListChannelsHandler(
+      channelManager,
+      (channelIds) => messageHandler.waitingInChannels(channelIds),
+      (channels, userId) => messageHandler.waitingForDecision(channels, userId),
+    ),
   )
   router.register(
     'channel.create',

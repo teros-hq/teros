@@ -18,12 +18,17 @@ import { colors as semanticColors } from "../mca/primitives/colors"
 
 interface Props {
   direction: SplitDirection
-  onDrag: (delta: number, totalSize: number) => void
+  onDrag?: (delta: number, totalSize: number) => void
+  /** Where the pointer is, in the axis of the drag (client px). */
+  onPosition?: (position: number) => void
+  /** A short grip in the middle, on hover and while dragging, instead of the full hairline. */
+  grip?: boolean
 }
 
-export function SplitHandle({ direction, onDrag }: Props) {
+export function SplitHandle({ direction, onDrag, onPosition, grip = false }: Props) {
   const c = useColors()
   const [isDragging, setIsDragging] = useState(false)
+  const [hover, setHover] = useState(false)
   const startPosRef = useRef(0)
   const handleRef = useRef<HTMLDivElement | null>(null)
   const parentSizeRef = useRef(1000)
@@ -102,14 +107,15 @@ export function SplitHandle({ direction, onDrag }: Props) {
       const delta = currentPos - startPosRef.current
       startPosRef.current = currentPos
 
-      onDrag(delta, parentSizeRef.current)
+      onDrag?.(delta, parentSizeRef.current)
+      onPosition?.(currentPos)
     }
 
     onEndRef.current = (e: PointerEvent) => {
       if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return
       endDrag()
     }
-  }, [getPosition, onDrag, endDrag])
+  }, [getPosition, onDrag, onPosition, endDrag])
 
   useEffect(() => {
     if (Platform.OS !== "web") return
@@ -190,13 +196,17 @@ export function SplitHandle({ direction, onDrag }: Props) {
       justifyContent="center"
       alignItems="center"
       hoverStyle={{ backgroundColor: "rgba(111,39,255,0.06)" }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
       style={{ touchAction: "none", userSelect: "none" }}
     >
       <Indicator
         {...(isHorizontal
-          ? { width: isDragging ? 2 : 1, height: "100%" }
-          : { width: "100%", height: isDragging ? 2 : 1 })}
-        backgroundColor={isDragging ? semanticColors.purple300 : c.border}
+          ? { width: grip ? 4 : isDragging ? 2 : 1, height: grip ? 40 : "100%" }
+          : { width: grip ? 40 : "100%", height: grip ? 4 : isDragging ? 2 : 1 })}
+        borderRadius={grip ? 2 : 0}
+        opacity={!grip || isDragging ? 1 : hover ? 0.6 : 0}
+        backgroundColor={isDragging ? semanticColors.purple300 : grip ? c.text3 : c.border}
         style={{ pointerEvents: "none" }}
       />
     </Container>

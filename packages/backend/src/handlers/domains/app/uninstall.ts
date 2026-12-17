@@ -6,9 +6,11 @@ import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
+import { dependentsMessage, dependentsOf } from '../../../services/app-dependencies'
 
 interface UninstallAppData {
   appId: string
+  force?: boolean
 }
 
 export function createUninstallAppHandler(
@@ -26,6 +28,13 @@ export function createUninstallAppHandler(
     // Capture ownerId BEFORE delete so we can fan-out the event to the workspace.
     const existingApp = await mcaService.getApp(appId)
     const ownerId = existingApp?.ownerId ?? null
+
+    if (existingApp && data.force !== true) {
+      const dependents = await dependentsOf(mcaService['db'], existingApp)
+      if (dependents.length > 0) {
+        throw new HandlerError('HAS_DEPENDENTS', dependentsMessage(existingApp.name, dependents))
+      }
+    }
 
     const result = await mcaService.deleteApp(appId, ctx.userId)
 

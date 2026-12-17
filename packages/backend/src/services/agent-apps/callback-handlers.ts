@@ -13,7 +13,7 @@
 import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { promises as fs } from 'fs';
-import { join, dirname } from 'path';
+import { join, dirname, relative, resolve, isAbsolute } from 'path';
 import { randomBytes } from 'crypto';
 import type {
   CallbackRequest,
@@ -30,6 +30,7 @@ import { consoleLogger } from './types';
 import { ensureDynamicCollectionIndexes } from './storage-indexes';
 import { config } from '../../config';
 import { objectVariantsDir } from '../platform-objects';
+
 
 // ---------------------------------------------------------------------------
 // Config
@@ -63,6 +64,23 @@ function sanitizeCollectionName(collection: string): string {
 /** Sanitize installationId for use in filesystem paths */
 function sanitizeInstallationId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function isStrictlyInside(root: string, candidate: string): boolean {
+  const rel = relative(resolve(root), resolve(candidate));
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+const LEGACY_DOCUMENT = { _stationId: { $exists: false } };
+
+function installationScoped(type: string): boolean {
+  return type.startsWith('storage_') || type.startsWith('file_object_') || type.startsWith('lifecycle_');
+}
+
+function invalidInstallationId(root: string, type: string, id: unknown): boolean {
+  if (!installationScoped(type)) return false;
+  if (typeof id !== 'string' || id === '') return true;
+  return !isStrictlyInside(root, join(root, sanitizeInstallationId(id)));
 }
 
 /** Sanitize a storage key for filesystem use — allows / for directory structure */
@@ -99,6 +117,9 @@ export class CallbackHandlers {
    * Returns a callback response.
    */
   async handle(request: CallbackRequest): Promise<CallbackResponse> {
+    if (invalidInstallationId(this.objectStoragePath, String(request.type), (request as { installationId?: unknown }).installationId)) {
+      return { success: false, error: 'Invalid installationId' } as any;
+    }
     try {
       switch (request.type) {
         // Document Store
@@ -171,12 +192,13 @@ export class CallbackHandlers {
 
     const collection = this.db.collection(collectionName);
     const now = new Date();
+    const { _stationId: _ignored, ...document } = req.document;
 
     await collection.updateOne(
-      { _installationId: req.installationId, _documentId: req.documentId },
+      { _installationId: req.installationId, _documentId: req.documentId, ...LEGACY_DOCUMENT },
       {
         $set: {
-          ...req.document,
+          ...document,
           _installationId: req.installationId,
           _documentId: req.documentId,
           _updatedAt: now,
@@ -199,7 +221,7 @@ export class CallbackHandlers {
     const collection = this.db.collection(collectionName);
 
     const doc = await collection.findOne(
-      { _installationId: req.installationId, _documentId: req.documentId },
+      { _installationId: req.installationId, _documentId: req.documentId, ...LEGACY_DOCUMENT },
       { projection: { _installationId: 0, _documentId: 0, _createdAt: 0, _updatedAt: 0 } },
     );
 
@@ -213,7 +235,7 @@ export class CallbackHandlers {
     const collection = this.db.collection(collectionName);
 
     // Build filter — always scope by installationId
-    const filter: Record<string, unknown> = { _installationId: req.installationId };
+    const filter: Record<string, unknown> = { _installationId: req.installationId, ...LEGACY_DOCUMENT };
     if (req.filter) {
       // Merge user filter with installation scope
       for (const [key, value] of Object.entries(req.filter)) {
@@ -273,7 +295,7 @@ export class CallbackHandlers {
     }
 
     const result = await collection.findOneAndUpdate(
-      { _installationId: req.installationId, _documentId: req.documentId },
+      { _installationId: req.installationId, _documentId: req.documentId, ...LEGACY_DOCUMENT },
       {
         $set: { ...cleanPatch, _updatedAt: now },
       },
@@ -296,6 +318,7 @@ export class CallbackHandlers {
     const result = await collection.deleteOne({
       _installationId: req.installationId,
       _documentId: req.documentId,
+      ...LEGACY_DOCUMENT,
     });
 
     return { success: true };

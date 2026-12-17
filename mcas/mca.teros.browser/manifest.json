@@ -25,6 +25,8 @@
     "transport": "http",
     "containerMode": "per-app",
     "appDataMount": true,
+    "workspaceMount": true,
+    "workspaceHideAppData": true,
     "dockerImage": "teros/mca-runtime-playwright",
     "systemEnvironment": {
       "BROWSER_PROXY_SERVER": "${SECRET_MCA_BROWSER_PROXY_SERVER}",

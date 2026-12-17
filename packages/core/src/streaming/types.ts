@@ -78,6 +78,8 @@ export interface ToolCompleteMessage extends BaseStreamMessage {
   error?: string;
   duration?: number;
   attachments?: Array<{ url: string; mime: string; filename?: string }>;
+  /** The tool's structured result, for a UI renderer (AAUI-REQ-7). */
+  structuredContent?: unknown;
 }
 
 /**

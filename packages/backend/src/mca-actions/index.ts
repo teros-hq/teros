@@ -27,6 +27,8 @@ import type { WorkspaceService } from '../services/workspace-service';
 import type { VolumeService } from '../services/volume-service';
 import type { SecretsManager } from '../secrets/secrets-manager';
 import type { AgentRunnerRegistry } from '../services/agent-runner';
+import type { AppRequestService } from '../services/app-requests/app-request-service';
+import type { DecisionService } from '../services/decisions/decision-service';
 import type { TodoAutoplayService } from '../services/todo-autoplay-service';
 import type { TodoSubscriptionService } from '../services/todo-subscription-service';
 import { getAppCapability } from '../services/app-capability-registry';
@@ -47,6 +49,17 @@ export interface McaActionCtx {
    * rejected before dispatch), so capabilities may use it for scope.
    */
   channelId?: string;
+  /**
+   * Who made this tool call, from the call's grant: the person, the agent, its
+   * conversation and the message. Absent when the call is not a tool call. @spec PREQ-REQ-1
+   */
+  caller?: {
+    userId: string;
+    agentId?: string;
+    channelId?: string;
+    workspaceId?: string;
+    messageId?: string;
+  };
 }
 
 export type McaActionHandler = (
@@ -90,6 +103,10 @@ export interface McaActionDeps {
   todoSubscriptions?: TodoSubscriptionService;
   /** Workspace volumes: set-input/set-output read a `path`-delivered file from the calling workspace's volume. */
   volumeService?: VolumeService;
+  /** The apps agents ask a person for. @spec PREQ-REQ-2 */
+  appRequests?: AppRequestService;
+  /** The register of decisions. @spec PREQ-REQ-11 */
+  decisions?: DecisionService;
   /** External agent runners (CCR-REQ-10). Review, stop and resume go through the registry. */
   agentRunners?: AgentRunnerRegistry;
 }

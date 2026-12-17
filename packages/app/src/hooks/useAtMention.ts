@@ -384,10 +384,15 @@ export function useAtMention(options: UseAtMentionOptions = {}): UseAtMentionRet
 
   const flatItems = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
-  // Reset selection when query or groups change
+  // Reset selection when the query or the listed items change. Compared by
+  // content: `groups` is a new array on every render when the caller writes
+  // `resourceFilter` inline, and resetting on each render undid the arrow keys
+  // and left an update pending after every keystroke — fast typing then hit
+  // React's nested-update limit and lost letters.
+  const itemsKey = flatItems.map((r) => `${r.type}:${r.id}`).join('|');
   useEffect(() => {
     setSelectedIndex(0);
-  }, [query, groups]);
+  }, [query, itemsKey]);
 
   // ── Input change handler ───────────────────────────────────────────────────
   const onInputChange = useCallback(

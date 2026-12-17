@@ -84,7 +84,9 @@ describe('getOrStart', () => {
     expect(mcaIdArg).toBe(MCA_ID)
     expect(nameArg).toBe('mca-teros-bash') // puntos → guiones
     expect(tokenArg).toMatch(/^[0-9a-f]{64}$/) // randomBytes(32).hex
-    expect(optionsArg).toBeUndefined()
+    // Only the request signing secret is added to the options (MCAKEY-REQ-1).
+    expect(Object.keys(optionsArg)).toEqual(['environment'])
+    expect(Object.keys(optionsArg.environment)).toEqual(['MCA_REQUEST_SIGNING_SECRET'])
     expect(manager.getInfo(MCA_ID)).toBe(info)
     expect(manager.isRunning(MCA_ID)).toBe(true)
   })
@@ -596,5 +598,80 @@ describe('shutdown', () => {
     expect(backend.stop).toHaveBeenCalledTimes(2)
     expect(backend.shutdown).toHaveBeenCalledTimes(1)
     expect(manager.getStatus()).toEqual([])
+  })
+})
+
+// ===========================================================================
+// MCAKEY — separate secrets for signing and for callback authorization
+// ===========================================================================
+
+describe('MCAKEY — request signing secret vs callback token', () => {
+  it('[MCAKEY-AC-1] each container gets a signing secret in its environment, distinct from its callback token', async () => {
+    const backend = makeBackend()
+    const manager = makeManager(backend)
+    const options = { appId: APP_ID, containerMode: 'per-app' as const, environment: { MCA_APP_NAME: 'bash' } }
+
+    await manager.getOrStart(MCA_ID, options)
+
+    const [, , callbackToken, startOptions] = backend.start.mock.calls[0]
+    const signingSecret = startOptions.environment.MCA_REQUEST_SIGNING_SECRET
+    expect(signingSecret).toMatch(/^[0-9a-f]{64}$/)
+    expect(signingSecret).not.toBe(callbackToken)
+    expect(manager.getRequestSigningSecret(APP_ID)).toBe(signingSecret)
+    // The caller's environment is kept and the caller's object is not mutated.
+    expect(startOptions.environment.MCA_APP_NAME).toBe('bash')
+    expect(startOptions.appId).toBe(APP_ID)
+    expect(options.environment).toEqual({ MCA_APP_NAME: 'bash' })
+    // The callback token is not placed in the environment by the manager:
+    // the container backend injects it as MCA_CALLBACK_TOKEN, as before.
+    expect(Object.values(startOptions.environment)).not.toContain(callbackToken)
+  })
+
+  it('[MCAKEY-AC-1] a caller-provided MCA_REQUEST_SIGNING_SECRET cannot replace the generated one', async () => {
+    const backend = makeBackend()
+    const manager = makeManager(backend)
+
+    await manager.getOrStart(MCA_ID, { environment: { MCA_REQUEST_SIGNING_SECRET: 'attacker-chosen' } })
+
+    const [, , , startOptions] = backend.start.mock.calls[0]
+    expect(startOptions.environment.MCA_REQUEST_SIGNING_SECRET).not.toBe('attacker-chosen')
+    expect(startOptions.environment.MCA_REQUEST_SIGNING_SECRET).toBe(manager.getRequestSigningSecret(MCA_ID))
+  })
+
+  it('[MCAKEY-AC-2] the signing secret is not accepted as a callback Bearer; the callback token still is', async () => {
+    const backend = makeBackend()
+    const manager = makeManager(backend)
+    await manager.getOrStart(MCA_ID)
+    const [, , callbackToken] = backend.start.mock.calls[0]
+    const signingSecret = manager.getRequestSigningSecret(MCA_ID) as string
+
+    // Callback authorization (authenticateCallback, media upload) uses these two.
+    expect(manager.verifyCallbackToken(MCA_ID, signingSecret)).toBe(false)
+    expect(manager.isValidCallbackToken(signingSecret)).toBe(false)
+    expect(manager.verifyCallbackToken(MCA_ID, callbackToken)).toBe(true)
+    expect(manager.isValidCallbackToken(callbackToken)).toBe(true)
+  })
+
+  it('[MCAKEY-AC-2] stop drops both secrets and the next start gets fresh ones', async () => {
+    const backend = makeBackend()
+    const manager = makeManager(backend)
+    await manager.getOrStart(MCA_ID)
+    const firstSecret = manager.getRequestSigningSecret(MCA_ID)
+    const [, , firstToken] = backend.start.mock.calls[0]
+
+    await manager.stop(MCA_ID)
+    expect(manager.getRequestSigningSecret(MCA_ID)).toBeUndefined()
+    expect(manager.isValidCallbackToken(firstToken)).toBe(false)
+
+    await manager.getOrStart(MCA_ID)
+    expect(manager.getRequestSigningSecret(MCA_ID)).toMatch(/^[0-9a-f]{64}$/)
+    expect(manager.getRequestSigningSecret(MCA_ID)).not.toBe(firstSecret)
+  })
+
+  it('[MCAKEY-AC-2] a failed start leaves no signing secret behind', async () => {
+    const backend = makeBackend({ start: mock(async () => { throw new Error('docker run failed') }) })
+    const manager = makeManager(backend)
+    await expect(manager.getOrStart(MCA_ID)).rejects.toThrow('docker run failed')
+    expect(manager.getRequestSigningSecret(MCA_ID)).toBeUndefined()
   })
 })

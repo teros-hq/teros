@@ -1,6 +1,6 @@
 {
   "name": "teros",
-  "version": "1.6.2",
+  "version": "1.7.0-rc.5",
   "private": true,
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.23.0",

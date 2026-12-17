@@ -1,0 +1,67 @@
+{
+  "tools": {
+    "request-app": {
+      "name": "request-app",
+      "description": "Pedir a la persona una app que necesitas y no puedes usar",
+      "params": {
+        "app": "La app: su nombre o su id del catálogo",
+        "reason": "Para qué la quieres, en una o dos frases sencillas"
+      }
+    },
+    "decision-propose": {
+      "name": "decision-propose",
+      "description": "Pedir a una persona que decida, con una tarjeta",
+      "params": {
+        "question": "Una pregunta, que se responde con los controles",
+        "context": "Qué pasa, por qué importa y qué implica cada opción",
+        "ask": "Cómo responde la persona y la respuesta que recomiendas",
+        "topic": "De qué trata, uno de los temas del espacio de trabajo",
+        "piece": "Lo que hay que mirar antes de responder",
+        "documents": "Hasta tres documentos",
+        "irreversible": "Si no se puede deshacer una vez hecho",
+        "replaces": "La decisión vigente que cambia"
+      }
+    },
+    "decision-respond": {
+      "name": "decision-respond",
+      "description": "Cerrar lo que una persona dijo con sus palabras sobre una decisión",
+      "params": {
+        "decisionId": "La decisión",
+        "outcome": "Decidido, volver a preguntar o responder",
+        "understood": "Lo que se decidió, según lo entendiste",
+        "result": "Lo que vas a hacer",
+        "ask": "La nueva pregunta",
+        "piece": "Lo que ha cambiado, para mirarlo",
+        "text": "Tu respuesta"
+      }
+    },
+    "decision-take": {
+      "name": "decision-take",
+      "description": "Anotar una decisión que tomas sobre tu propio tema",
+      "params": {
+        "topic": "El tema",
+        "question": "Lo que había que decidir",
+        "decided": "Lo que decidiste",
+        "why": "Por qué",
+        "discarded": "Las otras opciones y por qué no",
+        "replaces": "La decisión vigente que cambia"
+      }
+    },
+    "decision-list": {
+      "name": "decision-list",
+      "description": "Ver las decisiones del espacio de trabajo",
+      "params": {
+        "status": "Solo las que están en este estado",
+        "topic": "Solo las de este tema",
+        "text": "Solo las que contienen este texto"
+      }
+    },
+    "decision-read": {
+      "name": "decision-read",
+      "description": "Leer una decisión",
+      "params": {
+        "decisionId": "La decisión"
+      }
+    }
+  }
+}

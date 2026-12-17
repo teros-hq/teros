@@ -1,0 +1,67 @@
+{
+  "tools": {
+    "request-app": {
+      "name": "request-app",
+      "description": "필요하지만 사용할 수 없는 앱을 사용자에게 요청",
+      "params": {
+        "app": "앱 이름 또는 카탈로그 ID",
+        "reason": "앱으로 하려는 일을 쉬운 문장 한두 개로 설명"
+      }
+    },
+    "decision-propose": {
+      "name": "decision-propose",
+      "description": "카드로 사용자에게 결정을 요청합니다",
+      "params": {
+        "question": "컨트롤로 답할 수 있는 하나의 질문",
+        "context": "무슨 일인지, 왜 중요한지, 각 선택이 의미하는 것",
+        "ask": "답하는 방식과 추천하는 답",
+        "topic": "워크스페이스의 주제 중 하나",
+        "piece": "답하기 전에 봐야 할 것",
+        "documents": "최대 세 개의 문서",
+        "irreversible": "실행 후 되돌릴 수 없는지 여부",
+        "replaces": "이 결정이 바꾸는 기존 결정"
+      }
+    },
+    "decision-respond": {
+      "name": "decision-respond",
+      "description": "사용자가 자신의 말로 답한 결정을 마무리합니다",
+      "params": {
+        "decisionId": "결정",
+        "outcome": "결정됨, 다시 묻기 또는 답변",
+        "understood": "이해한 결정 내용",
+        "result": "앞으로 할 일",
+        "ask": "새 질문",
+        "piece": "변경되어 확인이 필요한 것",
+        "text": "답변"
+      }
+    },
+    "decision-take": {
+      "name": "decision-take",
+      "description": "자신이 맡은 주제에 대해 내린 결정을 기록합니다",
+      "params": {
+        "topic": "주제",
+        "question": "결정해야 했던 것",
+        "decided": "결정한 내용",
+        "why": "이유",
+        "discarded": "다른 선택지와 제외한 이유",
+        "replaces": "이 결정이 바꾸는 기존 결정"
+      }
+    },
+    "decision-list": {
+      "name": "decision-list",
+      "description": "워크스페이스의 결정 목록을 봅니다",
+      "params": {
+        "status": "이 상태의 결정만",
+        "topic": "이 주제만",
+        "text": "이 텍스트가 포함된 것만"
+      }
+    },
+    "decision-read": {
+      "name": "decision-read",
+      "description": "결정 하나를 읽습니다",
+      "params": {
+        "decisionId": "결정"
+      }
+    }
+  }
+}

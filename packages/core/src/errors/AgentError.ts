@@ -76,6 +76,24 @@ export class AgentError extends Error {
 }
 
 /**
+ * The turn ran out of steps and kept calling tools instead of reporting.
+ * The message shown comes from the catalog (`STEP_LIMIT`).
+ *
+ * @spec TODOAP-REQ-42
+ */
+export class StepLimitError extends AgentError {
+  constructor(maxSteps: number, responses: number, context: ErrorContext = {}) {
+    super(
+      "session",
+      "The agent used all its steps for this turn and kept calling tools, so the turn was ended. A task is picked up again on its own; in a chat, write to it to continue.",
+      `Step limit exceeded: ${maxSteps} steps used and ${responses} more responses without a progress note`,
+      context,
+    )
+    this.name = "StepLimitError"
+  }
+}
+
+/**
  * LLM API Error - Problems with LLM provider (Anthropic)
  */
 export class LLMError extends AgentError {

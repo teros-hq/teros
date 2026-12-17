@@ -19,6 +19,8 @@ const ROOTS = ["packages/", "mcas/", "docker/", "tests/", ".secrets/"]
 const COMPOSE = /^docker-compose[\w.-]*\.ya?ml$/
 /** Folders the map must cover, top-level folder by top-level folder. */
 export const COVERED_SOURCES = ["packages/backend/src", "packages/app/src"]
+/** Folders the public export fills with edition stand-ins from `scripts/publish/overlay`. */
+const EDITION_STAND_INS = ["packages/app/src/cloud"]
 
 /** Repository paths named in backticks, without a trailing slash. */
 export function mapPaths(markdown: string): string[] {
@@ -71,6 +73,7 @@ function coverageProblems(root: string, paths: string[], excluded: string[]): st
       .filter((entry) => statSync(join(dir, entry)).isDirectory())
       .map((entry) => `${source}/${entry}`)
       .filter((folder) => !excluded.some((prefix) => under(folder, prefix)))
+      .filter((folder) => !EDITION_STAND_INS.includes(folder))
     for (const folder of folders) {
       if (!paths.some((path) => under(path, folder))) problems.push(`does not name ${folder}`)
     }

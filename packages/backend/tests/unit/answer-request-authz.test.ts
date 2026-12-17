@@ -23,7 +23,7 @@ const ctx = (userId: string) => ({ userId, connectionId: "c", sessionId: "s" }) 
 function setup() {
   const db = new InMemoryDb()
   db.seed("workspaces", [{ workspaceId: "work_1", ownerId: OWNER, status: "active" }])
-  db.seed("workspace_members", [{ workspaceId: "work_1", userId: MEMBER, status: "active" }])
+  db.seed("workspace_members", [{ workspaceId: "work_1", userId: MEMBER, role: "write", status: "active" }])
   db.seed("channels", [
     { channelId: PERSONAL, userId: OWNER, workspaceId: "work_1", scope: "personal" },
     { channelId: SHARED, userId: OWNER, workspaceId: "work_1", scope: "shared" },

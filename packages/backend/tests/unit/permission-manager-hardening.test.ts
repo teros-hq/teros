@@ -27,7 +27,7 @@ function makeManager(opts?: {
     broadcasts,
     pm: createPermissionManager({
       broadcastToChannel: (_ch: string, msg: any) => broadcasts.push(msg),
-      onExternalActionChange: mock(() => undefined),
+      onWaitingChange: mock(() => undefined),
       validateToolExists: opts?.validateToolExists,
       updateMessageStatus: opts?.updateMessageStatus,
     }),
@@ -236,7 +236,7 @@ describe('GAP-11 — restorePendingApprovals validates tool existence', () => {
         if (callCount === 1) throw new Error('WS write failed for first pending')
         broadcasts.push({ channelId, ...msg })
       },
-      onExternalActionChange: mock(() => undefined),
+      onWaitingChange: mock(() => undefined),
       validateToolExists: async () => true,
     })
 
@@ -288,7 +288,7 @@ describe('TER-338 — tool_permission_request dual-broadcast a observer channel'
     const { createPermissionManager } = require('../../src/handlers/message/permission-manager')
     const pm = createPermissionManager({
       broadcastToChannel: (channelId: string, event: any) => broadcasts.push({ channelId, event }),
-      onExternalActionChange: mock(() => undefined),
+      onWaitingChange: mock(() => undefined),
       resolveObserverChannelId: async (channelId: string) => observerMap[channelId] ?? null,
     })
     return { broadcasts, pm }
@@ -349,7 +349,7 @@ describe('TER-338 — tool_permission_request dual-broadcast a observer channel'
     const { createPermissionManager } = require('../../src/handlers/message/permission-manager')
     const pm = createPermissionManager({
       broadcastToChannel: (channelId: string, event: any) => broadcasts.push({ channelId, event }),
-      onExternalActionChange: mock(() => undefined),
+      onWaitingChange: mock(() => undefined),
       resolveObserverChannelId: async () => {
         throw new Error('DB down')
       },
@@ -390,7 +390,7 @@ describe('TER-338 — tool_permission_request dual-broadcast a observer channel'
 
 // ---------------------------------------------------------------------------
 // GAP-A — channelId always present in each broadcast payload
-// (without this PendingApprovalsWindow early-returns and useChatPermissions
+// (without this useChatPermissions
 //  falls back to an imprecise per-toolCallId fallback)
 // ---------------------------------------------------------------------------
 
@@ -400,7 +400,7 @@ describe('GAP-A — channelId presente en payload de cada broadcast', () => {
     const { createPermissionManager } = require('../../src/handlers/message/permission-manager')
     const pm = createPermissionManager({
       broadcastToChannel: (channelId: string, event: any) => broadcasts.push({ channelId, event }),
-      onExternalActionChange: mock(() => undefined),
+      onWaitingChange: mock(() => undefined),
       resolveObserverChannelId: async (channelId: string) => observerMap[channelId] ?? null,
     })
     return { broadcasts, pm }
@@ -459,7 +459,7 @@ describe('GAP-F — multi-hop observer chain', () => {
     const { createPermissionManager } = require('../../src/handlers/message/permission-manager')
     const pm = createPermissionManager({
       broadcastToChannel: (channelId: string, event: any) => broadcasts.push({ channelId, event }),
-      onExternalActionChange: mock(() => undefined),
+      onWaitingChange: mock(() => undefined),
       resolveObserverChannelId: async (channelId: string) => observerMap[channelId] ?? null,
     })
     return { broadcasts, pm }

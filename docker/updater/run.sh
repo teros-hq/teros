@@ -24,6 +24,10 @@ image_tag() {
   sed -n 's/^TEROS_IMAGE_TAG=//p' "$TEROS_DIR/.env" 2>/dev/null | tail -n 1 | sed 's/[[:space:]]#.*$//; s/["'\''[:space:]]//g'
 }
 
+env_value() {
+  sed -n "s/^$1=//p" "$TEROS_DIR/.env" 2>/dev/null | tail -n 1 | sed 's/[[:space:]]#.*$//; s/["'\''[:space:]]//g'
+}
+
 # `teros-update check-local-work` changes nothing: it tells the backend whether Developer Mode
 # has local work an update would overwrite (UPD-REQ-16, DEVM-REQ-20). The backend image has no
 # git; this one does. Exit 0: no Developer Mode or no local work. Exit 3: local work, with what
@@ -73,6 +77,83 @@ INSTALLER=$(mktemp "${TMPDIR:-/tmp}/teros-install.XXXXXX")
 trap 'rm -f "$INSTALLER"' EXIT
 if ! curl -fsSL -m 120 "$INSTALL_URL" -o "$INSTALLER" >> "$LOG" 2>&1; then
   status failed "Could not download the installer from $INSTALL_URL."
+  exit 1
+fi
+
+BACKUPS="$TEROS_DIR/data/backups/mongo"
+KEEP="${TEROS_UPDATE_BACKUPS_KEEP:-3}"
+[[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || KEEP=3
+STATION_DB=$(env_value AGENT_APPS_STATION_DATABASE)
+STATION_DB=${STATION_DB:-agentapps}
+
+WHY="Could not save a copy of the databases, so nothing was updated. See the log."
+DUMP='p=$(printf %s "${MONGO_INITDB_ROOT_PASSWORD:-}" | sed "s/'"'"'/'"'"''"'"'/g")
+exec mongodump --quiet --gzip --archive --db "$1" ${MONGO_INITDB_ROOT_USERNAME:+--username "$MONGO_INITDB_ROOT_USERNAME" --authenticationDatabase admin --config /dev/fd/3} 3<<EOF
+password: '"'"'$p'"'"'
+EOF'
+
+old_copies() {
+  ls -1d "$BACKUPS"/*/ 2>/dev/null | grep -v '\.partial/$' | sort -r
+}
+
+free_kb() {
+  df -Pk "$BACKUPS" 2>/dev/null | awk 'NR == 2 { print $4 }'
+}
+
+enough_space() {
+  local last need free
+  last=$(old_copies | head -n 1)
+  need=65536
+  if [ -n "$last" ]; then
+    need=$(du -sk "$last" 2>/dev/null | awk '{ print int($1 * 1.2) + 1024 }')
+    [ "${need:-0}" -ge 65536 ] || need=65536
+  fi
+  free=$(free_kb)
+  [ -n "$free" ] || return 0
+  [ "$free" -ge "$need" ] && return 0
+  old_copies | tail -n "+$KEEP" | while IFS= read -r old; do
+    rm -rf "$old" && echo "Removed the older copy $old to make room" >> "$LOG"
+  done
+  free=$(free_kb)
+  [ "$free" -ge "$need" ] && return 0
+  WHY="Not enough disk space for a copy of the databases: $((free / 1024)) MB free in $BACKUPS, about $((need / 1024)) MB needed. Nothing was updated."
+  echo "$WHY" >> "$LOG"
+  return 1
+}
+
+backup_databases() {
+  local mongo dest db
+  [[ "$STATION_DB" =~ ^[A-Za-z0-9_-]{1,63}$ ]] || { echo "AGENT_APPS_STATION_DATABASE is not a database name: $STATION_DB" >> "$LOG"; return 1; }
+  mkdir -p "$BACKUPS" && chmod 700 "$BACKUPS" || return 1
+  rm -rf "$BACKUPS"/*.partial
+  mongo=$(docker ps -q \
+    --filter "label=com.docker.compose.project.working_dir=$TEROS_DIR" \
+    --filter "label=com.docker.compose.service=mongodb" 2>> "$LOG" | head -n 1)
+  [ -n "$mongo" ] || { echo "No running mongodb container for $TEROS_DIR." >> "$LOG"; return 1; }
+  enough_space || return 1
+  dest="$BACKUPS/$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM-${FROM:-unknown}"
+  mkdir -p "$dest.partial" && chmod 700 "$dest.partial" || return 1
+  for db in teros "$STATION_DB"; do
+    docker exec "$mongo" sh -c "$DUMP" sh "$db" > "$dest.partial/$db.archive.gz" 2>> "$LOG" || {
+      grep -qi "no space left" "$LOG" && WHY="Not enough disk space for a copy of the databases in $BACKUPS. Nothing was updated."
+      return 1
+    }
+    [ -s "$dest.partial/$db.archive.gz" ] || { echo "Empty dump of $db." >> "$LOG"; return 1; }
+  done
+  chmod 600 "$dest.partial"/*.archive.gz
+  mv "$dest.partial" "$dest" || return 1
+  echo "Databases saved in $dest" >> "$LOG"
+  TEROS_UPDATE_BACKUP=$dest
+  export TEROS_UPDATE_BACKUP
+  old_copies | tail -n "+$((KEEP + 1))" | while IFS= read -r old; do
+    rm -rf "$old" && echo "Removed the older copy $old" >> "$LOG"
+  done
+}
+
+status preparing "Saving a copy of the databases"
+if ! backup_databases; then
+  rm -rf "$BACKUPS"/*.partial
+  status failed "$WHY"
   exit 1
 fi
 

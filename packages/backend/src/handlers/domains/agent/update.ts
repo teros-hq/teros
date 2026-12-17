@@ -8,7 +8,7 @@ import { isAgentRunnerId, isValidWorkspaceColor, isValidWorkspaceIcon } from '@t
 import type { Collection, Db } from 'mongodb'
 import { assertOwnProviders } from './provider-ownership'
 import { assertModelInCatalog, catalogOrProviderLookup } from './assert-model-in-catalog'
-import { canAccessAgent } from '../../../auth/workspace-access'
+import { canWriteAgent } from '../../../auth/workspace-access'
 import { broadcastAgentUpdated, buildAgentUpdatedPayload } from '../../../lib/agent-payload'
 import { toStoredAvatarValue } from '../../../lib/avatar-url'
 import type { McaService } from '../../../services/mca-service'
@@ -111,7 +111,7 @@ export function createUpdateAgentHandler(
     if (!existingAgent) {
       throw new HandlerError('AGENT_NOT_FOUND', `Agent '${agentId}' not found`)
     }
-    if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+    if (!(await canWriteAgent(db, ctx.userId, agentId))) {
       throw new HandlerError('ACCESS_DENIED', 'You do not have access to this agent')
     }
 

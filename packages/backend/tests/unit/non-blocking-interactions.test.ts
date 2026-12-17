@@ -15,7 +15,6 @@
  *     turn on grant. No synthetic messages, no phases, no wake. Forms/auth
  *     remain v2. The section below pins the v1 semantics so they don't
  *     silently regress.
- *   - AwaitingAuthRegistry: register/consume/clearChannel/hasChannel.
  *
  * Harness mirrors inline-user-forms.test.ts: createFormManager with
  * broadcast/contentWrites collectors; a real McaToolExecutor over mocked
@@ -26,7 +25,6 @@ import { describe, expect, it, mock } from "bun:test"
 import { FORM_TOOL_NAME, FormSpecSchema, type FormSpec } from "@teros/shared"
 import { createFormManager } from "../../src/handlers/message/form-manager"
 import { createPermissionManager } from "../../src/handlers/message/permission-manager"
-import { AwaitingAuthRegistry } from "../../src/handlers/message/awaiting-auth-registry"
 import type { McaManager } from "../../src/services/mca-manager"
 import type { McaService } from "../../src/services/mca-service"
 import { McaToolExecutor, type UserFormResolution } from "../../src/services/mca-tool-executor"
@@ -453,34 +451,5 @@ describe("McaToolExecutor — interaction markers", () => {
     expect(denied.permissionDenied).toBe(true)
     expect(denied.endsTurn).toBeUndefined()
     expect(denied.output).toContain("Permission denied: User declined")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// AwaitingAuthRegistry
-// ---------------------------------------------------------------------------
-
-describe("AwaitingAuthRegistry", () => {
-  it("register / consume / hasChannel / clearChannel lifecycle", () => {
-    const registry = new AwaitingAuthRegistry()
-    registry.register("user_1", "app_x", CHANNEL)
-    expect(registry.hasChannel(CHANNEL)).toBe(true)
-    expect(registry.size()).toBe(1)
-
-    const entry = registry.consume("user_1", "app_x")
-    expect(entry?.channelId).toBe(CHANNEL)
-    expect(entry?.appId).toBe("app_x")
-    expect(registry.hasChannel(CHANNEL)).toBe(false)
-
-    // Consuming again is a no-op.
-    expect(registry.consume("user_1", "app_x")).toBeNull()
-
-    // clearChannel drops every entry pointing at the channel.
-    registry.register("user_1", "app_a", CHANNEL)
-    registry.register("user_1", "app_b", CHANNEL)
-    registry.register("user_1", "app_c", "ch_other")
-    registry.clearChannel(CHANNEL)
-    expect(registry.hasChannel(CHANNEL)).toBe(false)
-    expect(registry.size()).toBe(1) // ch_other survives
   })
 })

@@ -209,6 +209,7 @@ function PendingPermissionSurface({
         appId={appId}
         toolName={safeToolName}
         confirm={confirm}
+        irreversible={irreversible}
       />
     </PermissionControlsContext.Provider>
   )

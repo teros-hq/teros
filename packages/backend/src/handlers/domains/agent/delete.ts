@@ -7,7 +7,7 @@ import type { WsHandlerContext } from '@teros/shared'
 import type { Collection, Db } from 'mongodb'
 import { DeletionService } from '../../../services/deletion-service'
 import type { PubSubService } from '../../../services/pubsub-service'
-import { canAccessAgent } from '../../../auth/workspace-access'
+import { canWriteAgent } from '../../../auth/workspace-access'
 
 interface Agent {
   agentId: string
@@ -38,7 +38,7 @@ export function createDeleteAgentHandler(db: Db, pubSubService?: PubSubService |
     if (!existingAgent) {
       throw new HandlerError('AGENT_NOT_FOUND', `Agent '${agentId}' not found`)
     }
-    if (!(await canAccessAgent(db, ctx.userId, agentId))) {
+    if (!(await canWriteAgent(db, ctx.userId, agentId))) {
       throw new HandlerError('ACCESS_DENIED', 'You do not have access to this agent')
     }
 

@@ -43,6 +43,7 @@ function setup() {
   const ctx = { broadcastToChannel: broadcast, channelManager, maybeAutonameChannel: mock(async () => undefined) } as any;
   const toolExecutor = {
     getMcaIdForTool: () => 'mca.test',
+    getAppIdForTool: () => undefined,
     resolveFlatToolExecution: () => null,
     resolveProxyExecution: () => null,
   } as any;

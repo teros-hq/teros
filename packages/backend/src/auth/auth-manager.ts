@@ -17,6 +17,9 @@ const credentialScope = (appId: string) => `user_credentials:${appId}`;
 export class AuthManager {
   private mcaIdCache: Map<string, string> = new Map();
 
+  /** Called after credentials are saved, whoever saves them. @spec WAIT-REQ-12 */
+  onSaved: ((userId: string, appId: string) => void) | null = null;
+
   constructor(private db: Db) {}
 
   /** The one place `user_credentials` is opened (GOV-1 ratchet). */
@@ -65,6 +68,7 @@ export class AuthManager {
    */
   async set(userId: string, appId: string, mcaId: string, data: any): Promise<void> {
     await this.write(userId, appId, mcaId, data);
+    this.onSaved?.(userId, appId);
   }
 
   /**
@@ -127,7 +131,10 @@ export class AuthManager {
       const existing = doc && !doc.revokedAt ? await this.decryptDoc(doc) : {};
       // Merge: existing fields + patch (patch wins on conflict)
       const merged = { ...existing, ...patch };
-      if (await this.write(userId, appId, mcaId, merged, doc ? (doc.rev ?? null) : null)) return;
+      if (await this.write(userId, appId, mcaId, merged, doc ? (doc.rev ?? null) : null)) {
+        this.onSaved?.(userId, appId);
+        return;
+      }
     }
     throw new Error(`AuthManager.merge: concurrent updates kept conflicting for ${appId}`);
   }

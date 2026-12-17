@@ -213,3 +213,20 @@ describe("OpenAICompatibleLLMAdapter — a model discovered from an endpoint", (
     expect(sent.length).toBe(1)
   })
 })
+
+describe("OpenAICompatibleLLMAdapter — output budget", () => {
+  it("a call without maxTokens sends the client's budget; a call with one sends its own", async () => {
+    const adapter = new OpenAICompatibleLLMAdapter({
+      baseUrl: "https://api.helmcode.com/v1",
+      model: "glm-5.3",
+      apiKey: "k",
+      actualProvider: "helmcode",
+      defaultMaxTokens: 32768,
+    })
+    const sent = recordRequests(adapter)
+    await adapter.streamMessage({ messages: [userMessage("hi")] })
+    await adapter.streamMessage({ messages: [userMessage("hi")], maxTokens: 500 })
+    expect(sent[0].max_tokens).toBe(32768)
+    expect(sent[1].max_tokens).toBe(500)
+  })
+})

@@ -7,6 +7,7 @@
 import { generateAppId } from '@teros/core';
 import type { WebSocket } from 'ws';
 import { installSetupGap } from '../../services/setup/setup-service';
+import { DependencyError, dependencyPorts, installWithDependencies } from '../../services/app-dependencies';
 import type { AppCommandsDeps } from './types';
 
 export function createAppCommands(deps: AppCommandsDeps) {
@@ -138,17 +139,20 @@ export function createAppCommands(deps: AppCommandsDeps) {
           appName = await mcaService.generateDefaultAppName(mcaId, userId);
         }
 
-        // Create the app
-        const app = await mcaService.createApp({
-          appId,
-          mcaId,
-          ownerId: userId,
-          // MUW-REQ-10/11: the installer owns it; member-installed apps are personal.
-          installedBy: userId,
-          scope: 'personal',
-          name: appName,
-          status: 'active',
-        });
+        const { app } = await installWithDependencies(
+          dependencyPorts(mcaService['db'], mcaService),
+          { mcaId, workspaceId: userId, userId },
+          () =>
+            mcaService.createApp({
+              appId,
+              mcaId,
+              ownerId: userId,
+              installedBy: userId,
+              scope: 'personal',
+              name: appName,
+              status: 'active',
+            }),
+        );
 
         sendMessage(ws, {
           type: 'app_installed',
@@ -166,7 +170,8 @@ export function createAppCommands(deps: AppCommandsDeps) {
         console.log(`✅ Installed app ${app.appId} for user ${userId}`);
       } catch (error) {
         console.error('❌ Error installing app:', error);
-        sendError(ws, 'INSTALL_APP_ERROR', 'Failed to install app');
+        if (error instanceof DependencyError) sendError(ws, error.code, error.message);
+        else sendError(ws, 'INSTALL_APP_ERROR', 'Failed to install app');
       }
     },
 

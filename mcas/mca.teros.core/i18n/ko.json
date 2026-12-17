@@ -6,7 +6,7 @@
     },
     "list-agents": {
       "name": "list-agents",
-      "description": "사용자 또는 사용자의 작업 공간에 소속된 에이전트를 나열합니다.",
+      "description": "에이전트를 나열합니다. 슈퍼 에이전트는 사용자의 슈퍼 에이전트와 작업 공간들의 에이전트를, 작업 공간의 에이전트는 자기 작업 공간의 에이전트를 받습니다.",
       "params": {
         "workspaceId": "선택 사항: 작업 공간 ID로 에이전트를 필터링합니다. 제공되지 않으면 접근 가능한 모든 에이전트를 나열합니다."
       }
@@ -20,7 +20,7 @@
     },
     "create-agent": {
       "name": "create-agent",
-      "description": "새 에이전트 인스턴스를 생성합니다. 코어는 범위에 따라 자동으로 할당됩니다 (작업 공간 없음 → 슈퍼 에이전트; 작업 공간 → 에이전트).",
+      "description": "새 에이전트 인스턴스를 생성합니다. 슈퍼 에이전트는 지정한 작업 공간에 만들고, 지정하지 않으면 다른 슈퍼 에이전트를 만듭니다. 작업 공간의 에이전트는 자기 작업 공간에만 만들 수 있습니다.",
       "params": {
         "name": "에이전트의 짧은 이름 (예: 'Alice')",
         "fullName": "에이전트의 전체 이름 (예: 'Alice Evergreen')",
@@ -82,7 +82,7 @@
     },
     "list-workspaces": {
       "name": "list-workspaces",
-      "description": "사용자가 소유하거나 구성원인 작업 공간을 나열합니다."
+      "description": "사용자가 소유하거나 멤버인 작업 공간을 나열합니다. 작업 공간의 에이전트는 자기 작업 공간만 받습니다."
     },
     "get-workspace": {
       "name": "get-workspace",
@@ -93,7 +93,7 @@
     },
     "create-workspace": {
       "name": "create-workspace",
-      "description": "자체 볼륨을 가진 새 작업 공간을 생성합니다.",
+      "description": "자체 볼륨을 가진 새 작업 공간을 만듭니다. 슈퍼 에이전트 전용입니다.",
       "params": {
         "name": "작업 공간의 이름",
         "description": "선택 사항 설명"
