@@ -15,6 +15,7 @@ export interface GcsFuseAccessRequest {
   volumeId: string
   workspaceMount: boolean
   appDataMount: boolean
+  hideAppData?: boolean
 }
 
 export interface GcsFuseAccessConfig {

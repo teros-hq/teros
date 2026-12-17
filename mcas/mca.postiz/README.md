@@ -48,7 +48,9 @@ Two user secrets:
 
 - `create-post` shape (Postiz `CreatePostDto`): `{ type: draft|schedule|now,
   shortLink, date (ISO), tags: [], posts: [{ integration: { id }, value:
-  [{ content, image: [{ id, path }] }] }] }`. One `date` for the whole request;
+  [{ content, image: [{ id, path }] }], settings: { __type, ... } }] }`. `__type`
+  is the channel's network; X also requires `who_can_reply_post`, sent as
+  `everyone` when the caller does not set it. One `date` for the whole request;
   a media `image[]` entry references an uploaded media id + path.
 - Provider validation errors come back as
   `{ statusCode: 400, provider, name, message }` — surfaced as `BAD_REQUEST`

@@ -70,6 +70,7 @@ function makeHandler(overrides?: {
   };
 
   const mcaService: any = {
+    isReadOnlyMemberOfSharedApp: async () => false,
     getApp: overrides?.getApp ?? (async (appId: string) => ({
       appId,
       mcaId: 'mca.test',
@@ -276,6 +277,7 @@ describe('HttpMcaAuthHandler — Req 2.1.1: Bearer headers, no URL token', () =>
         },
       };
       const mcaService: any = {
+        isReadOnlyMemberOfSharedApp: async () => false,
         getApp: async () => ({
           appId: 'app_test',
           mcaId: 'mca.test',

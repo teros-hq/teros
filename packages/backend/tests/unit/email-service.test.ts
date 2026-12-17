@@ -8,7 +8,7 @@
  */
 
 import { join } from "node:path"
-import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test"
 // Capture the REAL config before mocking it. `mock.module` is process-global and
 // does NOT reset between test files, so an incomplete mock here leaks into every
 // other suite: any module that resolves this mock and reads a field we omitted
@@ -63,13 +63,64 @@ function makeMockDb() {
 
 describe("EmailService", () => {
   let service: EmailService
+  const previousUrl = process.env.APP_URL
+  afterEach(() => {
+    if (previousUrl === undefined) delete process.env.APP_URL
+    else process.env.APP_URL = previousUrl
+  })
 
   beforeEach(() => {
+    process.env.APP_URL = "https://pre-os.teros.ai/"
     mockResendSend.mockReset()
     mockResendSend.mockImplementation(defaultResendResponse)
     const { db } = makeMockDb()
     service = new EmailService("mock-key", { templatesDir, db })
     skipSleep(service)
+  })
+
+  it("[DEP-AC-17] renders every app button on the configured frontend", async () => {
+    for (const template of ["welcome", "welcome-registered", "welcome-founding-partner", "access-granted", "changelog-update"] as const) {
+      const result = await service.send({ template, to: "user@example.com", subject: template })
+      expect(result.success).toBe(true)
+      const call = mockResendSend.mock.calls.at(-1)?.[0] as any
+      expect(call.html).toContain('href="https://pre-os.teros.ai"')
+      expect(call.html).not.toContain("https://os.teros.ai")
+    }
+  })
+
+  it("[MUW-AC-16] renders the self-hosted welcome button on the local frontend", async () => {
+    process.env.APP_URL = "http://localhost:10002/"
+    await service.sendWelcome("user@example.com", { USER_NAME: "Dana" })
+    const call = mockResendSend.mock.calls[0][0] as any
+    expect(call.html).toContain('href="http://localhost:10002"')
+  })
+
+  it("[MUW-AC-16] renders an invitation with the original email and token", async () => {
+    const emails = await import("../../src/services/email-service")
+    const { buildInvitationEmailSendFn } = await import("../../src/handlers/domains/workspace/invitation-email")
+    const { db, mockInsertOne } = makeMockDb()
+    const configured = spyOn(emails, "isEmailConfigured").mockReturnValue(true)
+    const getService = spyOn(emails, "getEmailService").mockReturnValue(new EmailService("mock-key", { templatesDir, db }))
+    const to = "user+workspace@example.com"
+    const token = "a+b&c=/d"
+    try {
+      const sender = buildInvitationEmailSendFn({ getByUserId: async () => null } as any, db, "owner", { logTag: "test" })
+      expect(await sender(to, { INVITE_TOKEN: token })).toBe(true)
+      const audit = mockInsertOne.mock.calls[0][0] as any
+      expect(audit.variables).not.toHaveProperty("CTA_URL")
+      expect(audit.variables).not.toHaveProperty("INVITE_TOKEN")
+      delete process.env.APP_URL
+      expect(await sender(to, { INVITE_TOKEN: token })).toBe(false)
+      expect(mockResendSend).toHaveBeenCalledTimes(1)
+    } finally {
+      configured.mockRestore()
+      getService.mockRestore()
+    }
+    const call = mockResendSend.mock.calls[0][0] as any
+    const link = new URL(call.html.match(/href="([^"]+invite_token=[^"]+)"/)[1])
+    expect(link.origin).toBe("https://pre-os.teros.ai")
+    expect(link.searchParams.get("invite_email")).toBe(to)
+    expect(link.searchParams.get("invite_token")).toBe(token)
   })
 
   describe("send", () => {

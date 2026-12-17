@@ -338,6 +338,8 @@ export function createWorkspaceCommands(deps: WorkspaceCommandsDeps) {
 
         // Auto-grant the newly installed app to the installer's superagents
         await mcaService.grantAccessToUserSuperagents(userId, app.appId);
+        // AASTN-REQ-20: where its MCA is moved, the app gets its replacement now.
+        await mcaService.reconcileMovedInstallsIn(workspaceId);
 
         const mca = await mcaService.getMcaFromCatalog(mcaId);
 

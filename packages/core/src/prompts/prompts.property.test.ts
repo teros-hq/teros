@@ -195,9 +195,7 @@ const arbComponents = fc.record({
   examples: fc.option(fc.string({ maxLength: 60 }), { nil: undefined }),
   summary: fc.option(fc.string({ maxLength: 60 }), { nil: undefined }),
   memory: fc.option(fc.string({ maxLength: 60 }), { nil: undefined }),
-  context: fc.option(fc.record({ channelId: fc.string({ minLength: 1, maxLength: 20 }) }), {
-    nil: undefined,
-  }),
+  turnContext: fc.option(fc.string({ maxLength: 60 }), { nil: undefined }),
   historySpec: arbHistorySpec,
 });
 
@@ -211,7 +209,7 @@ describe('P2 — token breakdown is non-negative integers with internal invarian
             examples: c.examples,
             summary: c.summary,
             memory: c.memory,
-            context: c.context,
+            turnContext: c.turnContext,
             messages: buildHistory(c.historySpec),
           },
           { latestMessageCount: latestCount },

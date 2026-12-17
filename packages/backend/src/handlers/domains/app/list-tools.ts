@@ -11,6 +11,8 @@ import type { WorkspaceService } from '../../../services/workspace-service'
 interface ListToolsData {
   appId: string
   requestId?: string
+  /** The app's own UI asks: its UI-only tools too, with their visibility. @spec AAUI-REQ-3 */
+  forUi?: boolean
 }
 
 async function userHasAppAccess(
@@ -37,7 +39,7 @@ export function createListToolsHandler(
 ) {
   return async function listTools(ctx: WsHandlerContext, rawData: unknown) {
     const data = rawData as ListToolsData
-    const { appId, requestId } = data
+    const { appId, requestId, forUi } = data
 
     if (!appId) {
       throw new HandlerError('MISSING_APP_ID', 'appId is required')
@@ -51,7 +53,7 @@ export function createListToolsHandler(
       throw new HandlerError('ACCESS_DENIED', `You don't have access to app ${appId}`)
     }
 
-    const toolsResult = await mcaManager.getToolsForApp(appId)
+    const toolsResult = await mcaManager.getToolsForApp(appId, forUi === true ? { forUi: true } : undefined)
     const app = await mcaService.getApp(appId)
 
     return {
@@ -65,6 +67,11 @@ export function createListToolsHandler(
         fullName: t.name,
         description: t.description,
         inputSchema: t.input_schema,
+        // AAUI-REQ-5: an Agent App UI's policy asks before destructive or open-world tools.
+        ...((t as { annotations?: unknown }).annotations
+          ? { annotations: (t as { annotations?: unknown }).annotations }
+          : {}),
+        ...(t.visibility ? { visibility: t.visibility } : {}),
       })),
     }
   }

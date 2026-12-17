@@ -23,6 +23,7 @@ import { escapePromptBlockAttr, neutralizePromptTags } from './prompt-safety';
 import '../mca-actions';
 import { projectContextForChannel } from '../mca-actions/todo';
 import { McaService } from './mca-service';
+import { APP_INSTRUCTIONS_WIN, renderAppRules } from './app-rules';
 import type { EnvironmentContextResult } from './environment-context-service';
 
 export interface EffectiveLLMConfig {
@@ -327,6 +328,8 @@ export class ModelService {
       workspaceName?: string;
       workspaceId?: string;
       parentChannelId?: string;
+      /** The decisions in force of the workspace, rendered. @spec DECI-REQ-6 */
+      decisions?: string;
     },
     loadedSkillsContent?: Array<{ name: string; content: string }>,
     /**
@@ -449,6 +452,7 @@ export class ModelService {
       workspaceName?: string;
       workspaceId?: string;
       parentChannelId?: string;
+      decisions?: string;
     },
     loadedSkillsContent?: Array<{ name: string; content: string }>,
     environmentContext?: EnvironmentContextResult,
@@ -552,13 +556,23 @@ export class ModelService {
         skillWorkspaceId,
         viewer ?? undefined,
       );
+      // The apps' own rules first, then what people wrote for them (MINS-REQ-3).
+      const rules = await renderAppRules(
+        agentApps.map(({ app }) => app),
+        (mcaId) => this.mcaService.getMcaFromCatalog(mcaId),
+      );
+      prompt += rules;
+      let hasInstructions = false;
       for (const { app } of agentApps) {
         const appContext = (app.context ?? '').trim();
         if (!appContext) continue;
+        hasInstructions = true;
         const appName = app.name || app.mca?.name || 'App';
         const mcaId = app.mca?.mcaId ?? '';
-        prompt += `\n\n<app_instructions app="${appName}"${mcaId ? ` mca="${mcaId}"` : ''}>\n${appContext}\n</app_instructions>`;
+        // Both are written by people of the workspace: they stay inside their block (AINS-REQ-3).
+        prompt += `\n\n<app_instructions app="${escapePromptBlockAttr(appName)}"${mcaId ? ` mca="${escapePromptBlockAttr(mcaId)}"` : ''}>\n${neutralizePromptTags(appContext)}\n</app_instructions>`;
       }
+      if (rules && hasInstructions) prompt += `\n\n${APP_INSTRUCTIONS_WIN}`;
     } catch (err) {
       // A workspace mismatch is an isolation failure. It is not swallowed
       // into "no app instructions" (AGWS-REQ-1).
@@ -597,6 +611,9 @@ export class ModelService {
     if (environmentContext?.volatile) {
       volatile += environmentContext.volatile;
     }
+
+    // The decisions in force: one taken while the agent works reaches its next turn (DECI-REQ-6).
+    if (contextData?.decisions) volatile += contextData.decisions;
 
     // Add <context> block at the very end (not cacheable — evaluated per request)
     {

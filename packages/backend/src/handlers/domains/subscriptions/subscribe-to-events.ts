@@ -6,6 +6,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from '../../../auth/workspace-access'
 import type { WsHandlerContext } from '@teros/shared'
 import type { MCAEventSubscriptionService } from '../../../services/mca-event-subscription-service'
 import type { ChannelManager } from '../../../services/channel-manager'
@@ -32,6 +33,9 @@ export function createSubscribeToEventsHandler(
     const hasAccess = await channelManager.canAccessChannel(channelId, ctx.userId)
     if (!hasAccess) {
       throw new HandlerError('FORBIDDEN', 'No access to this channel')
+    }
+    if (await channelManager.isReadOnlyInChannel(channelId, ctx.userId)) {
+      throw new HandlerError(READ_ONLY_MEMBER, readOnlyMemberMessage('subscribing a conversation to events'))
     }
 
     const sub = await mcaEventSubscriptionService.createChannelSubscription({

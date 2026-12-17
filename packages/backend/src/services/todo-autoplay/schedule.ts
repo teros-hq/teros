@@ -407,6 +407,14 @@ export async function _rewakeTask(self: TodoAutoplayService, workspaceId: string
     return;
   }
   try {
+    // A live turn despite the node's flag: the message would interrupt the
+    // agent, and at the cap block a task somebody is working on.
+    const live = await collection(self.db, COLLECTIONS.channels).findOne(
+      { channelId: node.channelId, workspaceId, running: true },
+      { projection: { _id: 1 } },
+    );
+    if (live) return;
+
     const count = node.autoWakeCount ?? 0;
     if (count >= self.autoWakeCap) {
       await self._blockStuckTask(workspaceId, node);

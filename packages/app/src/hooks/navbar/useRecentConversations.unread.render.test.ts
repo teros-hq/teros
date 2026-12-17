@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { useWorkspaceStore } from "../../store/workspaceStore"
 import { useRecentConversations } from "./useRecentConversations"
 
-vi.mock("../../services/terosClientSingleton", () => ({ getTerosClient: () => ({}) }))
+vi.mock("../../services/terosClientSingleton", () => ({ getTerosClient: () => client }))
+const client = vi.hoisted(() => ({ on: () => {}, off: () => {} }))
 
 const row = (unread: Record<string, unknown>) => ({
   channelId: "ch_1",

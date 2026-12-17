@@ -1,17 +1,12 @@
 /**
  * Function Node Sandbox
  *
- * Safely executes user-provided JavaScript code in an isolated Node.js VM
- * context with access to MCA tools, input data, and utility functions.
+ * Runs the JavaScript of a function node in the code engine (`../code-engine`),
+ * where it reaches nothing of this process.
  *
- * Security model:
- * - Uses Node.js `vm` module to create a sandboxed context
- * - No access to `require`, `process`, `global`, `globalThis`, `__dirname`,
- *   `__filename`, `constructor`, or the file system
- * - Only exposes: `input`, `tools`, `utils`, `console` (log/warn/error)
- * - Async code is supported via async function wrapper
- * - Configurable timeout (default: 30s, max: 120s)
- * - Tool calls are async and go through the ToolExecutor interface
+ * - The code sees `input`, `tools`, `utils` and `console`, and can use `await`.
+ * - Tool calls go through the ToolExecutor interface.
+ * - Configurable timeout (default: 30s, max: 120s).
  *
  * Usage in function node code:
  * ```js
@@ -30,7 +25,7 @@
  * ```
  */
 
-import vm from 'node:vm';
+import { runProgram } from '../code-engine/index';
 import type { ToolExecutor, ToolCallContext, ToolCallResult } from './tool-executor';
 
 // ============================================================================
@@ -70,155 +65,46 @@ export interface SandboxResult {
 const MAX_TIMEOUT_MS = 120_000;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+const PRELUDE = `
+  globalThis.utils = {
+    parse: (str) => JSON.parse(str),
+    stringify: (value, indent) => JSON.stringify(value, null, indent ?? 0),
+    now: () => new Date().toISOString(),
+    trim: (s) => String(s).trim(),
+    lower: (s) => String(s).toLowerCase(),
+    upper: (s) => String(s).toUpperCase(),
+  };
+  globalThis.tools = Object.fromEntries(given.tools.map((name) => [name, (args) => host(name, args)]));
+  globalThis.input = given.input;`;
+
 /**
- * Execute user JavaScript code in a sandboxed VM context.
+ * Execute the JavaScript of a function node.
  *
  * The code runs inside an async function wrapper, so it can use `await`.
  * The `tools` object exposes each available MCA tool as an async function.
+ * The returned value is what JSON keeps of it (a `Date` arrives as its ISO text).
  *
  * @returns SandboxResult with output or error
  */
 export async function executeSandbox(opts: SandboxOptions): Promise<SandboxResult> {
-  const {
+  const { code, inputData, toolExecutor, toolCallContext, availableTools } = opts;
+  const timeoutMs = Math.min(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
+  const result = await runProgram({
     code,
-    inputData,
-    toolExecutor,
-    toolCallContext,
-    availableTools,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-  } = opts;
-
-  const effectiveTimeout = Math.min(timeoutMs, MAX_TIMEOUT_MS);
-  const logs: string[] = [];
-
-  // Build the `tools` object — each tool name becomes an async function
-  const tools: Record<string, (args: Record<string, unknown>) => Promise<ToolCallResult>> = {};
-  for (const toolName of availableTools) {
-    tools[toolName] = async (args: Record<string, unknown>) => {
-      return toolExecutor.call(toolName, args ?? {}, toolCallContext);
-    };
-  }
-
-  // Safe console — captures output instead of printing to stdout
-  const safeConsole = {
-    log: (...args: unknown[]) => { logs.push(args.map(formatLogArg).join(' ')); },
-    warn: (...args: unknown[]) => { logs.push('[WARN] ' + args.map(formatLogArg).join(' ')); },
-    error: (...args: unknown[]) => { logs.push('[ERROR] ' + args.map(formatLogArg).join(' ')); },
-    info: (...args: unknown[]) => { logs.push(args.map(formatLogArg).join(' ')); },
-  };
-
-  // Utility functions available to sandbox code
-  const utils = {
-    // JSON helpers
-    parse: (str: string) => JSON.parse(str),
-    stringify: (value: unknown, indent?: number) => JSON.stringify(value, null, indent ?? 0),
-    // Date helpers
-    now: () => new Date().toISOString(),
-    // String helpers
-    trim: (s: string) => String(s).trim(),
-    lower: (s: string) => String(s).toLowerCase(),
-    upper: (s: string) => String(s).toUpperCase(),
-  };
-
-  // Build the sandbox context object
-  // This is what's available to the user code as global variables
-  const sandbox = {
-    input: inputData,
-    tools,
-    utils,
-    console: safeConsole,
-    // Explicitly NOT providing: require, process, global, globalThis,
-    // __dirname, __filename, Buffer, setTimeout, setInterval, fetch
-  };
-
-  // Create the VM context
-  const context = vm.createContext(sandbox, {
-    name: 'workflow-function-sandbox',
-    codeGeneration: {
-      strings: false,  // Disable eval() inside the sandbox
-      wasm: false,     // Disable WebAssembly
+    prelude: PRELUDE,
+    given: { input: inputData, tools: availableTools },
+    call: async (name, args) => {
+      if (!availableTools.includes(name)) throw new Error(`Unknown tool '${name}'`);
+      return toolExecutor.call(name, args, toolCallContext);
     },
+    timeoutMs,
   });
-
-  // Wrap user code in an async function so `await` works at top level
-  // The function receives no arguments — everything is via the sandbox globals
-  const wrappedCode = `
-    (async () => {
-      ${code}
-    })();
-  `;
-
-  try {
-    // Compile the code in the VM context
-    const script = new vm.Script(wrappedCode, {
-      filename: 'function-node.js',
-    });
-
-    // Execute the script — this returns a Promise because of the async wrapper
-    const resultPromise = script.runInContext(context, {
-      timeout: effectiveTimeout,
-      breakOnSigint: true,
-    });
-
-    // Wait for the async code to complete
-    // We need a separate timeout for the promise since vm timeout only
-    // covers synchronous execution
-    const output = await Promise.race([
-      resultPromise as Promise<unknown>,
-      createTimeoutPromise(effectiveTimeout),
-    ]);
-
-    return {
-      success: true,
-      output,
-      logs,
-    };
-  } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-
-    // Distinguish timeout errors from other errors
-    if (errorMsg.includes('Script execution timed out') || errorMsg.includes('Sandbox timeout')) {
-      return {
-        success: false,
-        error: `Function node timed out after ${effectiveTimeout}ms. Check for infinite loops or long-running operations.`,
-        logs,
-      };
-    }
-
-    return {
-      success: false,
-      error: errorMsg,
-      logs,
-    };
+  if (result.ok) return { success: true, output: result.value, logs: result.logs };
+  let error = result.message;
+  if (result.why === 'timeout') {
+    error = `Function node timed out after ${timeoutMs}ms. Check for infinite loops or long-running operations.`;
+  } else if (result.name === 'SyntaxError') {
+    error = `SyntaxError: ${error}${result.line ? ` (line ${result.line})` : ''}`;
   }
-}
-
-// ============================================================================
-// HELPERS
-// ============================================================================
-
-/**
- * Create a promise that rejects after a timeout.
- * Used to enforce async timeout on sandbox code.
- */
-function createTimeoutPromise(timeoutMs: number): Promise<never> {
-  return new Promise((_, reject) => {
-    setTimeout(() => {
-      reject(new Error('Sandbox timeout: execution exceeded time limit'));
-    }, timeoutMs);
-  });
-}
-
-/**
- * Format a value for console output in the sandbox.
- */
-function formatLogArg(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
+  return { success: false, error, logs: result.logs };
 }

@@ -165,7 +165,7 @@ function makeAccessService(
   } = opts
   const svc: any = Object.create(McaService.prototype)
   svc.getApp = mock(async () => ({ appId: APP, ownerId: appWorkspaceId, ownerType, scope: "shared", installedBy: workspaceOwnerId }))
-  svc.workspaceService = { canAccess: mock(async () => canAccess) }
+  svc.workspaceService = { canAccess: mock(async () => canAccess), canWrite: mock(async () => canAccess) }
   svc.db = {
     collection: mock((name: string) => {
       if (name === "workspaces") {
@@ -272,6 +272,7 @@ describe("app.revoke-access handler gate (A1)", () => {
     const mcaService: any = {
       canManageAppAccess: mock(async () => false),
       revokeAccess: mock(async () => true),
+      liveRelayOf: mock(async () => null),
     }
     const handler = createRevokeAccessHandler(mcaService)
 
@@ -286,6 +287,7 @@ describe("app.revoke-access handler gate (A1)", () => {
     const mcaService: any = {
       canManageAppAccess: mock(async () => true),
       revokeAccess: mock(async () => true),
+      liveRelayOf: mock(async () => null),
     }
     const handler = createRevokeAccessHandler(mcaService)
 

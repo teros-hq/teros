@@ -140,6 +140,17 @@ export const WsConnectionAckSchema = z.object({
 export type WsConnectionAck = z.infer<typeof WsConnectionAckSchema>
 
 /**
+ * Authentication challenge (spec MCACONN-REQ-5): the first message on every
+ * `/mca` connection. The MCA answers with `auth_response`.
+ */
+export const WsAuthChallengeSchema = z.object({
+  type: z.literal("auth_challenge"),
+  appId: z.string(),
+  nonce: z.string(),
+})
+export type WsAuthChallenge = z.infer<typeof WsAuthChallengeSchema>
+
+/**
  * Ping message (heartbeat)
  */
 export const WsPingSchema = z.object({
@@ -271,6 +282,7 @@ export const WsDomainResponseSchema = z.object({
  * Union of all Backend → MCA messages
  */
 export const WsBackendToMcaMessageSchema = z.discriminatedUnion("type", [
+  WsAuthChallengeSchema,
   WsConnectionAckSchema,
   WsPingSchema,
   WsCredentialsUpdatedSchema,
@@ -302,6 +314,16 @@ export type WsBackendToMcaMessage = z.infer<typeof WsBackendToMcaMessageSchema>
 /**
  * Pong response to ping
  */
+/**
+ * Answer to `auth_challenge` (spec MCACONN-REQ-5): HMAC-SHA256 of the nonce
+ * with the per-app `MCA_WS_SECRET`, hex. The secret itself is never sent.
+ */
+export const WsAuthResponseSchema = z.object({
+  type: z.literal("auth_response"),
+  signature: z.string(),
+})
+export type WsAuthResponse = z.infer<typeof WsAuthResponseSchema>
+
 export const WsPongSchema = z.object({
   type: z.literal("pong"),
   mcaTime: z.number(), // Unix timestamp ms
@@ -440,6 +462,8 @@ export const WsQueryConversationsSchema = z.object({
   requestId: z.string(),
   action: WsQueryConversationsActionSchema,
   params: z.record(z.string(), z.unknown()),
+  /** The call grant of the tool call that asks: who the agent and the person are. */
+  callGrant: z.string().optional(),
 })
 export type WsQueryConversations = z.infer<typeof WsQueryConversationsSchema>
 
@@ -447,6 +471,7 @@ export type WsQueryConversations = z.infer<typeof WsQueryConversationsSchema>
  * Union of all MCA → Backend messages
  */
 export const WsMcaToBackendMessageSchema = z.discriminatedUnion("type", [
+  WsAuthResponseSchema,
   WsPongSchema,
   WsMcaEventSchema,
   WsHealthUpdateSchema,

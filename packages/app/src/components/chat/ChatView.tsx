@@ -35,6 +35,7 @@ import { usePermissionGroups } from "../../hooks/chat/usePermissionGroups"
 import { useChatScroll } from "../../hooks/chat/useChatScroll"
 import { MessageList, type TailState } from "./MessageList"
 import { getTerosClient } from "../../services/terosClientSingleton"
+import { useMessageTargetStore } from "../../store/messageTargetStore"
 import { useChatStore } from "../../store/chatStore"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
@@ -247,9 +248,7 @@ export function ChatView({
 
   // The unified awaiting-user channel state. Reads channel_status.awaitingUser
   // (form | permission | auth); falls back to scanning pending permissions
-  // only — forms re-broadcast awaiting_user on restore (restorePendingForms),
-  // but restorePendingApprovals does not, so the scan is the permission chip's
-  // reload hydration.
+  // only, for the moment before the server says what waits.
   // NOTE: the selector returns a STRING, never a fresh object — zustand v5
   // compares snapshots with Object.is; an object literal here re-renders
   // forever (Maximum update depth exceeded, seen in InputComposer).
@@ -257,8 +256,8 @@ export function ChatView({
     useCallback(
       (state): "form" | "permission" | "auth" | null => {
         if (!channelId) return null
-        const explicit = (state.channels[channelId] as any)?.awaitingUser
-        if (explicit) return explicit.kind as "form" | "permission" | "auth"
+        const explicit = state.channels[channelId]?.awaitingUser
+        if (explicit) return explicit.kind
         // Fallback: a pending permission tool_execution (reload hydration).
         const ids = state.channelMessages[channelId]
         if (!ids?.length) return null
@@ -272,6 +271,10 @@ export function ChatView({
       [channelId],
     ),
   )
+
+  /** What is asked exactly, when the server says it. @spec WAIT-REQ-13 */
+  const awaitingApp = useChatStore((s) => channelId ? s.channels[channelId]?.awaitingUser?.title : undefined)
+  const awaitingMore = useChatStore((s) => (channelId && s.channels[channelId]?.awaitingUser?.more) || 0)
 
   // Detect if there's an irreversible tool currently running or awaiting
   // permission — forwarded to InputComposer so StopButton shows the hard-cancel
@@ -358,7 +361,7 @@ export function ChatView({
   // ----------------------------------------
   // Hook: scroll
   // ----------------------------------------
-  const { listRef, scrollToBottom } = useChatScroll()
+  const { listRef, scrollToBottom, showMessage } = useChatScroll()
   // Where the reader is: `pinned` is the sticky follow (the thread tracks the
   // live tail); `unseen` flags rows that arrived while they were scrolled up.
   // Drives the "jump to the latest" arrow — always visible while unpinned,
@@ -387,6 +390,29 @@ export function ChatView({
       (!msg.senderInfo?.id || !currentUserId || msg.senderInfo.id === currentUserId)
     if (own) scrollToBottom()
   }, [lastChronologicalId, scrollToBottom, currentUserId])
+
+  // Opened from a link to one message: earlier pages are loaded until it is
+  // there. One that no longer exists leaves the reader at the first one.
+  const messageTarget = useMessageTargetStore((s) => (channelId ? s.targets[channelId] : undefined))
+  useEffect(() => {
+    if (!channelId || !messageTarget || !isChatReady || isLoadingMore || messageIds.length === 0)
+      return
+    if (messageIds.includes(messageTarget)) showMessage(messageTarget)
+    else if (hasMoreMessages) {
+      loadMoreMessages()
+      return
+    }
+    useMessageTargetStore.getState().reached(channelId)
+  }, [
+    channelId,
+    messageTarget,
+    isChatReady,
+    isLoadingMore,
+    messageIds,
+    hasMoreMessages,
+    loadMoreMessages,
+    showMessage,
+  ])
 
   // ----------------------------------------
   // Hook: permissions
@@ -1234,7 +1260,10 @@ export function ChatView({
                     ? t("conversation.awaitingForm", "Waiting for you — form")
                     : awaitingUser === "permission"
                       ? t("conversation.awaitingPermission", "Waiting for you — approval")
-                      : t("conversation.awaitingAuth", "Waiting for you — connection")}
+                      : awaitingApp
+                        ? t("conversation.awaitingApp", { app: awaitingApp })
+                        : t("conversation.awaitingAuth", "Waiting for you — connection")}
+                  {awaitingMore > 0 && ` · ${t("conversation.awaitingMore", { count: awaitingMore })}`}
                 </T>
               </XStack>
             )}

@@ -1,42 +1,22 @@
 #!/usr/bin/env node
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import type { CallToolRequest, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { McaServer } from '@teros/mca-sdk';
 
-// Load API token from mca-apps/todoist/auth.json
-const AUTH_PATH = join(import.meta.dir, '..', '..', '..', 'mca-apps', 'todoist', 'auth.json');
+type Tool = { name: string; description: string; inputSchema: Record<string, any> };
+type ToolContext = { getSystemSecrets: () => Promise<Record<string, string>> };
+
+let API_TOKEN: string | undefined;
 const BASE_URL = 'https://api.todoist.com/rest/v2';
 
-let API_TOKEN: string | null = null;
-
-try {
-  const authData = JSON.parse(readFileSync(AUTH_PATH, 'utf-8'));
-  API_TOKEN = authData.apiToken;
-} catch (error) {
-  console.error('⚠️  Error loading Todoist credentials from mca-apps/todoist/auth.json');
-  console.error(error);
-  process.exit(1);
+async function tokenOf(context: ToolContext): Promise<string> {
+  const fromEnv = process.env.TODOIST_API_TOKEN;
+  if (fromEnv) return fromEnv;
+  const secrets = await context.getSystemSecrets();
+  const token = secrets.TODOIST_API_TOKEN || secrets.apiToken || secrets.APIKEY;
+  if (!token) throw new Error('Todoist API token not configured. Please configure TODOIST_API_TOKEN in system secrets.');
+  return token;
 }
 
-if (!API_TOKEN) {
-  console.error('Error: apiToken not found in auth.json');
-  process.exit(1);
-}
-
-const server = new Server(
-  {
-    name: 'todoist',
-    version: '1.0.0',
-  },
-  {
-    capabilities: {
-      tools: {},
-    },
-  },
-);
+const server = new McaServer({ id: 'mca.todoist', name: 'Todoist', version: '1.0.0' });
 
 // Helper function to make Todoist API requests
 async function todoistRequest(
@@ -508,12 +488,10 @@ const tools: Tool[] = [
   },
 ];
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools,
-}));
-
-server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest) => {
-  const { name, arguments: args } = request.params;
+async function callTool(
+  name: string,
+  args: Record<string, any> | undefined,
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
 
   if (!args) {
     throw new Error('Missing arguments');
@@ -901,12 +879,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest)
       isError: true,
     };
   }
-});
-
-async function runServer() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-  console.error('Todoist MCP Server running on stdio');
 }
 
-runServer().catch(console.error);
+for (const t of tools) {
+  server.tool(t.name, {
+    description: t.description,
+    parameters: t.inputSchema as any,
+    handler: async (args, context) => {
+      API_TOKEN = await tokenOf(context as unknown as ToolContext);
+      const result = await callTool(t.name, (args ?? {}) as Record<string, any>);
+      const text = result.content.map((c) => c.text).join('\n');
+      if (result.isError) throw new Error(text.replace(/^Error: /, ''));
+      return text;
+    },
+  });
+}
+
+server.start();

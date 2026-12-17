@@ -7,6 +7,7 @@
 
 import type { SetupCapabilities } from '@teros/shared'
 import type { Transport } from './transport/types'
+import type { InterfaceMode } from '../store/focusShell'
 
 export interface ProfileData {
   userId: string
@@ -18,6 +19,8 @@ export interface ProfileData {
   timezone?: string
   /** Show the agent's summary on a new conversation (CSUM-REQ-2). */
   conversationSummary: boolean
+  /** The frame the app shows (FOCUS-REQ-2). */
+  interfaceMode?: InterfaceMode
   createdAt: string
   termsAcceptedAt?: string
   onboardingCompletedAt?: string
@@ -54,6 +57,7 @@ export interface UpdateProfileInput {
   locale?: string
   timezone?: string
   conversationSummary?: boolean
+  interfaceMode?: InterfaceMode
 }
 
 export interface DeleteAccountInput {

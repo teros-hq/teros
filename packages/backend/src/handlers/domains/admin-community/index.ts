@@ -18,6 +18,7 @@ import {
 } from "@teros/shared"
 import type { Db } from "mongodb"
 import { isSystemAdminRole } from "../../../auth/auth-helpers"
+import { instanceEnabledMcas } from "../../../lib/instance-enabled-mcas"
 import { UserService } from "../../../auth/user-service"
 import { scheduleSelfRestart } from "../../../lib/self-restart"
 import type { SyncMcasReport } from "../../../scripts/sync-mcas"
@@ -108,10 +109,19 @@ function asHandlerError(err: unknown): never {
   throw err
 }
 
+/**
+ * Cloud, unless this instance enables the app in `TEROS_ENABLE_MCAS`.
+ *
+ * @spec AASTN-REQ-21
+ */
+export function cloudWithoutInstanceEnable(enabledHere: ReadonlySet<string> = instanceEnabledMcas()): boolean {
+  return isCloudEdition() && !enabledHere.has("mca.teros.admin.community")
+}
+
 export function register(router: Pick<WsRouter, "register">, deps: AdminCommunityDeps): void {
   const userService = deps.userService ?? new UserService(deps.db)
   const setup = deps.setupService
-  const isCloud = deps.isCloud ?? isCloudEdition
+  const isCloud = deps.isCloud ?? cloudWithoutInstanceEnable
   const startedAt = deps.startedAt ?? PROCESS_STARTED_AT
   const now = deps.now ?? (() => new Date())
   const devmode = deps.devmode ?? (() => readDevmodeState())

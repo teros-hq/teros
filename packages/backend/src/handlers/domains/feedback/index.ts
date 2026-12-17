@@ -15,7 +15,8 @@ import { canAccessWorkspace } from '../../../auth/workspace-access'
 import { FeedbackService, type MessageFeedbackReason } from '../../../services/feedback-service'
 import type { McaManager } from '../../../services/mca-manager'
 import type { PubSubService } from '../../../services/pubsub-service'
-import { config } from '../../../config'
+import { configuredEmailOrigin, workspaceUrl } from '../../../lib/email-links'
+import { isParkedName } from '../../../services/moved-mcas'
 
 // ============================================================================
 // TYPES
@@ -108,14 +109,9 @@ async function getAssistantMessage(
   return message
 }
 
-function buildMessageLink(channelId: string, messageId: string): string {
-  const baseUrl = config.share.baseUrl
-  return `${baseUrl}/chat/${channelId}?messageId=${messageId}`
-}
-
-function buildConversationLink(channelId: string): string {
-  const baseUrl = config.share.baseUrl
-  return `${baseUrl}/chat/${channelId}`
+function buildWorkspaceRef(workspaceId: string): string {
+  const origin = configuredEmailOrigin()
+  return origin ? workspaceUrl(origin, workspaceId) : workspaceId
 }
 
 // ============================================================================
@@ -158,6 +154,21 @@ function createMessageFeedbackHandler(deps: FeedbackDomainDeps) {
   }
 }
 
+/**
+ * The name the MCA manager knows `report-bug` by in the feedback app. Moved to
+ * the Station (AASTN-REQ-18), the MCA app is parked (`-moved`) and the report
+ * still runs in it: its tool is found by the MCA's own name, whatever name the
+ * manager registered the app under.
+ *
+ * @spec AASTN-REQ-18
+ */
+export async function reportToolName(mcaManager: McaManager, app: { appId: string; name: string }): Promise<string> {
+  const byName = `${app.name}_report-bug`
+  if (!isParkedName(app.name)) return byName
+  const managed = await mcaManager.registerApp(app.appId)
+  return [...(managed?.toolNameMapping ?? [])].find(([, original]) => original === 'report-bug')?.[0] ?? byName
+}
+
 function createMessageActionHandler(deps: FeedbackDomainDeps) {
   const { db, feedbackService, mcaManager } = deps
 
@@ -190,13 +201,11 @@ function createMessageActionHandler(deps: FeedbackDomainDeps) {
         throw new HandlerError('FEEDBACK_APP_NOT_FOUND', 'Feedback app is not installed in this workspace')
       }
 
-      const messageLink = buildMessageLink(channelId, messageId)
-      const conversationLink = buildConversationLink(channelId)
-      const reportDescription = `Reported message: ${messageLink}\nConversation: ${conversationLink}\nAttachment: ${attachmentUrl ?? 'none'}\n\n${description.trim()}`
+      const reportDescription = `Reported message: ${messageId}\nConversation: ${channelId}\nWorkspace: ${buildWorkspaceRef(channel.workspaceId)}\nAttachment: ${attachmentUrl ?? 'none'}\n\n${description.trim()}`
 
       try {
         const result = await mcaManager.executeTool(
-          `${feedbackApp.name}_report-bug`,
+          await reportToolName(mcaManager, feedbackApp),
           {
             title: `Message report: ${messageId}`,
             description: reportDescription,

@@ -89,7 +89,7 @@ const DEFAULT_RESOLVED_PRUNE_THRESHOLD = 256
  * `types/permissions.getToolPermission` so pending entries and permission
  * updates agree on identity.
  */
-function normalizedShortToolName(toolName: string): string {
+export function normalizedShortToolName(toolName: string): string {
   const short = toolName.includes('_') ? toolName.split('_').slice(1).join('_') : toolName
   return short.replace(/_/g, '-')
 }

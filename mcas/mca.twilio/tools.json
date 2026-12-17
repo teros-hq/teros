@@ -136,6 +136,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false
       }
     },

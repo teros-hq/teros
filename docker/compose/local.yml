@@ -1,0 +1,211 @@
+# Local development overlay: every Teros process runs from this folder's
+# source, next to other Teros installs on the same machine.
+#
+#   .env:  COMPOSE_FILE=docker-compose.yml:docker/compose/local.yml
+#   then:  docker compose up -d
+#
+# Brings up mongodb, qdrant, the backend, the container-agent, the Teros
+# Station and the web app (Expo with live reload). The backend and the
+# Station restart on a source change (tsx watch); restart the container-agent
+# by hand (`docker compose restart container-agent`).
+#
+# Not Developer Mode (dev.yml), which turns an installed Teros into its own
+# source copy: this one is for a developer's checkout or worktree. It leaves
+# the host's node_modules alone. The containers are Linux and the host may
+# not be (esbuild and other native packages differ), so each node_modules
+# folder the processes read is a volume of its own, filled by the one-shot
+# `deps` service on the first start and again when pnpm-lock.yaml changes.
+#
+# .env variables, on top of the ones docker-compose.yml reads:
+#   TEROS_INSTALL           container and network prefix; set it when another
+#                           Teros runs on this machine (e.g. teros-aa)
+#   TEROS_BACKEND_PORT, TEROS_APP_PORT, TEROS_MONGODB_PORT,
+#   TEROS_QDRANT_PORT, TEROS_STATION_PORT   host ports
+#   MONGODB_DATABASE        database name (default teros)
+#   TEROS_LOCAL_MONGO_VOLUME  the Docker volume holding the database
+#                           (default teros-local-mongo-data); name an existing
+#                           one to keep the data of an earlier local run
+#   AGENT_APPS_STATION_TOKEN, AGENT_APPS_STATION_ID,
+#   AGENT_APPS_STATION_HOME_WORKSPACE_ID   the Station's (docker-compose.yml)
+
+x-node: &node
+  image: teros-local-node:26
+  # Built here, never pulled; !override drops the backend image's dockerfile.
+  pull_policy: build
+  build: !override
+    context: docker/images/local-node
+    dockerfile: Dockerfile
+  labels:
+    ai.teros.install: ${TEROS_INSTALL:-teros}
+  working_dir: /app
+
+# Each service mounts the source at /app and, over its node_modules folders,
+# the Linux node_modules volumes it reads (YAML cannot splice one list into
+# another, so the lists are written out).
+
+x-after-deps: &after-deps
+  deps:
+    condition: service_completed_successfully
+
+services:
+  # Installs the Linux dependencies of the backend, the Station and the web
+  # app, and builds the workspace packages they import compiled. The install
+  # is skipped while pnpm-lock.yaml is the one it last installed.
+  deps:
+    <<: *node
+    restart: "no"
+    command: ["sh", "/app/docker/images/local-node/deps.sh"]
+    environment:
+      CI: "1"
+      pnpm_config_store_dir: /pnpm-store
+    volumes:
+      - ${PWD}:/app
+      - local_nm_root:/app/node_modules
+      - local_nm_station:/app/packages/agent-apps-station/node_modules
+      - local_nm_app:/app/packages/app/node_modules
+      - local_nm_backend:/app/packages/backend/node_modules
+      - local_nm_core:/app/packages/core/node_modules
+      - local_nm_mca_sdk:/app/packages/mca-sdk/node_modules
+      - local_nm_shared:/app/packages/shared/node_modules
+      - local_nm_testing:/app/packages/testing/node_modules
+      - local_nm_workflows:/app/packages/workflows/node_modules
+      - local_pnpm_store:/pnpm-store
+    networks:
+      - teros-network
+
+  mongodb:
+    volumes: !override
+      - local_mongo_data:/data/db
+      - mongodb_config:/data/configdb
+
+  backend:
+    <<: *node
+    command: ["tsx", "watch", "--clear-screen=false", "src/index.ts"]
+    working_dir: /app/packages/backend
+    volumes: !override
+      - ${PWD}:/app
+      - ${PWD}/mcas:${PWD}/mcas
+      - ${PWD}/data/volumes:${PWD}/data/volumes
+      - local_nm_root:/app/node_modules
+      - local_nm_station:/app/packages/agent-apps-station/node_modules
+      - local_nm_app:/app/packages/app/node_modules
+      - local_nm_backend:/app/packages/backend/node_modules
+      - local_nm_core:/app/packages/core/node_modules
+      - local_nm_mca_sdk:/app/packages/mca-sdk/node_modules
+      - local_nm_shared:/app/packages/shared/node_modules
+      - local_nm_testing:/app/packages/testing/node_modules
+      - local_nm_workflows:/app/packages/workflows/node_modules
+      - ./data/backend/objects:/data/agent-apps-objects
+      - ./.secrets:/app/.secrets:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      NODE_ENV: development
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-teros}
+      SERVER_BASE_URL: http://localhost:${TEROS_BACKEND_PORT:-10001}
+      STATIC_BASE_URL: http://localhost:${TEROS_BACKEND_PORT:-10001}/static
+      APP_URL: http://localhost:${TEROS_APP_PORT:-10002}
+      SCHEDULER_DB_PATH: /app/data/scheduler/scheduler.db
+      TEROS_DEV_AUTOLOGIN: ${TEROS_DEV_AUTOLOGIN:-1}
+      AGENT_APPS_DEFAULT_STATION_URL: http://station:10031
+    depends_on: !override
+      <<: *after-deps
+      mongodb:
+        condition: service_started
+      qdrant:
+        condition: service_started
+      container-agent:
+        condition: service_started
+      station:
+        condition: service_started
+
+  container-agent:
+    <<: *node
+    command: ["tsx", "src/container-agent.ts"]
+    working_dir: /app/packages/backend
+    volumes: !override
+      - ${PWD}:/app
+      - ${PWD}/mcas:${PWD}/mcas
+      - ${PWD}/data/volumes:${PWD}/data/volumes
+      - local_nm_root:/app/node_modules
+      - local_nm_backend:/app/packages/backend/node_modules
+      - local_nm_core:/app/packages/core/node_modules
+      - local_nm_mca_sdk:/app/packages/mca-sdk/node_modules
+      - local_nm_shared:/app/packages/shared/node_modules
+      - local_nm_workflows:/app/packages/workflows/node_modules
+      - ./.secrets:/app/.secrets:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      NODE_ENV: development
+      # A native run's .env may publish the MCA ports on 127.0.0.1; here the
+      # backend reaches the MCA containers over the compose network.
+      CONTAINER_AGENT_ADVERTISE_HOST: ""
+    depends_on: *after-deps
+
+  station:
+    <<: *node
+    profiles: !reset []
+    command: ["sh", "docker-start.sh", "tsx", "watch", "--clear-screen=false", "src/main.ts"]
+    working_dir: /app/packages/agent-apps-station
+    volumes: !override
+      - ${PWD}:/app
+      - local_nm_root:/app/node_modules
+      - local_nm_station:/app/packages/agent-apps-station/node_modules
+      - local_nm_backend:/app/packages/backend/node_modules
+      - local_nm_core:/app/packages/core/node_modules
+      - local_nm_shared:/app/packages/shared/node_modules
+      - local_nm_workflows:/app/packages/workflows/node_modules
+      - ./data/backend/objects:/data/agent-apps-objects
+      - ./.secrets:/app/.secrets:ro
+    environment:
+      NODE_ENV: development
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-teros}
+    depends_on: !override
+      <<: *after-deps
+      mongodb:
+        condition: service_started
+
+  frontend:
+    <<: *node
+    command: ["/app/node_modules/.bin/expo", "start", "--web", "--port", "8081"]
+    working_dir: /app/packages/app
+    volumes:
+      - ${PWD}:/app
+      - local_nm_root:/app/node_modules
+      - local_nm_app:/app/packages/app/node_modules
+      - local_nm_shared:/app/packages/shared/node_modules
+      - local_nm_mca_sdk:/app/packages/mca-sdk/node_modules
+      - local_nm_workflows:/app/packages/workflows/node_modules
+    environment: !override
+      NODE_ENV: development
+      # No CI=1 here: in CI mode Metro turns file watching (live reload) off.
+      EXPO_NO_TELEMETRY: "1"
+      # One bundle instead of lazy chunks: no forced reloads when Metro's
+      # HMR socket drops (see ecosystem.config.cjs).
+      EXPO_NO_METRO_LAZY: "1"
+      EXPO_PUBLIC_BACKEND_URL: http://localhost:${TEROS_BACKEND_PORT:-10001}
+      EXPO_PUBLIC_WS_URL: ws://localhost:${TEROS_BACKEND_PORT:-10001}/ws
+      EXPO_PUBLIC_TEROS_EDITION: self-hosted
+    ports: !override
+      - "127.0.0.1:${TEROS_APP_PORT:-10002}:8081"
+    depends_on: !override
+      <<: *after-deps
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 600s
+
+volumes:
+  local_mongo_data:
+    name: ${TEROS_LOCAL_MONGO_VOLUME:-teros-local-mongo-data}
+  local_pnpm_store:
+  local_nm_root:
+  local_nm_station:
+  local_nm_app:
+  local_nm_backend:
+  local_nm_core:
+  local_nm_mca_sdk:
+  local_nm_shared:
+  local_nm_testing:
+  local_nm_workflows:

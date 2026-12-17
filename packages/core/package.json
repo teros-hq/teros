@@ -32,7 +32,7 @@
     "@modelcontextprotocol/sdk": "^1.21.1",
     "@teros/shared": "*",
     "ai-tokenizer": "^1.0.6",
-    "mongodb": "^6.11.0",
+    "mongodb": "^6.22.0",
     "officeparser": "^7.8.0",
     "openai": "^4.77.0",
     "pino": "^10.1.0",

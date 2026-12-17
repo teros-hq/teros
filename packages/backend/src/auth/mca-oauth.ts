@@ -489,17 +489,6 @@ export class McaOAuth {
   private connectionManager?: {
     sendCredentialsUpdate: (appId: string, credentials: Record<string, string>) => boolean
   }
-  /**
-   * v2 non-blocking interactions: fired from handleCallback when a user's
-   * OAuth flow completes (auth state → ready). The backend wires this to wake
-   * the channel whose agent asked the user to connect the app ("the user
-   * connected X — you can continue"). show-app-auth registers the
-   * (userId, appId) → channelId mapping in an awaiting-auth registry; this
-   * hook consumes it. Without the hook (legacy/tests) the callback just
-   * doesn't wake anyone — same as v1.
-   */
-  private onAppAuthReady?: (userId: string, appId: string) => void
-
   constructor(
     private db: Db,
     private authManager: AuthManager,
@@ -516,11 +505,6 @@ export class McaOAuth {
     sendCredentialsUpdate: (appId: string, credentials: Record<string, string>) => boolean
   }): void {
     this.connectionManager = connectionManager
-  }
-
-  /** v2 non-blocking interactions: wire the auth-ready wake hook (see field). */
-  setOnAppAuthReady(hook: (userId: string, appId: string) => void): void {
-    this.onAppAuthReady = hook
   }
 
   /**
@@ -910,17 +894,6 @@ export class McaOAuth {
             { appId: stateDoc.appId },
             "MCA not connected, credentials will be loaded on next spawn",
           )
-        }
-      }
-
-      // 8. v2 non-blocking interactions: the auth state just became ready —
-      // wake the channel whose agent showed the auth widget. Fire-and-forget
-      // (never let a wake failure fail the OAuth callback itself).
-      if (this.onAppAuthReady) {
-        try {
-          this.onAppAuthReady(stateDoc.userId, stateDoc.appId)
-        } catch (err) {
-          console.error("[McaOAuth] onAppAuthReady (wake) failed:", err)
         }
       }
 

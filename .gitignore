@@ -43,6 +43,8 @@ infra/terraform/.terraform.lock.hcl
 .env.*
 !.env.example
 !.env.test.example
+# The test settings bun test loads (dummy values, no secret); the public tree and its root unit tests need it
+!packages/backend/.env.test
 
 # Secrets directory (only examples allowed)
 .secrets/**/*.json
@@ -103,3 +105,6 @@ packages/backend/static/Neon_Circuit_Launch-*.mp3
 **/target/mutation-workers/
 **/target/mutator-backup/
 /.teros-images
+/.teros-runtimes
+/.teros-update-pending
+/.teros-version

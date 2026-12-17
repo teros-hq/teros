@@ -33,10 +33,11 @@ WORKDIR /app
 
 # Layer caching (TER-548): workspace manifests only → pnpm install → code, so the expensive
 # pnpm install layer is invalidated only when dependencies change, not on every code change.
-# mcas/*/*.tgz: vendored `file:./x.tgz` deps (e.g. @teros/ocr in file-processor); without them
+# mcas/*/*.tgz, packages/*/vendor/*.tgz: vendored `file:./x.tgz` deps (e.g. @teros/ocr in
+# file-processor, the Agent Apps of the Station); without them
 # `pnpm install --frozen-lockfile` cannot find the tarball.
 COPY --from=manifests /manifests/ ./
-COPY --parents pnpm-lock.yaml pnpm-workspace.yaml mcas/*/*.tgz ./
+COPY --parents pnpm-lock.yaml pnpm-workspace.yaml mcas/*/*.tgz packages/*/vendor/*.tgz ./
 
 RUN --mount=type=secret,id=github_token \
     --mount=type=cache,id=pnpm-backend,target=/pnpm-store,sharing=locked \
@@ -80,6 +81,10 @@ COPY packages/backend/package.json ./packages/backend/
 COPY packages/mca-sdk/package.json ./packages/mca-sdk/
 COPY packages/testing/package.json ./packages/testing/
 COPY packages/workflows/package.json ./packages/workflows/
+# The Teros Station (spec AASTN) runs from this image too (docker-compose.yml,
+# `station`): its manifest and the vendored Agent Apps tarballs it installs.
+COPY packages/agent-apps-station/package.json ./packages/agent-apps-station/
+COPY packages/agent-apps-station/vendor ./packages/agent-apps-station/vendor
 
 # --no-frozen-lockfile: the lockfile covers the whole monorepo (app, e2e, MCAs);
 # with those workspaces absent pnpm prunes their entries (keeping every locked
@@ -96,6 +101,7 @@ COPY packages/backend ./packages/backend
 COPY packages/mca-sdk ./packages/mca-sdk
 COPY packages/testing ./packages/testing
 COPY packages/workflows ./packages/workflows
+COPY packages/agent-apps-station ./packages/agent-apps-station
 
 # Build the TS packages in dependency order
 WORKDIR /app/packages/shared
@@ -176,6 +182,9 @@ COPY --from=builder /app/packages/backend/src ./packages/backend/src
 COPY --from=builder /app/packages/backend/package.json ./packages/backend/
 COPY --from=builder /app/packages/backend/static ./packages/backend/static
 COPY --from=builder /app/packages/backend/templates ./packages/backend/templates
+# The Teros Station: its source (it imports the backend's from ../backend/src),
+# its start script and its node_modules.
+COPY --from=builder /app/packages/agent-apps-station ./packages/agent-apps-station
 
 # Copy MCAs (needed for MCA boot sync and tool definitions)
 COPY --from=builder /app/mcas ./mcas

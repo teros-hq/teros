@@ -16,6 +16,8 @@ import {
   getPermissionsSummary,
   getToolPermission,
   isPrivateTool,
+  isToolPermission,
+  isValidToolPermissionsMap,
   normalizeToolName,
 } from '../../types/permissions';
 import type { PermissionCommandsDeps } from './types';
@@ -284,6 +286,7 @@ export function createPermissionCommands(deps: PermissionCommandsDeps) {
     /**
      * @deprecated Use update_tool_permission or set_all_tool_permissions instead
      * Handle update_app_permissions - update all permissions for an app
+     * @spec TPV-REQ-1
      */
     async handleUpdateAppPermissions(
       ws: WebSocket,
@@ -309,11 +312,14 @@ export function createPermissionCommands(deps: PermissionCommandsDeps) {
 
       try {
         // Validate permissions structure
-        if (
-          !rawPermissions.defaultPermission ||
-          !['allow', 'ask', 'forbid'].includes(rawPermissions.defaultPermission)
-        ) {
+        if (!isToolPermission(rawPermissions.defaultPermission)) {
           sendError(ws, 'INVALID_PERMISSIONS', 'Invalid defaultPermission');
+          return;
+        }
+        // TPV-REQ-1: an unknown per-tool value would be stored and then run
+        // the tool, since the gate only stops 'forbid' and 'ask'.
+        if (!isValidToolPermissionsMap(rawPermissions.tools)) {
+          sendError(ws, 'INVALID_PERMISSIONS', 'Every tool permission must be allow, ask or forbid');
           return;
         }
 

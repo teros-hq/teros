@@ -82,7 +82,7 @@ beforeEach(async () => {
 
 describe('channel list preview', () => {
   const list = (userId: string) =>
-    createListChannelsHandler(channelManager, () => false)({ userId } as Any, { workspaceId: W }) as Promise<Any>;
+    createListChannelsHandler(channelManager, async () => new Set(), async () => new Set())({ userId } as Any, { workspaceId: W }) as Promise<Any>;
 
   it('[MUW-AC-8] a member gets no plaintext of a redacted last message', async () => {
     const { channels } = await list(MEMBER);
@@ -115,7 +115,7 @@ describe('agent conversation tools', () => {
       } as Any,
       name,
       params,
-      userId,
+      { userId, agentId: AGENT, onlyWorkspaceId: W },
       AGENT,
       { currentWorkspaceId: W } as Any,
     ) as Promise<Any>;

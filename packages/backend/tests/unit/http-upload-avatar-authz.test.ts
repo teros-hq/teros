@@ -81,7 +81,7 @@ function makeDb() {
   const workspaceMembers = {
     findOne: mock(async (filter: any) =>
       MEMBERS.has(`${filter.workspaceId}:${filter.userId}`)
-        ? { workspaceId: filter.workspaceId, userId: filter.userId }
+        ? { workspaceId: filter.workspaceId, userId: filter.userId, role: 'write' }
         : null,
     ),
   }

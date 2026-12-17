@@ -448,6 +448,7 @@ export const MCARuntimeSchema = z.object({
    * Combine with appDataMount for app-private state (bash uses both).
    */
   workspaceMount: z.boolean().optional(),
+  workspaceHideAppData: z.boolean().optional(),
   /**
    * Container resource limits (Docker: --cpus / --memory).
    * When omitted, the backend-wide defaults apply (MCA_CONTAINER_CPUS /
@@ -658,6 +659,13 @@ export const MCAManifestSchema = z.object({
    * contributes no context (prompt unchanged). See MCAContextPrehookSchema.
    */
   contextPrehook: MCAContextPrehookSchema.optional(),
+
+  /**
+   * The app's own rules for the agents that have it (`<app_rules>` in their prompt).
+   * What people write for an installation is separate and wins over it.
+   * @spec MINS-REQ-1
+   */
+  agentInstructions: z.string().trim().min(1).max(4000).optional(),
 
   /**
    * Other catalog MCAs this MCA functionally depends on (e.g. Terminal needs

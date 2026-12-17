@@ -47,9 +47,18 @@ function walk(dir: string, acc: string[] = []): string[] {
 function backendRegistered(): Set<string> {
   const set = new Set<string>();
   const re = new RegExp(`\\.register\\(\\s*["'\`](${ACTION.source})["'\`]`, 'g');
+  const wrapperRe =
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:<[\s\S]{0,200}?>\s*)?\(\s*([A-Za-z_$][\w$]*)\b[\s\S]{0,800}?=>\s*(?:router\s*\.\s*)?register\(\s*\2\s*[,)]/g;
   for (const f of walk(resolve(ROOT, 'packages/backend/src'))) {
     const src = readFileSync(f, 'utf8');
     for (const m of src.matchAll(re)) set.add(m[1]);
+    for (const m of src.matchAll(wrapperRe)) {
+      const wrapperCalls = new RegExp(
+        `(?<![.\\w$])${m[1]}\\(\\s*["'\`](${ACTION.source})["'\`]`,
+        'g',
+      );
+      for (const call of src.matchAll(wrapperCalls)) set.add(call[1]);
+    }
   }
   return set;
 }

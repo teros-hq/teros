@@ -33,7 +33,8 @@ import type {
 } from './mca-manager.types';
 import { isHealthReady, truncateToolOutput } from './mca-manager.types';
 import { normalizeToolName } from '../types/permissions';
-import { issueMcaCallGrant } from './mca-call-grants';
+import { issueMcaCallGrant, revokeMcaCallGrant } from './mca-call-grants';
+import { READ_ONLY_MEMBER, readerMayRun, readOnlyMemberMessage } from '../auth/workspace-access';
 
 const log = createLogger('McaManager');
 
@@ -184,13 +185,31 @@ export function getMcaIdForTool(ctx: ToolsContext, toolName: string): string | u
   return undefined;
 }
 
+/**
+ * The tools of a running app come from the app itself, without annotations. What a
+ * tool is (read-only, irreversible, always asked) is what its tools.json says,
+ * running or not: the confirmation lock of a tool must not open when its app starts.
+ */
+function withManifestAnnotations(ctx: ToolsContext, managed: ManagedMca): ToolDefinition[] {
+  const declared = new Map(
+    loadStaticTools(ctx, managed.mcaId).map((tool) => [
+      `${managed.appName}_${normalizeToolName(tool.name)}`,
+      tool.annotations,
+    ]),
+  );
+  return managed.tools.map((tool) => {
+    const annotations = declared.get(tool.name) ?? tool.annotations;
+    return annotations ? { ...tool, annotations } : tool;
+  });
+}
+
 export async function getToolsForApp(
   ctx: ToolsContext,
   appId: string,
 ): Promise<{ tools: ToolDefinition[]; status: 'ready' | 'standby' | 'error' | 'disabled'; error?: string }> {
   const managed = ctx.mcas.get(appId);
   if (managed && managed.status === 'disabled') return { tools: [], status: 'disabled' };
-  if (managed && managed.status === 'ready') return { tools: managed.tools, status: 'ready' };
+  if (managed && managed.status === 'ready') return { tools: withManifestAnnotations(ctx, managed), status: 'ready' };
   if (managed && managed.status === 'standby') return { tools: managed.tools, status: 'standby' };
 
   const app = await ctx.mcaService.getApp(appId);
@@ -254,6 +273,42 @@ export function requireToolUserId(userId: string | undefined | null): string {
   return trimmed;
 }
 
+export function isStaticToolReadOnly(ctx: ToolsContext, managed: ManagedMca, toolName: string): boolean {
+  const original = managed.toolNameMapping.get(toolName);
+  const declared = loadStaticTools(ctx, managed.mcaId).find(
+    (tool) => tool.name === original || `${managed.appName}_${normalizeToolName(tool.name)}` === toolName,
+  );
+  return declared?.annotations?.readOnlyHint === true;
+}
+
+export function readerToolFacts(
+  ctx: ToolsContext,
+  toolName: string,
+): { mcaId: string; tool: string; readOnly: boolean } | undefined {
+  for (const managed of ctx.mcas.values()) {
+    const tool = managed.toolNameMapping.get(toolName);
+    if (tool) return { mcaId: managed.mcaId, tool, readOnly: isStaticToolReadOnly(ctx, managed, toolName) };
+  }
+  return undefined;
+}
+
+async function refuseReadOnlyMember(
+  ctx: ToolsContext,
+  managed: ManagedMca,
+  toolName: string,
+  userId: string | undefined,
+): Promise<{ output: string; isError: true; mcaId: string } | null> {
+  if (!userId) return null;
+  const app = await ctx.mcaService.getApp(managed.appId);
+  if (!app || !(await ctx.mcaService.isReadOnlyMemberOfApp(app, userId))) return null;
+  const readOnly = isStaticToolReadOnly(ctx, managed, toolName);
+  const facts = readOnly ? undefined : await ctx.mcaService.readerAppFacts(app, userId, managed.mcaId);
+  const tool = managed.toolNameMapping.get(toolName) ?? toolName;
+  if (readerMayRun({ mcaId: managed.mcaId, tool, readOnly, ...facts })) return null;
+  log.info({ appId: managed.appId, toolName, userId }, READ_ONLY_MEMBER);
+  return { output: `Error: ${readOnlyMemberMessage(`the tool '${toolName}'`)}`, isError: true, mcaId: managed.mcaId };
+}
+
 export async function executeTool(
   ctx: ToolsContext,
   toolName: string,
@@ -264,6 +319,7 @@ export async function executeTool(
     appId?: string;
     userId?: string;
     workspaceId?: string;
+    messageId?: string;
     userDisplayName?: string;
     userAvatarUrl?: string;
     signal?: AbortSignal;
@@ -340,6 +396,9 @@ export async function executeTool(
       };
     }
   }
+
+  const readerRefusal = await refuseReadOnlyMember(ctx, managed, toolName, context?.userId);
+  if (readerRefusal) return readerRefusal;
 
   // Teros Remote: app instances of mca.teros.remote never spawn a container.
   // The call is tunneled to the paired machine through RemoteDeviceGateway
@@ -727,6 +786,7 @@ export async function executeToolViaHttp(
     appId?: string;
     userId?: string;
     workspaceId?: string;
+    messageId?: string;
     userDisplayName?: string;
     userAvatarUrl?: string;
     signal?: AbortSignal;
@@ -736,18 +796,20 @@ export async function executeToolViaHttp(
   isRetryAfterRespawn = false,
 ): Promise<{ output: string; isError: boolean; mcaId: string; attachments?: Array<{ url: string; mime: string; filename?: string }> }> {
   const userId = requireToolUserId(context?.userId);
+  let callGrant: string | undefined;
   try {
     managed.lastUsed = new Date();
     ctx.containerManager.touch(managed.containerKey || managed.mcaId);
 
     const callbackHost = managed.containerKey ? ctx.containerBackendHost : 'localhost';
-    const callbackSegment = issueMcaCallGrant({
+    const callbackSegment = callGrant = issueMcaCallGrant({
       appId: managed.appId,
       userId,
       channelId: context?.channelId,
       workspaceId: context?.workspaceId,
       agentId: context?.agentId,
-    });
+      messageId: context?.messageId,
+    }, httpClient.callBudgetMs?.());
     const executionContext = {
       userId,
       workspaceId: context?.workspaceId,
@@ -812,9 +874,9 @@ export async function executeToolViaHttp(
     // Self-healing: if the container rejected the request with a signature
     // error ("missing signature or toolCallId"), the HTTP client's signing
     // secret may be stale or missing. This happens when the container was
-    // started by a previous backend session and the in-memory callbackTokens
-    // map was cleared on restart. Drop the stale HTTP client, respawn the
-    // container (which generates a fresh token), and retry once.
+    // started by a previous backend session and the in-memory secret maps
+    // were cleared on restart. Drop the stale HTTP client, respawn the
+    // container (which generates fresh secrets), and retry once.
     if (isError && !isRetryAfterRespawn && result.error?.code === 'UNAUTHORIZED'
         && /missing signature or toolCallId/i.test(result.error.message || '')) {
       log.warn(
@@ -845,16 +907,15 @@ export async function executeToolViaHttp(
     log.debug({ appId: managed.appId, attachmentCount: attachments.length }, 'HTTP tool execution succeeded');
     return { output, isError, mcaId: managed.mcaId, ...(attachments.length > 0 ? { attachments } : {}) };
   } catch (error: any) {
-    // Rewrite transport-level abort so the LLM sees the tool did NOT
-    // commit any side effect — raw HttpClient errors leak URLs and read
-    // ambiguous about completion.
+    // Rewrite transport-level abort so the LLM sees the call was stopped
+    // mid-run and may have partly run; raw HttpClient errors leak URLs.
     if (error?.code === 'ABORTED') {
       log.info(
         { toolName, appId: managed.appId },
         'HTTP tool execution cancelled by caller',
       );
       return {
-        output: `Tool execution was cancelled before completion. The action did not run; do not assume any side effect was committed.`,
+        output: `Tool execution was cancelled before completion: it was stopped while running and may have partly run. Check before assuming whether any side effect was committed.`,
         isError: true,
         mcaId: managed.mcaId,
       };
@@ -874,6 +935,7 @@ export async function executeToolViaHttp(
     const staleRoute =
       error?.code === 'CONNECTION_FAILED' ||
       (error?.statusCode === 403 && error?.code === 'UNAUTHORIZED');
+    let respawnFailure: string | undefined;
     if (staleRoute && !isRetryAfterRespawn) {
       log.warn(
         { toolName, appId: managed.appId, mcaId: managed.mcaId, code: error.code },
@@ -894,20 +956,24 @@ export async function executeToolViaHttp(
           { appId: managed.appId, status: fresh?.status },
           'Respawn after connection failure did not reach ready state',
         );
+        respawnFailure = fresh?.lastError;
       } catch (respawnError: any) {
         log.error(
           { err: respawnError, appId: managed.appId },
           'Respawn after connection failure failed',
         );
+        respawnFailure = respawnError?.message;
       }
     }
 
     log.error({ err: error, toolName, appId: managed.appId }, 'HTTP tool execution failed');
     reportError(error, { area: 'executeToolHttp', extra: { toolName, appId: managed.appId } });
     return {
-      output: `Error executing tool '${toolName}': ${error.message}`,
+      output: `Error executing tool '${toolName}': ${respawnFailure ?? error.message}`,
       isError: true,
       mcaId: managed.mcaId,
     };
+  } finally {
+    if (callGrant) revokeMcaCallGrant(callGrant);
   }
 }

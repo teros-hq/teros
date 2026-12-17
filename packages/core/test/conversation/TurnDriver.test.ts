@@ -153,7 +153,7 @@ function makeDriver(opts: MakeDriverOpts): {
     maxSteps: opts.maxSteps ?? 10,
     interruptStrategy: boundaryAware,
     maxStepsReached,
-    isTaskRun: async () => false,
+    taskOf: async () => null,
     stepResetRequested: new Map<string, boolean>(),
     turnEndRequested: new Map<string, boolean>(),
     sessionSummaries,

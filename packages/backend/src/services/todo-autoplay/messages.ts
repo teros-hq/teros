@@ -5,6 +5,7 @@
  * Moved out of TodoAutoplayService. The strings are unchanged.
  */
 
+import { HANDED_BACK } from '@teros/shared';
 import type { NodeIO, OutputFileType, OutputFormat, TodoNode } from '../../mca-actions/todo';
 
 /** The tool prefix an agent sees for the todo-list app (TODOAP-REQ-6). */
@@ -109,6 +110,15 @@ function describeExpectedOutput(node: TodoNode, tool: string = TOOL): string[] {
   return lines;
 }
 
+/** What the person said on giving the task back to its agent. @spec WAIT-REQ-5 */
+function handedBack(node: TodoNode): string[] {
+  const said = (node.log ?? []).filter((e) => e.text.startsWith(HANDED_BACK)).at(-1);
+  if (!said) return [];
+  return [
+    `- You gave this task to a person, who gave it back and said: "${said.text.slice(HANDED_BACK.length)}". Do it as they say.`,
+  ];
+}
+
 /**
  * The kick-off message an agent receives when one of its To Do tasks starts:
  * headline, task (title, id, path, planned day/time), description,
@@ -155,6 +165,7 @@ export function buildTodoInitialMessage(node: TodoNode, ctx: TodoInitialMessageC
           `- This task was already in progress without a conversation. Read its log with \`${T}get-node\` — a send-back note or an unblock reply from the operator may be waiting there.`,
         ]
       : []),
+    ...handedBack(node),
     `- Treat the instruction checklist as your plan. After finishing each item, tick it with \`${T}toggle-instruction-item\` and set the progress with \`${T}set-progress\` to the share of items done (3 of 7 items → 43 %), with a note in plain language through \`${T}add-log-entry\`.`,
     `- If there is no checklist, the operator appreciates being kept informed of progress — update the percentage with \`${T}set-progress\` from your own plan after each significant step, with a note through \`${T}add-log-entry\`.`,
     `- When you finish, deliver the output with \`${T}set-output\`, then set the state to \`review\` with \`${T}set-state\`.`,
@@ -166,8 +177,8 @@ export function buildTodoInitialMessage(node: TodoNode, ctx: TodoInitialMessageC
 }
 
 /** @spec TODOAP-REQ-7 */
-export function buildTodoRewakeMessage(node: Pick<TodoNode, 'text'>): string {
-  return `Task "${node.text}" is still in progress. Continue where you left off. The operator appreciates being kept informed of progress — update the percentage with set-progress after each significant step. If you are blocked or need help, set the state to blocked with your question. If something you need is missing (a denied permission, access, a decision), set the state to blocked with the exact need as the reason — never send to review what you could not finish. If you hit the execution limit, add a progress note summarising what is done and what remains — this resets your execution counter so you can continue.`;
+export function buildTodoRewakeMessage(node: Pick<TodoNode, 'text' | 'nodeId'>): string {
+  return `Task "${node.text}" (id ${node.nodeId}) is still in progress. Continue where you left off. The operator appreciates being kept informed of progress — update the percentage with set-progress after each significant step. If you are blocked or need help, set the state to blocked with your question. If something you need is missing (a denied permission, access, a decision), set the state to blocked with the exact need as the reason — never send to review what you could not finish. If you hit the execution limit, add a progress note summarising what is done and what remains — this resets your execution counter so you can continue.`;
 }
 
 /**

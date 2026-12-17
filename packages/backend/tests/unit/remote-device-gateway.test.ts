@@ -21,6 +21,7 @@ import {
   FakeDaemon,
   type GatewayServer,
   hangUntilCancelled,
+  InMemoryRemoteDeviceBindingRegistry,
   InMemoryRemoteDeviceRegistry,
   sleep,
   startGatewayServer,
@@ -34,7 +35,18 @@ const APP = {
   workspaceId: 'work_hq',
 };
 
-const resolveKey: RemoteKeyResolver = async (key) => (key === GOOD_KEY ? [{ ...APP }] : []);
+// Device claim (DoS fix): another user's key, and a rotated key for the same app.
+const OTHER_KEY = 'trsk_other_key_0123456789abcdef0123456789abcd';
+const ROTATED_KEY = 'trsk_rotated_key_0123456789abcdef0123456789ab';
+const OTHER_APP = {
+  appId: 'app_remote_mallory',
+  appName: 'Mallory box',
+  ownerId: 'user_mallory',
+  workspaceId: 'work_mallory',
+};
+
+const resolveKey: RemoteKeyResolver = async (key) =>
+  key === GOOD_KEY || key === ROTATED_KEY ? [{ ...APP }] : key === OTHER_KEY ? [{ ...OTHER_APP }] : [];
 
 let registry: InMemoryRemoteDeviceRegistry;
 let gateway: RemoteDeviceGateway;
@@ -708,5 +720,162 @@ describe('RemoteDeviceGateway — T-REM-7 offline diagnostics', () => {
     // The diagnostic must still classify (not crash) and lastSeenAt must be absent.
     expect(result.error?.details?.diagnostic).toBe('device_offline');
     expect(result.error?.details?.lastSeenAt).toBeUndefined();
+  });
+});
+
+describe('RemoteDeviceGateway — device claim (deviceId is not a credential)', () => {
+  it("another pairing's key with an online device's id → UNAUTHORIZED 4003; the owner's tunnel and record are untouched", async () => {
+    const owner = await online({ deviceId: 'dev_victim' });
+    const before = { ...registry.devices.get('dev_victim')! };
+
+    const intruder = daemon({ key: OTHER_KEY, deviceId: 'dev_victim', hostname: 'intruder' });
+    const reply = await intruder.waitForHandshake();
+    expect(reply.type).toBe('error');
+    const err = reply.payload as RemoteError;
+    expect(err.code).toBe('UNAUTHORIZED');
+    expect(err.message.toLowerCase()).not.toContain('revoked');
+    expect(err.hint).toContain('--new-device');
+    expect((await intruder.waitForClose()).code).toBe(4003);
+
+    await sleep(30);
+    expect(gateway.isDeviceOnline('dev_victim')).toBe(true);
+    const rec = registry.devices.get('dev_victim')!;
+    expect(rec.appId).toBe(APP.appId);
+    expect(rec.ownerId).toBe(APP.ownerId);
+    expect(rec.hostname).toBe(before.hostname);
+    expect(rec.sessionId).toBe(before.sessionId);
+    const result = await gateway.dispatch({ appId: APP.appId }, { tool: 't', arguments: {} });
+    expect(result.success).toBe(true);
+    expect(owner.received.some((e) => e.type === 'tool_call')).toBe(true);
+  });
+
+  it('same with the device offline: the registry record is not taken over', async () => {
+    const owner = await online({ deviceId: 'dev_offline' });
+    owner.terminate();
+    await sleep(50);
+    expect(gateway.isDeviceOnline('dev_offline')).toBe(false);
+
+    const intruder = daemon({ key: OTHER_KEY, deviceId: 'dev_offline' });
+    const reply = await intruder.waitForHandshake();
+    expect(reply.type).toBe('error');
+    expect((reply.payload as RemoteError).code).toBe('UNAUTHORIZED');
+    expect(gateway.isDeviceOnline('dev_offline')).toBe(false);
+    expect(registry.devices.get('dev_offline')!.appId).toBe(APP.appId);
+    expect(registry.devices.get('dev_offline')!.tokenHash).toBe(hashRemoteKey(GOOD_KEY));
+  });
+
+  it('pair --new-key (same deviceId, new key for the same app) still supersedes', async () => {
+    const first = await online({ deviceId: 'dev_rotate' });
+    await online({ key: ROTATED_KEY, deviceId: 'dev_rotate' });
+    expect((await first.waitForClose()).code).toBe(4002);
+    await sleep(30);
+    expect(registry.devices.get('dev_rotate')!.tokenHash).toBe(hashRemoteKey(ROTATED_KEY));
+  });
+
+  it('a new key for the same app takes over an offline record too', async () => {
+    const first = await online({ deviceId: 'dev_rotate_off' });
+    first.terminate();
+    await sleep(50);
+    await online({ key: ROTATED_KEY, deviceId: 'dev_rotate_off' });
+    expect(gateway.isDeviceOnline('dev_rotate_off')).toBe(true);
+  });
+
+  it('another key with its own fresh deviceId pairs normally', async () => {
+    await online({ deviceId: 'dev_victim2' });
+    await online({ key: OTHER_KEY, deviceId: 'dev_mallory' });
+    expect(gateway.isDeviceOnline('dev_victim2')).toBe(true);
+    expect(gateway.isDeviceOnline('dev_mallory')).toBe(true);
+  });
+
+  it('registry lookup failure → refused (fail closed)', async () => {
+    registry.getByDeviceId = async () => {
+      throw new Error('db down');
+    };
+    const d = daemon({ deviceId: 'dev_dbdown' });
+    const reply = await d.waitForHandshake();
+    expect(reply.type).toBe('error');
+    expect((reply.payload as RemoteError).code).toBe('UNAUTHORIZED');
+  });
+});
+
+describe('RemoteDeviceGateway — device claim with stale bindings', () => {
+  const OWNER_K1 = 'trsk_share_owner_k1_0123456789abcdef0123456789ab';
+  const OWNER_K2 = 'trsk_share_owner_k2_0123456789abcdef0123456789ab';
+  const BOB_KEY = 'trsk_share_bob_key_0123456789abcdef0123456789abc';
+  const APP_A = { appId: 'app_share_A', appName: 'A', ownerId: 'user_owner', workspaceId: 'work_1' };
+  const APP_B = { appId: 'app_share_B', appName: 'B', ownerId: 'user_bob', workspaceId: 'work_2' };
+  const keys = new Map<string, (typeof APP_A)[]>();
+  let gw: RemoteDeviceGateway;
+  let srv: GatewayServer;
+  let reg: InMemoryRemoteDeviceRegistry;
+  const ds: FakeDaemon[] = [];
+
+  beforeEach(async () => {
+    keys.clear();
+    reg = new InMemoryRemoteDeviceRegistry();
+    gw = new RemoteDeviceGateway({
+      registry: reg,
+      bindingRegistry: new InMemoryRemoteDeviceBindingRegistry(),
+      resolveKey: async (k) => (keys.get(k) ?? []).map((r) => ({ ...r })),
+      helloTimeoutMs: 400,
+      heartbeatIntervalMs: 5000,
+    });
+    gw.initWebSocketServer();
+    srv = await startGatewayServer(gw);
+  });
+
+  afterEach(async () => {
+    for (const d of ds.splice(0)) d.terminate();
+    await gw.close();
+    await srv.close();
+  });
+
+  function hello(key: string): FakeDaemon {
+    const d = new FakeDaemon({ url: srv.url, key, deviceId: 'dev_shared' });
+    ds.push(d);
+    return d;
+  }
+
+  it('a binding made with a rotated-away key does not let its app take the offline device; the owner reconnects', async () => {
+    keys.set(OWNER_K1, [APP_A, APP_B]);
+    const first = hello(OWNER_K1);
+    expect((await first.waitForHandshake()).type).toBe('hello_ack');
+    await sleep(20);
+    first.terminate();
+    await sleep(30);
+
+    keys.delete(OWNER_K1);
+    keys.set(OWNER_K2, [APP_A]);
+    keys.set(BOB_KEY, [APP_B]);
+    const rotated = hello(OWNER_K2);
+    expect((await rotated.waitForHandshake()).type).toBe('hello_ack');
+    await sleep(20);
+    rotated.terminate();
+    await sleep(30);
+
+    const bob = hello(BOB_KEY);
+    const reply = await bob.waitForHandshake();
+    expect(reply.type).toBe('error');
+    expect((reply.payload as RemoteError).code).toBe('UNAUTHORIZED');
+    expect(reg.devices.get('dev_shared')!.appId).toBe(APP_A.appId);
+    expect(reg.devices.get('dev_shared')!.tokenHash).toBe(hashRemoteKey(OWNER_K2));
+
+    const owner = hello(OWNER_K2);
+    expect((await owner.waitForHandshake()).type).toBe('hello_ack');
+    expect(gw.isDeviceOnline('dev_shared')).toBe(true);
+    expect(gw.isAppOnline(APP_A.appId)).toBe(true);
+  });
+
+  it("an app bound with the record's current key may still take the offline device", async () => {
+    keys.set(OWNER_K1, [APP_A, APP_B]);
+    const first = hello(OWNER_K1);
+    expect((await first.waitForHandshake()).type).toBe('hello_ack');
+    await sleep(20);
+    first.terminate();
+    await sleep(30);
+
+    keys.set(BOB_KEY, [APP_B]);
+    const bob = hello(BOB_KEY);
+    expect((await bob.waitForHandshake()).type).toBe('hello_ack');
   });
 });

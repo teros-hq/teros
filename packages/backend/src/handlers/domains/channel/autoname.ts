@@ -3,6 +3,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from '../../../auth/workspace-access'
 import { channelListScope } from '@teros/shared'
 import type { WsHandlerContext } from '@teros/shared'
 import type { ChannelManager } from '../../../services/channel-manager'
@@ -29,6 +30,9 @@ export function createAutonameChannelHandler(
     const canAccess = await channelManager.canAccessChannel(data.channelId, ctx.userId)
     if (!canAccess) {
       throw new HandlerError('UNAUTHORIZED', 'Access denied')
+    }
+    if (await channelManager.isReadOnlyInChannel(data.channelId, ctx.userId)) {
+      throw new HandlerError(READ_ONLY_MEMBER, readOnlyMemberMessage('renaming this conversation'))
     }
 
     const name = await channelManager.autonameChannel(data.channelId)

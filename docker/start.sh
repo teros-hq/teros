@@ -5,6 +5,22 @@ set -eu
 cd "$(dirname "$0")/.."
 . ./docker/ports.sh
 
+if [ -f .teros-update-pending ] && [ -z "${TEROS_UPDATE_FINISHING:-}" ]; then
+  echo "The update to Teros $(cat .teros-update-pending) is not finished, so Teros was not started."
+  echo "Finish it with:  cd $(pwd) && ./docker/update.sh"
+  exit 1
+fi
+if [ -z "${TEROS_UPDATE_FINISHING:-}" ]; then
+  start_target=$(ports_env_value TEROS_IMAGE_TAG)
+  start_running=$(running_version)
+  [ -n "$start_running" ] || start_running=$(settled_version)
+  if is_version "$start_target" && is_version "$start_running" && ver_newer 1.7.0-0 "$start_running" && ! ver_newer 1.7.0-0 "$start_target"; then
+    echo "Teros $start_running is installed and this folder holds $start_target, so Teros was not started: an update from before 1.7.0 is finished by update.sh."
+    echo "Finish it with:  cd $(pwd) && ./docker/update.sh"
+    exit 1
+  fi
+fi
+
 MOVED_NOTE=""
 PORTS_MOVED=0
 B_WHAT=""
@@ -22,7 +38,7 @@ reset_services() {
 
 published_ports() {
   hidden=" $(reset_services | tr '\n' ' ') "
-  awk -v hidden="$hidden" -v bp="$(backend_port)" -v ap="$(app_port)" \
+  awk -v hidden="$hidden" -v bp="$(backend_port)" -v ap="$(app_port)" -v sp="$(station_port)" \
     -v mp="$(ports_env_value TEROS_MONGODB_PORT)" -v qp="$(ports_env_value TEROS_QDRANT_PORT)" '
     /^services:[[:space:]]*$/ { insvc = 1; next }
     /^[^[:space:]#]/ { insvc = 0 }
@@ -32,6 +48,7 @@ published_ports() {
       line = $0
       gsub(/\$\{TEROS_BACKEND_PORT:-[0-9]+\}/, bp, line)
       gsub(/\$\{TEROS_APP_PORT:-[0-9]+\}/, ap, line)
+      gsub(/\$\{TEROS_STATION_PORT:-[0-9]+\}/, sp, line)
       if (mp != "") gsub(/\$\{TEROS_MONGODB_PORT:-[0-9]+\}/, mp, line)
       if (qp != "") gsub(/\$\{TEROS_QDRANT_PORT:-[0-9]+\}/, qp, line)
       gsub(/\$\{[A-Z_]+:-/, "", line)
@@ -180,6 +197,18 @@ publish_db_ports_off() {
   echo "Port $1 is in use${2:+ by $2}, so MongoDB and Qdrant stay inside Docker: TEROS_PUBLISH_DB_PORTS is now 0 in .env (set it back to 1 once $1 is free)."
 }
 
+move_station_port() {
+  grep -q 'TEROS_STATION_PORT' docker-compose.yml 2>/dev/null || return 0
+  command -v ss >/dev/null 2>&1 || command -v lsof >/dev/null 2>&1 || return 0
+  sp=$(station_port)
+  own_ports | grep -q ":$sp->" && return 0
+  port_in_use "$sp" || return 0
+  ns=$(next_free_port "$sp" "$(backend_port)" "$(app_port)") || { echo "Port $sp is in use, and no free port was found above it for the Teros Station."; exit 1; }
+  move_port_in_env TEROS_STATION_PORT "$sp" "$ns"
+  TEROS_STATION_PORT=$ns
+  export TEROS_STATION_PORT
+}
+
 check_ports() {
   command -v ss >/dev/null 2>&1 || command -v lsof >/dev/null 2>&1 || return 0
   [ -f docker-compose.yml ] || return 0
@@ -232,14 +261,20 @@ check_ports() {
   fi
 }
 
+ensure_override_stub
 sh ./docker/db-ports.sh
 TEROS_DB_PORTS_DONE=1
 export TEROS_DB_PORTS_DONE
+move_station_port
 check_ports
 ./docker/prepare.sh
 . ./docker/devmode/compose-env.sh
 devmode_compose_env
+ensure_override_stub
 docker compose up -d "$@"
+if [ -z "${TEROS_UPDATE_FINISHING:-}" ] && is_version "$(ports_env_value TEROS_IMAGE_TAG)"; then
+  printf '%s\n' "$(ports_env_value TEROS_IMAGE_TAG)" > .teros-version
+fi
 echo "Teros is starting. Frontend: $(app_url)"
 if [ -n "$MOVED_NOTE" ]; then
   echo ""

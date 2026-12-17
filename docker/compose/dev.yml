@@ -52,6 +52,8 @@ services:
     environment:
       TEROS_DEVMODE: "1"
       DEVMODE_STATE_DIR: /devmode/state
+      # MCA containers run the SDK of this source copy, not the image's (DEP-REQ-21)
+      MCA_HOST_SDK: "1"
 
   # Owns every git operation on the source copy: records the last version that
   # started and does the way back (DEVM-REQ-6/7/8).

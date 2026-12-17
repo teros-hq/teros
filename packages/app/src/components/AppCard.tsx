@@ -51,15 +51,19 @@ const categoryKeyMap: Record<string, string> = {
   other: "apps.categoryOther",
 }
 
-/** Status → badge tone + label. Exported so the Apps window can count/filter by the same rule. */
+/**
+ * Status → badge tone + label. Exported so the Apps window can count/filter by the same rule.
+ * @spec APPST-REQ-1
+ */
 export function appStatusMeta(
   authInfo: AppAuthInfo | null | undefined,
   loading: boolean | undefined,
   t: (key: string, opts?: Record<string, unknown>) => string,
-): { tone: BadgeTone; label: string; kind: "ready" | "attention" | "idle" | "loading" } {
+): { tone: BadgeTone; label: string; kind: "ready" | "attention" | "loading" } {
   if (loading || !authInfo) return { tone: "muted", label: t("apps.verifying"), kind: "loading" }
   switch (authInfo.status) {
     case "ready":
+    case "not_required":
       return { tone: "g", label: t("apps.ready"), kind: "ready" }
     case "needs_user_auth":
       return { tone: "a", label: t("apps.requiresConnection"), kind: "attention" }
@@ -69,8 +73,6 @@ export function appStatusMeta(
       return { tone: "a", label: t("apps.sessionExpired"), kind: "attention" }
     case "error":
       return { tone: "r", label: t("apps.error"), kind: "attention" }
-    default:
-      return { tone: "muted", label: t("apps.idle", { defaultValue: "Idle" }), kind: "idle" }
   }
 }
 

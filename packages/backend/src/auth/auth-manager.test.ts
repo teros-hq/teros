@@ -61,6 +61,15 @@ describe('AuthManager', () => {
     await db.collection('user_credentials').deleteMany({ userId: testUserId });
   });
 
+  test('[WAIT-AC-13] tells of any credentials that are saved', async () => {
+    const saved: string[] = [];
+    auth.onSaved = (userId, appId) => saved.push(`${userId}:${appId}`);
+    await auth.set(testUserId, testAppId, testMcaId, { API_KEY: 'x' });
+    await auth.merge(testUserId, testAppId, testMcaId, { OTHER: 'y' });
+    auth.onSaved = null;
+    expect(saved).toEqual([`${testUserId}:${testAppId}`, `${testUserId}:${testAppId}`]);
+  });
+
   describe('credential storage', () => {
     test('should store and retrieve credentials', async () => {
       const userAuth = auth.forUser(testUserId);

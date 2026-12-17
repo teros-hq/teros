@@ -36,7 +36,11 @@ server.tool('bash', {
     "a terminal for a program that will ask the person for a " +
     "password or passphrase (ssh-keygen, a login): run it in a terminal so they type it there. " +
     "Never skip, blank or make up a secret the user asked for. Never delete, overwrite or stop what you did not " +
-    "create in this conversation without asking first.",
+    "create in this conversation without asking first. " +
+    "This shell is not a way around a Teros app: when an app is missing, is not connected or " +
+    "has no tool for what was asked, say so instead of reaching that service from here, and " +
+    "never look for its tokens, keys or credentials, unless the user explicitly asks for this " +
+    "route.",
   parameters: {
     type: 'object',
     properties: {

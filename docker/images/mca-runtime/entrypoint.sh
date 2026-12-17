@@ -79,7 +79,8 @@ ln -sfn /opt/mca-deps/node_modules "$RUN_DIR/node_modules"
 
 # Override @teros/* symlinks to point to the host-mounted packages
 # instead of the baked SDK, so `npm run build` on the host propagates
-# immediately (just restart the container).
+# immediately (just restart the container). The container agent mounts them
+# only with MCA_HOST_SDK=1, in development (spec DEP-REQ-21).
 if [ -d /opt/teros/packages/shared/dist ]; then
   ln -sfn /opt/teros/packages/shared   /opt/mca-deps/node_modules/@teros/shared
   ln -sfn /opt/teros/packages/mca-sdk  /opt/mca-deps/node_modules/@teros/mca-sdk

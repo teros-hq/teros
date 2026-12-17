@@ -21,7 +21,7 @@ import type { Db } from 'mongodb'
 import type { WsHandlerContext, WsHandler } from '@teros/shared'
 import type { ShareService } from '../../../services/share-service'
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import { canAccessWorkspace } from '../../../auth/workspace-access'
+import { canAccessWorkspace, canWriteWorkspace } from '../../../auth/workspace-access'
 import { config } from '../../../config'
 
 // ============================================================================
@@ -78,7 +78,9 @@ async function resolveAuthorizedWorkspace(
   db: Db,
   userId: string,
   data: { channelId?: string; workspaceId?: string },
+  mode: 'read' | 'write' = 'read',
 ): Promise<string> {
+  const allowed = mode === 'write' ? canWriteWorkspace : canAccessWorkspace
   if (data.channelId) {
     const channel = await db.collection<any>('channels').findOne({ channelId: data.channelId })
     if (!channel) {
@@ -87,14 +89,14 @@ async function resolveAuthorizedWorkspace(
     if (!channel.workspaceId) {
       throw new HandlerError('NO_WORKSPACE', `Channel ${data.channelId} has no associated workspace`)
     }
-    if (!(await canAccessWorkspace(db, userId, channel.workspaceId))) {
+    if (!(await allowed(db, userId, channel.workspaceId))) {
       throw new HandlerError('FORBIDDEN_WORKSPACE', `No access to workspace ${channel.workspaceId}`)
     }
     return channel.workspaceId as string
   }
 
   if (data.workspaceId) {
-    if (!(await canAccessWorkspace(db, userId, data.workspaceId))) {
+    if (!(await allowed(db, userId, data.workspaceId))) {
       throw new HandlerError('FORBIDDEN_WORKSPACE', `No access to workspace ${data.workspaceId}`)
     }
     return data.workspaceId
@@ -129,7 +131,7 @@ function createShareCreateHandler(deps: ShareDomainDeps): WsHandler {
       throw new HandlerError('INVALID_FILE_TYPE', 'fileType must be "html", "markdown" or "file"')
     }
 
-    const workspaceId = await resolveAuthorizedWorkspace(db, ctx.userId, { channelId })
+    const workspaceId = await resolveAuthorizedWorkspace(db, ctx.userId, { channelId }, 'write')
 
     let result: Awaited<ReturnType<typeof shareService.createShare>>
     try {

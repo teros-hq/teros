@@ -48,6 +48,7 @@ import type {
   McaManagerConfig,
   StaticToolDefinition,
   ToolDefinition,
+  ToolsForAppOptions,
 } from './mca-manager.types';
 
 import { spawn, waitForReady } from './mca-manager.spawn';
@@ -64,6 +65,7 @@ import {
   loadStaticTools,
   convertStaticTools,
   getMcaIdForTool,
+  readerToolFacts,
   getToolsForApp,
   executeTool,
 } from './mca-manager.tools';
@@ -344,7 +346,13 @@ export class McaManager {
 
   async registerApp(appId: string): Promise<ManagedMca | null> {
     const existing = this.mcas.get(appId);
-    if (existing) return existing;
+    if (existing) {
+      // AASTN-REQ-18: a moved MCA's swap renames its apps (`x` <-> `x-moved`)
+      // while one may be registered; its tools take the app's current name.
+      const current = await this.mcaService.getApp(appId).catch(() => null);
+      if (current?.name && current.name !== existing.appName) renameManagedMca(existing, current.name);
+      return existing;
+    }
 
     const app = await this.mcaService.getApp(appId);
     if (!app) { log.warn({ appId }, 'Cannot register app, not found'); return null; }
@@ -426,8 +434,25 @@ export class McaManager {
       signal?: AbortSignal;
       /** UI path (app.execute-tool): skip the 200K LLM-context truncation. */
       skipTruncation?: boolean;
+      /** Read by AgentAppsBridge for Station apps (AASTN-REQ-7); unused by local MCAs. */
+      toolCallId?: string;
+      /** The message the call belongs to. */
+      messageId?: string;
+      /** Read by AgentAppsBridge for Station apps (AASTN-REQ-7); unused by local MCAs. */
+      hostApproved?: boolean;
+      /** A call from an Agent App UI, sent to its Station (AAUI-REQ-3); unused by local MCAs. */
+      origin?: { kind: 'model' | 'ui' | 'host'; mount?: string; component?: string };
+      /** A call the kernel makes itself, not an agent's tool call: a moved MCA runs it locally (AASTN-REQ-18). */
+      kernelCall?: boolean;
     },
-  ): Promise<{ output: string; isError: boolean; mcaId: string; attachments?: Array<{ url: string; mime: string; filename?: string }> }> {
+  ): Promise<{
+    output: string;
+    isError: boolean;
+    mcaId: string;
+    attachments?: Array<{ url: string; mime: string; filename?: string }>;
+    /** Set by AgentAppsBridge for Station apps (AAUI-REQ-3); never by local MCAs. */
+    structuredContent?: unknown;
+  }> {
     return executeTool(this.toolsCtx, toolName, input, context);
   }
 
@@ -435,7 +460,11 @@ export class McaManager {
     return getMcaIdForTool(this.toolsCtx, toolName);
   }
 
-  async getToolsForApp(appId: string): Promise<{
+  readerToolFacts(toolName: string): { mcaId: string; tool: string; readOnly: boolean } | undefined {
+    return readerToolFacts(this.toolsCtx, toolName);
+  }
+
+  async getToolsForApp(appId: string, _options?: ToolsForAppOptions): Promise<{
     tools: ToolDefinition[];
     status: 'ready' | 'standby' | 'error' | 'disabled';
     error?: string;
@@ -596,3 +625,17 @@ export class McaManager {
 
 // Re-export types that consumers import from this module
 export type { McaStatus, ToolDefinition } from './mca-manager.types';
+
+/**
+ * Give a registered app's tools the app's new name: `<old>_<tool>` becomes
+ * `<new>_<tool>` in its tool list and name mapping.
+ *
+ * @spec AASTN-REQ-18
+ */
+export function renameManagedMca(managed: ManagedMca, name: string): void {
+  const prefix = `${managed.appName}_`;
+  const renamed = (tool: string) => (tool.startsWith(prefix) ? `${name}_${tool.slice(prefix.length)}` : tool);
+  managed.tools = managed.tools.map((tool) => ({ ...tool, name: renamed(tool.name) }));
+  managed.toolNameMapping = new Map([...managed.toolNameMapping].map(([tool, original]) => [renamed(tool), original]));
+  managed.appName = name;
+}

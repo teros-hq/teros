@@ -28,7 +28,7 @@ import type {
 import { type MessageCompleteCallback, type StreamCallback, StreamPublisher } from '../streaming';
 import type { IToolExecutor } from '../tools/IToolExecutor';
 import type { ChannelWorkerRegistry } from './ChannelWorkerRegistry';
-import { TurnDriver } from './TurnDriver';
+import { type TaskRef, TurnDriver } from './TurnDriver';
 
 /**
  * Input for prompt (like the previous implementation PromptInput)
@@ -226,10 +226,10 @@ export class ConversationManager {
     config: {
       /**
        * Whether a conversation runs or reviews a task: decides what the
-       * max-steps block exempts and says (see `TurnDriverDeps.isTaskRun`).
+       * max-steps block exempts and says (see `TurnDriverDeps.taskOf`).
        * @spec TODOAP-REQ-19
        */
-      isTaskRun: (sessionID: string) => Promise<boolean>;
+      taskOf: (sessionID: string) => Promise<TaskRef | null>;
       maxSteps?: number;
       enableStreaming?: boolean;
       memoryHooks?: IMemoryHooks;
@@ -241,7 +241,7 @@ export class ConversationManager {
       interruptStrategy?: TurnInterruptStrategy;
       /** 'sequential' (default) runs tool calls one-by-one; 'parallel' is legacy concurrent. TER-386. */
       toolExecutionMode?: 'sequential' | 'parallel';
-      /** Injectable clock for the `[Current Context]` timestamp (deterministic in test). TER-563. */
+      /** Injectable clock for the per-call latency measure (deterministic in test). TER-563. */
       clock?: Clock;
       /** Mid-turn billing gate: re-checked before each LLM call after the first (PHASE 0.5). */
       billingGate?: (userId: string) => Promise<void>;
@@ -338,7 +338,7 @@ export class ConversationManager {
       maxSteps: this.maxSteps,
       interruptStrategy: this.interruptStrategy,
       maxStepsReached: this.maxStepsReached,
-      isTaskRun: config.isTaskRun,
+      taskOf: config.taskOf,
       stepResetRequested: this.stepResetRequested,
       turnEndRequested: this.turnEndRequested,
       sessionSummaries: this.sessionSummaries,

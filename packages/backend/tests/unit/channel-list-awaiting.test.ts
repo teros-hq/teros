@@ -9,12 +9,12 @@ describe("channel.list — waiting state", () => {
   it("[ATTN-AC-6] marks the conversations that wait and only those", async () => {
     const channelManager = {
       listUserChannels: async () => ({
-        channels: [{ channelId: "ch_wait" }, { channelId: "ch_idle" }],
+        channels: [{ channelId: "ch_wait" }, { channelId: "ch_decide" }, { channelId: "ch_idle" }],
         nextCursor: null,
         hasMore: false,
       }),
     }
-    const handler = createListChannelsHandler(channelManager as never, (id) => id === "ch_wait")
+    const handler = createListChannelsHandler(channelManager as never, async () => new Set(["ch_wait"]), async () => new Set(["ch_decide"]))
 
     const result = (await handler({ userId: "u1" } as never, { workspaceId: "w1" })) as {
       channels: Array<{ channelId: string; externalActionRequested: boolean }>
@@ -22,6 +22,7 @@ describe("channel.list — waiting state", () => {
 
     expect(result.channels).toEqual([
       { channelId: "ch_wait", externalActionRequested: true },
+      { channelId: "ch_decide", externalActionRequested: true },
       { channelId: "ch_idle", externalActionRequested: false },
     ])
   })

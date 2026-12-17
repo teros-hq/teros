@@ -57,7 +57,8 @@
         "date": "Publish date (ISO 8601). Required for \"schedule\"; for \"now\"/\"draft\" it is filled automatically.",
         "shortLink": "Shorten the links of the content (default false).",
         "group": "Optional group id to link the per-channel posts (from list-groups).",
-        "tags": "Optional tags for the dashboard."
+        "tags": "Optional tags for the dashboard.",
+        "settings": "Network settings, e.g. { \"who_can_reply_post\": \"everyone\" } for X. Allowed fields and the required ones come from get-integration-settings; some networks (Instagram, TikTok, YouTube, Reddit...) reject a post without theirs. They apply to every channel of the call, so use one call per network when you pass settings. The network (__type) is filled from the channel, and X allows replies from everyone unless you say otherwise."
       }
     },
     "list-posts": {

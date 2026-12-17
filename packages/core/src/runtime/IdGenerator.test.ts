@@ -1,7 +1,7 @@
 /**
  * Unit — IdGenerator (TER-563).
  *
- * `SeededIdGenerator` stabilizes the `channelId` of the `[Current Context]` in
+ * `SeededIdGenerator` stabilizes the `channelId` of the `<context>` block in
  * replay/record so that the LLM input hash matches. The per-namespace
  * isolation prevents the n-th channelId from depending on how many ids of other
  * prefixes were requested before.

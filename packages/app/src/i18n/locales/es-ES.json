@@ -1200,6 +1200,198 @@
       "verifiedAt": "Política verificada el {{date}}"
     }
   },
+  "hold": {
+    "to": "Mantén para {{action}}",
+    "hint": "No lo sueltes hasta que se llene",
+    "how": "Mantén pulsado algo más de un segundo para confirmar. Con el teclado, mantén la barra espaciadora o Intro."
+  },
+  "requests": {
+    "ask": {
+      "connect_one": "¿Conectamos {{app}} para {{names}}?",
+      "connect_other": "¿Conectamos {{app}} para {{names}}?",
+      "install_one": "¿Instalamos {{app}} para {{names}}?",
+      "install_other": "¿Instalamos {{app}} para {{names}}?",
+      "access_one": "¿Dejamos que {{names}} use {{app}}?",
+      "access_other": "¿Dejamos que {{names}} usen {{app}}?"
+    },
+    "installAndConnect": "Instalar y conectar",
+    "install": "Instalar",
+    "connect": "Conectar",
+    "access": "Dar acceso",
+    "notNow": "Ahora no",
+    "installing": "Instalando {{app}}…",
+    "connecting": "Conectando {{app}}…",
+    "inWindow": "Termina en la ventana de {{via}} que se acaba de abrir.",
+    "halfDone": "{{app}} está instalada, pero falta entrar con tu cuenta.",
+    "halfDoneKey": "{{app}} está instalada, pero falta su clave.",
+    "which": "¿Con qué cuenta?",
+    "shares": "En {{company}} la usarán todos con la cuenta que conectes.",
+    "waits": "Espera la respuesta de quien puede darla.",
+    "key": {
+      "label": "Clave de {{app}}",
+      "paste": "Pégala aquí",
+      "safe_one": "Se guarda en Teros. {{names}} usa la app, pero nunca ve la clave.",
+      "safe_other": "Se guarda en Teros. {{names}} usan la app, pero nunca ven la clave."
+    },
+    "done": {
+      "title_one": "{{names}} ya puede usar {{app}}",
+      "title_other": "{{names}} ya pueden usar {{app}}",
+      "text_one": "Ya lo sabe y sigue con su trabajo.",
+      "text_other": "Ya lo saben y siguen con su trabajo."
+    },
+    "refused": {
+      "title_one": "{{names}} no usará {{app}}",
+      "title_other": "{{names}} no usarán {{app}}",
+      "text_one": "Ya lo sabe y buscará otra forma.",
+      "text_other": "Ya lo saben y buscarán otra forma."
+    },
+    "said": {
+      "title_one": "{{names}} ya tiene tu respuesta",
+      "title_other": "{{names}} ya tienen tu respuesta",
+      "text_one": "Si aun así necesita la app, te la volverá a pedir.",
+      "text_other": "Si aun así necesitan la app, te la volverán a pedir."
+    },
+    "notice": {
+      "done": "{{app}} ya se puede usar",
+      "refused": "{{name}} ha dicho que ahora no a {{app}}",
+      "said": "{{name}} ha respondido sobre {{app}}"
+    },
+    "error": {
+      "install": "No se ha podido instalar {{app}}: {{why}}",
+      "noWrite": "No tienes permiso para añadir apps en {{company}}.",
+      "blocked": "El navegador no ha dejado abrir la ventana. Permite las ventanas emergentes e inténtalo otra vez."
+    },
+    "loadFailed": "No se ha podido cargar esta petición."
+  },
+  "waiting": {
+    "title": "Te esperan",
+    "tabs": {
+      "pending": "Pendiente",
+      "decided": "Decidido",
+      "who": "Quién decide"
+    },
+    "kind": {
+      "decision": "Decisión",
+      "permission": "Permiso",
+      "form": "Datos",
+      "app": "App",
+      "question": "Pregunta",
+      "review": "Revisar",
+      "task": "Tarea tuya",
+      "terminal": "Terminal"
+    },
+    "permissionTitle": "¿Dejas que {{name}} use «{{tool}}»?",
+    "permission": {
+      "allowed": "{{name}} puede usar «{{tool}}»",
+      "allowedOnce": "Lo has permitido esta vez.",
+      "allowedAlways": "Lo has permitido siempre. No se te volverá a preguntar.",
+      "denied": "{{name}} no puede usar «{{tool}}»",
+      "deniedOnce": "Lo has denegado esta vez.",
+      "deniedAlways": "Lo has denegado siempre. No se te volverá a preguntar."
+    },
+    "options": "Lo que podías elegir",
+    "chosen": "{{option}}, elegido",
+    "terminalTitle": "{{name}} espera en un terminal",
+    "someAgent": "Un agente",
+    "stopped_one": "{{name}} no puede seguir",
+    "stopped_other": "{{name}} no pueden seguir",
+    "due": "para el {{date}}",
+    "noDate": "sin fecha",
+    "all": "Todos",
+    "filter": "De quién",
+    "emptyTitle": "Nada te espera.",
+    "emptyText": "Tus agentes van solos.",
+    "loadFailed": "No se ha podido cargar lo que te espera.",
+    "retry": "Reintentar",
+    "failed": "No se ha podido guardar. Inténtalo otra vez.",
+    "gone": "Ya no te espera.",
+    "review": {
+      "accept": "Está bien",
+      "accepted": "La has aceptado. La tarea está hecha.",
+      "changes": "Pedir cambios",
+      "sentBack": "Devuelta. {{name}} la corrige y te la vuelve a pasar.",
+      "tell": "Dile a {{name}} qué cambiar",
+      "empty": "No tiene nada entregado. Abre la tarea para verla."
+    },
+    "task": {
+      "done": "Ya está hecha",
+      "finished": "La tarea está hecha.",
+      "else": "Otra cosa",
+      "handedBack": "Entendido. {{name}} vuelve a tener la tarea.",
+      "tell": "Díselo a {{name}}"
+    },
+    "question": {
+      "tell": "Responde a {{name}}",
+      "sent": "Respondido. {{name}} sigue.",
+      "task": "Tarea: {{name}}"
+    },
+    "count_one": "Te espera {{count}} cosa",
+    "count_other": "Te esperan {{count}} cosas",
+    "decided": {
+      "search": "Buscar",
+      "searchLabel": "Buscar una decisión",
+      "topics": "Tema",
+      "all": "Todos",
+      "replaced": "Ya no vale, {{when}}",
+      "none": "Nada con esas palabras.",
+      "noneYet": "Todavía no se ha decidido nada."
+    },
+    "who": {
+      "lead": "Quien decide un tema no te pregunta: lo decide y lo deja apuntado en «Decidido». Puedes cambiarlo cuando quieras.",
+      "label": "Quién decide: {{topic}}",
+      "admins": "Dueño y administradores",
+      "none": "Todavía no hay temas. Los agentes lo deciden todo contigo, una cosa cada vez.",
+      "people": "Personas",
+      "agents": "Agentes"
+    },
+    "alwaysPerson": "Siempre una persona",
+    "by": "{{name}}, {{when}}",
+    "now": "ahora mismo",
+    "backToList": "Volver a la lista",
+    "loading": "Cargando…",
+    "taskFailed": "No se ha podido cargar la tarea. Ábrela para verla."
+  },
+  "decisions": {
+    "origin": {
+      "task": "Tarea",
+      "conversation": "Conversación",
+      "open": "Ver el origen: {{name}}"
+    },
+    "you": "Tú",
+    "hasDecided": "{{name}} ha decidido",
+    "somethingElse": "Otra cosa",
+    "back": "Volver",
+    "tell": "Dile a {{name}} qué hacer",
+    "undo": "Deshacer",
+    "reading": "{{name}} lo está leyendo…",
+    "listening": "{{name}} lo está escuchando…",
+    "sending": "Enviando…",
+    "moreInfo": "Más info",
+    "lessInfo": "Menos info",
+    "undoUntil": "Puedes deshacerlo hasta {{when}}.",
+    "undoFor_one": "Puedes deshacerlo: queda {{count}} segundo.",
+    "undoFor_other": "Puedes deshacerlo: quedan {{count}} segundos.",
+    "moment_one": "{{day}} a la {{time}}",
+    "moment_other": "{{day}} a las {{time}}",
+    "locked": "Ya no se puede deshacer",
+    "replaced": "Ya no vale: la sustituye otra más nueva.",
+    "showNew": "Ver la nueva",
+    "waits": "Espera la respuesta de quien lo decide.",
+    "openDocument": "Abrir {{name}}",
+    "tooMany_one": "Sobra {{count}}",
+    "tooMany_other": "Sobran {{count}}",
+    "chooseOne": "Elige al menos una",
+    "range": "Tiene que estar entre {{min}} y {{max}}.",
+    "chooseAmount": "Elige una cantidad",
+    "less": "Menos",
+    "more": "Más",
+    "up": "Subir: {{name}}",
+    "down": "Bajar: {{name}}",
+    "failed": "No se ha podido guardar. Inténtalo otra vez.",
+    "loadFailed": "No se ha podido cargar esta decisión.",
+    "retry": "Reintentar",
+    "voiceNote": "Nota de voz, {{time}}"
+  },
   "formWidget": {
     "title": "Faltan algunos datos",
     "notesLabel": "Notas",
@@ -1219,6 +1411,20 @@
     "no": "No",
     "review": "Revisa tus respuestas",
     "reviewEmpty": "—"
+  },
+  "runCode": {
+    "title": "Consultando los datos",
+    "calls_one": "{{count}} llamada",
+    "calls_other": "{{count}} llamadas",
+    "times_one": "una vez",
+    "times_other": "{{count}} veces",
+    "failed_one": "{{count}} ha fallado",
+    "failed_other": "{{count}} han fallado",
+    "apps": "Lo que ha leído",
+    "program": "Programa",
+    "notes": "Notas",
+    "result": "Resultado",
+    "error": "Qué ha fallado"
   },
   "chatView": {
     "typing": {
@@ -1398,6 +1604,40 @@
     "hidePassword": "Ocultar contraseña",
     "showPassword": "Mostrar contraseña"
   },
+  "focus": {
+    "ask": "Pedir algo",
+    "recent": "Recientes",
+    "askBox": "¿Qué necesitas?",
+    "sendFailed": "No se ha podido enviar. Inténtalo otra vez.",
+    "menu": "Menú",
+    "back": "Volver",
+    "hello": "Hola{{name}}.",
+    "helloNew": "Hola{{name}}. Soy {{agent}}.",
+    "sub": "Está todo al día.",
+    "subNew": "Pídeme lo que necesites, con tus palabras.",
+    "subWaiting": "Hay cosas que te esperan.",
+    "lastDone": "Lo último que hemos hecho",
+    "unsavedPanel": "Hay cambios sin guardar",
+    "discard": "Descartarlos",
+    "keepEditing": "Seguir editando",
+    "examples": {
+      "title": "Si no sabes por dónde empezar, prueba con una",
+      "write": "Ayúdame a escribir un correo difícil",
+      "writeHint": "Te lo enseño antes de enviar nada",
+      "plan": "Ayúdame a organizar la semana",
+      "planHint": "Me cuentas qué tienes y lo ordenamos",
+      "learn": "Cuéntame qué puedes hacer por mí",
+      "learnHint": "Con ejemplos de tu trabajo"
+    },
+    "waitingAll": "Ver las {{count}}",
+    "mode": {
+      "focus": "Modo Foco",
+      "advanced": "Modo avanzado",
+      "recording": "Termina la grabación antes de cambiar de modo.",
+      "unsaved": "Tienes cambios sin guardar. Guárdalos antes de cambiar de modo.",
+      "saveFailed": "No se ha podido cambiar de modo."
+    }
+  },
   "nav": {
     "agents": "Agentes",
     "projects": "Proyectos",
@@ -1438,17 +1678,16 @@
     "inactive": "Inactivas",
     "archived": "Archivadas",
     "newChat": "Nuevo chat",
-    "collapse": "Contraer",
-    "expand": "Expandir",
-    "pendingApprovals_one": "{{count}} aprobación pendiente",
-    "pendingApprovals_other": "{{count}} aprobaciones pendientes",
+    "resize": "Arrastra para cambiar el ancho",
+    "widen": "Hacer grande la barra",
+    "hide": "Ocultar la barra",
+    "show": "Mostrar la barra",
+    "waiting": "Hay algo esperándote",
     "home": "Inicio",
     "workspaceSettings": "Ajustes del workspace",
     "viewAll": "Ver todos",
     "search": "Buscar",
     "themeToggle": "Cambiar tema",
-    "pendingNotices_one": "{{count}} aviso pendiente",
-    "pendingNotices_other": "{{count}} avisos pendientes",
     "zoneWorkspace": "Workspace",
     "zonePersonal": "Solo para ti",
     "visibleToAll": "Visible para todos en {{name}}",
@@ -1562,6 +1801,7 @@
       }
     },
     "normalized": {
+      "stepLimit": "El agente gastó todos los pasos de este turno y siguió llamando a herramientas, así que el turno se ha cortado. Si es una tarea, se retoma sola; en un chat, escríbele para que siga.",
       "mongoConnectionRefused": "Vamos un poco lentos ahora mismo. Dame un momento y lo reintento.",
       "connectionRefused": "No he podido conectar ahora mismo. Prueba otra vez en unos segundos.",
       "connectionReset": "Se cortó la conexión a mitad. Prueba otra vez.",
@@ -1828,6 +2068,8 @@
     "awaitingForm": "Te espera — formulario",
     "awaitingPermission": "Te espera — aprobación",
     "awaitingAuth": "Te espera — conexión",
+    "awaitingApp": "Te espera — conectar {{app}}",
+    "awaitingMore": "y {{count}} más",
     "formResponseDismissed": "Formulario descartado",
     "formResponseTitle": "Respuesta al formulario",
     "formResponseNotes": "Notas",
@@ -2168,7 +2410,6 @@
     "newTab": "Nueva pestaña",
     "fileBrowser": "Explorador de archivos",
     "chat": "Chat",
-    "pendingApprovals": "Permisos pendientes",
     "splitLeft": "Dividir izquierda",
     "splitRight": "Dividir derecha",
     "splitBottom": "Dividir abajo",
@@ -2933,6 +3174,26 @@
     "requiresSetup": "Requiere configuración",
     "sessionExpired": "Sesión expirada",
     "agents": "Agentes",
+    "bindings": "Apps vinculadas",
+    "bindingsHint": "Otras apps que esta necesita. Elige tú cuál usa: Teros no elige ni cambia ninguna por su cuenta.",
+    "bindingsLoadError": "No se han podido leer las apps vinculadas",
+    "bindingError": "No se ha podido cambiar el vínculo",
+    "bindingOptional": "Opcional",
+    "bindingRequired": "Necesaria",
+    "bindingNeeds": "Usa: {{tools}}",
+    "bindingUnbound": "Sin vincular. Elige una app:",
+    "bindingBroken": "Vínculo roto",
+    "bindingBrokenHint": "Las llamadas fallan hasta que elijas otra app o quites el vínculo.",
+    "bindingUnbind": "Quitar vínculo",
+    "bindingNoCandidates": "Ninguna app de este workspace ofrece lo que hace falta.",
+    "bindingNoCandidatesSuggest": "Ninguna app de este workspace ofrece lo que hace falta. La recomendada es {{app}}.",
+    "bindingCannotManage": "Solo quien administra esta app puede cambiar sus vínculos.",
+    "bindingProblem": {
+      "target_missing": "{{name}} ya no está instalada.",
+      "target_other_workspace": "{{name}} es de otro workspace.",
+      "target_not_served": "{{name}} no está disponible en la Station.",
+      "target_lacks_tools": "{{name}} ya no ofrece las herramientas necesarias."
+    },
     "agentsHint": "Elige qué agentes de este workspace pueden usar esta app.",
     "configured": "Configurada",
     "pendingSetup": "Pendiente configuración",
@@ -3005,7 +3266,6 @@
       "configureCredentials": "Configurar credenciales",
       "telegramInstructions": "Esta app se conecta a través del agente. Pídele en el chat que vincule tu cuenta de Telegram: te pedirá tu número de teléfono, enviará un código de verificación a tu Telegram y lo introducirás en el chat (si tienes 2FA activada, también te pedirá la contraseña). También puedes pedirle que compruebe el estado de la conexión o que desconecte la cuenta."
     },
-    "idle": "Sin usar",
     "noAuthRequired": "No necesita autenticación",
     "connectionError": "Error de conexión",
     "disconnect": "Desconectar",
@@ -3034,7 +3294,6 @@
     "filterAll": "Todas",
     "filterReady": "Listas",
     "filterAttention": "Requieren atención",
-    "filterIdle": "Sin usar",
     "eyebrow": "Apps",
     "lead_one": "{{count}} instalada · {{ready}} lista para tus agentes.",
     "lead_other": "{{count}} instaladas · {{ready}} listas para tus agentes.",
@@ -5901,7 +6160,6 @@
     "greetingMorning": "Buenos días",
     "greetingAfternoon": "Buenas tardes",
     "greetingNight": "Buenas noches",
-    "pillApprovals": "esperan tu permiso",
     "pillReview": "para revisar",
     "pillWorking": "agentes trabajando",
     "askPlaceholder": "Pídele algo a {{name}}…",
@@ -5911,12 +6169,6 @@
     "sugWeek": "Prepara mi semana",
     "sugBlocked": "¿Qué está bloqueado?",
     "waiting": "Te esperan",
-    "waitingLead": "acciones pendientes de tu permiso",
-    "waitingEmpty": "Nada pendiente. Tus agentes van solos.",
-    "anAgent": "Un agente",
-    "wants": "quiere",
-    "openInChat": "Ver en el chat",
-    "moreApprovals": "+{{n}} más",
     "team": "Tu equipo ahora",
     "active": "activos",
     "noAgents": "Aún no tienes agentes.",
@@ -5928,9 +6180,11 @@
     "kpiChatsToday": "chats hoy",
     "kpiOpenTasks": "tareas abiertas",
     "kpiWorking": "agentes activos",
-    "kpiApprovals": "aprobaciones",
-    "waitingLeadAny_one": "cosa espera tu respuesta",
-    "waitingLeadAny_other": "cosas esperan tu respuesta"
+    "waitingLead_one": "cosa te espera",
+    "waitingLead_other": "cosas te esperan",
+    "waitingPill": "te esperan",
+    "waitingMore": "+{{n}} más",
+    "waitingEmpty": "Nada te espera. Tus agentes van solos."
   },
   "automate": {
     "title": "Automate",
@@ -6120,13 +6374,6 @@
       "skipped": "saltada"
     }
   },
-  "permissions": {
-    "waitTitleAny": "Te esperan.",
-    "waitTitle": "Esperan tu permiso.",
-    "openChat": "Abrir el chat",
-    "allow": "Permitir",
-    "deny": "Denegar"
-  },
   "markdownViewer": {
     "share": {
       "button": "Compartir",
@@ -6143,19 +6390,6 @@
       "formatted": "Ver formateado",
       "source": "Ver fuente"
     }
-  },
-  "pendingApprovals": {
-    "headline": "Esperan tu permiso.",
-    "headlineAccent": "permiso.",
-    "lead": "Las herramientas sensibles piden permiso (Ask) por defecto. Nada caduca: siguen aquí hasta que decidas.",
-    "loading": "Cargando permisos…",
-    "emptyTitle": "Sin permisos pendientes",
-    "emptyText": "Cuando un agente necesite un permiso, aparecerá aquí para que lo apruebes.",
-    "summary": "{{tools}} herramientas en {{convs}} conversaciones",
-    "hint": "Cada permiso se decide por separado",
-    "toolCount_one": "{{count}} herramienta",
-    "toolCount_other": "{{count}} herramientas",
-    "openChat": "Abrir chat"
   },
   "authPanel": {
     "title": "Autenticación",
@@ -6650,6 +6884,10 @@
       "name": "Guía",
       "desc": "Autoconocimiento de la plataforma — el agente consulta cómo funciona Teros."
     },
+    "requests": {
+      "name": "Peticiones",
+      "desc": "Te pide lo que necesita para seguir, como una app."
+    },
     "file-processor": {
       "name": "Procesador de ficheros",
       "desc": "OCR, transcripción y conversión de ficheros."
@@ -6741,7 +6979,6 @@
       "new-chat": "Elige un agente y empieza",
       "conversations": "Busca en el contenido de todos los chats",
       "archived-conversations": "Lo que ya cerrasteis",
-      "pending-approvals": "Lo que tus agentes esperan que apruebes",
       "create-agent": "Plantillas de rol para empezar",
       "board": "Tableros y Autoplay",
       "todo": "Tus tareas pendientes",
@@ -6753,7 +6990,8 @@
       "profile": "Tu cuenta y preferencias",
       "console": "Logs y eventos en vivo",
       "terminal": "Una shell en el volumen",
-      "flowList": "Automatizaciones paso a paso"
+      "flowList": "Automatizaciones paso a paso",
+      "waiting": "Lo que tus agentes necesitan de ti"
     },
     "title": "¿Qué abrimos?",
     "eyebrow": "Lanzador"
@@ -7323,5 +7561,13 @@
       "noSelfUpdate": "Esta instalación (.deb) no puede actualizarse sola: te avisamos cuando haya un paquete nuevo.",
       "section": "App de escritorio"
     }
+  },
+  "agentAppUi": {
+    "windowTitle": "App",
+    "webOnly": "Esta vista de la app está disponible en la web.",
+    "confirmTool": "{{app}} quiere ejecutar «{{tool}}». ¿Lo permites?",
+    "noUi": "Esta app no tiene interfaz, o su Station no responde.",
+    "loadFailed": "No se ha montado la interfaz de la app: {{message}}",
+    "unknownWindow": "{{app}} no tiene ninguna ventana llamada {{window}}."
   }
 }

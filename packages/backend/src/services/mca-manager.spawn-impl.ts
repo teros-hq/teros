@@ -7,8 +7,9 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { MCA_AUTH_REVISION } from '@teros/shared';
 import { randomBytes } from 'crypto';
-import { existsSync, readFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, mkdirSync } from 'fs';
 import { delimiter, dirname, join } from 'path';
 import { createInterface } from 'readline';
 import { fileURLToPath } from 'url';
@@ -125,6 +126,16 @@ async function requireWorkspaceHostPath(ctx: SpawnContext, app: App): Promise<st
     );
   }
   return hostPath;
+}
+
+export function maskedAppDataMount(workspaceHostPath: string): { hostPath: string; containerPath: string; readOnly: boolean } {
+  mkdirSync(join(workspaceHostPath, '.apps'), { recursive: true });
+  const emptyDir = join(dirname(workspaceHostPath), '.teros-empty');
+  mkdirSync(emptyDir, { recursive: true });
+  if (readdirSync(emptyDir).length > 0) {
+    throw new Error(`Cannot hide /workspace/.apps: ${emptyDir} is not empty.`);
+  }
+  return { hostPath: emptyDir, containerPath: '/workspace/.apps', readOnly: true };
 }
 
 /**
@@ -268,13 +279,16 @@ export async function spawnContainer(
 
     // Add WebSocket connection info if connection manager is available
     if (ctx.connectionManager) {
-      const wsToken = ctx.connectionManager.registerPendingConnection(
+      // MCACONN-REQ-5: the URL carries only the appId. The secret goes in its
+      // own variable and never leaves the container: the MCA answers an HMAC
+      // challenge with it.
+      const wsSecret = ctx.connectionManager.registerPendingConnection(
         app.appId,
         app.mcaId,
         app.ownerId,
       );
-      environment.MCA_WS_URL = `ws://${ctx.containerBackendHost}:${ctx.config.serverPort}/mca?appId=${app.appId}&token=${wsToken}`;
-      environment.MCA_WS_TOKEN = wsToken;
+      environment.MCA_WS_URL = `ws://${ctx.containerBackendHost}:${ctx.config.serverPort}/mca?appId=${app.appId}`;
+      environment.MCA_WS_SECRET = wsSecret;
       log.debug({ appId }, 'McaManager operation');
     }
 
@@ -287,7 +301,9 @@ export async function spawnContainer(
     // auto-starts its event watcher on startup and emits telegram.message.*
     // without any tool call. Same container-reachable host used for the per-call
     // callbackUrl (mca-manager.tools.ts) and the WS URL above. Auth is the
-    // per-container MCA_CALLBACK_TOKEN, injected by the docker backend.
+    // per-container MCA_CALLBACK_TOKEN, injected by the container backend; the
+    // separate MCA_REQUEST_SIGNING_SECRET is injected by the container manager
+    // (MCAKEY-REQ-1).
     environment.MCA_CALLBACK_URL = `http://${ctx.containerBackendHost}:${ctx.config.serverPort}/mca/callback/${appId}`;
 
     // Inject MCA secrets as SECRET_MCA_* env vars so HTTP containerized MCAs can read them.
@@ -349,6 +365,10 @@ export async function spawnContainer(
       });
       environment.MCA_WORKSPACE_PATH = '/workspace';
       log.info({ appId, workspaceHostPath }, 'Mounted workspace at /workspace');
+      if (mca.runtime?.workspaceHideAppData === true) {
+        volumes.push(maskedAppDataMount(workspaceHostPath));
+        log.info({ appId }, 'Masked /workspace/.apps with an empty read-only directory');
+      }
     }
 
     // @todo alice - 2026.04.25 : remove this comment once .sessions/ dir is cleaned up from host
@@ -402,17 +422,19 @@ export async function spawnContainer(
     // For shared mode: mcpId, for per-app mode: appId
     managed.containerKey = containerMode === 'per-app' ? appId : app.mcaId;
 
-    // Create HTTP client with the per-container callback token as the
-    // HMAC signing secret (incident-2026-08-14, Layer B). The same token
-    // is injected into the container via MCA_CALLBACK_TOKEN, so both sides
-    // can sign/verify without transmitting the secret in the request.
-    const signingSecret = ctx.containerManager.getCallbackToken(managed.containerKey);
+    // Create HTTP client with the per-container request signing secret
+    // (incident-2026-08-14 Layer B). The container manager generated it with
+    // the container and injected it as MCA_REQUEST_SIGNING_SECRET. It is NOT
+    // the callback token: MCA_CALLBACK_TOKEN only authorizes MCA→backend
+    // callbacks (MCAKEY-REQ-1, MCAKEY-REQ-2).
+    // @spec MCAKEY-REQ-2
+    const signingSecret = ctx.containerManager.getRequestSigningSecret(managed.containerKey);
     // Defensive: if signingSecret is undefined (e.g. a container entry somehow
-    // survived without its token registration), the HTTP client cannot sign
+    // survived without its secret registration), the HTTP client cannot sign
     // requests and the container would reject them with "missing signature or
-    // toolCallId". Restart the container to obtain a fresh token.
+    // toolCallId". Restart the container to obtain a fresh secret.
     if (!signingSecret) {
-      log.warn({ appId, containerKey: managed.containerKey }, 'No callback token for container — forcing restart to get fresh token');
+      log.warn({ appId, containerKey: managed.containerKey }, 'No request signing secret for container — forcing restart to get a fresh one');
       await ctx.containerManager.stop(managed.containerKey);
       containerInfo = await ctx.containerManager.getOrStart(app.mcaId, {
         volumes: volumes.map((v) => ({
@@ -428,15 +450,23 @@ export async function spawnContainer(
         cpus: mca.runtime?.resources?.cpus,
         memoryMb: mca.runtime?.resources?.memoryMb,
       });
-      const freshSecret = ctx.containerManager.getCallbackToken(managed.containerKey);
+      const freshSecret = ctx.containerManager.getRequestSigningSecret(managed.containerKey);
       if (!freshSecret) {
-        throw new Error(`Failed to obtain callback token for container ${managed.containerKey} even after restart`);
+        throw new Error(`Failed to obtain request signing secret for container ${managed.containerKey} even after restart`);
       }
       const freshHttpClient = new McaHttpClient({ baseUrl: containerInfo.baseUrl, signingSecret: freshSecret });
       ctx.httpClients.set(appId, freshHttpClient);
     } else {
       const existingHttpClient = new McaHttpClient({ baseUrl: containerInfo.baseUrl, signingSecret });
       ctx.httpClients.set(appId, existingHttpClient);
+    }
+
+    const health = await ctx.httpClients.get(appId)!.healthCheck();
+    if (health.authRevision !== MCA_AUTH_REVISION) {
+      await ctx.containerManager.stop(managed.containerKey);
+      throw new Error(
+        `MCA runtime for ${app.mcaId} is older than this backend (auth revision ${health.authRevision ?? 1}, needs ${MCA_AUTH_REVISION}): pull the MCA runtime images of this release and try again`,
+      );
     }
 
     // Discover tools via HTTP
@@ -719,13 +749,14 @@ export async function buildExecutionConfig(
 
   // Add WebSocket connection info if connection manager is available
   if (ctx.connectionManager) {
-    const wsToken = ctx.connectionManager.registerPendingConnection(
+    // MCACONN-REQ-5: appId only in the URL; the secret answers the challenge.
+    const wsSecret = ctx.connectionManager.registerPendingConnection(
       app.appId,
       app.mcaId,
       app.ownerId,
     );
-    environment.MCA_WS_URL = `ws://localhost:${ctx.config.serverPort}/mca?appId=${app.appId}&token=${wsToken}`;
-    environment.MCA_WS_TOKEN = wsToken;
+    environment.MCA_WS_URL = `ws://localhost:${ctx.config.serverPort}/mca?appId=${app.appId}`;
+    environment.MCA_WS_SECRET = wsSecret;
   }
 
   // Add backend URL for OAuth redirects (MCAs use this to build auth URLs)

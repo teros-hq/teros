@@ -46,6 +46,9 @@ export function createSubscribeChannelHandler(
     // Restore any pending inline forms (request-user-input) for this channel
     await messageHandler.restorePendingForms(data.channelId)
 
+    // Who opens it sees what it waits for (WAIT-REQ-13)
+    await messageHandler.tellWaiting(data.channelId)
+
     // Snapshot so a fresh tab/reconnect can hydrate without waiting for the next push event.
     const snapshot = await messageHandler
       .getChannelRuntimeSnapshot(data.channelId)
