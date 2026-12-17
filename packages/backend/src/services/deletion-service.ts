@@ -19,17 +19,57 @@
  * Each removal goes through the deletion log.
  */
 
+import { lstat, readdir, realpath, rm } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { Db, Document, Filter } from 'mongodb';
 import type { DeletionReason } from '../models/deletion-log';
 import { DeletionLogService } from './deletion-log-service';
 import { deleteAgentAvatarObjects } from './platform-objects';
 import { handOverInstanceProviders } from './instance-providers';
+import { stationAccessFor, type StationAppRef } from './station-access'
+import { COLLECTIONS } from '../db/collections'
+import { collection } from '../db/helpers'
+import { dropAskersOfChannel } from './app-requests/app-request-lifecycle'
+import { closeDecisionsOfChannel } from './decisions/decision-lifecycle'
+import { createLogger } from '../lib/logger'
+import { BINDINGS_COLLECTION, stationDataDb } from './agent-apps-bindings'
+
+const log = createLogger('DeletionService');
 
 interface Step {
   collection: string;
   filter: Filter<Document>;
   /** Instead of deleting matching documents, unset this field on them */
   unset?: string;
+  db?: Db;
+}
+
+export interface StationStorage {
+  stationDatabase?: string;
+  objectStoragePath: string;
+  volumesBasePath: string;
+}
+
+const STATION_STORAGE_PREFIX = 'agent_app_storage_';
+const KEYED_DOCUMENTS = 'agent_app_documents';
+const STATION_OBJECT_DIR = 'stations';
+const RESERVED_OBJECT_DIRS = new Set([STATION_OBJECT_DIR, '_platform']);
+
+function isStrictlyInside(root: string, candidate: string): boolean {
+  const rel = relative(resolve(root), resolve(candidate));
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+async function confinedTo(root: string, path: string): Promise<boolean> {
+  const target = resolve(path);
+  if (!isStrictlyInside(root, target)) return false;
+  const realRoot = await realpath(root).catch(() => null);
+  const realParent = await realpath(dirname(target)).catch(() => null);
+  return realRoot !== null && realParent !== null && isStrictlyInside(realRoot, join(realParent, basename(target)));
+}
+
+function safeSegment(id: string): boolean {
+  return id !== '' && id !== '.' && id !== '..' && !/[/\\\0]/.test(id);
 }
 
 /** collection → documents deleted (or updated, for unset steps) */
@@ -58,13 +98,37 @@ interface CascadeContext {
 export class DeletionService {
   private readonly deletionLog: DeletionLogService;
 
-  constructor(private readonly db: Db) {
+  constructor(
+    private readonly db: Db,
+    private stationStorage?: StationStorage,
+  ) {
     this.deletionLog = new DeletionLogService(db);
   }
 
-  /** A conversation and everything that only exists for it. */
+  private async storage(): Promise<StationStorage> {
+    if (!this.stationStorage) {
+      const { config } = await import('../config');
+      this.stationStorage = {
+        stationDatabase: config.agentApps.stationDatabase,
+        objectStoragePath: config.agentApps.objectStoragePath,
+        volumesBasePath: config.volumes.basePath,
+      };
+    }
+    return this.stationStorage;
+  }
+
+  /**
+   * A conversation and everything that only exists for it. Its open decisions
+   * are closed with a clear outcome, not deleted.
+   * @spec DECI-REQ-16
+   */
   async deleteChannel(channelId: string, actor: string, trigger = 'channel.delete'): Promise<CascadeReport> {
-    return this.run({ reason: 'channel_close', actor, trigger, metadata: { channelId } }, this.channelSteps(channelId));
+    const closed = await closeDecisionsOfChannel(this.db, channelId, actor, new Date());
+    const asked = await dropAskersOfChannel(this.db, channelId, new Date());
+    const report = await this.run({ reason: 'channel_close', actor, trigger, metadata: { channelId } }, this.channelSteps(channelId));
+    if (closed > 0) report['decisions.closed'] = closed;
+    if (asked > 0) report['app_requests.askers'] = asked;
+    return report;
   }
 
   /** An agent, its conversations, its grants and what targets it. */
@@ -77,6 +141,8 @@ export class DeletionService {
     for (const channel of channels) {
       merge(report, await this.deleteChannel(channel.channelId as string, actor, trigger));
     }
+
+    await this.deleteAgentStationPolicy(agentId);
 
     merge(
       report,
@@ -96,10 +162,35 @@ export class DeletionService {
   }
 
   /**
+   * An agent with access to an app a Station serves has a Policy there: it
+   * goes with the agent (AASTN-REQ-6).
+   *
+   * @spec AASTN-REQ-6
+   */
+  private async deleteAgentStationPolicy(agentId: string): Promise<void> {
+    const grants = await collection(this.db, COLLECTIONS.agentAppAccess)
+      .find({ agentId }, { projection: { appId: 1 } })
+      .toArray();
+    if (grants.length === 0) return;
+    const apps = await collection(this.db, COLLECTIONS.apps)
+      .find({ appId: { $in: grants.map((g) => g.appId) } }, { projection: { _id: 0, appId: 1, mcaId: 1, name: 1, ownerId: 1 } })
+      .toArray();
+    for (const app of apps) {
+      const station = stationAccessFor(app.mcaId as string);
+      if (station) {
+        // One Policy per agent: deleting it once removes every Rule it had.
+        await station.deleteAgentPolicy(agentId, app as unknown as StationAppRef);
+        return;
+      }
+    }
+  }
+
+  /**
    * A workspace and everything in it: agents, channels, apps, members.
    * The old board collections (`projects`, `boards`, `tasks`,
    * `agent_project_relationships`) are not touched: after the unified task tree
    * nothing reads or writes them (UTT-REQ-1).
+   * @spec DECI-REQ-16
    */
   async deleteWorkspace(workspaceId: string, actor: string, trigger = 'workspace.delete'): Promise<CascadeReport> {
     const report: CascadeReport = {};
@@ -115,14 +206,21 @@ export class DeletionService {
       merge(report, await this.deleteChannel(channelId, actor, trigger));
     }
 
+    const ctx: CascadeContext = { reason: 'other', actor, trigger, metadata: { workspaceId } };
+    merge(report, await this.deleteStationData(workspaceId, ctx));
+    merge(report, await this.deleteWorkspaceVolume(workspaceId, ctx));
+
     merge(
       report,
-      await this.run({ reason: 'other', actor, trigger, metadata: { workspaceId } }, [
+      await this.run(ctx, [
         // apps.ownerId is the workspaceId
         { collection: 'apps', filter: { ownerId: workspaceId } },
         { collection: 'agent_app_installations', filter: { workspaceId } },
         { collection: 'skills', filter: { workspaceId } },
         { collection: 'automate_starters', filter: { workspaceId } },
+        { collection: 'app_requests', filter: { workspaceId } },
+        { collection: 'decisions', filter: { workspaceId } },
+        { collection: 'decision_topics', filter: { workspaceId } },
         { collection: 'workspace_members', filter: { workspaceId } },
         // Saved scrollback of sleeping terminals
         { collection: 'terminal_sleeping_sessions', filter: { workspaceId } },
@@ -188,15 +286,20 @@ export class DeletionService {
       merge(report, await this.deleteChannel(channel.channelId as string, actor, trigger));
     }
 
+    const userCtx: CascadeContext = { reason: 'user_delete', actor, trigger, metadata: { userId } };
+    merge(report, await this.deleteStationData(userId, userCtx));
+
     const now = new Date();
     merge(
       report,
-      await this.run({ reason: 'user_delete', actor, trigger, metadata: { userId } }, [
+      await this.run(userCtx, [
+        { collection: 'apps', filter: { ownerId: userId, ownerType: 'user' } },
         { collection: 'workspace_members', filter: { userId } },
         { collection: 'user_sessions', filter: { userId } },
         { collection: 'api_tokens', filter: { userId } },
         { collection: 'user_identities', filter: { userId } },
         { collection: 'user_credentials', filter: { userId } },
+        { collection: 'app_requests', filter: { userId } },
         { collection: 'app_user_auth', filter: { userId } },
         { collection: 'user_providers', filter: { userId } },
         { collection: 'oauth_states', filter: { userId } },
@@ -249,6 +352,138 @@ export class DeletionService {
     return report;
   }
 
+  private async deleteStationData(ownerId: string, ctx: CascadeContext): Promise<CascadeReport> {
+    const storage = await this.storage();
+    const installationIds = await this.installationIdsOf(ownerId);
+    const report: CascadeReport = {};
+    for (const db of this.stationDbs(storage)) {
+      const prefix = db === this.db ? '' : `${db.databaseName}.`;
+      const stationObjects = { workspaceId: ownerId, _stationId: { $exists: true } };
+      const objects = await collection(db, COLLECTIONS.agentAppObjects)
+        .find(stationObjects, { projection: { path: 1 } })
+        .toArray();
+      let files = 0;
+      for (const object of objects) {
+        if (await this.removeStationObjectFile(storage.objectStoragePath, object.path, ownerId)) files++;
+      }
+      if (files > 0) report[`${prefix}objects.files`] = files;
+
+      const storageCollections = (
+        await db.listCollections({ name: { $regex: `^${STATION_STORAGE_PREFIX}` } }, { nameOnly: true }).toArray()
+      ).map((c) => c.name);
+      const steps: Step[] = [
+        { db, collection: COLLECTIONS.agentAppObjects, filter: stationObjects },
+        { db, collection: KEYED_DOCUMENTS, filter: { workspaceId: ownerId } },
+        ...storageCollections.map((name) => ({ db, collection: name, filter: { workspaceId: ownerId, _stationId: { $exists: true } } })),
+        { db, collection: COLLECTIONS.agentAppInstallationSecrets, filter: { workspaceId: ownerId } },
+      ];
+      if (installationIds.length > 0) {
+        steps.push({
+          db,
+          collection: BINDINGS_COLLECTION,
+          filter: { $or: [{ installationId: { $in: installationIds } }, { targetInstallationId: { $in: installationIds } }] },
+        });
+      }
+      if (installationIds.length > 0 && db === this.db) {
+        steps.push(
+          ...storageCollections.map((name) => ({
+            db,
+            collection: name,
+            filter: { _installationId: { $in: installationIds }, _stationId: { $exists: false } },
+          })),
+          {
+            db,
+            collection: COLLECTIONS.agentAppObjects,
+            filter: { installationId: { $in: installationIds }, _stationId: { $exists: false } },
+          },
+        );
+      }
+      for (const [key, n] of Object.entries(await this.run(ctx, steps))) report[`${prefix}${key}`] = n;
+    }
+    const dirs = await this.removeObjectDirs(storage.objectStoragePath, ownerId, installationIds);
+    if (dirs > 0) report['objects.dirs'] = dirs;
+    return report;
+  }
+
+  private async deleteWorkspaceVolume(workspaceId: string, ctx: CascadeContext): Promise<CascadeReport> {
+    const workspaces = collection(this.db, COLLECTIONS.workspaces);
+    const workspace = await workspaces.findOne({ workspaceId }, { projection: { volumeId: 1 } });
+    const volumeId = workspace?.volumeId;
+    if (typeof volumeId !== 'string' || !safeSegment(volumeId)) return {};
+    if ((await workspaces.countDocuments({ volumeId, workspaceId: { $ne: workspaceId } })) > 0) {
+      log.warn({ workspaceId, volumeId }, 'Volume shared with another workspace: kept');
+      return {};
+    }
+    const { volumesBasePath } = await this.storage();
+    const expected = resolve(join(volumesBasePath, 'workspaces', volumeId));
+    const volume = await collection(this.db, COLLECTIONS.volumes).findOne({ volumeId }, { projection: { hostPath: 1 } });
+    const hostPath = typeof volume?.hostPath === 'string' ? resolve(volume.hostPath) : expected;
+    if (hostPath !== expected) {
+      log.warn({ workspaceId, volumeId }, 'Volume outside the volumes directory: kept');
+      return {};
+    }
+    const report: CascadeReport = {};
+    const present = await lstat(hostPath).then(() => true, () => false);
+    if (present) {
+      if (!(await confinedTo(volumesBasePath, hostPath))) {
+        log.warn({ workspaceId, volumeId }, 'Volume resolves outside the volumes directory: kept');
+        return {};
+      }
+      await rm(hostPath, { recursive: true, force: true });
+      report['volumes.files'] = 1;
+    }
+    merge(report, await this.run(ctx, [{ collection: COLLECTIONS.volumes, filter: { volumeId } }]));
+    return report;
+  }
+
+  private stationDbs(storage: StationStorage): Db[] {
+    const own = stationDataDb(this.db, storage.stationDatabase);
+    return own.databaseName === this.db.databaseName ? [this.db] : [this.db, own];
+  }
+
+  private async installationIdsOf(ownerId: string): Promise<string[]> {
+    const apps = await collection(this.db, COLLECTIONS.apps).find({ ownerId }, { projection: { appId: 1 } }).toArray();
+    const installs = await collection(this.db, COLLECTIONS.agentAppInstallations)
+      .find({ workspaceId: ownerId }, { projection: { installationId: 1 } })
+      .toArray();
+    const ids = [...apps.map((a) => a.appId), ...installs.map((i) => i.installationId)];
+    return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))];
+  }
+
+  private async removeStationObjectFile(root: string, path: unknown, ownerId: string): Promise<boolean> {
+    if (typeof path !== 'string' || !isAbsolute(path)) return false;
+    const target = resolve(path);
+    if (basename(dirname(dirname(target))) !== ownerId) return false;
+    if (!(await confinedTo(root, target))) {
+      log.warn({ ownerId }, 'Object file outside the objects directory: kept');
+      return false;
+    }
+    await rm(target, { force: true });
+    return true;
+  }
+
+  private async removeObjectDirs(root: string, ownerId: string, installationIds: string[]): Promise<number> {
+    const dirs: string[] = [];
+    if (safeSegment(ownerId)) {
+      const stations = await readdir(join(root, STATION_OBJECT_DIR), { withFileTypes: true }).catch(() => []);
+      for (const station of stations) {
+        if (station.isDirectory()) dirs.push(join(root, STATION_OBJECT_DIR, station.name, ownerId));
+      }
+    }
+    for (const id of installationIds) {
+      const name = id.replace(/[^a-zA-Z0-9_-]/g, '_');
+      if (!RESERVED_OBJECT_DIRS.has(name)) dirs.push(join(root, name));
+    }
+    let removed = 0;
+    for (const dir of dirs) {
+      if (!(await confinedTo(root, dir))) continue;
+      const existed = await readdir(dir).then(() => true, () => false);
+      await rm(dir, { recursive: true, force: true });
+      if (existed) removed++;
+    }
+    return removed;
+  }
+
   private channelSteps(channelId: string): Step[] {
     return [
       { collection: 'channel_messages', filter: { channelId } },
@@ -278,7 +513,9 @@ export class DeletionService {
     const report: CascadeReport = {};
 
     for (const step of steps) {
-      const col = this.db.collection(step.collection);
+      const db = step.db ?? this.db;
+      const col = db.collection(step.collection);
+      const logged = db === this.db ? step.collection : `${db.databaseName}.${step.collection}`;
 
       if (step.unset) {
         const res = await col.updateMany(step.filter, { $unset: { [step.unset]: '' } });
@@ -290,7 +527,7 @@ export class DeletionService {
       if (count === 0) continue;
 
       await this.deletionLog.logDeletion({
-        collection: step.collection,
+        collection: logged,
         filterSummary: JSON.stringify(step.filter),
         count,
         reason: ctx.reason,
@@ -299,7 +536,7 @@ export class DeletionService {
         metadata: ctx.metadata,
         deleteFn: () => col.deleteMany(step.filter),
       });
-      report[step.collection] = count;
+      report[step.collection] = (report[step.collection] ?? 0) + count;
     }
     return report;
   }

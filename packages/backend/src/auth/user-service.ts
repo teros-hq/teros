@@ -16,7 +16,7 @@ import type { VolumeService } from '../services/volume-service';
 import type { WorkspaceService } from '../services/workspace-service';
 import type { Workspace } from '../types/database';
 import { createDefaultSubscription } from '../models/billing';
-import type { User } from './types';
+import type { InterfaceMode, User } from './types';
 import { DeletionService } from '../services/deletion-service';
 import { handOverInstanceProviders } from '../services/instance-providers';
 import type { ConsentAuditLog } from '../types/database';
@@ -119,6 +119,7 @@ export class UserService {
         email: params.email.toLowerCase(),
         avatarUrl: params.avatarUrl,
         conversationSummary: true, // CSUM-REQ-1
+        interfaceMode: 'advanced', // FOCUS-REQ-1
       },
       status: 'active', // No verification required for now
       role: params.role || 'user',
@@ -228,6 +229,7 @@ export class UserService {
       locale?: string;
       timezone?: string;
       conversationSummary?: boolean;
+      interfaceMode?: InterfaceMode;
     },
   ): Promise<User | null> {
     const setFields: Record<string, any> = {
@@ -251,6 +253,9 @@ export class UserService {
     }
     if (updates.conversationSummary !== undefined) {
       setFields['profile.conversationSummary'] = updates.conversationSummary;
+    }
+    if (updates.interfaceMode !== undefined) {
+      setFields['profile.interfaceMode'] = updates.interfaceMode;
     }
 
     const result = await this.users.findOneAndUpdate(

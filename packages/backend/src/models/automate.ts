@@ -33,7 +33,7 @@ export interface StarterListFilter {
   /** Case-insensitive substring match on the name. */
   search?: string
   limit?: number
-  /** createdAt of the last item of the previous page. */
+  /** `createdAt|starterId` of the last item of the previous page. */
   cursor?: string
 }
 
@@ -82,9 +82,18 @@ export class AutomateModel {
       const escaped = filter.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       query.name = { $regex: escaped, $options: 'i' }
     }
-    // Cursor = createdAt of the last item of the previous page (newest first).
-    if (filter.cursor) query.createdAt = { $lt: filter.cursor }
-    const cursor = this.starters.find(query).sort({ createdAt: -1 })
+    // Cursor = `createdAt|starterId` of the last item of the previous page (newest first).
+    if (filter.cursor) {
+      const sep = filter.cursor.indexOf('|')
+      if (sep === -1) {
+        query.createdAt = { $lt: filter.cursor }
+      } else {
+        const createdAt = filter.cursor.slice(0, sep)
+        const starterId = filter.cursor.slice(sep + 1)
+        query.$or = [{ createdAt: { $lt: createdAt } }, { createdAt, starterId: { $lt: starterId } }]
+      }
+    }
+    const cursor = this.starters.find(query).sort({ createdAt: -1, starterId: -1 })
     if (filter.limit) cursor.limit(filter.limit)
     return cursor.toArray()
   }

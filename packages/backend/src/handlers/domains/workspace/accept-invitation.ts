@@ -22,6 +22,11 @@ interface AcceptInvitationData {
   inviteToken: string
 }
 
+/**
+ * Build the `workspace.accept_invitation` handler.
+ *
+ * @spec MUW-REQ-30
+ */
 export function createAcceptInvitationHandler(
   workspaceService: WorkspaceService,
   userService: UserService,

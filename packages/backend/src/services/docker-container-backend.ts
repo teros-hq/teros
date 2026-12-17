@@ -21,10 +21,14 @@ import {
   TEROS_WORKSPACE_NETWORK_PREFIX,
   workspaceNetworkName,
 } from './mca-network-policy';
+import { mcaSourceMounts } from './mca-source-mounts';
 import { appContainerPrefix, INSTALL_LABEL, installLabelArgs, installName, runtimeImageRef } from './install-scope';
 
 export interface DockerContainerBackendConfig {
   mcaBasePath: string;
+  /** Mount the host's packages/ and node_modules/ over the runtime's baked SDK
+   *  (MCA_HOST_SDK=1, development only — DEP-REQ-21). Default: false. */
+  hostSdk?: boolean;
   dockerImage: string;
   /** Host gateway IP for host.docker.internal resolution.
    *  Linux: '172.17.0.1', macOS: null (Docker Desktop resolves natively) */
@@ -333,8 +337,6 @@ export class DockerContainerBackend implements IContainerBackend {
     assertSafeContainerName(containerName);
 
     const containerPort = 3000;
-    const mcaPath = `${this.config.mcaBasePath}/${mcaId}`;
-    const packagesPath = `${this.config.mcaBasePath}/../packages`;
     const callbackHost = this.config.callbackHost || 'host.docker.internal';
     const callbackBaseUrl = `http://${callbackHost}:${this.config.backendPort}`;
     const image = runtimeImageRef(options?.image || this.config.dockerImage);
@@ -462,7 +464,7 @@ export class DockerContainerBackend implements IContainerBackend {
       ...(this.config.hostGateway
         ? [`--add-host=host.docker.internal:${this.config.hostGateway}`]
         : []),
-      // READ-ONLY (datastore-isolation P2). `mcaPath` is derived from the mcaId
+      // READ-ONLY (datastore-isolation P2). The MCA's path is derived from the mcaId
       // alone, so every per-app instance of an MCA — across ALL tenants — binds
       // the SAME host directory. Mounted rw, a compromised container (or simply a
       // tenant's root shell in the bash MCA) could rewrite the source that every
@@ -470,9 +472,8 @@ export class DockerContainerBackend implements IContainerBackend {
       // host-level persistence. The runtime's own contract already requires ro
       // (docker/images/mca-runtime/entrypoint.sh: "Nothing under /app/mca is ever
       // written"; deps are baked in /opt/mca-deps, source is copied out at boot).
-      '-v', `${mcaPath}:/app/mca:ro`,
-      '-v', `${packagesPath}:/opt/teros/packages:ro`,
-      '-v', `${packagesPath}/../node_modules:/opt/teros/node_modules:ro`,
+      // The host SDK is mounted only in development (DEP-REQ-21).
+      ...mcaSourceMounts(this.config.mcaBasePath, mcaId, this.config.hostSdk),
       '-e', 'MCA_TRANSPORT=http',
       '-e', `MCA_HTTP_PORT=${containerPort}`,
       '-e', `MCA_CALLBACK_BASE_URL=${callbackBaseUrl}`,

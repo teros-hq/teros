@@ -14,7 +14,7 @@
  */
 
 import { Slot, useRouter } from "expo-router"
-import React, { useEffect, useRef } from "react"
+import React, { useEffect, useLayoutEffect, useRef } from "react"
 import { AppSpinner } from "../../src/components/ui/AppSpinner"
 import { useWindowDimensions } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -24,6 +24,7 @@ import { WorkspaceBanners, useWorkspaceExtras } from "../../src/cloud/WorkspaceE
 import { ImpersonationBanner } from "../../src/components/ImpersonationBanner"
 import { DesktopUpdateBanner } from "../../src/components/updates/DesktopUpdateBanner"
 import { UpdateBanner } from "../../src/components/updates/UpdateBanner"
+import { FocusLayout } from "../../src/components/focus/FocusLayout"
 import { NavbarShell } from "../../src/components/navbar/NavbarShell"
 import { WhatsNewModal } from "../../src/components/WhatsNewModal"
 import { TerminalNeedsWatcher } from "../../src/components/needsYou/TerminalNeedsWatcher"
@@ -89,6 +90,16 @@ export default function WorkspaceLayout() {
   const floats = useTilingStore((state) => state.floats)
   const persistToStorage = useTilingStore((state) => state.persistToStorage)
   const isFirstRender = useRef(true)
+
+  // Focus or Advanced (FOCUS-REQ-2): the account says which one, the tiling
+  // store changes the windows and the frame together.
+  const shell = useTilingStore((state) => state.shell)
+  const setShell = useTilingStore((state) => state.setShell)
+  const mode = user?.interfaceMode ?? "advanced"
+  useLayoutEffect(() => {
+    void setShell(mode)
+  }, [mode, setShell])
+  const focus = shell === "focus"
 
   useWorkspaceExtras()
 
@@ -273,12 +284,13 @@ export default function WorkspaceLayout() {
               backgroundColor={c.bgFrame}
               paddingBottom={isPhone ? 0 : insets.bottom}
             >
-              <DesktopUrlSync workspaceLoaded={workspaceLoaded} />
+              {/* Focus has no desktops: the URL keeps Advanced's. */}
+              {focus ? null : <DesktopUrlSync workspaceLoaded={workspaceLoaded} />}
               {/* Coding agents waiting in terminal sessions → toast + Terminal badge */}
               <TerminalAttention />
-              {/* …and in every workspace, for the general notices (navbar banner, Pending Approvals, Home) */}
+              {/* …and in every workspace, for the general notices (navbar, Waiting for you, Home) */}
               <TerminalNeedsWatcher />
-              <TilingLayout />
+              {focus ? <FocusLayout /> : <TilingLayout />}
               <Slot />
             </YStack>
           </NavbarShell>
@@ -294,7 +306,7 @@ export default function WorkspaceLayout() {
               lives, the orb floats over the WHOLE app (draggable, closable).
               Inside the provider: it reads the session context. Renders
               nothing while there is no session (presence off + flag off). */}
-          <FloatingWindowLayer />
+          {focus ? null : <FloatingWindowLayer />}
           <VoiceOrbOverlay />
         </VoiceSessionProvider>
       </WorkspaceContext.Provider>

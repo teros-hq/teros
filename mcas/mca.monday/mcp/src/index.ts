@@ -1,28 +1,22 @@
 #!/usr/bin/env node
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import type { CallToolRequest, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { McaServer } from '@teros/mca-sdk';
 
-const API_TOKEN = process.env.MONDAY_API_TOKEN;
+type Tool = { name: string; description: string; inputSchema: Record<string, any> };
+type ToolContext = { getSystemSecrets: () => Promise<Record<string, string>> };
+
+let API_TOKEN: string | undefined;
 const API_URL = 'https://api.monday.com/v2';
 
-if (!API_TOKEN) {
-  console.error('Error: MONDAY_API_TOKEN must be set');
-  process.exit(1);
+async function tokenOf(context: ToolContext): Promise<string> {
+  const fromEnv = process.env.MONDAY_API_TOKEN;
+  if (fromEnv) return fromEnv;
+  const secrets = await context.getSystemSecrets();
+  const token = secrets.MONDAY_API_TOKEN || secrets.APIKEY || secrets.apiKey;
+  if (!token) throw new Error('Monday.com API token not configured. Please configure MONDAY_API_TOKEN in system secrets.');
+  return token;
 }
 
-const server = new Server(
-  {
-    name: 'monday',
-    version: '1.0.0',
-  },
-  {
-    capabilities: {
-      tools: {},
-    },
-  },
-);
+const server = new McaServer({ id: 'mca.monday', name: 'Monday.com', version: '1.0.0' });
 
 // Helper function to make Monday.com GraphQL requests
 async function mondayRequest(query: string, variables?: Record<string, any>): Promise<any> {
@@ -320,12 +314,10 @@ const tools: Tool[] = [
   },
 ];
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools,
-}));
-
-server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest) => {
-  const { name, arguments: args } = request.params;
+async function callTool(
+  name: string,
+  args: Record<string, any> | undefined,
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
 
   if (!args) {
     throw new Error('Missing arguments');
@@ -510,12 +502,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest)
       isError: true,
     };
   }
-});
-
-async function runServer() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-  console.error('Monday.com MCP Server running on stdio');
 }
 
-runServer().catch(console.error);
+for (const t of tools) {
+  server.tool(t.name, {
+    description: t.description,
+    parameters: t.inputSchema as any,
+    handler: async (args, context) => {
+      API_TOKEN = await tokenOf(context as unknown as ToolContext);
+      const result = await callTool(t.name, (args ?? {}) as Record<string, any>);
+      const text = result.content.map((c) => c.text).join('\n');
+      if (result.isError) throw new Error(text.replace(/^Error: /, ''));
+      return text;
+    },
+  });
+}
+
+server.start();

@@ -17,7 +17,7 @@ import { obfuscateText } from '@teros/shared';
 import type { Collection, Db } from 'mongodb';
 import { buildAvatarUrl } from '../lib/avatar-url';
 import { isOwnSyntheticTestChannel } from '../lib/mca-test-context';
-import { canAccessWorkspace } from '../auth/workspace-access';
+import { canAccessWorkspace, isReadOnlyMember } from '../auth/workspace-access';
 import { withTransaction } from '../lib/mongo-transaction';
 import { DeletionService } from './deletion-service';
 
@@ -196,6 +196,25 @@ export class ChannelManager {
   async getChannel(channelId: ChannelId): Promise<Channel | null> {
     const channel = await this.channels.findOne({ channelId } as any);
     return channel as Channel | null;
+  }
+
+  async isReadOnlyInChannel(channelId: ChannelId, userId: UserId): Promise<boolean> {
+    const channel = await this.getChannel(channelId);
+    if (!channel?.workspaceId || channel.userId === userId) return false;
+    return isReadOnlyMember(this.db, userId, channel.workspaceId);
+  }
+
+  async readOnlyTurnAuthor(channelId: ChannelId): Promise<UserId | undefined> {
+    const channel = await this.getChannel(channelId);
+    if (!channel?.workspaceId || channel.scope !== 'shared') return undefined;
+    const [last] = await this.messages
+      .find({ channelId, 'sender.type': 'user' } as any)
+      .sort({ timestamp: -1 })
+      .limit(1)
+      .toArray();
+    const author = last?.sender?.id;
+    if (!author || author === channel.userId) return undefined;
+    return (await isReadOnlyMember(this.db, author, channel.workspaceId)) ? author : undefined;
   }
 
   /**
@@ -662,21 +681,33 @@ export class ChannelManager {
   /**
    * Set the running state of a channel.
    * Called at the start of every agent turn (running=true) and in the finally block (running=false).
-   * When running=true, also records runningAt = now (ISO timestamp).
-   * When running=false, clears runningAt.
+   * When running=true, also records runningAt = now (ISO timestamp), when the turn
+   * started, and runningSeenAt, its last sign of life (see touchRunning).
+   * When running=false, clears both.
    */
   async setRunning(channelId: ChannelId, running: boolean): Promise<void> {
     const now = new Date().toISOString();
     if (running) {
       await this.channels.updateOne({ channelId } as any, {
-        $set: { running: true, runningAt: now },
+        $set: { running: true, runningAt: now, runningSeenAt: now },
       });
     } else {
       await this.channels.updateOne({ channelId } as any, {
         $set: { running: false },
-        $unset: { runningAt: '' },
+        $unset: { runningAt: '', runningSeenAt: '' },
       });
     }
+  }
+
+  /**
+   * The turn in progress is still alive. A turn that has just ended is left
+   * alone, so a late beat never brings it back.
+   * @spec DEP-REQ-18
+   */
+  async touchRunning(channelId: ChannelId): Promise<void> {
+    await this.channels.updateOne({ channelId, running: true } as any, {
+      $set: { runningSeenAt: new Date().toISOString() },
+    });
   }
 
   /**
@@ -1182,7 +1213,7 @@ export class ChannelManager {
     userId: UserId,
     query: string,
     limit: number = 50,
-    options?: { includePersonal?: boolean },
+    options?: { includePersonal?: boolean; /** Only this workspace. */ workspaceId?: string },
   ): Promise<{
     results: Array<{
       channelId: string;
@@ -1231,7 +1262,9 @@ export class ChannelManager {
       .toArray();
     const memberWorkspaceIds = memberships.map((m) => m.workspaceId);
 
-    const workspaceIds = [...new Set([...ownedIds, ...memberWorkspaceIds])];
+    const workspaceIds = [...new Set([...ownedIds, ...memberWorkspaceIds])].filter(
+      (id) => !options?.workspaceId || id === options.workspaceId,
+    );
 
     const includePersonal = options?.includePersonal !== false;
     const scopeFilter = includePersonal

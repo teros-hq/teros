@@ -304,7 +304,8 @@ async function main(): Promise<void> {
       env: {
         ...process.env,
         PORT: String(MCA_PORT),
-        MCA_WS_URL: `ws://127.0.0.1:${server.port}/mca?appId=${APP_ID}&token=${token}`,
+        MCA_WS_URL: `ws://127.0.0.1:${server.port}/mca?appId=${APP_ID}`,
+        MCA_WS_SECRET: token,
         MCA_APP_ID: APP_ID,
         MCA_REQUIRE_SIGNATURE: "false",
       },

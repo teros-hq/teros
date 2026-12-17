@@ -2,7 +2,7 @@
  * Integration tests — AgentApps storage HTTP endpoints (standalone)
  *
  * Verifies that the standalone storage routes work correctly WITHOUT
- * AGENT_APPS_ENABLED=true. The routes wrap CallbackHandlers as HTTP
+ * a configured Station or the bridge. The routes wrap CallbackHandlers as HTTP
  * endpoints and only need a Db connection + objectStoragePath, plus a
  * container manager to verify the per-MCA callback token (P0a auth — faked here).
  *
@@ -103,6 +103,7 @@ beforeAll(async () => {
   await db.collection('apps').insertMany(
     INSTALLATION_IDS.map((appId) => ({ appId, mcaId: TEST_MCA_ID, ownerId: TEST_WORKSPACE_ID })),
   );
+  await db.collection('workspaces').insertOne({ workspaceId: TEST_WORKSPACE_ID, ownerId: 'user-test' });
 
   // Create the storage routes handler
   const handler = createAgentAppsStorageRoutes({

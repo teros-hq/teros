@@ -136,50 +136,31 @@ describe('buildPrompt — synthetic pairs', () => {
     expect(textOf(ackMsg)).toBe("I'll take this context into account.");
   });
 
-  it('context block renders channelId/thread/timestamp/environment in exact order', () => {
-    const built = buildPrompt(
-      {
-        system: 'S',
-        messages: [],
-        context: {
-          channelId: 'ch_1234',
-          threadId: 7,
-          timestamp: 1_700_000_000_000,
-          environment: { REGION: 'eu', MODE: 'dev' },
-        },
-      },
-      { includeTimestamp: true },
-    );
-
-    const [ctxMsg, ackMsg] = built.messages;
-    expect(textOf(ctxMsg)).toBe(
-      '[Current Context]\n\n' +
-        'Channel: ch_1234\n' +
-        'Thread: 7\n' +
-        `Current time: ${new Date(1_700_000_000_000).toISOString()}\n` +
-        'REGION: eu\n' +
-        'MODE: dev',
-    );
-    expect(textOf(ackMsg)).toBe('Understood.');
+  it('[FFC-AC-5] the turn context is one user message with no invented reply and no current-context pair', () => {
+    const built = buildPrompt({
+      system: 'S',
+      turnContext: '<context>\nChannel: ch_1\nCurrent time: T\n</context>',
+      memory: 'mem',
+      messages: mkMessages(3),
+    });
+    expect(built.messages.map((message) => message.info.role)).toEqual([
+      'user',
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    expect(textOf(built.messages[0])).toBe('<context>\nChannel: ch_1\nCurrent time: T\n</context>');
+    expect(textOf(built.messages[1])).toBe('[Relevant Memory]\n\nmem');
+    expect(built.messages.slice(3).map((message) => message.info.id)).toEqual(['msg-0', 'msg-1', 'msg-2']);
+    const texts = built.messages.map(textOf);
+    expect(texts.some((text) => text.startsWith('[Current Context]'))).toBe(false);
+    expect(texts).not.toContain('Understood.');
+    expect(texts).not.toContain("I'll use this for this turn.");
   });
 
-  it('includeTimestamp=false omits the Current time line', () => {
-    const built = buildPrompt(
-      { system: 'S', messages: [], context: { channelId: 'ch_1' } },
-      { includeTimestamp: false },
-    );
-    expect(textOf(built.messages[0])).toBe('[Current Context]\n\nChannel: ch_1');
-  });
-
-  it('threadId=0 is omitted (falsy guard — documented current behavior)', () => {
-    const built = buildPrompt(
-      { system: 'S', messages: [], context: { channelId: 'ch_1', threadId: 0 } },
-      { includeTimestamp: false },
-    );
-    expect(textOf(built.messages[0])).toBe('[Current Context]\n\nChannel: ch_1');
-  });
-
-  it('no summary/memory/context → zero synthetic messages', () => {
+  it('no summary/memory/turn context → zero synthetic messages', () => {
     const built = buildPrompt({ system: 'S', messages: mkMessages(3) });
     expect(built.metadata.messageCounts.synthetic).toBe(0);
     expect(built.messages.length).toBe(3);
@@ -196,39 +177,37 @@ describe('buildPrompt — block order and split', () => {
       {
         system: 'STABLE',
         turnContext: '<context>\nCurrent time: T\n</context>',
-        context: { channelId: 'ch_1' },
         memory: 'mem',
         messages: mkMessages(45),
       },
-      { latestMessageCount: 20, cacheBlockSize: 20, includeTimestamp: false },
+      { latestMessageCount: 20, cacheBlockSize: 20 },
     );
     expect(built.systemPrompt).toBe('STABLE');
     expect(built.systemPromptVolatile).toBeUndefined();
     const turnIndex = built.messages.findIndex((message) => textOf(message).includes('Current time: T'));
     expect(turnIndex).toBeGreaterThan(built.metadata.cacheBreakpointIndex);
-    expect(textOf(built.messages[turnIndex + 2])).toBe('[Current Context]\n\nChannel: ch_1');
-    expect(textOf(built.messages[turnIndex + 4])).toBe('[Relevant Memory]\n\nmem');
+    expect(textOf(built.messages[turnIndex + 1])).toBe('[Relevant Memory]\n\nmem');
   });
 
-  it('assembles blocks in exact order: summary pair → previous → context pair → memory pair → latest', () => {
+  it('assembles blocks in exact order: summary pair → previous → turn context → memory pair → latest', () => {
     const built = buildPrompt(
       {
         system: 'S',
         summary: 'sum',
         memory: 'mem',
-        context: { channelId: 'ch_1' },
+        turnContext: 'turn',
         messages: mkMessages(25),
       },
-      { latestMessageCount: 20, cacheBlockSize: 20, includeTimestamp: false },
+      { latestMessageCount: 20, cacheBlockSize: 20 },
     );
 
-    // 2 (summary) + 5 (previous) + 2 (context) + 2 (memory) + 20 (latest) = 31
-    expect(built.messages.length).toBe(31);
+    // 2 (summary) + 5 (previous) + 1 (turn context) + 2 (memory) + 20 (latest) = 30
+    expect(built.messages.length).toBe(30);
     expect(built.metadata.messageCounts).toEqual({
-      synthetic: 6,
+      synthetic: 5,
       previous: 5,
       latest: 20,
-      total: 31,
+      total: 30,
     });
 
     expect(textOf(built.messages[0])).toBe('[Previous Conversation Summary]\n\nsum');
@@ -241,12 +220,11 @@ describe('buildPrompt — block order and split', () => {
       'msg-3',
       'msg-4',
     ]);
-    expect(textOf(built.messages[7])).toBe('[Current Context]\n\nChannel: ch_1');
-    expect(textOf(built.messages[8])).toBe('Understood.');
-    expect(textOf(built.messages[9])).toBe('[Relevant Memory]\n\nmem');
-    expect(textOf(built.messages[10])).toBe("I'll take this context into account.");
+    expect(textOf(built.messages[7])).toBe('turn');
+    expect(textOf(built.messages[8])).toBe('[Relevant Memory]\n\nmem');
+    expect(textOf(built.messages[9])).toBe("I'll take this context into account.");
     // latest = msg-5..msg-24
-    expect(built.messages.slice(11).map((m) => m.info.id)).toEqual(
+    expect(built.messages.slice(10).map((m) => m.info.id)).toEqual(
       Array.from({ length: 20 }, (_, i) => `msg-${i + 5}`),
     );
   });
@@ -325,14 +303,14 @@ describe('buildPrompt — breakpoint interaction with summary synthetics', () =>
     expect(withSummary.messages[21].info.id).toBe('msg-19');
   });
 
-  it('memory/context pairs (after the breakpoint) do NOT shift the index', () => {
+  it('memory pair and turn context (after the breakpoint) do NOT shift the index', () => {
     const cfg = { latestMessageCount: 20, cacheBlockSize: 20 };
     const without = buildPrompt({ system: 'S', messages: mkMessages(45) }, cfg);
     const withDynamic = buildPrompt(
       {
         system: 'S',
         memory: 'mem',
-        context: { channelId: 'ch_1' },
+        turnContext: 'turn',
         messages: mkMessages(45),
       },
       cfg,
@@ -356,7 +334,7 @@ describe('buildPrompt — breakpoint interaction with summary synthetics', () =>
 describe('buildPrompt — token breakdown (exact payloads, chars/4 heuristic)', () => {
   it('computes the full breakdown exactly for known component sizes', () => {
     // system: 40 chars → 10 · examples: 20 → 5 · summary: 12 → 3 · memory: 16 → 4
-    // context: JSON {"channelId":"ch_12345678"} = 27 chars → 7
+    // context: turn context of 28 chars → 7
     // tools: undefined → "[]" → 1
     // 2 latest text msgs de 40 chars → (10 + 10 overhead) × 2 = 40
     const built = buildPrompt(
@@ -365,10 +343,9 @@ describe('buildPrompt — token breakdown (exact payloads, chars/4 heuristic)', 
         examples: 'e'.repeat(20),
         summary: 's'.repeat(12),
         memory: 'm'.repeat(16),
-        context: { channelId: 'ch_12345678' },
+        turnContext: 't'.repeat(28),
         messages: [mkTextMsg('user', 'm1', 'u'.repeat(40)), mkTextMsg('assistant', 'm2', 'a'.repeat(40))],
       },
-      { includeTimestamp: false },
     );
 
     expect(built.breakdown).toEqual({

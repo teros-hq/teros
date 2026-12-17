@@ -72,9 +72,10 @@ for a in "$@"; do
   prev=$a
 done
 [ "$bad" = 0 ] || exit 1
+[ "${1:-} ${2:-}" = "compose exec" ] && exit 1
 exit 0
 EOF
-for quiet in ss lsof; do printf '#!/bin/sh\nexit 0\n' > "$SCRATCH/bin/$quiet"; done
+for quiet in ss lsof curl; do printf '#!/bin/sh\nexit 0\n' > "$SCRATCH/bin/$quiet"; done
 chmod +x "$SCRATCH/bin/"*
 
 install() {
@@ -89,15 +90,22 @@ install() {
   [ -f "$OLD_AGENT_MOUNT" ] || fail "$1: $FROM itself lacks its agent's mount source"
 }
 
+run_update() {
+  : > "$SCRATCH/log"; : > "$SCRATCH/problems"
+  (cd "$dir" && env -u TEROS_DB_PORTS_DONE TEROS_BACKEND_WAIT=0 PATH="$SCRATCH/bin:$PATH" STUB_LOG="$SCRATCH/log" STUB_PROBLEMS="$SCRATCH/problems" \
+    OLD_AGENT_MOUNT="$OLD_AGENT_MOUNT" sh ./docker/update.sh < /dev/null) > "$SCRATCH/out" 2>&1
+}
+
 update() {
   dir="$SCRATCH/$1"
-  : > "$SCRATCH/log"; : > "$SCRATCH/problems"
-  (cd "$dir" && env PATH="$SCRATCH/bin:$PATH" STUB_LOG="$SCRATCH/log" STUB_PROBLEMS="$SCRATCH/problems" \
-    OLD_AGENT_MOUNT="$OLD_AGENT_MOUNT" sh ./docker/update.sh < /dev/null) > "$SCRATCH/out" 2>&1 \
-    || fail "$1: $FROM's docker/update.sh exited non-zero"
+  run_update && fail "$1: $FROM's docker/update.sh exited 0, so it restarted Teros on the new release itself"
+  grep -q 'Run the update once more to finish it' "$SCRATCH/out" || fail "$1: $FROM's docker/update.sh stopped without saying to run the update again"
   [ ! -s "$SCRATCH/problems" ] || fail "$1: the update used a path that does not exist"
   [ "$(git -C "$dir" rev-parse HEAD)" = "$new" ] || fail "$1: the install did not move to $NEXT"
   grep -q '^docker compose pull' "$SCRATCH/log" || fail "$1: the update never pulled images"
+  run_update || fail "$1: the second run, with this tree's docker/update.sh, exited non-zero"
+  [ ! -s "$SCRATCH/problems" ] || fail "$1: the second run used a path that does not exist"
+  grep -q '^docker compose .*up' "$SCRATCH/log" || fail "$1: the second run did not restart Teros"
 }
 
 install plain

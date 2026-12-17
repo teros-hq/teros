@@ -44,7 +44,8 @@ export function TilingLayout() {
  */
 function DesktopTilingLayout() {
   const c = useColors()
-  const sidebarExpanded = useNavbarStore((st) => st.isExpanded)
+  const sidebarExpanded = useNavbarStore((st) => st.isExpanded && !st.isHidden)
+  const sidebarHidden = useNavbarStore((st) => st.isHidden)
   const layout = useTilingStore((state) => state.desktops[state.activeDesktopIndex]?.layout)
   const moveWindowToContainer = useTilingStore((state) => state.moveWindowToContainer)
   const moveWindowToNewSplit = useTilingStore((state) => state.moveWindowToNewSplit)
@@ -129,7 +130,7 @@ function DesktopTilingLayout() {
           breathing in the corner notches beside the handle strip. No border
           anywhere — the window block is pure floating surface, not a framed box. */}
       <YStack flex={1} backgroundColor={c.bgSheet} position="relative">
-        <LayoutNodeRenderer node={layout} />
+        <LayoutNodeRenderer node={layout} corner={sidebarHidden} />
         {/* The frame melt (web): the frame bulges into the first pane's left
             edge, flowing around cards, icons and text. */}
         {melt}
@@ -139,15 +140,16 @@ function DesktopTilingLayout() {
 }
 
 /**
- * Renders a layout node recursively
+ * Renders a layout node recursively. `corner`: the node holds the top-left
+ * corner of the screen, where the button of a hidden navbar is (NAV-REQ-26).
  */
-function LayoutNodeRenderer({ node }: { node: LayoutNode }) {
+function LayoutNodeRenderer({ node, corner }: { node: LayoutNode; corner: boolean }) {
   if (node.type === "container") {
-    return <TilingContainer container={node} />
+    return <TilingContainer container={node} underNavbarToggle={corner} />
   }
 
   // Split node
-  return <SplitRenderer split={node} />
+  return <SplitRenderer split={node} corner={corner} />
 }
 
 /** Handle width/height in pixels — keep in sync with SplitHandle's size */
@@ -156,7 +158,7 @@ const HANDLE_SIZE = 8
 /**
  * Renders a split with its two children and the handle
  */
-function SplitRenderer({ split }: { split: SplitNode }) {
+function SplitRenderer({ split, corner }: { split: SplitNode; corner: boolean }) {
   const setRatio = useTilingStore((state) => state.setRatio)
   const isHorizontal = split.direction === "horizontal"
 
@@ -194,7 +196,7 @@ function SplitRenderer({ split }: { split: SplitNode }) {
           : { flexBasis: firstSize, minHeight: 100 }) as any)}
         overflow="visible"
       >
-        <LayoutNodeRenderer node={split.first} />
+        <LayoutNodeRenderer node={split.first} corner={corner} />
       </YStack>
 
       {/* Split handle - fixed size */}
@@ -209,7 +211,7 @@ function SplitRenderer({ split }: { split: SplitNode }) {
           : { flexBasis: secondSize, minHeight: 100 }) as any)}
         overflow="visible"
       >
-        <LayoutNodeRenderer node={split.second} />
+        <LayoutNodeRenderer node={split.second} corner={false} />
       </YStack>
     </Container>
   )

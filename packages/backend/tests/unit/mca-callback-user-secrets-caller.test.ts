@@ -137,10 +137,10 @@ describe('user secrets are those of the member who installed the app (MUW-REQ-29
 
 describe('executeToolViaHttp hands the MCA a callback URL bound to the calling user (003)', () => {
   test('the callback URL carries a grant for context.userId', async () => {
-    let seenCallbackUrl = '';
+    let seenGrant: unknown;
     const httpClient: any = {
       callTool: async (_name: string, _input: unknown, execution: { callbackUrl: string }) => {
-        seenCallbackUrl = execution.callbackUrl;
+        seenGrant = resolveMcaCallGrant(execution.callbackUrl.split('/mca/callback/')[1]);
         return { success: true, result: 'ok' };
       },
     };
@@ -159,7 +159,6 @@ describe('executeToolViaHttp hands the MCA a callback URL bound to the calling u
       workspaceId: 'work_w',
     });
 
-    const segment = seenCallbackUrl.split('/mca/callback/')[1];
-    expect(resolveMcaCallGrant(segment)).toMatchObject({ appId: 'app_gh', userId: MEMBER, channelId: 'ch_member' });
+    expect(seenGrant).toMatchObject({ appId: 'app_gh', userId: MEMBER, channelId: 'ch_member' });
   });
 });

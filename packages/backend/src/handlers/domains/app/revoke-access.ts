@@ -31,7 +31,11 @@ export function createRevokeAccessHandler(mcaService: McaService) {
       throw new HandlerError('ACCESS_DENIED', `You cannot manage access for app ${appId}`)
     }
 
-    const success = await mcaService.revokeAccess(agentId, appId)
+    // AASTN-REQ-20: while a moved app's replacement is in effect, the grant is its.
+    const twin = await mcaService.liveRelayOf(appId)
+    const success = twin
+      ? (await mcaService.revokeAccess(agentId, twin.appId)) || (await mcaService.revokeAccess(agentId, appId))
+      : await mcaService.revokeAccess(agentId, appId)
 
     console.log(`✅ Revoked ${agentId} access to ${appId}`)
 

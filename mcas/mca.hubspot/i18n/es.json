@@ -322,14 +322,16 @@
     },
     "list-engagements": {
       "name": "list-engagements",
-      "description": "Lista interacciones de HubSpot (llamadas, correos, reuniones, notas, tareas). Parámetros: type (call|email|meeting|note|task), limit?, after?, ownerId?, status?, properties?. ownerId filtra por propietario de HubSpot (hubspot_owner_id) — úsalo para \"mis tareas/interacciones\"; los IDs de propietario vienen de /crm/v3/owners. status filtra por la propiedad de estado del tipo (hs_task_status, hs_call_status, hs_email_status, hs_meeting_status; no soportado para notas). Cuando se pasa ownerId o status se usa el endpoint de búsqueda (POST /crm/v3/objects/{type}/search) porque el listado simple no soporta filtrado en servidor.",
+      "description": "Lista interacciones de HubSpot (llamadas, correos, reuniones, notas, tareas). Parámetros: type (call|email|meeting|note|task), limit?, after?, ownerId?, status?, fromDate?, toDate?, properties?. Usa fromDate/toDate para cualquier petición acotada en el tiempo (p. ej. \"llamadas de ayer\", \"reuniones de esta semana\") en lugar de recorrer todo: filtran por la fecha de la actividad (hs_timestamp; en tareas es la fecha de vencimiento). Las fechas son UTC salvo que lleven desfase (p. ej. 2026-12-10T00:00:00+01:00); fromDate es inclusivo; toDate es exclusivo (no se incluye). Ejemplos: un día (10 de dic.) es fromDate=2026-12-10, toDate=2026-12-11; dos días (10 y 11 de dic., o \"del 10 al 11\") es fromDate=2026-12-10, toDate=2026-12-12. Los resultados filtrados salen ordenados por fecha, de más antiguo a más reciente, y el resultado devuelve el rango aplicado. ownerId filtra por propietario de HubSpot (hubspot_owner_id) — úsalo para \"mis tareas/interacciones\"; los IDs de propietario vienen de /crm/v3/owners. status filtra por la propiedad de estado del tipo (hs_task_status, hs_call_status, hs_email_status, hs_meeting_status; no soportado para notas, donde se ignora). Con cualquier filtro (ownerId, status, fromDate/toDate) se usa el endpoint de búsqueda y total cuenta todas las coincidencias, que pueden superar las 10.000 que se pueden paginar (entonces un aviso pide un rango más estrecho). Sin filtros los resultados salen de más antiguo a más reciente por orden de creación y total es null (desconocido). Recorre las páginas con hasMore/nextCursor, nunca con total; un cursor solo vale con los mismos filtros de los que salió.",
       "params": {
         "type": "Tipo de interacción.",
         "limit": "Resultados por página. Mín 1, máx 100, por defecto 50.",
-        "after": "Cursor de paginación (de una página anterior).",
+        "after": "Cursor de paginación: el nextCursor de una llamada anterior con los mismos filtros.",
         "properties": "Propiedades adicionales a incluir.",
         "ownerId": "Filtrar por ID de propietario de HubSpot (hubspot_owner_id), p. ej. para \"mis tareas\". Los IDs vienen de /crm/v3/owners.",
-        "status": "Filtrar por estado, p. ej. NOT_STARTED | IN_PROGRESS | WAITING | COMPLETED para tareas. Se mapea a la propiedad de estado del tipo; no soportado para notas."
+        "status": "Filtrar por estado, p. ej. NOT_STARTED | IN_PROGRESS | WAITING | COMPLETED para tareas. Se mapea a la propiedad de estado del tipo; no soportado para notas.",
+        "fromDate": "Inicio de la ventana sobre la fecha de la actividad, inclusivo. Formatos: YYYY-MM-DD, o YYYY-MM-DDTHH:mm con :ss y .sss opcionales y un desfase Z o ±HH:mm opcional. Una fecha significa las 00:00 UTC de ese día; sin desfase se toma UTC.",
+        "toDate": "Fin de la ventana sobre la fecha de la actividad, exclusivo: ese momento no se incluye. Formatos: YYYY-MM-DD, o YYYY-MM-DDTHH:mm con :ss y .sss opcionales y un desfase Z o ±HH:mm opcional. Una fecha significa las 00:00 UTC de ese día, así que para incluir el 11 de dic. envía 2026-12-12; sin desfase se toma UTC."
       }
     },
     "delete-engagement": {

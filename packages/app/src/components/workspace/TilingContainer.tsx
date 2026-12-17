@@ -53,15 +53,18 @@ import {
 } from "./tabStrip"
 import { CountPill, Ph, WorkingDot } from "../ui/ds"
 import { FONT_SANS } from "../mca/primitives/fonts"
+import { TOGGLE_END } from "../navbar/NavbarControls"
 
 interface Props {
   container: ContainerNode
+  /** Its tab bar leaves room for the button of a hidden navbar (NAV-REQ-26). */
+  underNavbarToggle?: boolean
 }
 
 // Size of the drop zones at the edges (in pixels)
 const DROP_ZONE_SIZE = 120
 
-export function TilingContainer({ container }: Props) {
+export function TilingContainer({ container, underNavbarToggle = false }: Props) {
   const { t } = useTranslation()
   const c = useColors()
   const TC = buildTabColors(c)
@@ -218,7 +221,10 @@ export function TilingContainer({ container }: Props) {
       const x = e.clientX
       const y = e.clientY
 
-      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+      // Something that floats over the pane counts as outside it: a hidden navbar
+      // takes the tab while it peeks (NAV-REQ-28).
+      const covered = !containerRef.current?.contains(document.elementFromPoint(x, y))
+      if (covered || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
         if (dropTarget?.containerId === container.id) {
           setDropTarget(null)
         }
@@ -565,7 +571,7 @@ export function TilingContainer({ container }: Props) {
         ref={setTabBarRefCallback as any}
         height={44}
         alignItems="center"
-        paddingLeft={6}
+        paddingLeft={underNavbarToggle ? TOGGLE_END : 6}
         paddingRight={8}
         position="relative"
         zIndex={2}

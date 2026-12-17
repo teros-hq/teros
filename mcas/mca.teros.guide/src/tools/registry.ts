@@ -30,3 +30,14 @@ export const TOOLS: RegisteredTool[] = [
   reg('search-guide', searchGuide),
   reg('get-guide-section', getGuideSection),
 ];
+
+/**
+ * The same tools in the shape the Teros Station loads (`{ name, tool }`, as
+ * `@teros/mca-datetime/src/tools`): `app.teros.guide` runs these handlers
+ * (AASTN-REQ-18, `handlers` mode).
+ */
+// biome-ignore lint/suspicious/noExplicitAny: erase the per-tool generics for the registry
+export const TOOL_REGISTRY: Array<{ name: string; tool: ToolConfig<any, any> }> = TOOLS.map((t) => ({
+  name: t.name,
+  tool: t.config,
+}));

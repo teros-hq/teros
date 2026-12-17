@@ -625,3 +625,179 @@ describe('CallbackHandlers — Error handling', () => {
     expect((res as any).error).toBeDefined();
   });
 });
+
+describe('AAHOST-REQ-11 — installation ids that would reach the object root', () => {
+  for (const installationId of ['', null, 42, { $ne: null }]) {
+    for (const type of ['storage_put', 'storage_get', 'file_object_put', 'file_object_list', 'lifecycle_install', 'lifecycle_uninstall']) {
+      it(`[AAHOST-AC-17] ${type} with installationId ${JSON.stringify(installationId)} is refused and writes nothing`, async () => {
+        await fs.writeFile(join(TEST_OBJ_PATH, 'keep.txt'), 'keep');
+        const res = await createHandlers().handle({
+          type,
+          installationId,
+          collection: 'guard',
+          documentId: 'd1',
+          document: { a: 1 },
+          data: Buffer.from('x').toString('base64'),
+        } as any);
+        expect(res.success).toBe(false);
+        expect((res as any).error).toBe('Invalid installationId');
+        expect(await db.collection('agent_app_installations').countDocuments()).toBe(0);
+        expect(await db.collection('agent_app_objects').countDocuments()).toBe(0);
+        expect(await db.collection('agent_app_storage_guard').countDocuments()).toBe(0);
+        expect(await fs.readFile(join(TEST_OBJ_PATH, 'keep.txt'), 'utf8')).toBe('keep');
+      });
+    }
+  }
+
+  it('[AAHOST-AC-17] object and lifecycle Requests with no installationId are refused', async () => {
+    for (const type of ['file_object_put', 'lifecycle_install', 'lifecycle_uninstall']) {
+      const res = await createHandlers().handle({ type, data: '' } as any);
+      expect({ type, success: res.success }).toEqual({ type, success: false });
+    }
+    expect(await db.collection('agent_app_installations').countDocuments()).toBe(0);
+  });
+
+  it('[AAHOST-AC-17] a storage Request with no installationId is refused and reads or writes nothing', async () => {
+    const handlers = createHandlers();
+    await db.collection('agent_app_storage_guard_none').insertOne({ _installationId: null, _documentId: 'd0', a: 0 });
+    for (const req of [
+      { type: 'storage_put', collection: 'guard_none', documentId: 'd1', document: { a: 1 } },
+      { type: 'storage_get', collection: 'guard_none', documentId: 'd0' },
+      { type: 'storage_query', collection: 'guard_none', filter: {} },
+      { type: 'storage_update', collection: 'guard_none', documentId: 'd0', patch: { a: 2 } },
+      { type: 'storage_delete', collection: 'guard_none', documentId: 'd0' },
+    ]) {
+      const res = await handlers.handle(req as any);
+      expect({ type: req.type, success: res.success, document: (res as any).document, documents: (res as any).documents }).toEqual({
+        type: req.type,
+        success: false,
+        document: undefined,
+        documents: undefined,
+      });
+    }
+    const left = await db.collection('agent_app_storage_guard_none').find({}).toArray();
+    expect(left.map((d) => [d._documentId, d.a])).toEqual([['d0', 0]]);
+    const scoped = await handlers.handle({ type: 'storage_put', installationId: 'app_1', collection: 'guard_none', documentId: 'd1', document: { a: 1 } } as any);
+    expect(scoped.success).toBe(true);
+  });
+});
+
+describe('AAHOST-REQ-12 — legacy storage beside Station documents', () => {
+  const STATION_DOC = {
+    workspaceId: 'ws_1',
+    _stationId: 'teros-station',
+    _installationId: 'app_1',
+    _documentId: 'd1',
+    text: 'station',
+  };
+
+  it('[AAHOST-AC-18] legacy put, get, query, update and delete see and change only the legacy document', async () => {
+    const collection = `clash_${Date.now()}`;
+    const col = db.collection(`agent_app_storage_${collection}`);
+    const { ensureAgentAppStationStorageIndexes } = await import('../../src/db/indexes');
+    const handlers = createHandlers();
+
+    const put = await handlers.handle({ type: 'storage_put', installationId: 'app_1', collection, documentId: 'd1', document: { text: 'legacy' } } as StoragePutRequest);
+    expect(put.success).toBe(true);
+    await ensureAgentAppStationStorageIndexes(db, col.collectionName);
+    await col.insertOne({ ...STATION_DOC });
+    expect(await col.countDocuments()).toBe(2);
+
+    const get = await handlers.handle({ type: 'storage_get', installationId: 'app_1', collection, documentId: 'd1' } as StorageGetRequest);
+    expect((get as any).document.text).toBe('legacy');
+
+    const query = await handlers.handle({ type: 'storage_query', installationId: 'app_1', collection } as StorageQueryRequest);
+    expect((query as any).documents).toEqual([{ text: 'legacy' }]);
+
+    const again = await handlers.handle({ type: 'storage_put', installationId: 'app_1', collection, documentId: 'd1', document: { text: 'legacy 2', _stationId: 'forged' } } as any);
+    expect(again.success).toBe(true);
+    const upd = await handlers.handle({ type: 'storage_update', installationId: 'app_1', collection, documentId: 'd1', patch: { more: true } } as StorageUpdateRequest);
+    expect(upd.success).toBe(true);
+    const legacy = await col.findOne({ _installationId: 'app_1', _documentId: 'd1', _stationId: { $exists: false } });
+    expect(legacy).toMatchObject({ text: 'legacy 2', more: true });
+    expect(await col.findOne({ _stationId: 'forged' })).toBeNull();
+
+    const del = await handlers.handle({ type: 'storage_delete', installationId: 'app_1', collection, documentId: 'd1' } as StorageDeleteRequest);
+    expect(del.success).toBe(true);
+    const left = await col.find({}).toArray();
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject(STATION_DOC);
+
+    const absent = await handlers.handle({ type: 'storage_update', installationId: 'app_1', collection, documentId: 'd1', patch: { x: 1 } } as StorageUpdateRequest);
+    expect(absent.success).toBe(false);
+    expect(await col.findOne({ _stationId: 'teros-station' })).toMatchObject({ text: 'station' });
+  });
+
+  it('[AAHOST-AC-19] the migration keeps every document, leaves only the new index, and a second run changes nothing', async () => {
+    const { default: migration } = await import('../../src/migrations/20261214_001_agent_app_storage_station_index');
+    const col = db.collection('agent_app_storage_migrated');
+    await col.createIndex({ _installationId: 1, _documentId: 1 }, { name: '_installationId_1__documentId_1', unique: true });
+    await col.insertMany([
+      { _installationId: 'app_1', _documentId: 'd1', text: 'a' },
+      { _installationId: 'app_1', _documentId: 'd2', text: 'b' },
+      { _installationId: 'app_2', _documentId: 'd1', text: 'c' },
+    ]);
+    let clash: unknown;
+    try {
+      await col.insertOne({ ...STATION_DOC });
+    } catch (err) {
+      clash = err;
+    }
+    expect((clash as { code?: number }).code).toBe(11000);
+
+    await migration.up(db);
+    const names = async () => (await col.listIndexes().toArray()).map((i) => i.name).sort();
+    expect(await names()).toEqual(['_id_', '_installationId_1', '_installationId_1__documentId_1__stationId_1']);
+    expect(await col.countDocuments()).toBe(3);
+
+    await migration.up(db);
+    expect(await names()).toEqual(['_id_', '_installationId_1', '_installationId_1__documentId_1__stationId_1']);
+    expect(await col.countDocuments()).toBe(3);
+
+    await col.insertOne({ ...STATION_DOC });
+    let duplicate: unknown;
+    try {
+      await col.insertOne({ _installationId: 'app_1', _documentId: 'd1', text: 'dup' });
+    } catch (err) {
+      duplicate = err;
+    }
+    expect((duplicate as { code?: number }).code).toBe(11000);
+    expect(await col.countDocuments()).toBe(4);
+  });
+
+  it('[AAHOST-AC-19] undoing the migration restores the unique legacy index when no Station document shares an id', async () => {
+    const { default: migration } = await import('../../src/migrations/20261214_001_agent_app_storage_station_index');
+    const col = db.collection('agent_app_storage_undo');
+    await col.insertMany([
+      { _installationId: 'app_1', _documentId: 'd1', text: 'a' },
+      { ...STATION_DOC, _documentId: 'd9' },
+    ]);
+    await migration.up(db);
+    await migration.down!(db);
+    const legacy = (await col.listIndexes().toArray()).find((i) => i.name === '_installationId_1__documentId_1');
+    expect(legacy).toMatchObject({ unique: true });
+    expect(await col.countDocuments()).toBe(2);
+  });
+
+  it('[AAHOST-AC-19] undoing the migration refuses, and changes no index, once a Station document shares an id with another', async () => {
+    const { default: migration } = await import('../../src/migrations/20261214_001_agent_app_storage_station_index');
+    const clean = db.collection('agent_app_storage_clean');
+    const shared = db.collection('agent_app_storage_shared');
+    await clean.insertOne({ _installationId: 'app_2', _documentId: 'd1', text: 'a' });
+    await shared.insertOne({ _installationId: 'app_1', _documentId: 'd1', text: 'legacy' });
+    await migration.up(db);
+    await shared.insertOne({ ...STATION_DOC });
+    const names = async (c: typeof clean) => (await c.listIndexes().toArray()).map((i) => i.name).sort();
+    const before = [await names(clean), await names(shared)];
+
+    let refused: unknown;
+    try {
+      await migration.down!(db);
+    } catch (err) {
+      refused = err;
+    }
+    expect(String(refused)).toContain('agent_app_storage_shared');
+    expect([await names(clean), await names(shared)]).toEqual(before);
+    expect(await shared.countDocuments()).toBe(2);
+  });
+});

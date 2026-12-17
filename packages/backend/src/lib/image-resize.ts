@@ -17,6 +17,9 @@ const __dirname = dirname(__filename);
 /** Cache directory for resized images */
 const CACHE_DIR = join(__dirname, '..', '..', 'cache', 'images');
 
+/** How long a resized image is kept, here and in browsers: one day. */
+export const IMAGE_MAX_AGE_SECONDS = 86_400;
+
 /** Max dimensions to prevent abuse */
 const MAX_DIMENSION = 4096;
 
@@ -74,21 +77,25 @@ export function parseResizeOptions(url: URL): ResizeOptions | null {
 }
 
 /**
- * Generate cache key from file path and resize options
+ * Generate cache key from the file (path, modification time and size) and the
+ * resize options: a replaced image never gets the copy of the previous one.
  */
-function getCacheKey(filePath: string, options: ResizeOptions): string {
+async function getCacheKey(filePath: string, options: ResizeOptions): Promise<string> {
+  const { mtimeMs, size } = await fs.stat(filePath);
   const hash = createHash('sha256');
-  hash.update(filePath);
+  hash.update(`${filePath}:${mtimeMs}:${size}:`);
   hash.update(JSON.stringify(options));
   return hash.digest('hex').slice(0, 32);
 }
 
 /**
- * Get cached resized image if exists
+ * Get cached resized image if it exists and is less than a day old
  */
-async function getCached(cacheKey: string): Promise<Buffer | null> {
+async function getCached(cacheDir: string, cacheKey: string): Promise<Buffer | null> {
   try {
-    const cachePath = join(CACHE_DIR, cacheKey);
+    const cachePath = join(cacheDir, cacheKey);
+    const { mtimeMs } = await fs.stat(cachePath);
+    if (Date.now() - mtimeMs > IMAGE_MAX_AGE_SECONDS * 1000) return null;
     return await fs.readFile(cachePath);
   } catch {
     return null;
@@ -98,10 +105,10 @@ async function getCached(cacheKey: string): Promise<Buffer | null> {
 /**
  * Save resized image to cache
  */
-async function saveToCache(cacheKey: string, data: Buffer): Promise<void> {
+async function saveToCache(cacheDir: string, cacheKey: string, data: Buffer): Promise<void> {
   try {
-    await fs.mkdir(CACHE_DIR, { recursive: true });
-    const cachePath = join(CACHE_DIR, cacheKey);
+    await fs.mkdir(cacheDir, { recursive: true });
+    const cachePath = join(cacheDir, cacheKey);
     await fs.writeFile(cachePath, data);
   } catch (error) {
     // Cache write failure is non-fatal
@@ -166,11 +173,12 @@ export async function transformImageBuffer(
 export async function resizeImage(
   filePath: string,
   options: ResizeOptions,
+  cacheDir: string = CACHE_DIR,
 ): Promise<ResizeResult> {
-  const cacheKey = getCacheKey(filePath, options);
+  const cacheKey = await getCacheKey(filePath, options);
 
   // Check cache first
-  const cached = await getCached(cacheKey);
+  const cached = await getCached(cacheDir, cacheKey);
   if (cached) {
     const format = options.format || extname(filePath).slice(1) as OutputFormat;
     return {
@@ -190,7 +198,7 @@ export async function resizeImage(
   const contentType = `image/${outputFormat === 'jpg' ? 'jpeg' : outputFormat}`;
 
   // Save to cache (async, don't wait)
-  saveToCache(cacheKey, data).catch(() => {});
+  saveToCache(cacheDir, cacheKey, data).catch(() => {});
 
   return { data, contentType, cached: false };
 }

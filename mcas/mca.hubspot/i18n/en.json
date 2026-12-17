@@ -322,13 +322,15 @@
     },
     "list-engagements": {
       "name": "list-engagements",
-      "description": "List HubSpot engagements (calls, emails, meetings, notes, tasks). Params: type (call|email|meeting|note|task), limit?, after?, ownerId?, status?, properties?. ownerId filters by HubSpot owner (hubspot_owner_id) — use it for \"my tasks/engagements\"; owner IDs come from /crm/v3/owners. status filters by the type's status property (hs_task_status, hs_call_status, hs_email_status, hs_meeting_status; not supported for notes). When ownerId or status is provided the tool uses the search endpoint (POST /crm/v3/objects/{type}/search) because the plain list endpoint does not support server-side filtering.",
+      "description": "List HubSpot engagements (calls, emails, meetings, notes, tasks). Params: type (call|email|meeting|note|task), limit?, after?, ownerId?, status?, fromDate?, toDate?, properties?. Use fromDate/toDate for any time-bounded request (e.g. \"calls of yesterday\", \"meetings this week\") instead of paging through everything: they filter on the activity date (hs_timestamp; for tasks it is the due date). Dates are UTC unless an offset is given (e.g. 2026-12-10T00:00:00+01:00); fromDate is inclusive and toDate is exclusive (not included). Examples: one day (Dec 10) is fromDate=2026-12-10, toDate=2026-12-11; two days (Dec 10 and 11, or \"from the 10th to the 11th\") is fromDate=2026-12-10, toDate=2026-12-12. Filtered results come sorted by date, oldest first, and the result echoes the applied range. ownerId filters by HubSpot owner (hubspot_owner_id) — use it for \"my tasks/engagements\"; owner IDs come from /crm/v3/owners. status filters by the type's status property (hs_task_status, hs_call_status, hs_email_status, hs_meeting_status; not supported for notes, where it is ignored). With any filter (ownerId, status, fromDate/toDate) the tool uses the search endpoint and total counts all matches, which may exceed the 10,000 that can be paged (a notice then asks for a narrower range). Without filters results come oldest first in creation order and total is null (unknown). Walk pages with hasMore/nextCursor, never with total; a cursor is only valid with the same filters it came from.",
       "params": {
         "type": "Engagement type.",
         "limit": "Results per page. Min 1, max 100, default 50.",
-        "after": "Pagination cursor (from a previous page).",
+        "after": "Pagination cursor: the nextCursor of a previous call with the same filters.",
         "ownerId": "Filter by HubSpot owner ID (hubspot_owner_id), e.g. for \"my tasks\". Owner IDs come from /crm/v3/owners.",
         "status": "Filter by status, e.g. NOT_STARTED | IN_PROGRESS | WAITING | COMPLETED for tasks. Mapped to the type's status property; not supported for notes.",
+        "fromDate": "Start of the window on the activity date, inclusive. Formats: YYYY-MM-DD, or YYYY-MM-DDTHH:mm with optional :ss and .sss and an optional Z or ±HH:mm offset. A date means 00:00 UTC of that day; no offset means UTC.",
+        "toDate": "End of the window on the activity date, exclusive: the moment itself is not included. Formats: YYYY-MM-DD, or YYYY-MM-DDTHH:mm with optional :ss and .sss and an optional Z or ±HH:mm offset. A date means 00:00 UTC of that day, so to include Dec 11 send 2026-12-12; no offset means UTC.",
         "properties": "Additional properties to include."
       }
     },

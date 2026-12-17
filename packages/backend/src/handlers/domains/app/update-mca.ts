@@ -7,10 +7,12 @@ import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import { requireSystemAdmin } from '../../../auth/auth-helpers'
 import { type McaService, TASKS_APP_REQUIRED } from '../../../services/mca-service'
+import { catalogDependentsOf, dependentsMessage } from '../../../services/app-dependencies'
 
 interface UpdateMcaData {
   mcpId: string
   updates: Record<string, unknown>
+  force?: boolean
 }
 
 export function createUpdateMcaHandler(mcaService: McaService, db: Db) {
@@ -23,6 +25,13 @@ export function createUpdateMcaHandler(mcaService: McaService, db: Db) {
 
     if (!mcpId) {
       throw new HandlerError('INVALID_REQUEST', 'mcpId is required')
+    }
+
+    if (updates?.enabled === false && data.force !== true) {
+      const dependents = await catalogDependentsOf(db, mcpId)
+      if (dependents.length > 0) {
+        throw new HandlerError('HAS_DEPENDENTS', dependentsMessage(mcpId, dependents))
+      }
     }
 
     let updatedMca: Awaited<ReturnType<McaService['updateMcaAvailability']>>

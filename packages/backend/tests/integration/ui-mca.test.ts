@@ -263,12 +263,13 @@ describe('mca.teros.ui E2E (real MCA process + bridge WS + real ui domain)', () 
       'mca.teros.ui',
       WORKSPACE_ID,
     )
-    const wsUrl = `ws://127.0.0.1:${server.port}/mca?appId=${UI_APP_ID}&token=${token}`
+    const wsUrl = `ws://127.0.0.1:${server.port}/mca?appId=${UI_APP_ID}`
     mcaProcess = Bun.spawn(['bun', 'run', MCA_ENTRY], {
       env: {
         ...process.env,
         PORT: String(MCA_PORT),
         MCA_WS_URL: wsUrl,
+        MCA_WS_SECRET: token,
         MCA_APP_ID: UI_APP_ID,
         MCA_REQUIRE_SIGNATURE: 'false',
       },

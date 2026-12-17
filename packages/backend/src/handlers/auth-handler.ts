@@ -17,7 +17,7 @@ import { getDevAutologin } from "../auth/dev-autologin"
 import { type GoogleAuth, getGoogleAuth } from "../auth/google-auth"
 import { type GitHubAuth, getGitHubAuth } from "../auth/github-auth"
 import { type MicrosoftAuth, getMicrosoftAuth } from "../auth/microsoft-auth"
-import { toIsoString, type User } from "../auth/types"
+import { type InterfaceMode, toIsoString, type User } from "../auth/types"
 import type { SessionManager } from "../services/session-manager"
 import type { Db } from "mongodb"
 import { reportError } from "../lib/observability"
@@ -74,6 +74,8 @@ export interface ClientUser {
     avatarUrl?: string
     locale?: string
     timezone?: string
+    /** The frame to show (FOCUS-REQ-2): sent with every auth result so the app opens in it. */
+    interfaceMode: InterfaceMode
   }
   status: string
   role: string
@@ -954,6 +956,7 @@ export class AuthHandler {
         avatarUrl: user.profile.avatarUrl,
         locale: user.profile.locale,
         timezone: user.profile.timezone,
+        interfaceMode: user.profile.interfaceMode,
       },
       status: user.status,
       role: user.role || "user",

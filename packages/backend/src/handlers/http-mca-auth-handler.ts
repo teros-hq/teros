@@ -18,6 +18,7 @@
  */
 
 import { canChangeCredentials, credentialUserOf, NOT_INSTALLER_MESSAGE } from "../auth/credential-owner"
+import { readOnlyMemberMessage } from "../auth/workspace-access"
 import type { IncomingMessage, ServerResponse } from "http"
 import { config } from '../config';
 import { renderOAuthResultPage, scriptJson } from '../lib/oauth-result-page';
@@ -121,6 +122,10 @@ export class HttpMcaAuthHandler {
       const mca = await this.mcaService.getMcaFromCatalog(app.mcaId)
       // MUW-REQ-29: only the member who installed the app connects it, and the
       // credentials are stored under them.
+      if (await this.mcaService.isReadOnlyMemberOfSharedApp(app, userId)) {
+        this.sendError(res, 403, readOnlyMemberMessage("changing the credentials of a shared app"))
+        return
+      }
       if (!canChangeCredentials(app, userId)) {
         this.sendError(res, 403, NOT_INSTALLER_MESSAGE)
         return
@@ -289,6 +294,10 @@ export class HttpMcaAuthHandler {
 
       // MUW-REQ-29: only the member who installed the app disconnects it.
       const mca = await this.mcaService.getMcaFromCatalog(app.mcaId)
+      if (await this.mcaService.isReadOnlyMemberOfSharedApp(app, userId)) {
+        this.sendJsonError(res, 403, readOnlyMemberMessage("changing the credentials of a shared app"))
+        return
+      }
       if (!canChangeCredentials(app, userId)) {
         this.sendJsonError(res, 403, NOT_INSTALLER_MESSAGE)
         return

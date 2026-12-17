@@ -129,7 +129,14 @@ export interface Channel {
    * kind: which interaction is waiting; pointer: its request id.
    * null/undefined = nothing waiting.
    */
-  awaitingUser?: { kind: "form" | "permission" | "auth"; pointer: string } | null
+  awaitingUser?: {
+    kind: "form" | "permission" | "auth"
+    pointer: string
+    /** The app to connect. */
+    title?: string
+    /** How many other things wait in the conversation. */
+    more?: number
+  } | null
   /** Private channel - hidden from lists/search, deleted on close */
   scope?: 'personal' | 'shared'
   /**
@@ -403,7 +410,16 @@ function messageEquals(a: Message, b: Message): boolean {
   if (!ac || !bc || ac.type !== bc.type) return false
   if (ac.type === 'text' && bc.type === 'text') return ac.text === bc.text
   if (ac.type === 'tool_execution' && bc.type === 'tool_execution') {
-    return ac.toolCallId === bc.toolCallId && ac.toolName === bc.toolName && ac.status === bc.status
+    // The result too: a permission that is asked and one already granted can both
+    // be `completed`, and only their output tells them apart (WAIT-REQ-14).
+    return (
+      ac.toolCallId === bc.toolCallId &&
+      ac.toolName === bc.toolName &&
+      ac.status === bc.status &&
+      ac.output === bc.output &&
+      ac.error === bc.error &&
+      (ac.permissionRequestId ?? null) === (bc.permissionRequestId ?? null)
+    )
   }
   // image/video/event/audio/voice — compare by stable identity fields
   if (ac.type === 'image' && bc.type === 'image') return ac.url === bc.url

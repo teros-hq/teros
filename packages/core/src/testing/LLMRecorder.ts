@@ -58,6 +58,7 @@ type ReplayMessage = { role?: string; info?: { role?: string }; parts: any[] };
 
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
 const WEEKDAYS = 'Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday';
+const DROPPED_SYNTHETIC_PREFIXES = ['synthetic-context', 'synthetic-turn-context'];
 const VOLATILE: [RegExp, string][] = [
   [/\bhttps?:\/\/[^\s/)\]"']+(?=\/static\/)/g, '<origin>'],
   [/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, '<time>'],
@@ -82,7 +83,15 @@ export function replayKey(messages: ReplayMessage[]): string {
     .map((m) => ({
       role: m.info?.role ?? m.role,
       parts: m.parts
-        .filter((p) => !(p.synthetic && String(p.messageID ?? '').startsWith('synthetic-context')))
+        .filter(
+          (p) =>
+            !(
+              p.synthetic &&
+              DROPPED_SYNTHETIC_PREFIXES.some((prefix) =>
+                String(p.messageID ?? '').startsWith(prefix),
+              )
+            ),
+        )
         .map((p) => {
           if (p.type === 'text') return { type: 'text', text: scrub(p.text) };
           if (p.type === 'tool') return { type: 'tool', name: p.tool, input: scrub(p.state?.input) };

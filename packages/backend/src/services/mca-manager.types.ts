@@ -66,6 +66,8 @@ export interface StaticToolDefinition {
    * see `loadStaticTools` in `mca-manager.tools.ts`.
    */
   annotations?: McaToolAnnotations;
+  /** Who may call a Station app's tool (agentapps IFACE-REQ-5); absent on an MCA's tools. */
+  ui?: { visibility?: string[] };
 }
 
 /**
@@ -92,6 +94,14 @@ export interface ToolDefinition {
    * (Renderer UX Guide v2 §8).
    */
   annotations?: McaToolAnnotations;
+  /** Who may call it (agentapps ui.visibility); only in an app UI's own list. @spec AAUI-REQ-3 */
+  visibility?: string[];
+}
+
+/** Options of `getToolsForApp`. @spec AAUI-REQ-3 */
+export interface ToolsForAppOptions {
+  /** The app's own UI asks: every tool it serves, with its visibility. @spec AAUI-REQ-3 */
+  forUi?: boolean;
 }
 
 /**

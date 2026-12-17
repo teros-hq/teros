@@ -52,7 +52,10 @@ interface NavbarState {
   lastFetchedAt: number | null;
 
   // UI State
+  /** Wide (true) or the icon rail. Kept while the navbar is hidden. */
   isExpanded: boolean;
+  /** Hidden completely (NAV-REQ-27). */
+  isHidden: boolean;
   isMobileMenuOpen: boolean;
 
   // Actions
@@ -71,12 +74,14 @@ interface NavbarState {
   setLoading: (loading: boolean) => void;
   setLoaded: (loaded: boolean) => void;
   setExpanded: (expanded: boolean) => void;
+  setHidden: (hidden: boolean) => void;
+  toggleHidden: () => void;
   setMobileMenuOpen: (open: boolean) => void;
   loadExpandedState: () => Promise<void>;
   reset: () => void;
 }
 
-export const useNavbarStore = create<NavbarState>((set) => ({
+export const useNavbarStore = create<NavbarState>((set, get) => ({
   // Initial state
   agents: [],
   apps: [],
@@ -87,6 +92,7 @@ export const useNavbarStore = create<NavbarState>((set) => ({
 
   // UI State
   isExpanded: true,
+  isHidden: false,
   isMobileMenuOpen: false,
 
   // Actions
@@ -166,14 +172,25 @@ export const useNavbarStore = create<NavbarState>((set) => ({
     storage.set(STORAGE_KEYS.NAVBAR_EXPANDED, isExpanded).catch(console.error);
   },
 
+  setHidden: (isHidden) => {
+    set({ isHidden });
+    storage.set(STORAGE_KEYS.NAVBAR_HIDDEN, isHidden).catch(console.error);
+  },
+
+  toggleHidden: () => get().setHidden(!get().isHidden),
+
   setMobileMenuOpen: (isMobileMenuOpen) => set({ isMobileMenuOpen }),
 
   loadExpandedState: async () => {
     try {
-      const saved = await storage.get<boolean>(STORAGE_KEYS.NAVBAR_EXPANDED);
-      if (saved !== null) {
-        set({ isExpanded: saved });
-      }
+      const [expanded, hidden] = await Promise.all([
+        storage.get<boolean>(STORAGE_KEYS.NAVBAR_EXPANDED),
+        storage.get<boolean>(STORAGE_KEYS.NAVBAR_HIDDEN),
+      ]);
+      set({
+        ...(expanded !== null && { isExpanded: expanded }),
+        ...(hidden !== null && { isHidden: hidden }),
+      });
     } catch (error) {
       console.error('[NavbarStore] Failed to load expanded state:', error);
     }
@@ -200,5 +217,6 @@ storeRegistry.register('navbar', {
     const state = useNavbarStore.getState()
     state.reset()
     await storage.remove(STORAGE_KEYS.NAVBAR_EXPANDED)
+    await storage.remove(STORAGE_KEYS.NAVBAR_HIDDEN)
   },
 })

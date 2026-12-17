@@ -21,6 +21,8 @@ interface TrackedToolCall {
   toolCallId: string;
   toolName: string;
   mcaId?: string;
+  /** The installed app that serves the tool (AAUI-REQ-7: its inline renderer). */
+  appId?: string;
   input?: Record<string, any>;
 }
 
@@ -47,6 +49,7 @@ export interface ToolCallInput {
   toolCallId: string;
   toolName: string;
   mcaId?: string;
+  appId?: string;
   input?: Record<string, any>;
 }
 
@@ -593,6 +596,8 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
       error?: string;
       duration?: number;
       attachments?: Array<{ url: string; mime: string; filename?: string }>;
+      /** Already bounded by the caller (AAUI-REQ-7). */
+      structuredContent?: unknown;
     }): Promise<void> {
       const toolCallId = toolData.toolCallId;
       if (!toolCallId) {
@@ -620,6 +625,10 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
         }
       }
 
+      const storedAttachments =
+        toolData.status === 'completed'
+          ? (toolData.attachments ?? []).filter((a) => !a.url.startsWith('data:'))
+          : [];
       const toolMessage: Message = {
         messageId: trackedTool.messageId,
         channelId,
@@ -631,11 +640,16 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
           toolCallId: trackedTool.toolCallId,
           toolName: trackedTool.toolName,
           mcaId: trackedTool.mcaId,
+          ...(trackedTool.appId ? { appId: trackedTool.appId } : {}),
           input: trackedTool.input,
           status: toolData.status,
           output: toolData.output,
           error: toolData.error,
           duration: toolData.duration,
+          ...(toolData.structuredContent !== undefined
+            ? { structuredContent: toolData.structuredContent }
+            : {}),
+          ...(storedAttachments.length > 0 ? { attachments: storedAttachments } : {}),
         },
         timestamp: new Date().toISOString(),
       };
@@ -715,6 +729,7 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
           toolCallId: toolCall.toolCallId,
           toolName: toolCall.toolName,
           mcaId: toolCall.mcaId,
+          ...(toolCall.appId ? { appId: toolCall.appId } : {}),
           input: toolCall.input,
         });
 
@@ -737,6 +752,7 @@ export function createStreamingHelpers(state: StreamingState, deps: StreamingSta
             toolCallId: toolCall.toolCallId,
             toolName: toolCall.toolName,
             mcaId: toolCall.mcaId,
+            ...(toolCall.appId ? { appId: toolCall.appId } : {}),
             input: toolCall.input,
             status: 'pending',
           },
@@ -781,10 +797,30 @@ export async function broadcastAboutMessage(
   deps.broadcastToChannel(channelId, forNonOwner(stored), owner ? { userId: owner, event } : undefined);
 }
 
+/**
+ * The largest structured tool result kept for a renderer (serialized bytes).
+ * Past it the card shows the text output only.
+ * @spec AAUI-REQ-7
+ */
+export const MAX_STRUCTURED_CONTENT_BYTES = 256 * 1024;
+
+/** `value` when it is a JSON object or array within the cap, else undefined. */
+export function boundedStructuredContent(value: unknown): unknown {
+  if (value === undefined || value === null || typeof value !== 'object') return undefined;
+  try {
+    const json = JSON.stringify(value);
+    if (Buffer.byteLength(json, 'utf8') > MAX_STRUCTURED_CONTENT_BYTES) return undefined;
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
 export function withoutToolResult({
   toolOutput,
   toolError,
   attachments,
+  structuredContent,
   ...rest
 }: Record<string, unknown>): Record<string, unknown> {
   return rest;

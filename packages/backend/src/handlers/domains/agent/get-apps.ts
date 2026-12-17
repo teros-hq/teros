@@ -7,6 +7,7 @@ import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { WsHandlerContext } from '@teros/shared'
 import { canAccessAgent } from '../../../auth/workspace-access'
 import type { McaService } from '../../../services/mca-service'
+import { reportedMcaId } from '@teros/shared'
 
 interface GetAppsData {
   agentId: string
@@ -39,19 +40,24 @@ export function createGetAppsHandler(mcaService: McaService, db: Db) {
     console.log(`[agent.get-apps] Got ${agentApps.apps.length} apps for agent ${agentId}`)
 
     const apps = await Promise.all(
-      agentApps.apps.map(async ({ app, access }) => ({
-        appId: app.appId,
+      agentApps.apps.map(async ({ app, access }) => {
+        // AASTN-REQ-20: a moved app's replacement shows as the app people installed.
+        const relayOf = (app as { relayOf?: string }).relayOf
+        const mca = relayOf ? ((await mcaService.getMcaFromCatalog(reportedMcaId(app.mca.mcaId))) ?? app.mca) : app.mca
+        return {
+        appId: relayOf ?? app.appId,
         name: app.name,
-        mcaId: app.mca.mcaId,
-        description: app.mca.description,
-        icon: app.mca.icon,
+        mcaId: mca.mcaId,
+        description: mca.description,
+        icon: mca.icon,
         // App.context — the per-app instructions injected into the agent's
         // system prompt (model-service.buildSystemPrompt). Exposed so the UI
         // can show what's actually steering the agent.
         context: app.context ?? '',
         hasAccess: true,
         grantedAt: access.grantedAt,
-      })),
+        }
+      }),
     )
 
     return { agentId, apps }

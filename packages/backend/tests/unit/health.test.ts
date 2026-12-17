@@ -85,4 +85,13 @@ describe('buildHealthReport — /health profundo (TER-418 #218)', () => {
     const r = await buildHealthReport(makeDeps())
     expect(Number.isNaN(Date.parse(r.body.timestamp))).toBe(false)
   })
+
+  it('[AASTN-REQ-1] names the Station apps discovered with tools, so an installer can wait for them', async () => {
+    const bridge = { servedAppIds: () => ['app.company-os', 'app.hello'] }
+    expect((await buildHealthReport(makeDeps({ mcaManager: bridge as any }))).body.agentApps).toEqual({
+      apps: ['app.company-os', 'app.hello'],
+    })
+    expect((await buildHealthReport(makeDeps())).body.agentApps).toBeNull()
+    expect((await buildHealthReport(makeDeps({ mcaManager: null }))).body.agentApps).toBeNull()
+  })
 })

@@ -158,7 +158,7 @@ describe('PermissionManager — persisted permission resolves same-tool pendings
 
 describe('app.update-tool-permission → applyPermissionToPendingRequests', () => {
   function makeHandler(opts: { alwaysAsk?: boolean } = {}) {
-    const applied: Array<{ appId: string; toolName: string; permission: string }> = []
+    const applied: Array<{ appId: string; toolName: string; permission: string; userId: string }> = []
     const app = { appId: 'app_notion', ownerId: 'user_1', name: 'notion', mcaId: 'mca.notion', scope: 'shared' }
     const mcaService = {
       getApp: async () => app,
@@ -183,8 +183,8 @@ describe('app.update-tool-permission → applyPermissionToPendingRequests', () =
       mcaService,
       mcaManager,
       undefined,
-      async (appId, toolName, permission) => {
-        applied.push({ appId, toolName, permission })
+      async (appId, toolName, permission, userId) => {
+        applied.push({ appId, toolName, permission, userId })
         return 1
       },
     )
@@ -198,7 +198,7 @@ describe('app.update-tool-permission → applyPermissionToPendingRequests', () =
     await handler(ctx, { appId: 'app_notion', toolName: 'notion_create-page', permission: 'allow' })
     await new Promise((r) => setTimeout(r, 5)) // fire-and-forget pass
     expect(applied).toEqual([
-      { appId: 'app_notion', toolName: 'notion_create-page', permission: 'allow' },
+      { appId: 'app_notion', toolName: 'notion_create-page', permission: 'allow', userId: 'user_1' },
     ])
   })
 

@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test"
 import { type Db, MongoClient } from "mongodb"
 import { COLLECTIONS } from "../../src/db"
 import { ensureCollectionIndexes } from "../../src/db/indexes"
-import { isTaskConversation } from "../../src/handlers/message/todo-running"
+import { taskOfConversation } from "../../src/handlers/message/todo-running"
 
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017"
 const DB_NAME = `teros_todo_task_conv_test_${Date.now()}`
@@ -65,22 +65,22 @@ afterAll(async () => {
   await client.close()
 })
 
-describe("isTaskConversation (TODOAP-REQ-19)", () => {
+describe("taskOfConversation (TODOAP-REQ-19)", () => {
   it("[TODOAP-AC-54] the conversation that runs a task is a task conversation", async () => {
-    expect(await isTaskConversation(db, WS, "ch_work")).toBe(true)
+    expect(await taskOfConversation(db, WS, "ch_work")).toEqual({ id: "t_1" })
   })
 
   it("[TODOAP-AC-54] the conversation that reviews a task is a task conversation", async () => {
-    expect(await isTaskConversation(db, WS, "ch_review")).toBe(true)
+    expect(await taskOfConversation(db, WS, "ch_review")).toEqual({ id: "t_1" })
   })
 
   it("[TODOAP-AC-54] an ordinary conversation is not a task conversation", async () => {
-    expect(await isTaskConversation(db, WS, "ch_chat")).toBe(false)
+    expect(await taskOfConversation(db, WS, "ch_chat")).toBeNull()
   })
 
   it("[TODOAP-AC-54] a task of another workspace does not make the conversation a task conversation", async () => {
-    expect(await isTaskConversation(db, WS, "ch_other_ws")).toBe(false)
-    expect(await isTaskConversation(db, OTHER_WS, "ch_other_ws")).toBe(true)
+    expect(await taskOfConversation(db, WS, "ch_other_ws")).toBeNull()
+    expect(await taskOfConversation(db, OTHER_WS, "ch_other_ws")).toEqual({ id: "t_3" })
   })
 
   it("[TODOAP-AC-54] the lookup is served by the workspace-prefixed indexes on channelId and reviewChannelId", async () => {

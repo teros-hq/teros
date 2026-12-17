@@ -6,7 +6,7 @@ export const appInstall: ToolConfig = {
   // an agent with allow-all can currently install new apps autonomously.
   annotations: { readOnlyHint: false },
   description:
-    "Install an MCA from the catalog as an app. The installed app is auto-granted to the user's superagents. Apps are scoped to a workspace: their tools are only available in conversations of that workspace.",
+    "Install an MCA from the catalog as an app. The installed app is auto-granted to the user's superagents. Apps are scoped to a workspace: their tools are only available in conversations of that workspace. If the workspace already has this app, it is granted to you instead of installed twice; give a name to install another one on purpose.",
   parameters: {
     type: 'object',
     properties: {
@@ -16,7 +16,7 @@ export const appInstall: ToolConfig = {
       },
       name: {
         type: 'string',
-        description: 'Optional: Custom name for the app (lower-kebab-case). Auto-generated if not provided.',
+        description: 'Optional: Custom name for the app (lower-kebab-case). Auto-generated if not provided. Giving one installs a new app even when the workspace already has one.',
       },
       workspaceId: {
         type: 'string',

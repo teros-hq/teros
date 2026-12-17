@@ -27,6 +27,7 @@ import { promisify } from 'util';
 import { generateProjectTree } from '@teros/core';
 import type { MCAContextPrehook } from '@teros/shared';
 import type { ResolvedApp } from '../types/database';
+import { escapePromptBlockAttr, neutralizePromptTags } from './prompt-safety';
 
 const execAsync = promisify(exec);
 
@@ -135,6 +136,16 @@ async function runToolPrehook(
 }
 
 /**
+ * One app's block. The app's name is written by people and a tool's output can carry
+ * anything (file names, branch names): neither may close the block or open another.
+ *
+ * @spec AINS-REQ-3
+ */
+function renderAppContext(appName: string, label: string, text: string): string {
+  return `<app_context app="${escapePromptBlockAttr(appName)}" prehook="${escapePromptBlockAttr(label)}">\n${neutralizePromptTags(text)}\n</app_context>`;
+}
+
+/**
  * Build the <environment> contributions for one request.
  * Called from model-service.buildSystemPrompt() only when the
  * `prompt.environment-context` flag is on.
@@ -152,14 +163,14 @@ export async function buildEnvironmentContext(input: EnvironmentContextInput): P
 
     if (prehook.text) {
       // Static contribution → cacheable prefix.
-      stableParts.push(`<app_context app="${appName}" prehook="${prehook.label}">\n${prehook.text}\n</app_context>`);
+      stableParts.push(renderAppContext(appName, prehook.label, prehook.text));
       continue;
     }
 
     if (prehook.tool) {
       const contribution = await runToolPrehook(app, prehook, input);
       if (contribution) {
-        volatileParts.push(`<app_context app="${appName}" prehook="${prehook.label}">\n${contribution}\n</app_context>`);
+        volatileParts.push(renderAppContext(appName, prehook.label, contribution));
       }
     }
   }

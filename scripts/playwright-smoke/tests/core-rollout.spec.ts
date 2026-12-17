@@ -3,22 +3,22 @@
  *
  * The unit/integration suite covers the resolver + bucketing + applyCoreRollout
  * against Mongo directly. This spec covers what they can't:
- *  1. Happy path through window.teros as SUPER: create an experimental core, force
- *     the super's own agents onto it (user override → bounded blast radius), apply
- *     → the agent's coreId actually flips; remove the override + apply → it reverts.
- *     Plus the set-rollout/clear-rollout % path (read back via listFeatureFlags).
+ *  1. Happy path through window.teros as SUPER: cores are constants (FFC-REQ-6):
+ *     an agent is born on the canonical `agent` core even with an experimental
+ *     core active, setting a `core.*` rollout is refused, and apply reverts an
+ *     agent moved off the canonical core back onto it.
  *  2. Negative authz: set-rollout / core-rollout-apply / clear-rollout /
  *     feature-flags-list are super-only (user2 = plain user → FORBIDDEN).
  *  3. Render: /admin/agent-cores loads for a super with no JS errors, shows the
  *     "Create core" action, and has no raw i18n keys leaking.
  *
- * Reversible + bounded: it creates its own throwaway core + agent, forces ONLY the
- * super's agents (override, not a global %), and reverts + deactivates + clears in
- * finally — other specs (workers:1, shared DB) see the DB as they left it.
+ * Reversible + bounded: it creates its own throwaway core + agent, reverts the
+ * agent with apply, and deactivates + deletes the core in finally — other specs
+ * (workers:1, shared DB) see the DB as they left it.
  */
 import { capturedErrors, expect, test } from "../fixtures"
 import { openUserMenu } from "../helpers/dom"
-import { attemptAction, evalTeros } from "../helpers/teros"
+import { attemptAction, evalTeros, wsRequest } from "../helpers/teros"
 import { closeDb, deleteAgentCore } from "../helpers/db"
 
 test.afterAll(async () => {
@@ -39,13 +39,9 @@ test.describe("agent-core rollout @admin", () => {
     test.skip(edition === "self-hosted", "rollouts and their admin actions are cloud-only")
   })
 
-  test("super: create-core → override+apply migra el agente → revert lo devuelve; set/clear %", async ({
+  test("super: cores are constants → el agente nace en 'agent', core.* no tiene rollout y apply revierte al canónico", async ({
     superPage,
-    seed,
   }) => {
-    const superUserId = seed.user3.userId
-    expect(superUserId, "userId del super (seed.user3)").toBeTruthy()
-
     // Resolve the stable core's modelId/defaultApps and the super's private workspace.
     const ctx = await evalTeros(superPage, async () => {
       const cores = (await window.teros.agent.listCores()).cores
@@ -113,66 +109,29 @@ test.describe("agent-core rollout @admin", () => {
         )
       expect(await coreIdOf(testAgentId), "el agente nace en el core canónico").toBe("agent")
 
-      // 3. Force ONLY the super's agents onto the experimental one (per-user override → bounded blast radius).
-      await evalTeros(
-        superPage,
-        (a: { key: string; uid: string; core: string }) =>
-          window.teros.admin.setFeatureFlagOverride(a.key, "user", a.uid, a.core),
-        { key: FLAG, uid: superUserId, core: expCoreId },
-      )
-
-      // 4. Apply → the super's agent migrates; other owners' stay unchanged.
-      const up = await evalTeros(superPage, () => window.teros.admin.applyCoreRollout("agent"))
-      expect(up.migrated, "apply migró al menos el agente del super").toBeGreaterThanOrEqual(1)
-      expect(await coreIdOf(testAgentId), "el agente quedó en el core experimental").toBe(expCoreId)
-
-      // 5. Remove the override + apply → it goes back to the canonical one.
-      await evalTeros(
-        superPage,
-        (a: { key: string; uid: string }) =>
-          window.teros.admin.deleteFeatureFlagOverride(a.key, "user", a.uid),
-        { key: FLAG, uid: superUserId },
-      )
-      const down = await evalTeros(superPage, () => window.teros.admin.applyCoreRollout("agent"))
-      expect(down.reverted, "apply revirtió al menos el agente del super").toBeGreaterThanOrEqual(1)
-      expect(await coreIdOf(testAgentId), "el agente volvió al core canónico").toBe("agent")
-
-      // 6. Pure % path: set 50% → read from the flag → clear → read without a rollout.
-      await evalTeros(
-        superPage,
-        (a: { key: string; core: string }) =>
-          window.teros.admin.setFeatureFlagRollout(a.key, a.core, 50),
-        { key: FLAG, core: expCoreId },
-      )
-      const withRollout = await evalTeros(superPage, (key: string) =>
-        window.teros.admin
-          .listFeatureFlags()
-          .then((r) => r.flags.find((f: { key: string }) => f.key === key)?.rollout),
-        FLAG,
-      )
-      expect(withRollout, "el flag refleja el rollout fijado").toMatchObject({
+      const refused = await attemptAction(superPage, "admin-api.feature-flags-set-rollout", {
+        key: FLAG,
         value: expCoreId,
         percentage: 50,
       })
-      await evalTeros(superPage, (key: string) => window.teros.admin.clearFeatureFlagRollout(key), FLAG)
-      const cleared = await evalTeros(superPage, (key: string) =>
-        window.teros.admin
-          .listFeatureFlags()
-          .then((r) => r.flags.find((f: { key: string }) => f.key === key)?.rollout),
-        FLAG,
-      )
-      expect(cleared ?? null, "clear-rollout dejó el flag sin rollout").toBeNull()
+      expect(refused.resolved, "core.agent ya no es un flag de rollout").toBe(false)
+      expect(refused.code, "code").toBe("INVALID_CORE_FLAG")
+      expect(refused.message ?? "", "message").toContain("cores are constants")
+
+      await wsRequest(superPage, "admin-api.agents-change-core", {
+        agentId: testAgentId,
+        coreId: expCoreId,
+      })
+      expect(await coreIdOf(testAgentId), "el agente quedó en el core experimental").toBe(expCoreId)
+
+      const up = await evalTeros(superPage, () => window.teros.admin.applyCoreRollout("agent"))
+      expect(up.reverted, "apply revirtió al menos el agente del super").toBeGreaterThanOrEqual(1)
+      expect(await coreIdOf(testAgentId), "el agente volvió al core canónico").toBe("agent")
     } finally {
       // Cleanup — leave the DB as it was for the other specs (workers:1).
       await evalTeros(
         superPage,
-        async (a: { key: string; uid: string; agentId: string; core: string }) => {
-          try {
-            await window.teros.admin.clearFeatureFlagRollout(a.key)
-          } catch {}
-          try {
-            await window.teros.admin.deleteFeatureFlagOverride(a.key, "user", a.uid)
-          } catch {}
+        async (a: { agentId: string; core: string }) => {
           try {
             await window.teros.admin.applyCoreRollout("agent")
           } catch {}
@@ -183,7 +142,7 @@ test.describe("agent-core rollout @admin", () => {
             await window.teros.agent.updateCore(a.core, { status: "inactive" })
           } catch {}
         },
-        { key: FLAG, uid: superUserId, agentId: testAgentId, core: expCoreId },
+        { agentId: testAgentId, core: expCoreId },
       )
       // Hard-delete the throwaway core (no delete-core WS surface) so re-runs
       // don't pile up inactive cores.
