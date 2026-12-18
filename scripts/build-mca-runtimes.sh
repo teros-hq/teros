@@ -13,8 +13,6 @@ set -e
 # the SSH/pm2/firewall orchestration that only applies to the execution host.
 #
 # Images built: mca-runtime (default), mca-runtime-playwright, mca-runtime-bash.
-# mca-runtime-whatsapp is built only if WAHA_DOCKER_USERNAME/PASSWORD are set
-# (paid upstream base image) — otherwise it is skipped with a warning.
 #
 # Usage:
 #   ./scripts/build-mca-runtimes.sh
@@ -41,13 +39,15 @@ docker build -t "$RUNTIME_REPO/mca-runtime-playwright:latest" $LABEL_ARGS -f mca
 echo "==> Building mca-runtime-bash image..."
 docker build -t "$RUNTIME_REPO/mca-runtime-bash:latest" $LABEL_ARGS -f mcas/mca.teros.bash/docker/Dockerfile .
 
-if [ -n "$WAHA_DOCKER_USERNAME" ] && [ -n "$WAHA_DOCKER_PASSWORD" ]; then
+if [ -f mcas/mca.whatsapp/docker/Dockerfile ]; then
   echo "==> Building mca-runtime-whatsapp image..."
-  echo "$WAHA_DOCKER_PASSWORD" | docker login -u "$WAHA_DOCKER_USERNAME" --password-stdin
-  docker build -t "$RUNTIME_REPO/mca-runtime-whatsapp:latest" $LABEL_ARGS -f mcas/mca.whatsapp/docker/Dockerfile .
-  docker logout
-else
-  echo "==> Skipping mca-runtime-whatsapp (set WAHA_DOCKER_USERNAME/WAHA_DOCKER_PASSWORD to build it)"
+  if [ -n "$WAHA_DOCKER_USERNAME" ] && [ -n "$WAHA_DOCKER_PASSWORD" ]; then
+    echo "$WAHA_DOCKER_PASSWORD" | docker login -u "$WAHA_DOCKER_USERNAME" --password-stdin
+  fi
+  docker build --platform linux/amd64 -t "$RUNTIME_REPO/mca-runtime-whatsapp:latest" $LABEL_ARGS -f mcas/mca.whatsapp/docker/Dockerfile .
+  if [ -n "$WAHA_DOCKER_USERNAME" ] && [ -n "$WAHA_DOCKER_PASSWORD" ]; then
+    docker logout
+  fi
 fi
 
 echo "==> Done. Run 'docker compose up' to start the stack."

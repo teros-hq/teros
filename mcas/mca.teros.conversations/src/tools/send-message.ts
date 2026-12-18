@@ -49,7 +49,7 @@ export const sendMessage: ToolConfig = {
       ...(callerAgentId
         ? { senderType: 'agent' as const, senderId: callerAgentId }
         : { senderType: 'user' as const }),
-    });
+    }, undefined, context.execution);
 
     return {
       success: true,

@@ -206,6 +206,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false,
         "safeWriteHint": true
       }
@@ -247,6 +248,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false,
         "safeWriteHint": true
       }

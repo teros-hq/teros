@@ -29,10 +29,10 @@ registerAllWindowTypes()
  * must be added here deliberately — otherwise the structural test below bites,
  * forcing a conscious choice instead of a silent raw-fallback.
  */
-const NO_SERIALIZE_ALLOWLIST = new Set(["pending-approvals", ...CLOUD_STATELESS_WINDOW_TYPES])
+const NO_SERIALIZE_ALLOWLIST = new Set([...CLOUD_STATELESS_WINDOW_TYPES])
 
 /** Types registered by registerAllWindowTypes() — bites if the registry shrinks. */
-const EXPECTED_TYPE_COUNT = 45 + CLOUD_WINDOW_TYPES.length // +browser (fa4ebd4f9), +feedback-admin (4b49fc7ed), +automate (6106b0400), +todo-node, +teros-provider (ddff910d7), +agents-list +projects-list (NAV-REQ-20/21); −board −project −projects (TASKW-REQ-12)
+const EXPECTED_TYPE_COUNT = 46 + CLOUD_WINDOW_TYPES.length // +agent-app (AAUI-REQ-6), +browser (fa4ebd4f9), +feedback-admin (4b49fc7ed), +automate (6106b0400), +todo-node, +teros-provider (ddff910d7), +agents-list +projects-list (NAV-REQ-20/21); −board −project −projects (TASKW-REQ-12)
 
 const sentinel = (key: string) => `__rt:${key}__`
 

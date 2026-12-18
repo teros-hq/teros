@@ -28,9 +28,21 @@ export function envPositiveInt(name: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/**
+ * Container environment variable that carries the backend→MCA request
+ * signing secret (MCAKEY-REQ-1). Distinct from MCA_CALLBACK_TOKEN, which only
+ * authorizes MCA→backend callbacks.
+ *
+ * @spec MCAKEY-REQ-1
+ */
+export const MCA_REQUEST_SIGNING_SECRET_ENV = 'MCA_REQUEST_SIGNING_SECRET';
+
 export class McaContainerManager {
   private containers = new Map<string, ContainerInfo>();
+  /** MCA→backend callback authorization (Bearer). Never used to sign. */
   private callbackTokens = new Map<string, string>();
+  /** Backend→MCA request signing secrets (MCAKEY-REQ-1). Never sent as a Bearer. */
+  private requestSigningSecrets = new Map<string, string>();
   /**
    * mcaId per registered callback-token key. For containers the key is already
    * present in `containers` (getInfo resolves the mcaId); for stdio MCAs —
@@ -97,6 +109,7 @@ export class McaContainerManager {
       this.backend.releasePort(existing.hostPort);
       this.containers.delete(key);
       this.callbackTokens.delete(key);
+      this.requestSigningSecrets.delete(key);
     }
 
     // In-flight starts count toward the cap: containers register in the map only
@@ -123,19 +136,30 @@ export class McaContainerManager {
     options?: ContainerStartOptions,
   ): Promise<ContainerInfo> {
     const containerName = this.generateContainerName(mcaId, options);
+    // Two independent secrets per container (MCAKEY-REQ-1): the callback token
+    // authorizes MCA→backend callbacks, the signing secret signs backend→MCA
+    // tool calls. Knowing one gives nothing about the other.
     const callbackToken = randomBytes(32).toString('hex');
+    const requestSigningSecret = randomBytes(32).toString('hex');
     this.callbackTokens.set(key, callbackToken);
+    this.requestSigningSecrets.set(key, requestSigningSecret);
+    // Set last so no caller-provided environment can replace it.
+    const startOptions: ContainerStartOptions = {
+      ...options,
+      environment: { ...options?.environment, [MCA_REQUEST_SIGNING_SECRET_ENV]: requestSigningSecret },
+    };
 
     const mode = options?.containerMode ?? 'shared';
     console.log(`[McaContainerManager] Starting ${containerName} (mode: ${mode})`);
 
     this.inFlightStarts++;
     try {
-      const info = await this.backend.start(mcaId, containerName, callbackToken, options);
+      const info = await this.backend.start(mcaId, containerName, callbackToken, startOptions);
       this.containers.set(key, info);
       return info;
     } catch (error: any) {
       this.callbackTokens.delete(key);
+      this.requestSigningSecrets.delete(key);
       reportError(error, { area: 'mca-container-start', extra: { mcaId, containerName } });
       throw error;
     } finally {
@@ -155,6 +179,7 @@ export class McaContainerManager {
     this.backend.releasePort(info.hostPort);
     this.containers.delete(containerKey);
     this.callbackTokens.delete(containerKey);
+    this.requestSigningSecrets.delete(containerKey);
   }
 
   /**
@@ -229,15 +254,15 @@ export class McaContainerManager {
   }
 
   /**
-   * Get the per-container callback token (used as HMAC secret for
-   * backend→container request signing — incident-2026-08-14, Layer B).
+   * Get the per-container secret that signs backend→container tool calls
+   * (incident-2026-08-14 Layer B). Generated with the container and injected
+   * as `MCA_REQUEST_SIGNING_SECRET`; it is not the callback token, which only
+   * authorizes container→backend callbacks (MCAKEY-REQ-1, MCAKEY-REQ-2).
    *
-   * The token is generated when the container starts and is also injected
-   * into the container via `MCA_CALLBACK_TOKEN`. Both sides use it to
-   * sign/verify the `(userId, workspaceId, appId, toolCallId)` tuple.
+   * @spec MCAKEY-REQ-2
    */
-  getCallbackToken(containerKey: string): string | undefined {
-    return this.callbackTokens.get(containerKey);
+  getRequestSigningSecret(containerKey: string): string | undefined {
+    return this.requestSigningSecrets.get(containerKey);
   }
 
   isRunning(containerKey: string): boolean {

@@ -532,3 +532,25 @@ describe('completeToolMessage — permission marker on a pending_permission tool
     expect(broadcasts.at(-1)?.msg.message.content.status).toBe('completed')
   })
 })
+
+describe('completeToolMessage — attachments on the stored tool message', () => {
+  const shot = { url: 'http://localhost:3000/objects/obj_1', mime: 'image/png', filename: 'shot.png' }
+
+  it('[WPATH-AC-4] a completed call keeps its URL attachments in the record and the message broadcast', async () => {
+    const { helpers, broadcasts, messages } = makeStatefulHelpers()
+    await helpers.completeToolMessage({
+      toolCallId: 'tc_42',
+      status: 'completed',
+      output: 'Screenshot captured',
+      attachments: [shot, { url: 'data:image/png;base64,AAAA', mime: 'image/png' }],
+    })
+    expect(messages.get('msg_tool').content.attachments).toEqual([shot])
+    expect(broadcasts.at(-1)?.msg.message.content.attachments).toEqual([shot])
+  })
+
+  it('[WPATH-AC-4] a failed call stores no attachments', async () => {
+    const { helpers, messages } = makeStatefulHelpers()
+    await helpers.completeToolMessage({ toolCallId: 'tc_42', status: 'failed', error: 'boom', attachments: [shot] })
+    expect(messages.get('msg_tool').content.attachments).toBeUndefined()
+  })
+})

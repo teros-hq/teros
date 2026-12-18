@@ -347,12 +347,13 @@ describe('mca.teros.terminal E2E (proceso MCA real + bridge WS + PtyManager real
       'mca.teros.terminal',
       WORKSPACE_ID,
     );
-    const wsUrl = `ws://127.0.0.1:${server.port}/mca?appId=${TERMINAL_APP_ID}&token=${token}`;
+    const wsUrl = `ws://127.0.0.1:${server.port}/mca?appId=${TERMINAL_APP_ID}`;
     mcaProcess = Bun.spawn(['bun', 'run', MCA_ENTRY], {
       env: {
         ...process.env,
         PORT: String(MCA_PORT),
         MCA_WS_URL: wsUrl,
+        MCA_WS_SECRET: token,
         MCA_APP_ID: TERMINAL_APP_ID,
         MCA_REQUIRE_SIGNATURE: 'false',
       },

@@ -23,7 +23,7 @@ import type { Db } from 'mongodb'
 import type { ShareService } from '../../../services/share-service'
 import type { WsHandlerContext } from '@teros/shared'
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import { canAccessWorkspace } from '../../../auth/workspace-access'
+import { canAccessWorkspace, canWriteWorkspace } from '../../../auth/workspace-access'
 import { config } from '../../../config'
 
 // ============================================================================
@@ -67,7 +67,9 @@ async function resolveAuthorizedWorkspace(
   db: Db,
   userId: string,
   channelId: string,
+  mode: 'read' | 'write' = 'read',
 ): Promise<string> {
+  const allowed = mode === 'write' ? canWriteWorkspace : canAccessWorkspace
   const channel = await db.collection<any>('channels').findOne({ channelId })
   if (!channel) {
     throw new HandlerError('CHANNEL_NOT_FOUND', `Channel not found: ${channelId}`)
@@ -75,7 +77,7 @@ async function resolveAuthorizedWorkspace(
   if (!channel.workspaceId) {
     throw new HandlerError('NO_WORKSPACE', `Channel ${channelId} has no associated workspace`)
   }
-  if (!(await canAccessWorkspace(db, userId, channel.workspaceId))) {
+  if (!(await allowed(db, userId, channel.workspaceId))) {
     throw new HandlerError('FORBIDDEN_WORKSPACE', `No access to workspace ${channel.workspaceId}`)
   }
   return channel.workspaceId
@@ -99,7 +101,7 @@ function createFileShareHandler(deps: FileShareDomainDeps) {
       throw new HandlerError('INVALID_FILE_TYPE', 'fileType must be "html" or "markdown"')
     }
 
-    const workspaceId = await resolveAuthorizedWorkspace(db, ctx.userId, channelId)
+    const workspaceId = await resolveAuthorizedWorkspace(db, ctx.userId, channelId, 'write')
 
     let result: Awaited<ReturnType<typeof shareService.createShare>>
     try {

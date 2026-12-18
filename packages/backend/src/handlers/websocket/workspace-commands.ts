@@ -10,6 +10,7 @@ import type { WebSocket } from 'ws';
 import type { McaService } from '../../services/mca-service';
 import { workspaceLimitWsError } from '../../services/billing-gate';
 import type { WorkspaceService } from '../../services/workspace-service';
+import { DependencyError, dependencyPorts, installWithDependencies } from '../../services/app-dependencies';
 
 export interface WorkspaceCommandsDeps {
   workspaceService: WorkspaceService;
@@ -332,12 +333,16 @@ export function createWorkspaceCommands(deps: WorkspaceCommandsDeps) {
           return;
         }
 
-        const app = await mcaService.createWorkspaceApp(workspaceId, mcaId, name || '', userId, {
-          mountPath,
-        });
+        const { app } = await installWithDependencies(
+          dependencyPorts(mcaService['db'], mcaService),
+          { mcaId, workspaceId, userId },
+          () => mcaService.createWorkspaceApp(workspaceId, mcaId, name || '', userId, { mountPath }),
+        );
 
         // Auto-grant the newly installed app to the installer's superagents
         await mcaService.grantAccessToUserSuperagents(userId, app.appId);
+        // AASTN-REQ-20: where its MCA is moved, the app gets its replacement now.
+        await mcaService.reconcileMovedInstallsIn(workspaceId);
 
         const mca = await mcaService.getMcaFromCatalog(mcaId);
 
@@ -360,7 +365,9 @@ export function createWorkspaceCommands(deps: WorkspaceCommandsDeps) {
         console.log(`✅ Installed app ${app.appId} in workspace ${workspaceId}`);
       } catch (error: any) {
         console.error('❌ Error installing workspace app:', error);
-        if (error.message?.includes('Permission denied')) {
+        if (error instanceof DependencyError) {
+          sendError(ws, error.code, error.message);
+        } else if (error.message?.includes('Permission denied')) {
           sendError(ws, 'PERMISSION_DENIED', error.message);
         } else if (error.message?.includes('not found')) {
           sendError(ws, 'NOT_FOUND', error.message);

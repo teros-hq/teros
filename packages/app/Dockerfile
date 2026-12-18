@@ -34,10 +34,11 @@ RUN if [ -z "$EXPO_PUBLIC_WS_URL" ]; then echo "ERROR: EXPO_PUBLIC_WS_URL is req
     if [ -z "$EXPO_PUBLIC_BACKEND_URL" ]; then echo "ERROR: EXPO_PUBLIC_BACKEND_URL is required" && exit 1; fi
 
 # The pnpm workspace needs EVERY package.json (packages/* + mcas/*) to resolve.
-# mcas/*/*.tgz: vendored `file:./x.tgz` deps (e.g. @teros/ocr in file-processor); without them
+# mcas/*/*.tgz, packages/*/vendor/*.tgz: vendored `file:./x.tgz` deps (e.g. @teros/ocr in
+# file-processor, the Agent Apps of the Station); without them
 # `pnpm install --frozen-lockfile` cannot find the tarball.
 COPY --from=manifests /manifests/ ./
-COPY --parents pnpm-lock.yaml pnpm-workspace.yaml mcas/*/*.tgz ./
+COPY --parents pnpm-lock.yaml pnpm-workspace.yaml mcas/*/*.tgz packages/*/vendor/*.tgz ./
 # GITHUB_TOKEN through a secret mount (it stays out of every layer): @vscode/ripgrep (transitive)
 # and other deps download binaries from GitHub in their postinstall; without a token GitHub allows
 # 60 req/h and answers 504. The Actions token allows 1000 req/h. TER-553.
@@ -113,6 +114,8 @@ COPY packages/app/package.json ./packages/app/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/workflows/package.json ./packages/workflows/
 COPY packages/mca-sdk/package.json ./packages/mca-sdk/
+# The vendored Agent Apps tarballs: the app's surface runtime and the pinned protocol.
+COPY packages/agent-apps-station/vendor ./packages/agent-apps-station/vendor
 
 # Copy MCA package.json files (local workspace dependencies)
 COPY mcas/mca.teros.filesystem/package.json ./mcas/mca.teros.filesystem/

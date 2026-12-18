@@ -41,13 +41,14 @@ function makeFakeDb() {
   return {
     updates,
     db: {
-      collection: () => ({
+      collection: (name: string) => ({
         updateOne: async (filter: any, update: any) => {
           updates.push({ filter, update })
           return { modifiedCount: 1 }
         },
         find: () => ({ toArray: async () => [] }),
-        findOne: async () => null,
+        findOne: async () =>
+          name === 'channels' ? { userId: 'user_1', status: 'active', workspaceId: 'work_1' } : null,
       }),
     } as any,
   }
@@ -370,6 +371,7 @@ describe('MessageHandler — grant and deny rewrite the history, never wake (PER
       getToolExecutor: async () => ({ getAppIdForTool: () => 'app_x' }),
       db: { collection: () => ({ updateOne: async () => ({}), findOne: async () => null }) },
       broadcastToChannel: () => {},
+      showWorking: () => () => {},
       mcaManager: { executeTool },
       sessionStore: store,
       processAgentResponse,
@@ -431,6 +433,7 @@ describe('MessageHandler — grant and deny rewrite the history, never wake (PER
       'app_x',
       'x_alpha',
       'allow',
+      'user_1',
     )
     await tick()
 
@@ -441,5 +444,160 @@ describe('MessageHandler — grant and deny rewrite the history, never wake (PER
       { toolName: 'x_alpha', outcome: 'granted' },
       { toolName: 'x_alpha', outcome: 'granted' },
     ])
+  })
+})
+
+describe('Stop on tools approved from a card (PERMB-REQ-6)', () => {
+  it('[PERMB-AC-7] a Stop aborts the running tool and the queued ones, and their batch does not wake', async () => {
+    const { pm, wakes, request } = makeBatch()
+    const a = await request('x_alpha', 'tc_a')
+    const b = await request('x_beta', 'tc_b')
+    const seen: Array<{ id: string; abortedAtStart: boolean }> = []
+    const exec = async ({ toolCallId, signal }: { toolCallId: string; signal?: AbortSignal }) => {
+      seen.push({ id: toolCallId, abortedAtStart: signal!.aborted })
+      if (signal!.aborted) return
+      await new Promise<void>((r) => signal!.addEventListener('abort', () => r()))
+    }
+    await pm.handleResponse(a, true, exec)
+    await pm.handleResponse(b, true, exec)
+    await tick()
+    expect(seen).toEqual([{ id: 'tc_a', abortedAtStart: false }])
+
+    expect(pm.stopExecutions(CHANNEL)).toBe(true)
+    await tick()
+    expect(seen).toEqual([
+      { id: 'tc_a', abortedAtStart: false },
+      { id: 'tc_b', abortedAtStart: true },
+    ])
+    expect(wakes).toHaveLength(0)
+    expect(pm.stopExecutions(CHANNEL)).toBe(false)
+  })
+
+  it('[PERMB-AC-7] a request nobody decided survives the Stop, and deciding it later wakes with it alone', async () => {
+    const { pm, wakes, request } = makeBatch()
+    const a = await request('x_alpha', 'tc_a')
+    const b = await request('x_beta', 'tc_b')
+    await pm.handleResponse(a, true, async ({ signal }) => {
+      await new Promise<void>((r) => signal!.addEventListener('abort', () => r()))
+    })
+    pm.stopExecutions(CHANNEL)
+    await tick()
+    expect(wakes).toHaveLength(0)
+
+    let aborted: boolean | undefined
+    await pm.handleResponse(b, true, async ({ signal }) => {
+      aborted = signal!.aborted
+    })
+    await tick()
+    expect(aborted).toBe(false)
+    expect(wakes.map((w) => w.outcomes)).toEqual([[{ toolName: 'x_beta', outcome: 'granted' }]])
+  })
+
+  it('[PERMB-AC-7] a Stop in one channel leaves the tools of another running', async () => {
+    const { pm, request } = makeBatch()
+    const a = await request('x_alpha', 'tc_a')
+    const gate = deferred()
+    let signalOfA: AbortSignal | undefined
+    await pm.handleResponse(a, true, async ({ signal }) => {
+      signalOfA = signal
+      await gate.promise
+    })
+    await tick()
+    expect(pm.stopExecutions('ch_other')).toBe(false)
+    expect(signalOfA!.aborted).toBe(false)
+    gate.resolve()
+  })
+
+  function restoredStub(executeTool: any) {
+    const { store, written } = makeSessionStore([markerPart('part_a', 'tc_a', 'x_alpha')])
+    const sent: any[] = []
+    const statuses: string[] = []
+    const proto = MessageHandler.prototype as any
+    const stub: any = {
+      channelManager: {
+        getChannel: async () => ({ agentId: 'agent_1', workspaceId: 'work_1', userId: 'user_1' }),
+        getMessage: async () => null,
+      },
+      getToolExecutor: async () => ({ getAppIdForTool: () => 'app_x' }),
+      db: {
+        collection: () => ({
+          updateOne: async (_filter: any, update: any) => {
+            const status = update?.$set?.["content.status"]
+            if (status) statuses.push(status)
+            return {}
+          },
+          findOne: async () => null,
+        }),
+      },
+      broadcastToChannel: (_channel: string, message: any) => sent.push(message),
+      mcaManager: { executeTool },
+      sessionStore: store,
+      typingHeartbeats: new Map(),
+      showWorking: proto.showWorking,
+      updateSessionToolPartResult: proto.updateSessionToolPartResult,
+    }
+    const run = (signal: AbortSignal) =>
+      proto.executeRestoredTool.call(stub, CHANNEL, 'msg_tc_a', 'tc_a', 'x_alpha', {}, 'app_x', 'work_1', signal)
+    const typing = () => sent.filter((m) => m.type === 'typing').map((m) => m.isTyping)
+    const toolStatuses = () => sent.filter((m) => m.chunkType === "tool_status_update").map((m) => m.toolStatus)
+    return { stub, run, written, typing, statuses, toolStatuses }
+  }
+
+  it('[PERMB-AC-7] the approved call gets the Stop signal and the agent shows as working while it runs', async () => {
+    const stop = new AbortController()
+    const executeTool = mock(
+      (_tool: string, _input: any, context: any) =>
+        new Promise((done) =>
+          context.signal.addEventListener('abort', () => done({ output: 'cancelled', isError: true })),
+        ),
+    )
+    const { stub, run, written, typing } = restoredStub(executeTool)
+    const running = run(stop.signal)
+    await tick()
+    expect(typing()).toEqual([true])
+    stop.abort()
+    await running
+    expect(typing()).toEqual([true, false])
+    expect(stub.typingHeartbeats.size).toBe(0)
+    expect(written[0].state).toMatchObject({ status: 'error', error: 'cancelled' })
+  })
+
+  it('[PERMB-AC-7] a call stopped while it waited its turn never reaches its app', async () => {
+    const executeTool = mock(async () => ({ output: 'ran', isError: false }))
+    const { run, written, typing, statuses, toolStatuses } = restoredStub(executeTool)
+    await run(AbortSignal.abort())
+    expect(executeTool).not.toHaveBeenCalled()
+    expect(written[0].state.error).toContain("stopped the conversation before it ran")
+    expect(statuses).toEqual(["failed"])
+    expect(toolStatuses()).not.toContain("running")
+    expect(typing()).toEqual([])
+  })
+
+  it("[PERMB-AC-7] a call stopped while it runs is reported as possibly partly run, not as never run", async () => {
+    const stop = new AbortController()
+    const executeTool = mock(
+      (_tool: string, _input: any, context: any) =>
+        new Promise((_done, fail) =>
+          context.signal.addEventListener("abort", () => fail(new Error("aborted"))),
+        ),
+    )
+    const { run, written } = restoredStub(executeTool)
+    const running = run(stop.signal)
+    await tick()
+    stop.abort()
+    await running
+    expect(written[0].state.error).toContain("while it was running")
+    expect(written[0].state.error).toContain("may have partly run")
+    expect(written[0].state.error).not.toContain("did not run")
+  })
+
+  it('[PERMB-AC-7] the indicator of a turn that runs at the same time is left alone', async () => {
+    const { stub, run, typing } = restoredStub(mock(async () => ({ output: 'ok', isError: false })))
+    const turn = setInterval(() => {}, 60_000)
+    stub.typingHeartbeats.set(CHANNEL, turn)
+    await run(new AbortController().signal)
+    expect(typing()).toEqual([])
+    expect(stub.typingHeartbeats.get(CHANNEL)).toBe(turn)
+    clearInterval(turn)
   })
 })

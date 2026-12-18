@@ -242,11 +242,12 @@ async function generateToolsForMca(mcaId: string): Promise<boolean> {
         };
         for (const t of prev.tools ?? []) {
           const a = t.annotations;
-          if (a && (a.summary || a.group || a.intentTemplate))
+          if (a && (a.summary || a.group || a.intentTemplate || a.outside))
             curated[t.name] = {
               summary: a.summary,
               group: a.group,
               intentTemplate: a.intentTemplate,
+              outside: a.outside,
             };
         }
       }

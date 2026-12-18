@@ -98,7 +98,7 @@ async function run(ctx: any, params: Record<string, unknown>) {
     ctx,
     'import_channel_attachment',
     { channelId: CHANNEL_ID, ...params },
-    USER_ID,
+    { userId: USER_ID, agentId: AGENT_ID, onlyWorkspaceId: null },
     AGENT_ID,
     { ownerId: USER_ID, currentChannelId: CALLER_CHANNEL_ID } as any,
   )

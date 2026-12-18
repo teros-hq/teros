@@ -291,7 +291,9 @@ describe('MUW-5: McaService.setAppScope', () => {
 
     const findOne = mock(() => Promise.resolve(app))
     const findOneAndUpdate = mock(() => Promise.resolve(updatedApp))
-    const collection = mock(() => ({ findOne, findOneAndUpdate }))
+    const collection = mock((name: string) =>
+      name === 'apps' ? { findOne, findOneAndUpdate } : { findOne: async () => null, findOneAndUpdate },
+    )
 
     const db = { collection } as unknown as Db
     const { McaService } = await import('../../src/services/mca-service')

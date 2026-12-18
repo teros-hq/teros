@@ -1,4 +1,10 @@
 import type React from "react"
+import {
+  APP_REQUEST_ANSWERED_EVENT,
+  type AppRequestAnswered,
+  DECISION_ANSWERED_EVENT,
+  type DecisionAnswered,
+} from "@teros/shared"
 import { useTranslation } from "react-i18next"
 import { Platform, View } from "react-native"
 import { YStack } from "tamagui"
@@ -271,6 +277,7 @@ import { BoardEventBubble } from "./chat/BoardEventBubble"
 import { BrowserbaseLiveViewBubble } from "./chat/bubbles/BrowserbaseLiveViewBubble"
 import { RedactedMessageBubble } from "./chat/RedactedMessageBubble"
 import { SystemMessageBubble } from "./chat/SystemMessageBubble"
+import { AppRequestNotice, DecisionNotice } from "./decisions/DecisionNotice"
 import { UserMessageBubble } from "./chat/UserMessageBubble"
 import { OverheardRow } from "./voice/OverheardRow"
 import { fx } from "../styles/fx"
@@ -638,6 +645,32 @@ export function MessageBubble({
         showTimestamp={showTimestamp}
         ownerName={channelOwnerName}
         onToggleRedaction={isChannelOwner ? onToggleRedaction : undefined}
+      />
+    )
+  }
+
+  // An answer to a decision is a notice with its own card, not words of the person (DECI-REQ-4).
+  if (
+    message.content?.type === "event" &&
+    message.content.eventType === DECISION_ANSWERED_EVENT
+  ) {
+    return (
+      <DecisionNotice
+        data={message.content.eventData as DecisionAnswered}
+        at={message.timestamp}
+      />
+    )
+  }
+
+  // So is the end of the request of an app (PREQ-REQ-9).
+  if (
+    message.content?.type === "event" &&
+    message.content.eventType === APP_REQUEST_ANSWERED_EVENT
+  ) {
+    return (
+      <AppRequestNotice
+        data={message.content.eventData as AppRequestAnswered}
+        at={message.timestamp}
       />
     )
   }

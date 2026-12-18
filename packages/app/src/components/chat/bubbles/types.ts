@@ -24,6 +24,8 @@ export interface ToolCall {
   duration?: number;
   /** Attachments from tool execution (images, files, etc.) */
   attachments?: Array<{ url: string; mime: string; filename?: string }>;
+  /** An Agent App tool's structured result, for its inline renderer (AAUI-REQ-7). */
+  structuredContent?: unknown;
   /** Permission request ID (when status is pending_permission) */
   permissionRequestId?: string;
   /** Inline form request ID (when status is pending_user_input — request-user-input tool) */
@@ -71,6 +73,8 @@ export type MessageContent =
       error?: string;
       duration?: number;
       attachments?: Array<{ url: string; mime: string; filename?: string }>;
+      /** An Agent App tool's structured result (AAUI-REQ-7). */
+      structuredContent?: unknown;
       permissionRequestId?: string;
       /** ISO timestamp of when the permission was requested (persisted metadata). */
       permissionRequestedAt?: string;

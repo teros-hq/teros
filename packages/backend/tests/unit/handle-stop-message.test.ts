@@ -70,11 +70,13 @@ function makeStub(opts: {
     opts.canAccess ?? true,
   );
   const sendError = mock((_ws: any, _code: string, _message: string) => {});
+  const stopExecutions = mock((_id: string) => false);
   const stub = {
     channelManager: { getChannel, canAccessChannel },
+    permissionManager: { stopExecutions },
     sendError,
   };
-  return { stub, getChannel, canAccessChannel, sendError };
+  return { stub, getChannel, canAccessChannel, sendError, stopExecutions };
 }
 
 function callHandler(
@@ -145,6 +147,17 @@ describe('MessageHandler.handleStopMessage', () => {
     // hard already purges the queue inside abort() — handler must NOT call clearQueue too.
     expect(worker.clearQueue).toHaveBeenCalledTimes(0);
     expect(sendError).toHaveBeenCalledTimes(0);
+  });
+
+  it('[PERMB-AC-7] soft and hard stop the approved tools of the channel, also with no turn running; queue_only does not', async () => {
+    for (const [kind, calls] of [['soft', 1], ['hard', 1], ['queue_only', 0]] as const) {
+      const { stub, stopExecutions } = makeStub({ channel: { id: CHANNEL_ID } });
+      await callHandler(stub, makeFakeWs(), { type: 'stop_message', channelId: CHANNEL_ID, kind });
+      expect(stopExecutions).toHaveBeenCalledTimes(calls);
+    }
+    const { stub, stopExecutions } = makeStub({ channel: { id: CHANNEL_ID }, canAccess: false });
+    await callHandler(stub, makeFakeWs(), { type: 'stop_message', channelId: CHANNEL_ID, kind: 'hard' });
+    expect(stopExecutions).not.toHaveBeenCalled();
   });
 
   it('queue_only with active worker → clearQueue(), no abort', async () => {

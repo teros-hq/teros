@@ -193,8 +193,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         setTail({ pinned: true, unseen: false })
         pinToBottom(animated)
       },
+      showRow: (id) => {
+        pinnedRef.current = false
+        anchorRef.current = { id, offset: 24 }
+        setTail({ pinned: false })
+        restoreAnchor()
+      },
     }),
-    [pinToBottom, setTail],
+    [pinToBottom, restoreAnchor, setTail],
   )
 
   // The reader moves: re-arm or release the pin, and re-anchor.

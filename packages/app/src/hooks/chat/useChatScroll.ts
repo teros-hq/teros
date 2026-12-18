@@ -11,6 +11,7 @@ import type { MessageListHandle } from "../../components/chat/MessageList"
 export interface ChatScrollState {
   listRef: React.RefObject<MessageListHandle | null>
   scrollToBottom: (animated?: boolean) => void
+  showMessage: (messageId: string) => void
 }
 
 export function useChatScroll(): ChatScrollState {
@@ -20,8 +21,13 @@ export function useChatScroll(): ChatScrollState {
     listRef.current?.scrollToBottom(animated)
   }, [])
 
+  const showMessage = useCallback((messageId: string) => {
+    listRef.current?.showRow(messageId)
+  }, [])
+
   return {
     listRef,
     scrollToBottom,
+    showMessage,
   }
 }

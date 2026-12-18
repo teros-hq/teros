@@ -1,8 +1,9 @@
 # Monday.com Credentials
 
-This MCA is experimental and disabled in the catalog. It runs standalone only,
-with `MONDAY_API_TOKEN` exported in the environment; the Teros runtime provides
-no secret for it (the manifest declares no auth).
+This MCA is experimental and disabled in the catalog (an instance can enable it
+with `TEROS_ENABLE_MCAS`). It runs in the MCA runtime and reads the token from the
+system secret `MONDAY_API_TOKEN` (or `MONDAY_API_TOKEN` in its environment).
+Without one, every tool answers that the app is not configured.
 
 ## How to get the token
 

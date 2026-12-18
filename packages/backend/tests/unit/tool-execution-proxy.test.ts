@@ -1093,7 +1093,8 @@ describe("shared helpers — isProgressNoteTool / isDiscoveryMetaTool", () => {
     expect(isProgressNoteTool(PROXY_TOOL_NAMES.execute, undefined)).toBe(false)
   })
 
-  it("isDiscoveryMetaTool: true for list-installed-apps and list-app-tools", () => {
+  it("isDiscoveryMetaTool: true for the three list tools", () => {
+    expect(isDiscoveryMetaTool("list-catalog-apps")).toBe(true)
     expect(isDiscoveryMetaTool("list-installed-apps")).toBe(true)
     expect(isDiscoveryMetaTool("list-app-tools")).toBe(true)
   })

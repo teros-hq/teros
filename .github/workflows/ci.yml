@@ -259,6 +259,174 @@ jobs:
       - name: Lint the data layer (no raw .collection outside src/db)
         run: bun run lint:data-layer
 
+  root-unit:
+    name: Root unit tests (tests/unit)
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Restore node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+            mcas/*/node_modules
+          key: pnpm-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '**/package.json', '!**/node_modules/**') }}
+          restore-keys: pnpm-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-
+
+      - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @teros/shared and @teros/mca-sdk
+        run: pnpm --filter @teros/shared build && pnpm --filter @teros/mca-sdk build
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Run root tests/unit (tests/unit/docker runs in its own job)
+        run: bun test ./tests/unit/ --path-ignore-patterns='tests/unit/docker/**' --path-ignore-patterns='scripts/publish/overlay/**'
+
+  station:
+    name: Station (unit + types)
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Restore node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+            mcas/*/node_modules
+          key: pnpm-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '**/package.json', '!**/node_modules/**') }}
+          restore-keys: pnpm-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-
+
+      - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @teros/shared and @teros/mca-sdk
+        run: pnpm --filter @teros/shared build && pnpm --filter @teros/mca-sdk build
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Type-check the Station
+        working-directory: packages/agent-apps-station
+        run: pnpm typecheck
+
+      - name: Run the Station tests
+        working-directory: packages/agent-apps-station
+        env:
+          MONGODB_URI: mongodb://localhost:27017
+        run: bun test --timeout 60000
+
+  docker-scripts:
+    name: Docker scripts (shell + tests/unit/docker)
+    runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Restore node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+            mcas/*/node_modules
+          key: pnpm-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '**/package.json', '!**/node_modules/**') }}
+          restore-keys: pnpm-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-
+
+      - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @teros/shared
+        run: pnpm --filter @teros/shared build
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Run docker/tests/*.test.sh
+        run: |
+          failed=""
+          for t in docker/tests/*.test.sh; do
+            echo "::group::$t"
+            bash "$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::failed:$failed"
+            exit 1
+          fi
+
+      - name: Run tests/unit/docker
+        run: bun test tests/unit/docker/
+
   mca-github:
     name: mca.github (unit)
     runs-on: ${{ inputs.runner || vars.CI_RUNNER || 'ubuntu-latest' }}

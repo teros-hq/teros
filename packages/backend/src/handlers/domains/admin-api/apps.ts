@@ -19,6 +19,8 @@ import { generateAppId } from '@teros/core'
 import type { McaService } from '../../../services/mca-service'
 import type { AuthManager } from '../../../auth/auth-manager'
 import { requireOwnerId } from './require-owner'
+import { dependencyPorts, installWithDependencies } from '../../../services/app-dependencies'
+import { withDependencyErrors } from '../app/install'
 
 async function requireAdmin(db: Db, userId: string): Promise<void> {
   const user = await db.collection('users').findOne({ userId })
@@ -98,19 +100,25 @@ export function createAppsCreateHandler(db: Db, mcaService: McaService) {
     const validation = mcaService.validateAppName(appName)
     if (!validation.valid) throw new HandlerError('VALIDATION_ERROR', validation.error!)
 
-    const newApp = await mcaService.createApp({
-      appId: generateAppId(),
-      mcaId: data.mcaId,
-      ownerId,
-      ownerType,
-      // MUW-REQ-10/11: admin-provisioned for a workspace → owned by the admin, shared with the workspace.
-      installedBy: ctx.userId,
-      scope: 'shared',
-      name: appName,
-      status: 'active',
-    })
+    const { app: newApp, dependencies } = await withDependencyErrors(() =>
+      installWithDependencies(
+        dependencyPorts(mcaService['db'], mcaService),
+        { mcaId: data.mcaId, workspaceId: ownerId, userId: ctx.userId },
+        () =>
+          mcaService.createApp({
+            appId: generateAppId(),
+            mcaId: data.mcaId,
+            ownerId,
+            ownerType,
+            installedBy: ctx.userId,
+            scope: 'shared',
+            name: appName,
+            status: 'active',
+          }),
+      ),
+    )
 
-    return { app: newApp }
+    return { app: newApp, dependencies }
   }
 }
 

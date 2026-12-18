@@ -23,6 +23,7 @@ import { workspaceForCall } from "../../lib/workspaceForCall"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { AppSpinner } from "../../components/ui"
 import { useTilingStore } from "../../store/tilingStore"
+import { useReportUnsavedWork } from "../../store/unsavedWork"
 import { useColorScheme } from "react-native"
 import { storage, STORAGE_KEYS } from "../../services/storage"
 import { useColors } from "../../components/mca/primitives/useColors"
@@ -82,6 +83,7 @@ export function CodeEditorWindowContent({ windowId, filePath, workspaceId, chann
   const initCalledRef = useRef(false) // guard: init only once per mount
 
   const [isDirty, setIsDirty] = useState(false)
+  useReportUnsavedWork(windowId, isDirty)
   const [isSaving, setIsSaving] = useState(false)
   const [loadState, setLoadState] = useState<LoadState>("loading")
   const [errorMsg, setErrorMsg] = useState("")

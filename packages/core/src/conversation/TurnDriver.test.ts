@@ -556,7 +556,7 @@ describe('TurnDriver — isPromptTooLongError matcher (each branch alone)', () =
 
 describe('TurnDriver — max steps', () => {
   it('blocks tool execution once maxSteps is reached and clears the flag on exit (board agent)', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('board-runner_add-progress-note')];
     t.executor.behave('search', async () => ({ output: 'ok', isError: false }));
@@ -573,7 +573,7 @@ describe('TurnDriver — max steps', () => {
     const blocked = t.store.partByCallId('call_2')!;
     expect(blocked.state.status).toBe('error');
     expect((blocked.state as { error?: string }).error).toBe(
-      'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit. Add a progress note with add-progress-note summarizing what you accomplished and what remains — this resets your execution counter so you can continue working. Do not call any other tools.',
+      'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit. Call add-progress-note now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
     // finally cleanup: the next turn must NOT inherit the stale flag.
     expect(t.deps.maxStepsReached.size).toBe(0);
@@ -598,7 +598,7 @@ describe('TurnDriver — max steps', () => {
     const blocked = t.store.partByCallId('call_2')!;
     expect(blocked.state.status).toBe('error');
     expect((blocked.state as { error?: string }).error).toBe(
-      'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit for this turn. Give the user a status update — what you accomplished, what remains — and wait for their instructions. Do not call any more tools.',
+      'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit for this turn. Give the user a status update — what you accomplished, what remains — and wait for their instructions. Do not call any more tools. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
     // finally cleanup: the next turn must NOT inherit the stale flag.
     expect(t.deps.maxStepsReached.size).toBe(0);
@@ -607,7 +607,7 @@ describe('TurnDriver — max steps', () => {
   // ---- maxSteps + tool-execution proxy (bug fix) ----
 
   it('proxied progress note passes the maxSteps block (tool=execute-tool, input.tool=add-progress-note)', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     // The executor receives 'execute-tool' as the tool name (proxy mode).
     // It must still execute because input.tool is 'add-progress-note'.
@@ -637,7 +637,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('successful proxied progress note sets the step reset (stepResetRequested)', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.behave('execute-tool', async () => ({ output: 'note saved', isError: false }));
     // Also need a behavior for the tool that runs AFTER the reset
@@ -721,7 +721,7 @@ describe('TurnDriver — max steps', () => {
   // ---- To Do app: add-log-entry is a progress-note tool (TODOAP-REQ-19) ----
 
   it('[TODOAP-AC-24] with To Do tools the block message names set-state + add-log-entry; set-state passes WITHOUT reset; add-log-entry passes and resets', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('todo-list_set-state'), mkTool('todo-list_add-log-entry')];
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -748,7 +748,7 @@ describe('TurnDriver — max steps', () => {
     const part2 = t.store.partByCallId('call_2')!;
     expect(part2.state.status).toBe('error');
     expect((part2.state as { error?: string }).error).toBe(
-      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Add a progress note with add-log-entry (what you accomplished, what remains) — this resets your execution counter so you can continue working. Only if the work is actually complete: move to review with set-state. If you need something from the operator: set-state blocked with your question. No other tools.',
+      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Call add-log-entry now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Only if the work is actually complete: move to review with set-state. If you need something from the operator: set-state blocked with your question. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
     // set-state passed the block (task-completion tool)…
     const part3 = t.store.partByCallId('call_3')!;
@@ -768,7 +768,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[TODOAP-AC-24] a proxied add-log-entry (execute-tool, input.tool=add-log-entry) passes the block and resets the counter', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.behave('execute-tool', async () => ({ output: 'logged', isError: false }));
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -799,7 +799,7 @@ describe('TurnDriver — max steps', () => {
   // never learned about the reset valve. Both must now work.
 
   it('[FLAT-BUG-2026-10-30] a flat-format add_log_entry passes the maxSteps block, resets the counter, and the block message names it', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('todo_list_set_state'), mkTool('todo_list_add_log_entry')];
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -823,7 +823,7 @@ describe('TurnDriver — max steps', () => {
     const part2 = t.store.partByCallId('call_2')!;
     expect(part2.state.status).toBe('error');
     expect((part2.state as { error?: string }).error).toBe(
-      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Add a progress note with add-log-entry (what you accomplished, what remains) — this resets your execution counter so you can continue working. Only if the work is actually complete: move to review with set-state. If you need something from the operator: set-state blocked with your question. No other tools.',
+      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Call add-log-entry now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Only if the work is actually complete: move to review with set-state. If you need something from the operator: set-state blocked with your question. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
     const part3 = t.store.partByCallId('call_3')!;
     expect(part3.state.status).toBe('completed');
@@ -834,7 +834,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[FLAT-BUG-2026-10-30] a flat-format set_progress also passes the block and resets (set-progress decision)', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('search'), mkTool('todo_list_set_progress')];
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -862,7 +862,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[FLAT-BUG-2026-10-30] a flat-format board runner add_progress_note passes the block and resets (boards parity)', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [mkTool('board_runner_move_task'), mkTool('board_runner_add_progress_note')];
     t.executor.behave('board_runner_move_task', async () => ({ output: 'ok:move', isError: false }));
@@ -883,7 +883,7 @@ describe('TurnDriver — max steps', () => {
     const part2 = t.store.partByCallId('call_2')!;
     expect(part2.state.status).toBe('error');
     expect((part2.state as { error?: string }).error).toBe(
-      'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit. Add a progress note with add-progress-note summarizing what you accomplished and what remains — this resets your execution counter so you can continue working. Do not call any other tools.',
+      'Tool execution blocked: maximum steps (1) reached. You have reached the execution limit. Call add-progress-note now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
     expect(t.store.partByCallId('call_3')!.state.status).toBe('completed');
     expect(t.store.partByCallId('call_4')!.state.status).toBe('completed');
@@ -930,7 +930,7 @@ describe('TurnDriver — max steps', () => {
   // report is actually persisted.
 
   it('[2026-11-02] a full To Do runner toolset gets a block message naming set-output + set-state + add-log-entry', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [
       mkTool('search'),
@@ -950,12 +950,12 @@ describe('TurnDriver — max steps', () => {
     const blocked = t.store.partByCallId('call_2')!;
     expect(blocked.state.status).toBe('error');
     expect((blocked.state as { error?: string }).error).toBe(
-      "Tool execution blocked: maximum steps (1) reached. You've reached the step limit without finishing. Add a progress note with add-log-entry (what you accomplished, what remains) — this resets your execution counter so you can continue working. Only if the work is actually complete: deliver with set-output and move to review with set-state. If you need something from the operator: set-state blocked with your question. No other tools.",
+      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Call add-log-entry now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Only if the work is actually complete: deliver with set-output and move to review with set-state. If you need something from the operator: set-state blocked with your question. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
   });
 
   it('[2026-11-02] a proxied set-output (execute-tool, input.tool=set-output) passes the block WITHOUT resetting the counter', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.behave('execute-tool', async () => ({ output: 'output delivered', isError: false }));
     t.executor.behave('search', async () => ({ output: 'ok:search', isError: false }));
@@ -992,7 +992,7 @@ describe('TurnDriver — max steps', () => {
   });
 
   it('[2026-11-02] proxy mode: getAllToolNames() supplies the inventory getTools() hides, so the block message names the runner tools', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     // Proxy mode: the LLM-facing toolset is ONLY the meta-tools — the runner's
     // real tools are executable behind execute-tool but hidden from getTools().
@@ -1018,8 +1018,57 @@ describe('TurnDriver — max steps', () => {
     const blocked = t.store.partByCallId('call_2')!;
     expect(blocked.state.status).toBe('error');
     expect((blocked.state as { error?: string }).error).toBe(
-      "Tool execution blocked: maximum steps (1) reached. You've reached the step limit without finishing. Add a progress note with add-log-entry (what you accomplished, what remains) — this resets your execution counter so you can continue working. Only if the work is actually complete: deliver with set-output and move to review with set-state. If you need something from the operator: set-state blocked with your question. No other tools.",
+      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Call add-log-entry now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Only if the work is actually complete: deliver with set-output and move to review with set-state. If you need something from the operator: set-state blocked with your question. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
+  });
+
+  // ---- A turn that keeps calling tools at the limit ends (TODOAP-REQ-42) ----
+
+  it('[TODOAP-AC-59] ends the turn with an error after 5 responses at the limit, and its usage is published', async () => {
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.executor.tools = [mkTool('search'), mkTool('todo-list_add-log-entry'), mkTool('todo-list_set-state')];
+    t.executor.behave('search', async () => ({ output: 'ok', isError: false }));
+    // The note of the real loop: an invented id, so it fails and resets nothing.
+    t.executor.behave('todo-list_add-log-entry', async () => ({ output: 'Node not found', isError: true }));
+    t.llm.scripts = [
+      { toolCalls: [tc('call_0', 'search', {})], response: r('tool_calls', 10, 1) },
+      { toolCalls: [tc('call_1', 'todo-list_add-log-entry', { nodeId: 'invented' })], response: r('tool_calls', 10, 1) },
+      // Several calls in one response count once: the agent read the notice once.
+      { toolCalls: [tc('call_2', 'search', {}), tc('call_2b', 'search', {})], response: r('tool_calls', 10, 1) },
+      ...[3, 4, 5, 6, 7].map((n) => ({ toolCalls: [tc(`call_${n}`, 'search', {})], response: r('tool_calls', 10, 1) })),
+    ];
+
+    const turn = new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+    await expect(turn).rejects.toThrow('Step limit exceeded: 1 steps used and 5 more responses');
+
+    expect(t.llm.calls.length).toBe(6);
+    expect(t.executor.executions.map((e) => e.options.toolCallId)).toEqual(['call_0', 'call_1']);
+    const last = t.store.partByCallId('call_5')!;
+    expect((last.state as { error?: string }).error).toContain('blocked response 5 of 5');
+    expect((last.state as { error?: string }).error).toContain('Call add-log-entry now for this task (id "tn_1")');
+    expect(t.completions.length).toBe(1);
+    expect(t.deps.maxStepsReached.size).toBe(0);
+  });
+
+  it('[TODOAP-AC-59] a progress note starts the count again', async () => {
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.executor.behave('search', async () => ({ output: 'ok', isError: false }));
+    t.executor.behave('todo-list_add-log-entry', async () => ({ output: 'saved', isError: false }));
+    const blockedFour = (from: number) =>
+      [0, 1, 2, 3].map((n) => ({ toolCalls: [tc(`call_${from + n}`, 'search', {})], response: r('tool_calls', 10, 1) }));
+    t.llm.scripts = [
+      { toolCalls: [tc('call_0', 'search', {})], response: r('tool_calls', 10, 1) },
+      ...blockedFour(1),
+      { toolCalls: [tc('call_note', 'todo-list_add-log-entry', { nodeId: 'tn_1' })], response: r('tool_calls', 10, 1) },
+      { toolCalls: [tc('call_again', 'search', {})], response: r('tool_calls', 10, 1) },
+      ...blockedFour(10),
+      { onText: ['done'], response: r('end_turn', 10, 1) },
+    ];
+    const result = await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+    expect(result.parts.some((p) => p.type === 'text')).toBe(true);
+    expect(t.store.partByCallId('call_again')!.state.status).toBe('completed');
   });
 
   // ---- An ordinary conversation is never a task run (TODOAP-REQ-19) ----
@@ -1031,9 +1080,9 @@ describe('TurnDriver — max steps', () => {
     let lookups = 0;
     const t = mkDeps({
       maxSteps: 1,
-      isTaskRun: async () => {
+      taskOf: async () => {
         lookups += 1;
-        return false;
+        return null;
       },
     });
     t.store.seedUserMessage('message_u01', 'hola');
@@ -1053,8 +1102,10 @@ describe('TurnDriver — max steps', () => {
       { toolCalls: [tc('call_3', 'todo-list_add-log-entry', { text: 'half done' })], response: r('tool_calls', 10, 1) },
       // no reset happened: search is still blocked right after the note
       { toolCalls: [tc('call_4', 'search', {})], response: r('tool_calls', 10, 1) },
-      { toolCalls: [tc('call_5', 'todo-list_set-output', {})], response: r('tool_calls', 10, 1) },
-      { toolCalls: [tc('call_6', 'todo-list_set-state', {})], response: r('tool_calls', 10, 1) },
+      {
+        toolCalls: [tc('call_5', 'todo-list_set-output', {}), tc('call_6', 'todo-list_set-state', {})],
+        response: r('tool_calls', 10, 1),
+      },
       { onText: ['this is where I am'], response: r('end_turn', 10, 1) },
     ];
 
@@ -1063,7 +1114,7 @@ describe('TurnDriver — max steps', () => {
     for (const callId of ['call_2', 'call_3', 'call_4', 'call_5', 'call_6']) {
       const part = t.store.partByCallId(callId)!;
       expect(part.state.status).toBe('error');
-      expect((part.state as { error?: string }).error).toBe(CONVERSATIONAL_BLOCK);
+      expect((part.state as { error?: string }).error).toStartWith(CONVERSATIONAL_BLOCK);
     }
     expect(t.executor.executions.map((e) => e.options.toolCallId)).toEqual(['call_1']);
     // Resolved once for the turn, not per blocked tool call.
@@ -1095,13 +1146,13 @@ describe('TurnDriver — max steps', () => {
     for (const callId of ['call_2', 'call_3', 'call_4']) {
       const part = t.store.partByCallId(callId)!;
       expect(part.state.status).toBe('error');
-      expect((part.state as { error?: string }).error).toBe(CONVERSATIONAL_BLOCK);
+      expect((part.state as { error?: string }).error).toStartWith(CONVERSATIONAL_BLOCK);
     }
     expect(t.executor.executions.map((e) => e.options.toolCallId)).toEqual(['call_1']);
   });
 
   it('[2026-11-02] a board runner toolset gets a block message naming complete-my-task + block-my-task + add-progress-note', async () => {
-    const t = mkDeps({ maxSteps: 1, isTaskRun: async () => true });
+    const t = mkDeps({ maxSteps: 1, taskOf: async () => ({ id: 'tn_1' }) });
     t.store.seedUserMessage('message_u01', 'hola');
     t.executor.tools = [
       mkTool('search'),
@@ -1121,7 +1172,7 @@ describe('TurnDriver — max steps', () => {
     const blocked = t.store.partByCallId('call_2')!;
     expect(blocked.state.status).toBe('error');
     expect((blocked.state as { error?: string }).error).toBe(
-      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Add a progress note with add-progress-note (what you accomplished, what remains) — this resets your execution counter so you can continue working. Only if the work is actually complete: deliver the output and move the task to review with complete-my-task. If you need something from the operator: block-my-task with your question. No other tools.',
+      'Tool execution blocked: maximum steps (1) reached. You\'ve reached the step limit without finishing. Call add-progress-note now for this task (id "tn_1") with what you accomplished and what remains — this resets your execution counter so you can continue working. Only if the work is actually complete: deliver the output and move the task to review with complete-my-task. If you need something from the operator: block-my-task with your question. Every other tool is blocked, also the ones that look the task up. This is blocked response 1 of 5: at the last one the turn ends with an error.',
     );
   });
 });
@@ -1263,6 +1314,36 @@ describe('TurnDriver — emergency compaction (prompt too long)', () => {
       new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal }),
     ).rejects.toThrow('prompt is too long');
     expect(t.llm.calls.length).toBe(1);
+  });
+
+  it('[TPROV-AC-11] pruning that is enough keeps every message, the first one too, and is not reported as a failure', async () => {
+    const reports: unknown[] = [];
+    setCompactionTruncationReporter((notice) => {
+      reports.push(notice);
+    });
+    const t = mkDeps();
+    seedMany(t.store, 40);
+    t.store.seedUserMessage('message_u99', 'continue');
+    const pruned: MessageWithParts[][] = [];
+    t.deps.compactionService = {
+      checkNeedsCompaction: () => ({ shouldCompact: true, currentTokens: 9, threshold: 1, protectedTokens: 0 }),
+      compact: async (messages: MessageWithParts[]) => {
+        pruned.push(messages);
+        return { success: true, messages, messagesCompacted: 0, tokensBefore: 9, tokensAfter: 1 };
+      },
+    } as unknown as CompactionService;
+    t.deps.compactionConfig = COMPACTION_CONFIG;
+    t.llm.scripts = [{ onText: ['ok'], response: r('end_turn', 10, 1) }];
+
+    try {
+      await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+    } finally {
+      setCompactionTruncationReporter(null);
+    }
+
+    expect(pruned[0]!.length).toBeGreaterThan(30);
+    expect(t.llm.calls[0]!.messages.length).toBeGreaterThanOrEqual(pruned[0]!.length);
+    expect(reports).toEqual([]);
   });
 
   it('[TPROV-AC-10] CTX-020: compaction timeout in the normal path degrades to truncation instead of killing the turn and reports it', async () => {
@@ -2144,7 +2225,7 @@ function mkDeps(overrides: Partial<TurnDriverDeps> = {}) {
     interruptStrategy: boundaryAware,
     maxStepsReached: new Map(),
     // An ordinary conversation by default; the task-run cases override it.
-    isTaskRun: async () => false,
+    taskOf: async () => null,
     stepResetRequested: new Map(),
     turnEndRequested: new Map(),
     sessionSummaries: new Map(),
@@ -2346,6 +2427,33 @@ describe('TurnDriver - silent turn on max_tokens with zero content', () => {
   // retries, consuming a second script), so it lives on as this edge case:
   // the same silent shape but with NO usage figures (degraded provider path)
   // must still retry, using the 8192 floor budget.
+  it('the retry budget never exceeds the model output limit', async () => {
+    const t = mkDeps({ maxOutputTokens: 32768 });
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.llm.scripts = [
+      { response: { stopReason: 'max_tokens', usage: { inputTokens: 800, outputTokens: 32768 } } },
+      { onText: ['recuperado'], response: r('end_turn', 10, 5) },
+    ];
+
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+
+    expect(t.llm.calls.length).toBe(2);
+    expect(t.llm.calls[1]!.maxTokens).toBe(32768);
+  });
+
+  it('a model limit above the scaled budget leaves the budget as it was', async () => {
+    const t = mkDeps({ maxOutputTokens: 32768 });
+    t.store.seedUserMessage('message_u01', 'hola');
+    t.llm.scripts = [
+      { response: { stopReason: 'max_tokens', usage: { inputTokens: 800, outputTokens: 1000 } } },
+      { onText: ['recuperado'], response: r('end_turn', 10, 5) },
+    ];
+
+    await new TurnDriver(t.deps).runTurn(mkInput(), { signal: new AbortController().signal });
+
+    expect(t.llm.calls[1]!.maxTokens).toBe(8192);
+  });
+
   it('empty max_tokens with NO usage - retry fires with the 8192 floor budget', async () => {
     const t = mkDeps();
     t.store.seedUserMessage('message_u01', 'hola');

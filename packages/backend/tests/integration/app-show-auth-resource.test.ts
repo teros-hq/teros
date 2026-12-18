@@ -152,6 +152,21 @@ describe('handleAppShowAuth', () => {
     expect(res.body.auth).toBeUndefined();
   });
 
+  it('[WAIT-AC-13] notes the conversation that asks, not the app that calls for it, and only if it is not connected', async () => {
+    if (!available) return;
+    const asked: unknown[][] = [];
+    const askToConnect = async (place: unknown, app: { appId: string }) => {
+      asked.push([place, app.appId]);
+      return null;
+    };
+    const registry = { askToConnect } as any;
+    const ctx = { ...ctxFor(OWNER), channelId: 'app_core', callerChannelId: 'ch_talk', callerAgentId: 'agent_1' };
+    const needsAuth = makeOAuth({ status: 'needs_user_auth', authType: 'oauth2' });
+    await handleAppShowAuth(makeRes(), ctx, db, APP, makeOAuth(), registry);
+    await handleAppShowAuth(makeRes(), ctx, db, APP, needsAuth, registry);
+    expect(asked).toEqual([[{ channelId: 'ch_talk', agentId: 'agent_1' }, APP]]);
+  });
+
   it('denies outsiders', async () => {
     if (!available) return;
     const res = makeRes();

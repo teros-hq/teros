@@ -9,6 +9,8 @@
  * install-app / appearance / context editors (COLOR swatches + ICONO grid).
  */
 
+import { confirmUninstall } from "../../components/apps/confirmUninstall"
+import { useConfirmDialog } from "../../components/apps/useConfirmDialog"
 import { useLucideIcons } from "../../lib/lucideIcons"
 import {
   COLOR_PALETTE,
@@ -242,6 +244,7 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
 
   const client = getTerosClient()
   const toast = useToast()
+  const { ask: askToConfirm, dialog: uninstallDialog } = useConfirmDialog()
   const { closeWindow, updateWindowProps, openWindow } = useTilingStore()
   const { shouldOpenInNewTab } = useClickModifiers()
   const c = useColors()
@@ -490,9 +493,11 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
 
   const handleUninstallApp = async (app: WorkspaceApp) => {
     if (!canEdit) return
+    const { go, force } = await confirmUninstall(client.app, app, t, false, askToConfirm)
+    if (!go) return
 
     try {
-      await client.app.uninstallApp(app.appId)
+      await client.app.uninstallApp(app.appId, { force })
       setWorkspaceApps((prev) => prev.filter((a) => a.appId !== app.appId))
       toast.success(
         t("workspaceDetail.uninstalled"),
@@ -1781,6 +1786,7 @@ export function WorkspaceWindowContent({ windowId, workspaceId }: WorkspaceWindo
           else if (action === "archive") void handleArchiveWorkspace()
         }}
       />
+      {uninstallDialog}
     </View>
   )
 }

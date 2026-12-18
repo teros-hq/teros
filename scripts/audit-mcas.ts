@@ -164,7 +164,7 @@ class MockBackend {
   }
 
   getWsUrl(appId: string): string {
-    return `ws://localhost:${this.port}/mca?appId=${appId}&token=audit_mock`;
+    return `ws://localhost:${this.port}/mca?appId=${appId}`;
   }
 
   getHttpUrl(): string {

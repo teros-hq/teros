@@ -198,7 +198,7 @@ export function useChatPermissions(channelId: string | undefined): PermissionCon
         pendingPermissions.current.set(requestId, { messageId: resolvedMessageId, toolCallId, appId, toolName })
       } else if (toolCallId && isObserverEvent) {
         // TER-338: card lives in a sub-channel we haven't opened. Register the request
-        // anyway so the centralized PendingApprovalsWindow can show it, and emit a
+        // anyway so the "Waiting for you" window can show it, and emit a
         // system message to the parent so the user knows there's an action waiting.
         // GAP-D: the synthetic messageId `observed:...` causes a silent no-op in
         //        useChatStore.updateToolCall — the callbacks detect it and skip it.

@@ -122,6 +122,14 @@ services:
       # start the updater container, which must outlive the backend: spec UPD).
       CONTAINER_AGENT_URL: http://container-agent:10011
       CONTAINER_AGENT_TOKEN: ${CONTAINER_AGENT_TOKEN:?CONTAINER_AGENT_TOKEN is required (openssl rand -hex 32; shared with the container-agent)}
+      # Agent Apps (spec AAHOST): the Teros Station of this compose file. The
+      # token, unset, is derived from the master key the Station also reads
+      # (.secrets/system/encryption.json). The Station's database is fixed
+      # before its first write: changing it later is a migration.
+      AGENT_APPS_DEFAULT_STATION_URL: ${AGENT_APPS_DEFAULT_STATION_URL:-http://station:10031}
+      AGENT_APPS_STATION_TOKEN: ${AGENT_APPS_STATION_TOKEN:-}
+      AGENT_APPS_STATION_DATABASE: ${AGENT_APPS_STATION_DATABASE:-agentapps}
+      AGENT_APPS_OBJECT_STORAGE_PATH: /data/agent-apps-objects
     depends_on:
       - mongodb
       - qdrant
@@ -185,6 +193,56 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # Teros Station (spec AASTN): runs the Agent Apps as its own process, so it
+  # restarts without the backend. Same image as the backend, its own
+  # entrypoint. On in every install: its token, unset, is derived from the
+  # master key it shares with the backend, and its home workspace is its own
+  # (`station`), none of Teros's. It listens on its own address on the compose
+  # network (docker-start.sh); the browser loads the apps' pages through the
+  # published port, AGENT_APPS_STATION_PUBLIC_URL.
+  station:
+    image: ghcr.io/teros-hq/teros-backend:${TEROS_IMAGE_TAG:-latest}
+    container_name: ${TEROS_INSTALL:-teros}-station
+    labels:
+      ai.teros.install: ${TEROS_INSTALL:-teros}
+    restart: unless-stopped
+    working_dir: /app/packages/agent-apps-station
+    command: ["sh", "docker-start.sh", "tsx", "src/main.ts"]
+    ports:
+      - "127.0.0.1:${TEROS_STATION_PORT:-10031}:10031"
+    volumes:
+      # Same-path bind mount (see the backend service): a Workspace's Volume is
+      # `${PWD}/data/volumes/workspaces/<volumeId>` in the database, so the
+      # Station must see that absolute path to read and write it (AASTN-REQ-3).
+      - ${PWD}/data/volumes:${PWD}/data/volumes
+      - ./data/backend/objects:/data/agent-apps-objects
+      - ./.secrets:/app/.secrets:ro
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DATABASE: teros
+      AGENT_APPS_STATION_ID: ${AGENT_APPS_STATION_ID:-teros}
+      AGENT_APPS_STATION_PORT: 10031
+      AGENT_APPS_STATION_PUBLIC_URL: ${AGENT_APPS_STATION_PUBLIC_URL:-http://localhost:${TEROS_STATION_PORT:-10031}}
+      AGENT_APPS_STATION_TOKEN: ${AGENT_APPS_STATION_TOKEN:-}
+      AGENT_APPS_STATION_DATABASE: ${AGENT_APPS_STATION_DATABASE:-agentapps}
+      AGENT_APPS_STATION_HOME_WORKSPACE_ID: ${AGENT_APPS_STATION_HOME_WORKSPACE_ID:-station}
+      AGENT_APPS_STATION_TOOL_CALL_TIMEOUT_MS: ${AGENT_APPS_STATION_TOOL_CALL_TIMEOUT_MS:-}
+      AGENT_APPS_STATION_NATIVE_APPS: ${AGENT_APPS_STATION_NATIVE_APPS:-}
+      AGENT_APPS_OBJECT_STORAGE_PATH: /data/agent-apps-objects
+      # app.teros.core reads Teros through the backend's internal API (AASTN-REQ-12).
+      AGENT_APPS_TEROS_BACKEND_URL: http://backend:3000
+    depends_on:
+      - mongodb
+    networks:
+      - teros-network
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z $$(hostname -i | cut -d' ' -f1) 10031 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   # Frontend Web App
   # The image is built once with no backend URL inside (WEBCFG-REQ-9/10): the

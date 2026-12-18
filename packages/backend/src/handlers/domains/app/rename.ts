@@ -1,5 +1,5 @@
 /**
- * app.rename — Rename an installed app (optionally update context)
+ * app.rename — Rename an installed app, change its instructions (`context`), or both
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
@@ -9,10 +9,11 @@ import type { PubSubService } from '../../../services/pubsub-service'
 
 interface RenameAppData {
   appId: string
-  name: string
+  name?: string
   context?: string
 }
 
+/** @spec AINS-REQ-1 */
 export function createRenameAppHandler(
   mcaService: McaService,
   pubSubService?: PubSubService | null,
@@ -24,13 +25,17 @@ export function createRenameAppHandler(
     if (!appId) {
       throw new HandlerError('MISSING_APP_ID', 'appId is required')
     }
-    if (!name) {
+    // Instructions alone leave the name as it is; an empty name is never valid.
+    if (name === undefined ? context === undefined : !name) {
       throw new HandlerError('MISSING_NAME', 'name is required')
     }
 
-    const result = await mcaService.renameApp(appId, ctx.userId, name)
-    if (!result.success) {
-      throw new HandlerError('RENAME_APP_ERROR', result.error || 'Failed to rename app')
+    if (name !== undefined) {
+      const result = await mcaService.renameApp(appId, ctx.userId, name)
+      if (!result.success) {
+        throw new HandlerError('RENAME_APP_ERROR', result.error || 'Failed to rename app')
+      }
+      console.log(`✅ Renamed app ${appId} to "${name}" for user ${ctx.userId}`)
     }
 
     if (context !== undefined) {
@@ -42,8 +47,6 @@ export function createRenameAppHandler(
         )
       }
     }
-
-    console.log(`✅ Renamed app ${appId} to "${name}" for user ${ctx.userId}`)
 
     if (pubSubService) {
       const updatedApp = await mcaService.getApp(appId)
@@ -69,7 +72,7 @@ export function createRenameAppHandler(
 
     return {
       appId,
-      name,
+      ...(name !== undefined ? { name } : {}),
       ...(context !== undefined ? { context } : {}),
     }
   }

@@ -1,7 +1,7 @@
 /**
  * One tree row (`.nr` in the mock): reserved-space drag handle, caret, 8 px
  * state dot (tasks), title, blocked/review counters, done/total, and the
- * focus (eye) + add actions on hover/selection. The row box starts at its own
+ * row actions on hover/selection, before the assignee. The row box starts at its own
  * indent (margin-left = depth × 16), so fills begin at the row's handle.
  * Selection paints no background (it would mix with the state fills): the
  * handle becomes a pill in the task's state colour (violet for groups) with
@@ -142,7 +142,7 @@ export const TreeRow = memo(function TreeRow({
           marginTop: isRoot ? 6 : 0,
           marginLeft: depth * 16,
           paddingLeft: 4,
-          paddingRight: isTask ? 60 : 92,
+          paddingRight: 8,
           borderRadius: 9,
           position: "relative",
           zIndex: addMenu ? 30 : undefined,
@@ -286,6 +286,40 @@ export const TreeRow = memo(function TreeRow({
               ) : null}
             </View>
           ) : null}
+          {/* The row's actions sit in the flow, between the title and the
+              assignee: showing them shortens the title and never covers the
+              avatar, the conversation bubble or the counters. */}
+          <View
+            testID={`tree-actions-${n.nodeId}`}
+            style={{
+              display: hovered || selected || addMenu || Platform.OS !== "web" ? "flex" : "none",
+              flexDirection: "row",
+              alignItems: "center",
+              flexShrink: 0,
+              marginRight: -4,
+              zIndex: addMenu ? 40 : undefined,
+            }}
+          >
+            {canComplete(n) ? <RowAction icon="check-circle" label={t("tasks.complete", { title: n.text })} onPress={() => onComplete(n.nodeId)} /> : null}
+            <RowAction
+              icon={focused ? "eye-slash" : "eye"}
+              on={focused}
+              label={focused ? t("todo.row.exitFocus", { title: n.text }) : t("todo.row.focus", { title: n.text })}
+              onPress={() => onFocus(n.nodeId)}
+            />
+            {onArchive ? (
+              <RowAction
+                icon="archive"
+                label={archived ? t("todo.row.unarchive", { title: n.text }) : t("todo.row.archive", { title: n.text })}
+                on={archived}
+                onPress={() => onArchive(n.nodeId, !archived)}
+              />
+            ) : null}
+            <View style={{ position: "relative" }}>
+              <RowAction icon="plus" label={t("todo.row.add", { title: n.text })} onPress={() => onAdd(n.nodeId)} />
+              {addMenu}
+            </View>
+          </View>
           {isTask ? (
             <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center" }} accessibilityLabel={assignee?.name}>
               {assignee ? <PersonAvatar person={assignee} size={16} /> : null}
@@ -333,39 +367,6 @@ export const TreeRow = memo(function TreeRow({
               </Tx>
             </Pressable>
           ) : null}
-          <View
-            style={{
-              position: "absolute",
-              right: 2,
-              top: 0,
-              bottom: 0,
-              flexDirection: "row",
-              alignItems: "center",
-              opacity: hovered || selected || addMenu || Platform.OS !== "web" ? 1 : 0,
-              zIndex: addMenu ? 40 : undefined,
-              pointerEvents: hovered || selected || addMenu || Platform.OS !== "web" ? "auto" : "none",
-            }}
-          >
-            {canComplete(n) ? <RowAction icon="check-circle" label={t("tasks.complete", { title: n.text })} onPress={() => onComplete(n.nodeId)} /> : null}
-            <RowAction
-              icon={focused ? "eye-slash" : "eye"}
-              on={focused}
-              label={focused ? t("todo.row.exitFocus", { title: n.text }) : t("todo.row.focus", { title: n.text })}
-              onPress={() => onFocus(n.nodeId)}
-            />
-            {onArchive ? (
-              <RowAction
-                icon="archive"
-                label={archived ? t("todo.row.unarchive", { title: n.text }) : t("todo.row.archive", { title: n.text })}
-                on={archived}
-                onPress={() => onArchive(n.nodeId, !archived)}
-              />
-            ) : null}
-            <View style={{ position: "relative" }}>
-              <RowAction icon="plus" label={t("todo.row.add", { title: n.text })} onPress={() => onAdd(n.nodeId)} />
-              {addMenu}
-            </View>
-          </View>
         </>
       )}
     </Pressable>

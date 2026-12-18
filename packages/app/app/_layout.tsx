@@ -246,6 +246,8 @@ export default function RootLayout() {
           if (profile.edition) updates.edition = profile.edition
           // CSUM-REQ-3: the new-conversation summary preference.
           updates.conversationSummary = profile.conversationSummary
+          // FOCUS-REQ-2: Focus or Advanced.
+          if (profile.interfaceMode) updates.interfaceMode = profile.interfaceMode
           updateProfile(updates)
           useSetupStore.getState().setCapabilities(profile.capabilities)
         } catch (err) {

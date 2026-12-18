@@ -22,6 +22,7 @@ export const STORAGE_KEYS = {
 
   // ── user settings ─────────────────────────────────────────────────────────
   NAVBAR_EXPANDED:      'teros_navbar_expanded',
+  NAVBAR_HIDDEN:        'teros_navbar_hidden',
   VIM_MODE:             'code-editor:vim-mode',
   SHOW_SUB_CONVS:       'teros:show-sub-conversations',
   GETTING_STARTED:      'teros-getting-started-dismissed',
@@ -43,6 +44,8 @@ export const STORAGE_KEYS = {
 
   // ── persisted (backend WS, per workspaceId) ──────────────────────────────
   WORKSPACE_LAYOUT:     'teros_workspace_layout',
+  // Focus mode keeps its own layout, so it never writes the one above (FOCUS-REQ-5)
+  FOCUS_LAYOUT:         'teros_focus_layout',
 } as const
 
 export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS]
@@ -56,6 +59,7 @@ export type StorageDomain = 'auth' | 'user-settings' | 'ui-state' | 'tab-state' 
 export const KEY_DOMAIN: Record<StorageKey, StorageDomain> = {
   [STORAGE_KEYS.AUTH]:                 'auth',
   [STORAGE_KEYS.NAVBAR_EXPANDED]:      'user-settings',
+  [STORAGE_KEYS.NAVBAR_HIDDEN]:        'user-settings',
   [STORAGE_KEYS.VIM_MODE]:             'user-settings',
   [STORAGE_KEYS.SHOW_SUB_CONVS]:       'user-settings',
   [STORAGE_KEYS.GETTING_STARTED]:      'user-settings',
@@ -69,4 +73,5 @@ export const KEY_DOMAIN: Record<StorageKey, StorageDomain> = {
   [STORAGE_KEYS.ACTIVE_DESKTOP_INDEX]:        'tab-state',
   [STORAGE_KEYS.VOICE_SESSION]:        'tab-state',
   [STORAGE_KEYS.WORKSPACE_LAYOUT]:     'persisted',
+  [STORAGE_KEYS.FOCUS_LAYOUT]:         'persisted',
 }

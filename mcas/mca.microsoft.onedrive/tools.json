@@ -390,6 +390,7 @@
         }
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -436,6 +437,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,

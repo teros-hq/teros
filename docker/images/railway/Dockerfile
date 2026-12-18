@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Teros Platform — all-in-one image for Railway (dev)
 #
 # Packages backend (Node/tsx, internal :3000) + frontend static export in one
@@ -37,14 +38,10 @@ RUN apk add --no-cache python3 make g++
 # Workspace manifests first (layer caching), then full mcas/ — pnpm-lock.yaml
 # references the MCA workspace packages, so they must exist for resolution.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/shared/package.json ./packages/shared/
-COPY packages/core/package.json ./packages/core/
-COPY packages/backend/package.json ./packages/backend/
-COPY packages/mca-sdk/package.json ./packages/mca-sdk/
-COPY packages/testing/package.json ./packages/testing/
-COPY packages/app/package.json ./packages/app/
-COPY packages/e2e/package.json ./packages/e2e/
-COPY packages/workflows/package.json ./packages/workflows/
+# Not built here, but a frozen lockfile wants the manifest of every workspace.
+COPY --parents packages/*/package.json ./
+# The vendored Agent Apps tarballs: the app's surface runtime and the pinned protocol.
+COPY packages/agent-apps-station/vendor ./packages/agent-apps-station/vendor
 COPY mcas ./mcas
 
 RUN pnpm install --frozen-lockfile

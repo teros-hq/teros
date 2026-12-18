@@ -24,7 +24,8 @@ import { McaIcon } from "../../components/mca/McaIcon"
 import { useColors } from "../../components/mca/primitives/useColors"
 import { colors as semanticColors } from "../../components/mca/primitives/colors"
 import { availabilityBadges } from "../../components/mca/availabilityBadges"
-import type { CatalogMcaDetail } from "../../services/AppApi"
+import type { CatalogMcaDetail, PlannedDependency } from "../../services/AppApi"
+import { useConfirmDialog } from "../../components/apps/useConfirmDialog"
 import { getTerosClient } from "../../services/terosClientSingleton"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
@@ -133,6 +134,7 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
   const client = getTerosClient()
   const toast = useToast()
   const { t, i18n } = useTranslation()
+  const { ask, dialog } = useConfirmDialog()
   const openWindow = useTilingStore((s) => s.openWindow)
   const closeWindow = useTilingStore((s) => s.closeWindow)
   const activeWorkspaceId = workspaceId ?? useWorkspaceStore((s) => s.activeWorkspaceId)
@@ -147,13 +149,27 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
   const [workspaceMcaIds, setWorkspaceMcaIds] = useState<Set<string>>(new Set())
   // Catalog names of declared dependencies, keyed by mcaId (for the warning copy).
   const [depNames, setDepNames] = useState<Record<string, string>>({})
+  const [plan, setPlan] = useState<PlannedDependency[]>([])
+  const [planError, setPlanError] = useState<string | null>(null)
   // Tools list is capped by default so a long tool list (e.g. Notion's 32)
   // doesn't dominate the tab (progressive disclosure).
   const [showAllTools, setShowAllTools] = useState(false)
   const [tab, setTab] = useState<DetailTab>("overview")
 
+  const loadPlan = useCallback(async () => {
+    try {
+      const { dependencies } = await client.app.planInstall(mcaId, activeWorkspaceId ?? undefined)
+      setPlan(dependencies)
+      setPlanError(null)
+    } catch (err) {
+      setPlan([])
+      setPlanError(err instanceof Error ? err.message : String(err))
+    }
+  }, [client, mcaId, activeWorkspaceId])
+
   const load = useCallback(async () => {
     setLoading(true)
+    void loadPlan()
     try {
       const mca = (await client.app.getCatalogMca(mcaId)).mca
       setDetail(mca)
@@ -223,7 +239,8 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
     } catch (err) {
       console.error("Error refreshing instances:", err)
     }
-  }, [activeWorkspaceId, detail, client])
+    await loadPlan()
+  }, [activeWorkspaceId, detail, client, loadPlan])
 
   // Install a declared dependency (e.g. Bash for Terminal) from the warning
   // banner. Refreshes workspace apps so the banner clears when satisfied.
@@ -250,6 +267,54 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
   // configuration lives in the instance pills (→ app window).
   const handleInstall = useCallback(async () => {
     if (!activeWorkspaceId || !detail) return
+    const toInstall = plan.filter((d) => d.action === "install")
+    if (toInstall.length > 0) {
+      const icons = await Promise.all(
+        toInstall.map((d) =>
+          client.app
+            .getCatalogMca(d.mcaId)
+            .then((r) => r.mca.image ?? r.mca.icon)
+            .catch(() => null),
+        ),
+      )
+      const confirmed = await ask({
+        title: t("catalog.installWithTitle", { name: detail.name, defaultValue: "Install {{name}}?" }),
+        body: (
+          <View style={{ gap: 12 }} testID="catalog-install-confirm">
+            <T step="sm" tone="text2">
+              {t("catalog.installWithIntro", { defaultValue: "These apps will be installed in this workspace too:" })}
+            </T>
+            {toInstall.map((d, i) => (
+              <View key={d.mcaId} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                <Tile>
+                  <McaIcon icon={icons[i]} mcaId={d.mcaId} size={18} color={c.accent} backgroundColor="transparent" borderRadius={0} />
+                </Tile>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <T step="sm" style={{ fontWeight: "600" }}>
+                      {d.name}
+                    </T>
+                    {d.optional ? (
+                      <Badge tone="muted" pill>
+                        {t("catalog.installWithOptional", { defaultValue: "Optional" })}
+                      </Badge>
+                    ) : null}
+                  </View>
+                  {d.reason ? (
+                    <T step="sm" tone="text2">
+                      {d.reason}
+                    </T>
+                  ) : null}
+                </View>
+              </View>
+            ))}
+          </View>
+        ),
+        confirmLabel: t("catalog.installWithConfirm", { defaultValue: "Install" }),
+        cancelLabel: t("common.cancel"),
+      })
+      if (!confirmed) return
+    }
     setInstalling(true)
     try {
       await client.installWorkspaceApp(activeWorkspaceId, detail.mcaId)
@@ -262,7 +327,7 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
     } finally {
       setInstalling(false)
     }
-  }, [activeWorkspaceId, detail, client, refreshInstances, toast])
+  }, [activeWorkspaceId, detail, client, refreshInstances, toast, plan, t, ask, c.accent])
 
   if (loading) {
     return <FullscreenLoader variant="default" label={t("catalog.detailLoading")} />
@@ -292,7 +357,7 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
   // Declared dependencies not satisfied in this workspace (T-002). The banner
   // below the hero warns before install — Terminal without Bash is the case
   // that motivated the field (audit 2026-10-18).
-  const missingDeps = (detail.dependencies ?? []).filter((d) => !workspaceMcaIds.has(d))
+  const missingDeps = plan.filter((d) => d.action === "install").map((d) => d.mcaId)
 
   const homepageHost = detail.homepage?.replace(/^https?:\/\//, "").replace(/\/$/, "")
 
@@ -375,6 +440,7 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
     c.categoryBadges[detail.category as keyof typeof c.categoryBadges] ?? c.categoryBadges.other
 
   return (
+    <View style={{ flex: 1 }}>
     <Page>
       {/* Breadcrumb */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 16 }}>
@@ -418,35 +484,39 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
                 marginTop: 14,
               }}
             >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 5,
-                  height: 22,
-                  paddingHorizontal: 9,
-                  borderRadius: 100,
-                  backgroundColor: catTint.bg,
-                }}
-              >
-                <Ph
-                  name={CAT_ICONS[detail.category] ?? "dots-three"}
-                  size={11}
-                  color={catTint.text}
-                />
-                <T step="xxs" color={catTint.text} style={{ fontSize: 9.5, lineHeight: 12 }}>
-                  {categoryLabel(detail.category, t)}
-                </T>
-              </View>
+              {detail.category ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    height: 22,
+                    paddingHorizontal: 9,
+                    borderRadius: 100,
+                    backgroundColor: catTint.bg,
+                  }}
+                >
+                  <Ph
+                    name={CAT_ICONS[detail.category] ?? "dots-three"}
+                    size={11}
+                    color={catTint.text}
+                  />
+                  <T step="xxs" color={catTint.text} style={{ fontSize: 9.5, lineHeight: 12 }}>
+                    {categoryLabel(detail.category, t)}
+                  </T>
+                </View>
+              ) : null}
               {availChips.map((b) => (
                 <Badge key={b.key} tone={AVAIL_TONE[b.tint]} pill>
                   {i18n.t(`catalog.availability.${b.key}`, { defaultValue: b.label })}
                 </Badge>
               ))}
               {detail.version ? <Badge mono pill>{`v${detail.version}`}</Badge> : null}
-              <Badge pill icon="key">
-                {authLabel(detail.authType, t)}
-              </Badge>
+              {detail.authType && detail.authType !== "none" ? (
+                <Badge pill icon="key">
+                  {authLabel(detail.authType, t)}
+                </Badge>
+              ) : null}
               <Badge pill icon="wrench">
                 {t("catalog.toolCount", { count: detail.tools.length })}
               </Badge>
@@ -484,6 +554,9 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
                 icon="download-simple"
                 loading={installing}
                 onPress={handleInstall}
+                disabledReason={
+                  planError ? t("catalog.installBlockedReason", { defaultValue: "An app it needs cannot be installed" }) : undefined
+                }
               >
                 {t("catalog.install")}
               </Btn>
@@ -516,61 +589,82 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
         </View>
       </Card>
 
-      {/* Unsatisfied dependencies warning (T-002) — suggests installing the
-          missing apps (e.g. Bash for Terminal) before/after installing this one. */}
-      {missingDeps.length > 0 ? (
-        <Card pad style={{ marginBottom: 24, borderColor: semanticColors.amber, borderWidth: 1 }}>
+      {planError ? (
+        <Card pad testID="catalog-deps-error" style={{ marginBottom: 24, borderColor: semanticColors.amber, borderWidth: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
             <Ph name="warning" size={20} color={semanticColors.amber} style={{ marginTop: 2 }} />
-            <View style={{ flex: 1, gap: 10 }}>
+            <View style={{ flex: 1, gap: 6 }}>
               <T step="base" style={{ fontWeight: "600" }}>
-                {t("catalog.dependenciesTitle", {
-                  count: missingDeps.length,
-                  defaultValue: "Missing dependencies",
-                })}
+                {t("catalog.dependenciesBlockedTitle", { name: trName, defaultValue: "{{name}} cannot be installed here" })}
               </T>
               <T step="sm" tone="text2">
-                {t("catalog.dependenciesBody", {
-                  name: trName,
-                  defaultValue:
-                    "{{name}} needs the following apps installed in this workspace to work properly:",
-                })}
+                {planError}
               </T>
-              {missingDeps.map((depId) => (
-                <View
-                  key={depId}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+            </View>
+          </View>
+        </Card>
+      ) : plan.length > 0 ? (
+        <Card pad testID="catalog-deps" style={{ marginBottom: 24 }}>
+          <View style={{ gap: 10 }}>
+            <T step="base" style={{ fontWeight: "600" }}>
+              {installState === "install" && missingDeps.length > 0
+                ? t("catalog.dependenciesInstallTitle", { name: trName, defaultValue: "Installing {{name}} also installs" })
+                : t("catalog.dependenciesUsesTitle", { name: trName, defaultValue: "{{name}} works with" })}
+            </T>
+            {plan.map((dep) => (
+              <View
+                key={dep.mcaId}
+                testID={`catalog-dep-${dep.mcaId}`}
+                style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+              >
+                <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                     <Ph name="cube" size={15} color={c.text3} />
                     <T step="sm" style={{ fontWeight: "600" }}>
-                      {depNames[depId] ?? depId}
+                      {dep.name}
                     </T>
-                    <T step="code" tone="text3">
-                      {depId}
-                    </T>
+                    {dep.optional ? (
+                      <T step="12" tone="text3">
+                        {t("catalog.dependencyOptional", { defaultValue: "Optional" })}
+                      </T>
+                    ) : null}
                   </View>
+                  {dep.reason ? (
+                    <T step="sm" tone="text2" style={{ marginLeft: 23 }}>
+                      {dep.reason}
+                    </T>
+                  ) : null}
+                  {dep.action === "skip" ? (
+                    <T step="sm" tone="text2" style={{ marginLeft: 23 }} testID={`catalog-dep-${dep.mcaId}-skip`}>
+                      {t("catalog.dependencySkipped", { reason: dep.skipReason, defaultValue: "Not installed: {{reason}}" })}
+                    </T>
+                  ) : null}
+                </View>
+                {dep.action === "skip" ? (
+                  <Badge tone="muted" pill>
+                    {t("catalog.dependencyWillSkip", { defaultValue: "Skipped" })}
+                  </Badge>
+                ) : dep.action === "present" ? (
+                  <Badge tone="g" dot pill>
+                    {t("catalog.dependencyInstalled", { defaultValue: "Installed" })}
+                  </Badge>
+                ) : installState === "install" ? (
+                  <Badge tone="a" dot pill>
+                    {t("catalog.dependencyWillInstall", { defaultValue: "Will be installed" })}
+                  </Badge>
+                ) : (
                   <Btn
                     variant="sec"
                     size="sm"
                     icon="download-simple"
-                    loading={installingDep === depId}
-                    onPress={() => handleInstallDep(depId)}
+                    loading={installingDep === dep.mcaId}
+                    onPress={() => handleInstallDep(dep.mcaId)}
                   >
-                    {t("catalog.installDependency", {
-                      name: depNames[depId] ?? depId,
-                      defaultValue: "Install {{name}}",
-                    })}
+                    {t("catalog.installDependency", { name: dep.name, defaultValue: "Install {{name}}" })}
                   </Btn>
-                </View>
-              ))}
-            </View>
+                )}
+              </View>
+            ))}
           </View>
         </Card>
       ) : null}
@@ -743,6 +837,8 @@ export function CatalogDetailWindowContent({ windowId, mcaId, workspaceId }: Pro
         </View>
       ) : null}
     </Page>
+    {dialog}
+    </View>
   )
 }
 

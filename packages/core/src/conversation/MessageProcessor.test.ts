@@ -348,6 +348,32 @@ describe('MessageProcessor.handleToolResult', () => {
     expect((withAttach.state as { attachments?: unknown[] }).attachments).toEqual([file]);
   });
 
+  it('[AAUI-AC-6] structuredContent reaches tool_complete, never the stored part', async () => {
+    const { store, processor, events } = setup();
+    await processor.next('message_a');
+    await processor.handleToolCall(mkToolCall('call_1', 'company-os_get-strategic-view', {}));
+    await processor.handleToolResult({
+      toolCallId: 'call_1',
+      output: '# Strategy',
+      structuredContent: { company: { name: 'Flowing' } },
+    });
+    const complete = events.find((e) => e.message.type === 'tool_complete');
+    expect((complete?.message as { structuredContent?: unknown }).structuredContent).toEqual({
+      company: { name: 'Flowing' },
+    });
+    const written = store.writePartCalls.at(-1) as ToolPart;
+    expect(JSON.stringify(written.state)).not.toContain('Flowing');
+  });
+
+  it('[AAUI-AC-6] a failed call publishes no structuredContent', async () => {
+    const { processor, events } = setup();
+    await processor.next('message_a');
+    await processor.handleToolCall(mkToolCall('call_1', 'x', {}));
+    await processor.handleToolResult({ toolCallId: 'call_1', output: 'boom', isError: true, structuredContent: { a: 1 } });
+    const complete = events.find((e) => e.message.type === 'tool_complete');
+    expect('structuredContent' in (complete?.message as object)).toBe(false);
+  });
+
   it('duration reflects real elapsed time (end strictly after start)', async () => {
     // Survivor hunt M8: with `end := start` the duration freezes at 0 and the
     // frontend shows bogus tool timings — assert real elapsed time.

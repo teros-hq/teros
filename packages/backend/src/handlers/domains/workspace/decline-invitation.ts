@@ -20,6 +20,11 @@ interface DeclineInvitationData {
   inviteToken: string
 }
 
+/**
+ * Build the `workspace.decline_invitation` handler.
+ *
+ * @spec MUW-REQ-30
+ */
 export function createDeclineInvitationHandler(
   workspaceService: WorkspaceService,
   userService: UserService,

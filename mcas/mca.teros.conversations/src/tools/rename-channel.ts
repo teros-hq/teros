@@ -49,7 +49,7 @@ export const renameChannel: ToolConfig = {
     const result = await wsClient.queryConversations<RenameChannelResult>('rename_channel', {
       channelId,
       name,
-    });
+    }, undefined, context.execution);
 
     return {
       success: true,

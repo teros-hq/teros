@@ -9,7 +9,8 @@ import { readdir } from 'fs/promises';
 import { join } from 'path';
 
 interface TreeNode {
-  path: string[];
+  name: string;
+  isDirectory: boolean;
   children: TreeNode[];
 }
 
@@ -33,154 +34,72 @@ const DEFAULT_EXCLUDE = [
   '.idea',
 ];
 
+/**
+ * Reads the folders level by level and stops at `limit` entries: it runs in
+ * every turn of every agent, and a workspace can have hundreds of thousands of files.
+ */
 export async function generateProjectTree(options: TreeOptions): Promise<string> {
   const { cwd, limit = 200, excludePatterns = DEFAULT_EXCLUDE } = options;
+  const read = (path: string) => readFolder(path, excludePatterns);
 
-  // Get all files recursively
-  const files = await getAllFiles(cwd, cwd, excludePatterns);
+  const root: TreeNode = { name: '', isDirectory: true, children: [] };
+  let folders = [{ node: root, path: cwd }];
+  let left = limit;
 
-  // Build tree structure
-  const root: TreeNode = {
-    path: [],
-    children: [],
-  };
+  while (folders.length > 0) {
+    const found = await Promise.all(folders.map(({ path }) => read(path)));
 
-  for (const file of files) {
-    const parts = file.split('/');
-    getPath(root, parts, true);
-  }
-
-  // Sort tree
-  sortTree(root);
-
-  // Limit and render tree
-  const limitedRoot = limitTree(root, limit);
-  return renderTree(limitedRoot);
-}
-
-async function getAllFiles(
-  basePath: string,
-  currentPath: string,
-  excludePatterns: string[],
-): Promise<string[]> {
-  const files: string[] = [];
-
-  try {
-    const entries = await readdir(currentPath, { withFileTypes: true });
-
-    for (const entry of entries) {
-      // Skip excluded patterns
-      if (excludePatterns.includes(entry.name)) {
-        continue;
-      }
-
-      const fullPath = join(currentPath, entry.name);
-      const relativePath = fullPath.substring(basePath.length + 1);
-
-      if (entry.isDirectory()) {
-        // Recurse into directory
-        const subFiles = await getAllFiles(basePath, fullPath, excludePatterns);
-        files.push(...subFiles);
-      } else if (entry.isFile()) {
-        files.push(relativePath);
-      }
-    }
-  } catch (error) {
-    // Ignore permission errors and continue
-  }
-
-  return files;
-}
-
-function getPath(node: TreeNode, parts: string[], create: boolean): TreeNode | undefined {
-  if (parts.length === 0) return node;
-  let current = node;
-  for (const part of parts) {
-    let existing = current.children.find((x) => x.path.at(-1) === part);
-    if (!existing) {
-      if (!create) return undefined;
-      existing = {
-        path: current.path.concat(part),
-        children: [],
-      };
-      current.children.push(existing);
-    }
-    current = existing;
-  }
-  return current;
-}
-
-function sortTree(node: TreeNode) {
-  node.children.sort((a, b) => {
-    // Directories first
-    if (!a.children.length && b.children.length) return 1;
-    if (!b.children.length && a.children.length) return -1;
-    // Then alphabetically
-    return a.path.at(-1)!.localeCompare(b.path.at(-1)!);
-  });
-  for (const child of node.children) {
-    sortTree(child);
-  }
-}
-
-function limitTree(root: TreeNode, limit: number): TreeNode {
-  const result: TreeNode = {
-    path: [],
-    children: [],
-  };
-
-  let current = [root];
-  let processed = 0;
-
-  while (current.length > 0 && processed < limit) {
-    const next: TreeNode[] = [];
-    for (const node of current) {
-      if (node.children.length) next.push(...node.children);
-    }
-
-    const max = Math.max(...current.map((x) => x.children.length));
-    for (let i = 0; i < max && processed < limit; i++) {
-      for (const node of current) {
-        const child = node.children[i];
-        if (!child) continue;
-        getPath(result, child.path, true);
-        processed++;
-        if (processed >= limit) break;
+    // Every folder of the level gets its first entry, then its second, and so on.
+    const widest = Math.max(...found.map((entries) => entries.length));
+    for (let i = 0; i < widest && left > 0; i++) {
+      for (let f = 0; f < folders.length && left > 0; f++) {
+        const entry = found[f][i];
+        if (!entry) continue;
+        folders[f].node.children.push(entry);
+        left--;
       }
     }
 
-    if (processed >= limit) {
-      // Add truncation markers
-      for (const node of [...current, ...next]) {
-        const compare = getPath(result, node.path, false);
-        if (!compare) continue;
-        if (compare?.children.length !== node.children.length) {
-          const diff = node.children.length - compare.children.length;
-          compare.children.push({
-            path: compare.path.concat(`[${diff} truncated]`),
-            children: [],
-          });
-        }
+    const shown = folders.flatMap(({ node, path }) =>
+      node.children
+        .filter((child) => child.isDirectory)
+        .map((child) => ({ node: child, path: join(path, child.name) })),
+    );
+    folders.forEach(({ node }, f) => {
+      const hidden = found[f].length - node.children.length;
+      if (hidden > 0) {
+        node.children.push({ name: `[${hidden} truncated]`, isDirectory: false, children: [] });
       }
-      break;
-    }
-    current = next;
+    });
+    folders = shown;
   }
 
-  return result;
+  return renderTree(root);
+}
+
+/** The folders and files in a folder, folders first. Empty when it cannot be read. */
+async function readFolder(path: string, excludePatterns: string[]): Promise<TreeNode[]> {
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+  return entries
+    .filter((e) => (e.isDirectory() || e.isFile()) && !excludePatterns.includes(e.name))
+    .map((e) => ({ name: e.name, isDirectory: e.isDirectory(), children: [] }))
+    .sort((a, b) =>
+      a.isDirectory === b.isDirectory ? a.name.localeCompare(b.name) : a.isDirectory ? -1 : 1,
+    );
 }
 
 function renderTree(root: TreeNode): string {
   const lines: string[] = [];
 
   function render(node: TreeNode, depth: number) {
-    const indent = '\t'.repeat(depth);
-    lines.push(indent + node.path.at(-1) + (node.children.length ? '/' : ''));
+    lines.push('\t'.repeat(depth) + node.name + (node.isDirectory ? '/' : ''));
     for (const child of node.children) {
       render(child, depth + 1);
     }
   }
 
-  root.children.map((x: TreeNode) => render(x, 0));
+  for (const child of root.children) {
+    render(child, 0);
+  }
   return lines.join('\n');
 }

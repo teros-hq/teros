@@ -213,7 +213,7 @@ export function registerVisibleTools(server: McaServer, getRt: () => VisibleRunt
   })
 
   server.tool("browser-control", {
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: false, safeWriteHint: true },
     description:
       "Who controls the current visible tab: status, or take/release advisory agent priority. The person at the tab always wins; consent is the user's toggle.",
     parameters: {

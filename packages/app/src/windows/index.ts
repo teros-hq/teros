@@ -21,6 +21,7 @@ import { academyWindowDefinition } from "./AcademyWindow"
 // import { uiTestWindowDefinition } from './UITestWindow/definition';
 import { appsWindowDefinition } from "./AppsWindow"
 import { appWindowDefinition } from "./AppWindow"
+import { agentAppWindowDefinition } from "./AgentAppWindow"
 import { archivedConversationsWindowDefinition } from "./ArchivedConversationsWindow"
 import { catalogWindowDefinition } from "./CatalogWindow"
 import { catalogDetailWindowDefinition } from "./CatalogDetailWindow"
@@ -31,7 +32,7 @@ import { conversationsWindowDefinition } from "./ConversationsWindow"
 import { createAgentWindowDefinition } from "./CreateAgentWindow"
 import { launcherWindowDefinition } from "./LauncherWindow"
 import { mcasWindowDefinition } from "./McasWindow"
-import { pendingApprovalsWindowDefinition } from "./PendingApprovalsWindow"
+import { waitingWindowDefinition } from "./WaitingWindow"
 import { profileWindowDefinition } from "./ProfileWindow"
 import { providersWindowDefinition } from "./ProvidersWindow"
 import { agentUsageWindowDefinition } from "./AgentUsageWindow"
@@ -66,8 +67,8 @@ export function registerAllWindowTypes(): void {
   windowRegistry.register(conversationsWindowDefinition)
   windowRegistry.register(archivedConversationsWindowDefinition)
 
-  // Pending approvals
-  windowRegistry.register(pendingApprovalsWindowDefinition)
+  // Waiting for you: what needs the person (WAIT)
+  windowRegistry.register(waitingWindowDefinition)
 
   // Dev tools
   windowRegistry.register(consoleWindowDefinition)
@@ -77,6 +78,8 @@ export function registerAllWindowTypes(): void {
   windowRegistry.register(catalogWindowDefinition)
   windowRegistry.register(catalogDetailWindowDefinition)
   windowRegistry.register(appWindowDefinition)
+  // AAUI-REQ-6: the windows Agent Apps declare
+  windowRegistry.register(agentAppWindowDefinition)
 
   // Agent configuration
   windowRegistry.register(agentWindowDefinition)
@@ -180,7 +183,7 @@ export * from "./ConversationsWindow"
 export * from "./CreateAgentWindow"
 export * from "./LauncherWindow"
 export * from "./McasWindow"
-export * from "./PendingApprovalsWindow"
+export * from "./WaitingWindow"
 export * from "./ProfileWindow"
 export * from "./ProvidersWindow"
 export * from "./AgentUsageWindow"

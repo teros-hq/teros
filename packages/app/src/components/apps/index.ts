@@ -27,6 +27,8 @@ export {
 } from './AppPermissions';
 
 // New panel components (v2)
+export { AppBindings, type AppBindingsProps } from './AppBindings';
+
 export {
   AuthPanel,
   type AuthPanelProps,

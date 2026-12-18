@@ -29,6 +29,33 @@ export interface StationEndpoint {
   maxSessions?: number;
 }
 
+/**
+ * Host Capabilities declared at `initialize` (agentapps HOSTCAP,
+ * `HostCapabilitiesSchema`). Teros declares only these two in this version:
+ * every feature it omits is unsupported, and its Requests are answered
+ * NOT_SUPPORTED (AAHOST-REQ-6).
+ *
+ * @spec AAHOST-REQ-4
+ */
+export interface HostCapabilities {
+  /** Reserved: MUST be false. */
+  directConnection: false;
+  /** Serves more than one Tenant on one connection. */
+  multiUser?: boolean;
+  /**
+   * Asks a human and answers Approvals itself (agentapps HOSTAPPR-REQ-5):
+   * declared by Teros as a delegating Host only (AASTN-REQ-5).
+   */
+  approvals?: boolean;
+  /**
+   * Mounts Agent App UI (agentapps IFACE-REQ-29): the bridge versions and kit
+   * majors it speaks, and whether it opens windows and draws renderers.
+   *
+   * @spec AAUI-REQ-5
+   */
+  ui?: { bridge: readonly number[]; kit: readonly number[]; windows: boolean; renderers: boolean };
+}
+
 /** Top-level adapter configuration. */
 export interface AgentAppsConfig {
   /** All known station endpoints */
@@ -37,8 +64,8 @@ export interface AgentAppsConfig {
   globalToken?: string;
   /** Host identity sent during protocol handshake */
   host: { name: string; version: string };
-  /** Platform capabilities advertised during handshake */
-  capabilities?: { directConnection?: boolean; platformActions?: string[] };
+  /** Host Capabilities advertised during handshake */
+  capabilities: HostCapabilities;
   /** Timeouts */
   timeouts?: {
     /** Handshake timeout (ms, default: 30_000) */
@@ -107,6 +134,18 @@ export interface RawToolDefinition {
   description: string;
   parameters?: Record<string, unknown>;
   annotations?: ToolAnnotations;
+  /** Who may call the tool: the model, the app's own UI, or both when absent (agentapps IFACE-REQ-5). */
+  ui?: { visibility?: string[] };
+}
+
+/** Whether agents may be offered the tool and call it. @spec AAUI-REQ-3 */
+export function isForAgents(tool: { ui?: { visibility?: string[] } }): boolean {
+  return tool.ui?.visibility?.includes('model') ?? true;
+}
+
+/** Whether the app's own UI may call the tool (no visibility = both). @spec AAUI-REQ-3 */
+export function isForAppUi(tool: { ui?: { visibility?: string[] } }): boolean {
+  return tool.ui?.visibility?.includes('app') ?? true;
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +161,33 @@ export interface ToolCallContext {
   requestId?: string;
   userDisplayName?: string;
   userAvatarUrl?: string;
+  /** The Approval the person granted for this very call (AASTN-REQ-7). */
+  approvalId?: string;
+  /** Who made the call: a UI sends `{ kind: 'ui', mount, component }`. @spec AAUI-REQ-3 */
+  origin?: CallOrigin;
+}
+
+/** Who made a tool call (agentapps IFACE-REQ-12). @spec AAUI-REQ-3 */
+export interface CallOrigin {
+  kind: 'model' | 'ui' | 'host';
+  mount?: string;
+  component?: string;
+}
+
+/** An app's UI as its Station serves it. @spec AAUI-REQ-1 */
+export interface AppUiBundle {
+  /** The manifest's `ui` section. */
+  ui: Record<string, unknown>;
+  /** Files by path relative to `ui/`: `integrity.json` and the web entry. */
+  files: Record<string, string>;
+  /** The App's icon, a plain SVG as a data URI (AAUI-REQ-8). */
+  icon?: string;
+}
+
+/** A Station asks the Host to have a person approve a call (agentapps HOSTAPPR-REQ-6). */
+export interface ApprovalRequired {
+  approvalId: string;
+  expiresAt: string;
 }
 
 export interface ToolCallResult {
@@ -130,6 +196,10 @@ export interface ToolCallResult {
   attachments?: Array<{ url: string; mime: string; filename?: string }>;
   duration?: number;
   error?: { code: string; message: string };
+  /** Set when the Station answered APPROVAL_REQUIRED: the call did not run. @spec AASTN-REQ-7 */
+  approvalRequired?: ApprovalRequired;
+  /** The tool's typed result, beside its text (agentapps IFACE-REQ-10). @spec AAUI-REQ-3 */
+  structuredContent?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +277,16 @@ export interface DiscoveredApp {
   tools: RawToolDefinition[];
   stationId: string;
   stationUrl: string;
+  presentation?: AppPresentation;
+}
+
+export interface AppPresentation {
+  name?: string;
+  description?: string;
+  tagline?: string;
+  category?: string;
+  keywords?: string[];
+  icon?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -244,111 +324,6 @@ export interface AnnounceResult {
   rejected: Array<{ appId: string; reason: string }>;
   /** Whether a new station was auto-registered */
   stationRegistered: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// UI Resources
-// ---------------------------------------------------------------------------
-
-/**
- * A UI resource definition as declared by an app.
- * Static metadata — the handler lives in the SDK, not here.
- */
-export interface RawUiResourceDefinition {
-  /** Unique name within the app (e.g. 'repo-tree', 'issue-detail') */
-  name: string;
-  /** Resource type — determines how the host renders the result */
-  resourceType: 'tree' | 'detail' | 'form';
-  /** Human-readable description */
-  description: string;
-  /** JSON Schema for parameters the handler accepts */
-  parameters?: {
-    type: 'object';
-    properties: Record<string, unknown>;
-    required?: string[];
-  };
-  /** Tools this resource is associated with */
-  boundTools?: string[];
-  /** Events that trigger a refresh of this resource */
-  refreshOnEvents?: string[];
-}
-
-/** The renderable data returned by a UI resource handler */
-export type UiResourceData =
-  | { type: 'tree'; nodes: TreeNode[]; title?: string; multiSelect?: boolean }
-  | {
-      type: 'detail';
-      title?: string;
-      subtitle?: string;
-      sections: DetailSection[];
-      imageUrl?: string;
-      badge?: string;
-    }
-  | {
-      type: 'form';
-      title?: string;
-      description?: string;
-      fields: UiFormField[];
-      submitLabel?: string;
-      cancelLabel?: string;
-      submitTool?: string;
-    };
-
-/** A single node in a tree view */
-export interface TreeNode {
-  id: string;
-  label: string;
-  icon?: string;
-  badge?: string;
-  expanded?: boolean;
-  children?: TreeNode[];
-  meta?: Record<string, unknown>;
-}
-
-/** A field in a detail panel */
-export interface DetailField {
-  label: string;
-  value: string | number | boolean;
-  type?: 'text' | 'code' | 'date' | 'url' | 'markdown' | 'image';
-  linkText?: string;
-  alt?: string;
-}
-
-/** A section within a detail panel */
-export interface DetailSection {
-  title?: string;
-  fields: DetailField[];
-  icon?: string;
-}
-
-/** A field in a form */
-export interface UiFormField {
-  name: string;
-  label: string;
-  fieldType:
-    | 'text'
-    | 'textarea'
-    | 'number'
-    | 'select'
-    | 'checkbox'
-    | 'radio'
-    | 'date'
-    | 'time'
-    | 'datetime';
-  options?: Array<{ value: string; label: string }>;
-  placeholder?: string;
-  defaultValue?: string | number | boolean;
-  helpText?: string;
-  required?: boolean;
-  min?: number;
-  max?: number;
-  pattern?: string;
-}
-
-/** Result of a form submission */
-export interface UiResourceSubmitResult {
-  success: boolean;
-  message?: string;
 }
 
 // ---------------------------------------------------------------------------

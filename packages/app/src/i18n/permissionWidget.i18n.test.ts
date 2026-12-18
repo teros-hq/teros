@@ -17,7 +17,7 @@ import koKR from "./locales/ko-KR.json"
 
 const SRC = join(import.meta.dir, "..")
 
-/** The widget: the card chrome, the detail, the bar, the batch frame, the sheet and the window. */
+/** The widget: the card chrome, the detail, the bar and the batch frame. */
 const WIDGET_FILES = [
   "components/mca/primitives/ControlsBar.tsx",
   "components/mca/primitives/ConfirmDialog.tsx",
@@ -26,8 +26,6 @@ const WIDGET_FILES = [
   "components/mca/primitives/AnnotatedParamsTable.tsx",
   "components/mca/primitives/CapabilityBadges.tsx",
   "components/mca/primitives/HeaderRow.tsx",
-  "components/navbar/PermissionIndicator.tsx",
-  "windows/PendingApprovalsWindow/PendingApprovalsWindowContent.tsx",
 ]
 
 const LOCALES: Record<string, unknown> = { "en-US": enUS, "es-ES": esES, "ko-KR": koKR }

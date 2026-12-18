@@ -10,6 +10,9 @@
  */
 import type { TodoWindowProps } from "../definition"
 
+/** Its place is "Waiting for you" now. @spec WAIT-REQ-9 */
+export const LEGACY_APPROVALS_WINDOW = "pending-approvals"
+
 /** The window types that are not offered any more. @spec TASKW-REQ-12 */
 export const LEGACY_TASK_WINDOWS = ["board", "project", "projects"] as const
 
@@ -26,14 +29,20 @@ export function legacyTasksWindow(type: string, props: Record<string, any>): { t
   return null
 }
 
+type Saved = { type: string; props: Record<string, any> }
+
+/** What a saved window of a type that is not offered any more opens as. */
+const replacement = (type: string, props: Record<string, any>): Saved | null =>
+  type === LEGACY_APPROVALS_WINDOW ? { type: "waiting", props: {} } : legacyTasksWindow(type, props)
+
 /**
- * A saved window, with a legacy type replaced by its Tasks window (its
- * history entries too); any other window as it was.
- * @spec TASKW-REQ-12
+ * A saved window, with a legacy type replaced by the window that has its
+ * content now (its history entries too); any other window as it was.
+ * @spec TASKW-REQ-12, WAIT-REQ-9
  */
 export function migrateLegacyWindow<W extends { type: string; props: Record<string, any>; history?: Array<{ type: string; props: Record<string, any> }> }>(w: W): W {
-  const to = legacyTasksWindow(w.type, w.props ?? {})
-  const history = w.history?.map((e) => legacyTasksWindow(e.type, e.props ?? {}) ?? e)
+  const to = replacement(w.type, w.props ?? {})
+  const history = w.history?.map((e) => replacement(e.type, e.props ?? {}) ?? e)
   if (!to && !history) return w
   return { ...w, ...(to ? { type: to.type, props: to.props } : {}), ...(history ? { history } : {}) }
 }

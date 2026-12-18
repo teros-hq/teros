@@ -9,6 +9,7 @@ import type React from "react"
 import { Modal, Pressable, ScrollView, Text, View } from "react-native"
 import { useTranslation } from "react-i18next"
 import { type CloudAdminNavType, type CloudNavEntry, useCloudAdminNavEntries } from "../../cloud/NavExtras"
+import type { InterfaceMode } from "../../store/focusShell"
 import { useUiPreferencesStore } from "../../store/uiPreferencesStore"
 import { useColors } from "../mca/primitives/useColors"
 import { fx } from "../../styles/fx"
@@ -30,6 +31,9 @@ export interface UserMenuProps {
   /** Opens About Teros (LGL-REQ-4). */
   onAbout?: () => void
   onLogout?: () => void
+  /** The mode on screen: the entry goes to the other one (FOCUS-REQ-3). */
+  mode?: InterfaceMode
+  onMode?: (next: InterfaceMode) => void
 }
 
 /** @spec NAV-REQ-13 */
@@ -142,6 +146,15 @@ export function UserMenu(p: UserMenuProps) {
             meta={theme === "dark" ? t("nav.themeDark") : t("nav.themeLight")}
             onPress={toggleTheme}
           />
+          {/* FOCUS-REQ-3 */}
+          {p.onMode && (
+            <Item
+              icon={p.mode === "focus" ? "squares-four" : "frame-corners"}
+              label={t(p.mode === "focus" ? "focus.mode.advanced" : "focus.mode.focus")}
+              onPress={() => p.onMode?.(p.mode === "focus" ? "advanced" : "focus")}
+              testID="user-menu-mode"
+            />
+          )}
           {p.isAdmin ? (
             <>
               <View style={styles.menuHr} />

@@ -19,8 +19,8 @@
  */
 
 import { requireWorkspacePath } from "@teros/mca-sdk"
-import { mkdir, writeFile } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join } from "node:path"
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 
 /**
  * Root of the workspace volume for this process. Read per call (not at
@@ -38,31 +38,63 @@ export interface WorkspaceWriteResult {
   error?: string
 }
 
-/**
- * Resolve a user-requested filename to an absolute path under the workspace.
- *
- * Policy (mirrors browser-snapshot):
- * - empty/undefined       → <root>/<defaultDir>/<defaultName>
- * - relative              → <root>/<name>          ("videos/x.webm" → <root>/videos/x.webm)
- * - absolute inside root  → as-is
- * - absolute outside root → re-rooted by basename under <root>/<defaultDir>
- *   (the container can only write inside the mounted volume)
- */
+export const HIDDEN_APP_DATA_DIR = ".apps"
+
+function isStrictlyInside(parent: string, path: string): boolean {
+  return path.startsWith(parent + sep)
+}
+
+function refuseOutsideOrHidden(root: string, target: string, requested: string): void {
+  if (!isStrictlyInside(root, target)) {
+    throw new Error(`The path leaves the workspace: ${requested}`)
+  }
+  const hidden = join(root, HIDDEN_APP_DATA_DIR)
+  if (target === hidden || isStrictlyInside(hidden, target)) {
+    throw new Error(`${HIDDEN_APP_DATA_DIR}/ holds other apps' data and is not writable: ${requested}`)
+  }
+}
+
 export function resolveWorkspacePath(
   requested: string | undefined,
   defaultDir: string,
   defaultName: string,
 ): string {
-  const root = workspaceRoot()
-  if (!requested || !requested.trim()) {
-    return join(root, defaultDir, defaultName)
-  }
-  const name = requested.trim()
+  const root = resolve(workspaceRoot())
+  const name = requested?.trim() || join(defaultDir, defaultName)
   if (isAbsolute(name)) {
-    if (name.startsWith(root)) return name
-    return join(root, defaultDir, basename(name))
+    throw new Error(`Use a path relative to the workspace (e.g. "shots/page.png"), not an absolute path: ${name}`)
   }
-  return join(root, name)
+  const target = resolve(root, name)
+  refuseOutsideOrHidden(root, target, name)
+  return target
+}
+
+async function assertRealPathInside(dir: string, requested: string): Promise<void> {
+  const realRoot = await realpath(resolve(workspaceRoot()))
+  let existing = dir
+  while (!(await lstat(existing).catch(() => null)) && dirname(existing) !== existing) {
+    existing = dirname(existing)
+  }
+  const realDir = await realpath(existing)
+  if (realDir !== realRoot) refuseOutsideOrHidden(realRoot, realDir, requested)
+}
+
+async function makeDirInside(dir: string, requested: string): Promise<void> {
+  await assertRealPathInside(dir, requested)
+  await mkdir(dir, { recursive: true })
+  await assertRealPathInside(dir, requested)
+}
+
+export async function ensureWorkspaceDir(requested: string | undefined, defaultDir: string): Promise<string> {
+  const root = resolve(workspaceRoot())
+  const name = requested?.trim() || defaultDir
+  if (isAbsolute(name)) {
+    throw new Error(`Use a path relative to the workspace (e.g. "videos"), not an absolute path: ${name}`)
+  }
+  const target = resolve(root, name)
+  refuseOutsideOrHidden(root, target, name)
+  await makeDirInside(target, name)
+  return target
 }
 
 /**
@@ -76,7 +108,11 @@ export async function writeToWorkspace(
   targetPath: string,
 ): Promise<WorkspaceWriteResult> {
   try {
-    await mkdir(dirname(targetPath), { recursive: true })
+    await makeDirInside(dirname(targetPath), targetPath)
+    const existing = await lstat(targetPath).catch(() => null)
+    if (existing?.isSymbolicLink()) {
+      throw new Error(`Refusing to write through a symbolic link: ${targetPath}`)
+    }
     await writeFile(targetPath, data)
     return { ok: true, path: targetPath }
   } catch (error) {
@@ -90,4 +126,23 @@ export async function writeToWorkspace(
       error: error instanceof Error ? error.message : String(error),
     }
   }
+}
+
+export async function saveToWorkspace(
+  data: Buffer | string,
+  requested: string | undefined,
+  defaultDir: string,
+  defaultName: string,
+): Promise<WorkspaceWriteResult> {
+  let targetPath: string
+  try {
+    targetPath = resolveWorkspacePath(requested, defaultDir, defaultName)
+  } catch (error) {
+    return {
+      ok: false,
+      path: "",
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+  return writeToWorkspace(data, targetPath)
 }
