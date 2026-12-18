@@ -3,7 +3,7 @@ import { CURRENT_CHANNEL_ID, getWsClient, isWsConnected, type ListChannelsResult
 
 export const listChannels: ToolConfig = {
   annotations: { readOnlyHint: true },
-  description: 'List past conversations. Returns channel names, agents, and last message preview.',
+  description: 'List past conversations of this workspace (a superagent can name another, or "*" for every workspace). Returns channel names, agents, workspace, and last message preview.',
   parameters: {
     type: 'object',
     properties: {
@@ -11,6 +11,10 @@ export const listChannels: ToolConfig = {
         type: 'string',
         enum: ['active', 'closed'],
         description: 'Filter by channel status',
+      },
+      workspaceId: {
+        type: 'string',
+        description: 'Optional, for superagents: the workspace to look in, or "*" for every workspace of the person. Defaults to the workspace of this conversation. An agent of a workspace always looks in its own.',
       },
       limit: {
         type: 'number',
@@ -30,11 +34,12 @@ export const listChannels: ToolConfig = {
     const result = await wsClient.queryConversations<ListChannelsResult>('list_channels', {
       status,
       limit,
+      workspaceId: args?.workspaceId as string | undefined,
       excludeChannelId: CURRENT_CHANNEL_ID,
       agentId: context.execution.agentId,
       // Caller channel — lets the backend gate personal history out of a shared context.
       callerChannelId: context.execution.channelId,
-    });
+    }, undefined, context.execution);
 
     return {
       success: true,

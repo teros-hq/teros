@@ -8,6 +8,138 @@ All notable changes to Teros are documented in this file.
 
 ---
 
+## v1.7.0 - 2026-12-18
+
+> Tag `v1.7.0`. Six release candidates (`v1.7.0-rc.1` to `v1.7.0-rc.6`) were published as tags to the
+> public repository first. v1.7.0 is the code of `v1.7.0-rc.6` with only the version changed.
+> Install with `curl -fsSL https://get.teros.ai | bash`; on a machine that runs 1.6.x, the same command
+> updates it and keeps your data.
+
+### What's in v1.7.0 (compared with v1.6.2)
+
+- [x] **This release ships four Agent Apps: Company OS, Date & time, Guide and Teros.** The sample Hello
+  app is no longer included: an update hides it from the catalog and, where it was installed, disables it
+  (its tools stop working).
+- [x] **The app catalog shows each app's real icon, name, description and category**, and the four Agent
+  Apps have their own icons in the catalog, the apps grid, the admin list and the install dialog.
+- [x] **Agent Apps are named after the app.** The app that gives Agent Apps the workspace's agents and
+  work is called Teros and installs as `teros`; installs from a release candidate named `core-2` are
+  renamed by the update. Agents see the tool names `teros_list-agents` and `teros_list-work`.
+- [x] **Apps can declare the apps they need.** Installing an app installs or links what it needs, and
+  Teros's own install dialog lists them (optional ones with an "Optional" badge) before you confirm.
+  Uninstalling an app warns you about the apps that depend on it.
+- [x] **Installing Company OS from the catalog makes it available to your agent right away**, with no
+  duplicate copy of the app, and installing an app in a brand-new workspace gives it to your agent on
+  the first try.
+- [x] **Chat answers are no longer cut at 1,000 tokens on your own provider.** This also affected v1.5
+  and v1.6.
+- [x] **Approval cards show the tool details of app containers again.**
+- [x] **HubSpot: `list-engagements` filters by activity date** with `fromDate` and `toDate`, sorts by
+  date, and reports bad dates and cursors.
+- [x] **Updates are safer.** Updates from inside Teros save the databases first, an unfinished update is
+  recovered instead of lost, and updates take only final releases (details below).
+
+### Before you update
+
+- [x] **Take a copy of your databases first.** The update changes stored data and indexes, and the way
+  back to v1.6.2 is a copy taken before it. Before you run the installer or deploy by hand, copy the
+  `teros` and `agentapps` databases (`mongodump`).
+- [x] **Updates take only final releases.** Neither the update from inside Teros nor `./docker/update.sh`
+  moves an install to a release candidate on its own. An install on a v1.7.0 release candidate updates
+  to v1.7.0 with `curl -fsSL https://get.teros.ai | bash` or `./docker/update.sh`. Your data is kept.
+- [x] **From 1.6.x, update with the installer from get.teros.ai.** If you use the `./docker/update.sh` your
+  install already has, it may stop after downloading, or go back to the release you were on. Run it
+  again as it says.
+- [x] **An unfinished update keeps Teros from starting.** While an update has not completed,
+  `./docker/start.sh` does not start Teros and says how to finish it: run `./docker/update.sh` again.
+- [x] **The update saves your databases first.** The update changes stored data and indexes, and the
+  way back to v1.6.2 is a copy taken before it.
+  - **Update from inside Teros** ("Update now" or automatic updates): Teros dumps the `teros` and
+    `agentapps` databases into `~/.teros/data/backups/mongo/` before anything changes. It keeps the last
+    three copies; set `TEROS_UPDATE_BACKUPS_KEEP` to change how many. If the dump fails, the update
+    stops, nothing is changed and Setup shows it as failed. If the disk is short, Setup says how much
+    space is free and how much is needed.
+  - **The 1.6.2 update itself is the exception.** It runs the updater that came with v1.6.2, which saves
+    nothing. Take a copy by hand before you press "Update now", and before you run the installer or
+    deploy by hand on any version (`mongodump` of both the `teros` and `agentapps` databases).
+- [x] **App sign-ins that were still waiting are not carried over.** In v1.6.2 the agent that showed you an
+  app's sign-in only remembered it in memory, so the update cannot know about it. After the update,
+  ask the agent again: it now opens a request for the app in "Waiting for you". Sign-ins you finish
+  still work. Installs that ran a development build with saved pending sign-ins get them as requests,
+  once each, even if the update is interrupted and run again.
+- [x] **The Agent App storage index change cannot always be undone.** Once a Teros Station document and
+  an older app document share an installation and document id, rolling back migration
+  `20261214_001_agent_app_storage_station_index` refuses and names the collection; restore the snapshot
+  instead.
+- [x] **Third-party apps in shared container mode act for an installation only during a tool call.** An
+  MCA whose manifest leaves `runtime.containerMode` at its default, `shared`, now gets its installation's
+  storage, objects and volume only with the grant of a tool call; a background call outside one is
+  refused (403). Apps that use sign-in already run per installation and are not affected. A third-party
+  app that works in the background sets `runtime.containerMode` to `per-app`.
+- [x] **Read members of a workspace read and do not write.** A read member's agent, app windows and
+  Remote run only reads: Company OS reads, harmless reads such as `webfetch`, and the reader's own
+  personal apps. Every other tool answers `READ_ONLY_MEMBER`, including window tools, Tasks, files,
+  the terminal and Remote, reads included. A read member cannot connect, reconnect or disconnect the
+  sign-in of a shared app, and a read member's turn in a shared conversation is read-only. Give a
+  person write access if they relied on any of this.
+- [x] **An update switches the app runtimes only to images it downloaded and checked.** If the download
+  fails or the images changed since, the runtimes are built locally instead of taking an older image.
+  One update takes one copy of the databases, so it no longer uses two of the three kept copies.
+- [x] **A Remote machine moved to another workspace is paired again.** A machine paired with the Remote
+  app of one workspace and then added to the Remote app of another workspace is refused until you run
+  `teros-remote pair --new-device` on it.
+
+### Company OS
+
+- [x] **Company OS, an app that runs a company with a team of agents.** Install it once per company in a
+  workspace. It holds the company's org chart (seven systems, their processes and the roles that own
+  them), its strategy (objectives, key results, initiatives and ideas) and the work in flight. Work
+  counts as done only when its result passes the rules of its kind, and anything that leaves the company
+  (an email, a post, a payment) is checked against per-system limits and a kill switch first. That
+  check is a decision the agent asks for (`authorize-outbound`) and is expected to respect; Teros does
+  not yet stop an outbound action by itself. Do not connect real outbound accounts (mail, social,
+  payments) to a Company OS you are testing; use test accounts.
+- [x] **A start-up checklist, a morning cycle and a daily report.** Setup asks for the company's vision,
+  customer and who holds each role, and gives the first message for the COO; every company keeps a
+  start-up checklist. Teros wakes the morning cycle at the company's hour, and the founder gets a daily
+  report by email that starts with the questions waiting for them.
+- [x] **The morning cycle and the mail need setup after "Setup company".** The checklist is not complete
+  when Setup ends. Give the first message to the COO: it must create the recurring Automate task that
+  wakes the morning cycle and confirm the task's id. Connect a mail account so the daily report can be
+  sent, and confirm the first delivery. Until then the checklist shows what is still open, and the
+  report can be generated but nobody receives it.
+- [x] **Company HQ in three screens**, opened as windows in Teros.
+
+### Hosted edition
+
+- [x] **Backups and restores cover the Station's database.** The nightly backup saves it next to the
+  `teros` database (`agentapps` unless `AGENT_APPS_STATION_DATABASE` names another), and a set that
+  misses it is marked incomplete. A host that runs no Station sets `BACKUP_WITHOUT_STATION=1`.
+- [x] **A restore refuses what it cannot do safely.** It refuses an archive it cannot read in full, before
+  anything is dropped, and a restore beside the live data whose names would land on a live database.
+- [x] **Deploys and rollbacks switch the MCA runtime images that match the release**, after checking them.
+- [x] **Deploys are safer.** A deploy keeps or restores the shared `.env` and token, builds are staged and
+  checked in full before anything goes live, a revive after a full disk restarts the agent, and a deploy
+  refuses to go live when the backend and the agent hold different tokens.
+- [x] **Backups read `.env` exactly as Teros does**, including a file that starts with a byte-order mark.
+
+### Browser
+
+- [x] **Browser screenshots and recordings land in the workspace and stay in the chat.** They are saved
+  as files of the workspace and the conversation keeps showing them after a reload.
+
+### Known issues
+
+- [x] **Installer fixes not served yet.** The next installer recovers from a timeout while the backend
+  answers, from a failed download by the old `./docker/update.sh`, and from an update that was
+  interrupted and retried. Until get.teros.ai serves it: if an update run by the installer is recorded
+  as finished before the app runtimes are switched, run the installer again; if the installer without
+  `TEROS_VERSION` refuses to recover a stopped install, run it with `TEROS_VERSION=1.6.2` to go back; if
+  a retried update loses track of the unfinished one, check the version Teros reports and run the
+  installer again.
+- [x] **Company OS start-up creates its skill pack one skill at a time**, and each one needs an approval.
+  Approve them as they come; a fix is planned.
+
 ## v1.6.2 - Task runs that ask for approval, a stricter backend and the Docker files in one place
 
 > Window 2026-12-04 → 2026-12-11. Tag `v1.6.2`. Two release candidates (`v1.6.2-rc.1` and `v1.6.2-rc.2`) were published as tags to the public repository; the final also carries a clean-up of the backend that was in neither of them (the subscription sign-ins removed, no guessed settings). It was published there before reaching production.

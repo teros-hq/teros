@@ -10,6 +10,7 @@ import { HandlerError } from '../../../ws-framework/WsRouter'
 import type { App } from '../../../types/database'
 import { canChangeCredentials, NOT_INSTALLER_MESSAGE } from '../../../auth/credential-owner'
 import type { McaService } from '../../../services/mca-service'
+import { READ_ONLY_MEMBER, readOnlyMemberMessage } from '../../../auth/workspace-access'
 
 /** @spec MUW-REQ-13 */
 export function assertAppVisible(mcaService: McaService, app: Pick<App, 'appId' | 'scope' | 'installedBy'>, userId: string): void {
@@ -35,6 +36,16 @@ export async function assertAppManageable(
  * credentials.
  * @spec MUW-REQ-29
  */
+export async function assertNotReaderOfSharedApp(
+  mcaService: McaService,
+  app: Pick<App, 'ownerId' | 'scope'>,
+  userId: string,
+): Promise<void> {
+  if (await mcaService.isReadOnlyMemberOfSharedApp(app, userId)) {
+    throw new HandlerError(READ_ONLY_MEMBER, readOnlyMemberMessage('changing the credentials of a shared app'))
+  }
+}
+
 export function assertCredentialsChangeable(app: Pick<App, 'appId' | 'installedBy'>, userId: string): void {
   if (!canChangeCredentials(app, userId)) {
     throw new HandlerError('ACCESS_DENIED', NOT_INSTALLER_MESSAGE)

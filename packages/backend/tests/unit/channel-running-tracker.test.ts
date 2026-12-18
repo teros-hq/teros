@@ -108,4 +108,28 @@ describe('ChannelRunningTracker', () => {
     const trueCalls = setRunningMock.mock.calls.filter((c) => c[1] === true);
     expect(trueCalls.length).toBe(1);
   });
+
+  it('[DEP-AC-21] a turn in progress leaves a sign of life until it ends', async () => {
+    const touchRunning = mock(async () => undefined);
+    const reg = new FakeRegistry();
+    // biome-ignore lint/suspicious/noExplicitAny: minimal mocks for unit isolation
+    const t = new ChannelRunningTracker(reg as any, { setRunning: setRunningMock, touchRunning } as any, 20);
+    const worker = new FakeWorker();
+    reg.set('ch_6', worker);
+    reg.emit('worker.created', 'ch_6', worker);
+
+    worker.lifecycle = 'running';
+    worker.emit('item.started');
+    await sleep(110);
+    expect(touchRunning.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(touchRunning).toHaveBeenCalledWith('ch_6');
+
+    worker.lifecycle = 'idle';
+    worker.emit('idle');
+    await sleep(300);
+    const beats = touchRunning.mock.calls.length;
+    await sleep(80);
+    expect(touchRunning.mock.calls.length).toBe(beats);
+    t.__resetForTests();
+  });
 });

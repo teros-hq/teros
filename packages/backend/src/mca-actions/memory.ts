@@ -64,6 +64,7 @@ import {
   type MemorySecretsSource,
 } from './memory-settings';
 import { isCloudEdition } from '@teros/shared';
+import { grantHolderAppIds } from '../services/moved-mca-grants';
 
 const MCA_ID = MEMORY_MCA_ID;
 
@@ -88,6 +89,16 @@ function forbidden(): never {
 let memoryInitialized = false;
 
 /**
+ * Whether this instance, on the cloud edition, takes memory's embeddings from
+ * the credentials as self-hosted does: `TEROS_MEMORY_EMBEDDINGS=credentials`.
+ *
+ * @spec EMBED-REQ-3
+ */
+export function cloudMemoryFromCredentials(raw: string | undefined = process.env.TEROS_MEMORY_EMBEDDINGS): boolean {
+  return raw?.trim() === 'credentials';
+}
+
+/**
  * Initialize the shared memory lib's Qdrant + OpenAI singletons once, from the
  * MCA's credentials file. Missing SecretsManager or credentials → 503
  * UNAVAILABLE (the action is retried on the next call, nothing is cached).
@@ -97,7 +108,7 @@ export function initializeMemoryDatastore(secretsManager?: MemorySecretsSource):
   if (!secretsManager) {
     return fail('UNAVAILABLE', 'Memory backend is not configured (no secrets manager)', undefined, 503);
   }
-  if (isCloudEdition()) {
+  if (isCloudEdition() && !cloudMemoryFromCredentials()) {
     const creds = secretsManager.mca<MemoryCredentials>(MCA_ID);
     const qdrantUrl = typeof creds?.qdrantUrl === 'string' ? creds.qdrantUrl : '';
     const qdrantApiKey = typeof creds?.qdrantApiKey === 'string' ? creds.qdrantApiKey : '';
@@ -141,6 +152,10 @@ export function initializeMemoryDatastore(secretsManager?: MemorySecretsSource):
 
 function ensureMemoryInit(): void {
   initializeMemoryDatastore(getMcaActionDeps().secretsManager);
+}
+
+export function _resetMemoryDatastoreForTests(): void {
+  memoryInitialized = false;
 }
 
 // =============================================================================
@@ -253,7 +268,10 @@ async function requireAgent(db: Db, ctx: McaActionCtx, body: Record<string, unkn
   const app = await db.collection('apps').findOne({ appId: ctx.appId, mcaId: MCA_ID });
   if (!app || app.status === 'disabled') return forbidden();
 
-  const access = await db.collection('agent_app_access').findOne({ agentId, appId: ctx.appId });
+  // AASTN-REQ-18: while memory is moved, the parked MCA app runs the calls and
+  // the agents' grants are on its replacement: those grants count as its own.
+  const holders = await grantHolderAppIds(db, { appId: ctx.appId, mcaId: MCA_ID, ownerId: app.ownerId });
+  const access = await db.collection('agent_app_access').findOne({ agentId, appId: { $in: holders } });
   if (!access) return forbidden();
 
   const agent = await db.collection('agents').findOne({ agentId });

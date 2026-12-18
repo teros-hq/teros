@@ -307,7 +307,7 @@ describe('ChannelManager.setRunning', () => {
     expect(updates[0].collection).toBe('channels');
     expect(updates[0].filter).toEqual({ channelId: 'ch_1' });
     expect(updates[0].update).toEqual({
-      $set: { running: true, runningAt: expect.any(String) },
+      $set: { running: true, runningAt: expect.any(String), runningSeenAt: expect.any(String) },
     });
     // runningAt is a valid ISO date
     const runningAt = updates[0].update.$set.runningAt;
@@ -321,7 +321,16 @@ describe('ChannelManager.setRunning', () => {
     expect(updates.length).toBe(1);
     expect(updates[0].update).toEqual({
       $set: { running: false },
-      $unset: { runningAt: '' },
+      $unset: { runningAt: '', runningSeenAt: '' },
     });
+  });
+
+  it('[DEP-AC-21] a sign of life only touches a turn still in progress', async () => {
+    const { manager, updates } = makeManager({ channels: [CHANNEL] });
+    await manager.touchRunning('ch_1' as any);
+
+    expect(updates.length).toBe(1);
+    expect(updates[0].filter).toEqual({ channelId: 'ch_1', running: true });
+    expect(updates[0].update).toEqual({ $set: { runningSeenAt: expect.any(String) } });
   });
 });

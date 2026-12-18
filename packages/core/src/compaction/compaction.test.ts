@@ -470,7 +470,7 @@ describe("prune", () => {
 // ============================================================================
 
 describe("compact", () => {
-  it("prune suficiente (< targetSize) → success SIN llamar al LLM", async () => {
+  it("[TPROV-AC-11] prune suficiente (< targetSize) → success SIN llamar al LLM, con todos los mensajes podados", async () => {
     const msgs = [toolMsg("A".repeat(1000)), toolMsg("B".repeat(1000))]
     const { client, calls } = mockLLM()
     const svc = service(client, {
@@ -482,6 +482,7 @@ describe("compact", () => {
     expect(result.summary).toBeUndefined()
     expect(result.messagesCompacted).toBe(0)
     expect(result.pruneResult?.pruned).toBe(true)
+    expect(result.messages).toEqual(svc.prune(msgs).messages)
     expect(calls).toHaveLength(0)
   })
 

@@ -104,7 +104,8 @@ describe('list-engagements (task fields + owner filter)', () => {
       dueDate: '2026-09-28T06:00:00Z',
       ownerId: '98710162',
     });
-    expect(res).toMatchObject({ total: 1, hasMore: true, nextCursor: '1' });
+    // The list endpoint has no total: null, not the page size (HSENG-REQ-15).
+    expect(res).toMatchObject({ total: null, hasMore: true, nextCursor: '1' });
   });
 
   it('ownerId switches to the search endpoint with a hubspot_owner_id filterGroup', async () => {
@@ -388,5 +389,316 @@ describe('hubspotRequest 400 error surfacing (validationResults)', () => {
     expect(thrown.message).toBe(
       'HubSpot API error 400: Error creating NOTE. Some required properties were not set.',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HSENG — filters, date range and paging (docs/specs/20261217_hubspot-list-engagements.md)
+// ---------------------------------------------------------------------------
+
+/** Like mockFetch, but also counts calls so a test can assert HubSpot was never reached. */
+function mockFetchCounting(json: any) {
+  const captured: { url?: string; method?: string; body?: any; calls: number } = { calls: 0 };
+  globalThis.fetch = mock(async (url: any, init: any) => {
+    captured.calls++;
+    captured.url = String(url);
+    captured.method = init?.method ?? 'GET';
+    captured.body = init?.body ? JSON.parse(init.body) : undefined;
+    return new Response(JSON.stringify(json), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as any;
+  return captured;
+}
+
+const DAY_10 = 1796860800000; // 2026-12-10T00:00:00.000Z
+const DAY_11 = 1796947200000; // 2026-12-11T00:00:00.000Z
+
+const COMMON_PROPS = ['hs_createdate', 'hs_lastmodifieddate', 'hubspot_owner_id'];
+const PROPS_BY_TYPE: Record<string, string[]> = {
+  call: ['hs_call_title', 'hs_call_body', 'hs_call_status', 'hs_call_direction', 'hs_call_duration', 'hs_timestamp'],
+  email: ['hs_email_subject', 'hs_email_text', 'hs_email_status', 'hs_email_direction', 'hs_timestamp'],
+  meeting: ['hs_meeting_title', 'hs_meeting_body', 'hs_meeting_status', 'hs_meeting_start_time', 'hs_timestamp'],
+  note: ['hs_note_body', 'hs_timestamp'],
+  task: ['hs_task_subject', 'hs_task_body', 'hs_task_status', 'hs_task_priority', 'hs_task_type', 'hs_timestamp'],
+};
+const OBJECTS: Record<string, string> = { call: 'calls', email: 'emails', meeting: 'meetings', note: 'notes', task: 'tasks' };
+
+/** The hs_timestamp filters of the last search body. */
+const tsFilters = (body: any) =>
+  body.filterGroups[0].filters.filter((f: any) => f.propertyName === 'hs_timestamp');
+
+describe('HSENG list-engagements', () => {
+  it('[HSENG-AC-1] type maps to its object; limit defaults to 50, clamps to 1..100, non-numbers fail', async () => {
+    let cap = mockFetchCounting({ results: [] });
+    await listEngagements.handler({ type: 'call', limit: 500 }, ctx);
+    expect(cap.url).toContain('/crm/v3/objects/calls?');
+    expect(new URL(cap.url!).searchParams.get('limit')).toBe('100');
+
+    cap = mockFetchCounting({ results: [] });
+    await listEngagements.handler({ type: 'call' }, ctx);
+    expect(new URL(cap.url!).searchParams.get('limit')).toBe('50');
+
+    cap = mockFetchCounting({ results: [] });
+    await listEngagements.handler({ type: 'call', limit: 0 }, ctx);
+    expect(new URL(cap.url!).searchParams.get('limit')).toBe('1');
+
+    cap = mockFetchCounting({ results: [] });
+    await expect(listEngagements.handler({ type: 'call', limit: 'abc' }, ctx)).rejects.toThrow(/limit/);
+    expect(cap.calls).toBe(0);
+  });
+
+  it('[HSENG-AC-2] every type requests the common + its own properties once; task/email formatters', async () => {
+    for (const type of Object.keys(PROPS_BY_TYPE)) {
+      const cap = mockFetchCounting({ results: [] });
+      await listEngagements.handler({ type, properties: ['hs_timestamp', 'hs_extra'] }, ctx);
+      expect(cap.url).toContain(`/crm/v3/objects/${OBJECTS[type]}?`);
+      const requested = new URL(cap.url!).searchParams.get('properties')!.split(',');
+      expect(requested).toEqual([...COMMON_PROPS, ...PROPS_BY_TYPE[type], 'hs_extra']);
+    }
+
+    mockFetchCounting({ results: [taskRow] });
+    const task = (await listEngagements.handler({ type: 'task' }, ctx)) as any;
+    expect(task.engagements[0]).toMatchObject({ subject: taskRow.properties.hs_task_subject, dueDate: '2026-09-28T06:00:00Z' });
+
+    mockFetchCounting({ results: [{ id: 'E1', properties: { hs_email_subject: 'Hi', hs_email_text: 'Body' } }] });
+    const email = (await listEngagements.handler({ type: 'email' }, ctx)) as any;
+    expect(email.engagements[0]).toMatchObject({ subject: 'Hi', body: 'Body' });
+    expect(email.engagements[0]).not.toHaveProperty('dueDate');
+  });
+
+  it('[HSENG-AC-3] hasMore/nextCursor follow HubSpot paging; no results give an empty list', async () => {
+    mockFetchCounting({ results: [taskRow], paging: { next: { after: '42' } } });
+    let res = (await listEngagements.handler({ type: 'task' }, ctx)) as any;
+    expect(res).toMatchObject({ hasMore: true, nextCursor: '42' });
+
+    mockFetchCounting({ results: [taskRow] });
+    res = (await listEngagements.handler({ type: 'task' }, ctx)) as any;
+    expect(res).toMatchObject({ hasMore: false, nextCursor: null });
+
+    mockFetchCounting({});
+    res = (await listEngagements.handler({ type: 'task' }, ctx)) as any;
+    expect(res.engagements).toEqual([]);
+  });
+
+  it('[HSENG-AC-4] owner + status go to search in one group; no filter and status on notes use the list', async () => {
+    let cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', ownerId: '7', status: 'NO_ANSWER' }, ctx);
+    expect(cap.url).toContain('/crm/v3/objects/calls/search');
+    expect(cap.body.filterGroups).toEqual([
+      {
+        filters: [
+          { propertyName: 'hubspot_owner_id', operator: 'EQ', value: '7' },
+          { propertyName: 'hs_call_status', operator: 'EQ', value: 'NO_ANSWER' },
+        ],
+      },
+    ]);
+
+    cap = mockFetchCounting({ results: [] });
+    await listEngagements.handler({ type: 'call' }, ctx);
+    expect(cap.method).toBe('GET');
+
+    cap = mockFetchCounting({ results: [] });
+    await listEngagements.handler({ type: 'note', status: 'COMPLETED' }, ctx);
+    expect(cap.method).toBe('GET');
+    expect(cap.url).not.toContain('/search');
+  });
+
+  it('[HSENG-AC-5] the tool is annotated read-only', () => {
+    expect(listEngagements.annotations).toEqual({ readOnlyHint: true });
+  });
+
+  it('[HSENG-AC-6] a date range sends GTE/LT epoch ms on hs_timestamp and sorts by it ascending', async () => {
+    const cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', fromDate: '2026-12-10', toDate: '2026-12-11' }, ctx);
+    expect(cap.url).toContain('/crm/v3/objects/calls/search');
+    expect(tsFilters(cap.body)).toEqual([
+      { propertyName: 'hs_timestamp', operator: 'GTE', value: String(DAY_10) },
+      { propertyName: 'hs_timestamp', operator: 'LT', value: String(DAY_11) },
+    ]);
+    expect(cap.body.sorts).toEqual([{ propertyName: 'hs_timestamp', direction: 'ASCENDING' }]);
+  });
+
+  it('[HSENG-AC-7] offsets are honoured, no offset is UTC whatever TZ, fractions are kept', async () => {
+    let cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', fromDate: '2026-12-10T00:00:00+01:00' }, ctx);
+    expect(tsFilters(cap.body)[0].value).toBe('1796857200000');
+
+    const realTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      cap = mockFetchCounting({ results: [], total: 0 });
+      await listEngagements.handler({ type: 'call', fromDate: '2026-12-10T09:00:00' }, ctx);
+      const noOffset = tsFilters(cap.body)[0].value;
+      cap = mockFetchCounting({ results: [], total: 0 });
+      await listEngagements.handler({ type: 'call', fromDate: '2026-12-10T09:00:00Z' }, ctx);
+      expect(noOffset).toBe(tsFilters(cap.body)[0].value);
+      expect(noOffset).toBe(String(DAY_10 + 9 * 3_600_000));
+    } finally {
+      if (realTz === undefined) delete process.env.TZ;
+      else process.env.TZ = realTz;
+    }
+
+    cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', fromDate: '2026-12-10T09:00:00.500Z' }, ctx);
+    expect(tsFilters(cap.body)[0].value).toBe(String(DAY_10 + 9 * 3_600_000 + 500));
+  });
+
+  it('[HSENG-AC-8] fromDate alone sends only GTE; toDate alone only LT', async () => {
+    let cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', fromDate: '2026-12-10' }, ctx);
+    expect(tsFilters(cap.body)).toEqual([{ propertyName: 'hs_timestamp', operator: 'GTE', value: String(DAY_10) }]);
+
+    cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', toDate: '2026-12-11' }, ctx);
+    expect(tsFilters(cap.body)).toEqual([{ propertyName: 'hs_timestamp', operator: 'LT', value: String(DAY_11) }]);
+  });
+
+  it('[HSENG-AC-9] a date range plus status is one filter group with three filters', async () => {
+    const cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler(
+      { type: 'call', status: 'NO_ANSWER', fromDate: '2026-12-10', toDate: '2026-12-11' },
+      ctx,
+    );
+    expect(cap.body.filterGroups).toHaveLength(1);
+    expect(cap.body.filterGroups[0].filters).toHaveLength(3);
+  });
+
+  it('[HSENG-AC-10] the applied range is echoed in ISO UTC, to exclusive', async () => {
+    mockFetchCounting({ results: [], total: 0 });
+    let res = (await listEngagements.handler({ type: 'call', fromDate: '2026-12-10', toDate: '2026-12-11' }, ctx)) as any;
+    expect(res.range).toEqual({ from: '2026-12-10T00:00:00.000Z', to: '2026-12-11T00:00:00.000Z' });
+
+    mockFetchCounting({ results: [], total: 0 });
+    res = (await listEngagements.handler({ type: 'call', fromDate: '2026-12-10' }, ctx)) as any;
+    expect(res.range).toEqual({ from: '2026-12-10T00:00:00.000Z', to: null });
+
+    mockFetchCounting({ results: [] });
+    res = (await listEngagements.handler({ type: 'call' }, ctx)) as any;
+    expect(res).not.toHaveProperty('range');
+  });
+
+  it('[HSENG-AC-11] bad dates and empty ranges fail naming the parameter and formats, without calling HubSpot', async () => {
+    const cases: Array<[Record<string, string>, RegExp]> = [
+      [{ fromDate: '2026-13-45' }, /fromDate/],
+      [{ fromDate: '2026-02-30' }, /fromDate/],
+      [{ toDate: '10/12/2026' }, /toDate/],
+      [{ fromDate: '2026-12-11', toDate: '2026-12-10' }, /fromDate.*toDate/],
+      [{ fromDate: '2026-12-10', toDate: '2026-12-10' }, /fromDate.*toDate/],
+      [{ fromDate: '2026-12-10T09:00:00Z', toDate: '2026-12-10T09:00:00Z' }, /fromDate.*toDate/],
+    ];
+    for (const [input, name] of cases) {
+      const cap = mockFetchCounting({ results: [], total: 0 });
+      let err: Error | null = null;
+      try {
+        await listEngagements.handler({ type: 'call', ...input }, ctx);
+      } catch (e) {
+        err = e as Error;
+      }
+      expect(err).not.toBeNull();
+      expect(err!.message).toMatch(name);
+      expect(err!.message).toContain('YYYY-MM-DD');
+      expect(cap.calls).toBe(0);
+    }
+  });
+
+  it('[HSENG-AC-12] total: null on the list endpoint; HubSpot\'s total on search, 0 kept, null if absent', async () => {
+    mockFetchCounting({ results: [taskRow] });
+    let res = (await listEngagements.handler({ type: 'task' }, ctx)) as any;
+    expect(res.total).toBeNull();
+
+    mockFetchCounting({ results: [], total: 37 });
+    res = (await listEngagements.handler({ type: 'task', ownerId: '1' }, ctx)) as any;
+    expect(res.total).toBe(37);
+
+    mockFetchCounting({ results: [], total: 0 });
+    res = (await listEngagements.handler({ type: 'task', ownerId: '1' }, ctx)) as any;
+    expect(res.total).toBe(0);
+
+    mockFetchCounting({ results: [] });
+    res = (await listEngagements.handler({ type: 'task', ownerId: '1' }, ctx)) as any;
+    expect(res.total).toBeNull();
+  });
+
+  it('[HSENG-AC-13] search cursors must be integers; list cursors pass unchanged', async () => {
+    for (const bad of ['abc', '-1']) {
+      const cap = mockFetchCounting({ results: [], total: 0 });
+      await expect(
+        listEngagements.handler({ type: 'call', fromDate: '2026-12-10', after: bad }, ctx),
+      ).rejects.toThrow(/nextCursor of a previous list-engagements call with the same filters/);
+      expect(cap.calls).toBe(0);
+    }
+
+    let cap = mockFetchCounting({ results: [], total: 0 });
+    await listEngagements.handler({ type: 'call', fromDate: '2026-12-10', after: '100' }, ctx);
+    expect(cap.body.after).toBe(100);
+
+    cap = mockFetchCounting({ results: [] });
+    await listEngagements.handler({ type: 'call', after: 'AbC123' }, ctx);
+    expect(new URL(cap.url!).searchParams.get('after')).toBe('AbC123');
+  });
+
+  it('[HSENG-AC-14] a search total above 10,000 carries a notice', async () => {
+    mockFetchCounting({ results: [], total: 12_000 });
+    let res = (await listEngagements.handler({ type: 'call', fromDate: '2026-01-01' }, ctx)) as any;
+    expect(res.notice).toContain('10000');
+
+    mockFetchCounting({ results: [], total: 9_000 });
+    res = (await listEngagements.handler({ type: 'call', fromDate: '2026-01-01' }, ctx)) as any;
+    expect(res).not.toHaveProperty('notice');
+  });
+
+  it('[HSENG-AC-15] the description and date parameters tell the agent how to use them', () => {
+    const d = listEngagements.description;
+    for (const needle of [
+      'fromDate', 'toDate', 'UTC', 'exclusive', 'toDate=2026-12-11', 'toDate=2026-12-12', 'due date', 'oldest first',
+      'total is null', '10,000', 'hasMore', 'same filters', '/crm/v3/owners', 'notes',
+    ]) {
+      expect(d).toContain(needle);
+    }
+    const props = (listEngagements.parameters as any).properties;
+    expect(props.fromDate.description).toContain('inclusive');
+    expect(props.toDate.description).toContain('exclusive');
+    expect(props.toDate.description).toContain('YYYY-MM-DD');
+    expect(props.toDate.description).toContain('2026-12-12');
+  });
+
+  it('[HSENG-AC-16] 250 matches in the window, 10,000 outside: 3 calls with limit 100', async () => {
+    // A fake HubSpot search over 10,250 calls: honours hs_timestamp GTE/LT, the sort and the offset.
+    const records = Array.from({ length: 10_250 }, (_, i) => {
+      const inWindow = i < 250;
+      const ts = inWindow ? DAY_10 + i * 60_000 : DAY_11 + i * 60_000;
+      return { id: String(i), properties: { hs_timestamp: new Date(ts).toISOString() } };
+    });
+    let calls = 0;
+    globalThis.fetch = mock(async (_url: any, init: any) => {
+      calls++;
+      const body = JSON.parse(init.body);
+      const [gte, lt] = tsFilters(body).map((f: any) => Number(f.value));
+      const hits = records.filter((r) => {
+        const t = Date.parse(r.properties.hs_timestamp);
+        return t >= gte && t < lt;
+      });
+      const start = body.after ?? 0;
+      const page = hits.slice(start, start + body.limit);
+      const next = start + body.limit < hits.length ? { next: { after: String(start + body.limit) } } : undefined;
+      return new Response(JSON.stringify({ results: page, total: hits.length, paging: next }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as any;
+
+    const seen: string[] = [];
+    let after: string | undefined;
+    do {
+      const res = (await listEngagements.handler(
+        { type: 'call', limit: 100, fromDate: '2026-12-10', toDate: '2026-12-11', ...(after ? { after } : {}) },
+        ctx,
+      )) as any;
+      seen.push(...res.engagements.map((e: any) => e.id));
+      after = res.hasMore ? res.nextCursor : undefined;
+    } while (after);
+
+    expect(seen).toHaveLength(250);
+    expect(new Set(seen).size).toBe(250);
+    expect(calls).toBe(3);
   });
 });

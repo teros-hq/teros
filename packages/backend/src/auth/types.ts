@@ -18,6 +18,10 @@ import type { ObjectId } from "mongodb"
  * Represents a person using the system. A user can have multiple
  * identities (password, Google, GitHub, etc.) linked to the same account.
  */
+/** @spec FOCUS-REQ-1 */
+export const INTERFACE_MODES = ["focus", "advanced"] as const
+export type InterfaceMode = (typeof INTERFACE_MODES)[number]
+
 export interface User {
   _id: ObjectId
 
@@ -44,6 +48,11 @@ export interface User {
      * migration 20261109_002 (CSUM-REQ-1).
      */
     conversationSummary: boolean
+    /**
+     * The frame the app shows (FOCUS-REQ-1). Created "focus"; users older than
+     * migration 20261213_001 got "advanced", the frame they already had.
+     */
+    interfaceMode: InterfaceMode
   }
 
   /** Account status */

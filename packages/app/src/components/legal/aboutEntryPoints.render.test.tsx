@@ -22,7 +22,7 @@ vi.mock("../../contexts/VoiceSessionContext", () => ({ useVoiceSession: () => nu
 vi.mock("../voice/VoicePresenceBlock", () => ({ VoicePresenceBlock: () => null }))
 vi.mock("../DesktopIndicator", () => ({ DesktopIndicator: () => null }))
 vi.mock("../NewConversationModal", () => ({ NewConversationModal: () => null }))
-vi.mock("../navbar/PermissionIndicator", () => ({ PermissionIndicator: () => null }))
+vi.mock("../waiting/WaitingEntry", () => ({ WaitingEntry: () => null, WaitingCount: () => null }))
 vi.mock("../../services/terosClientSingleton", () => {
   const anything: any = new Proxy(() => anything, {
     get: (_t, prop) => (prop === "then" ? undefined : anything),

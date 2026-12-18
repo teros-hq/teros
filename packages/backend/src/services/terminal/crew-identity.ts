@@ -15,6 +15,7 @@ import type { WsHandlerContext } from "@teros/shared"
 import type { Db } from "mongodb"
 import { COLLECTIONS, collection } from "../../db"
 import { buildAvatarUrl } from "../../lib/avatar-url"
+import { grantsOfMcaApp } from "../moved-mca-grants"
 import type { CrewIdentity } from "./driver-lease"
 
 const CACHE_MS = 60_000
@@ -86,10 +87,8 @@ export class CrewIdentities {
 
   private async grantedAgent(appId: string, hint: string): Promise<string | null> {
     if (!appId) return null
-    const grants = await collection(this.db, COLLECTIONS.agentAppAccess)
-      .find({ appId }, { projection: { agentId: 1 } })
-      .limit(50)
-      .toArray()
+    // AASTN-REQ-18: the parked Bash/Terminal app of a relay move answers with its replacement's grants.
+    const grants = await grantsOfMcaApp(this.db, { appId }, 50)
     if (hint && grants.some((g) => g.agentId === hint)) return hint
     return grants.length === 1 ? String(grants[0].agentId) : null
   }

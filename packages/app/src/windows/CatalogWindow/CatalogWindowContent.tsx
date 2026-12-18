@@ -482,7 +482,7 @@ function CatalogCard({
             borderRadius={0}
           />
         </Tile>
-        <CategoryPill category={mca.category} label={categoryName} />
+        {mca.category ? <CategoryPill category={mca.category} label={categoryName} /> : null}
       </View>
       <T step="base" ellipsis style={{ marginTop: 14 }}>
         {trName}

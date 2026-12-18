@@ -5,7 +5,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import type { WsHandlerContext } from '@teros/shared'
+import { reportedMcaId, type WsHandlerContext } from '@teros/shared'
 import type { McaService } from '../../../services/mca-service'
 import type { McaManager } from '../../../services/mca-manager'
 import type { WorkspaceService } from '../../../services/workspace-service'
@@ -18,6 +18,18 @@ interface ExecuteToolData {
   appId: string
   tool: string
   input?: Record<string, any>
+  /** A call from an Agent App UI. @spec AAUI-REQ-3 */
+  origin?: { kind?: unknown; mount?: unknown; component?: unknown }
+}
+
+/** The origin of a UI call, kept only when well formed. @spec AAUI-REQ-3 */
+function uiOrigin(origin: ExecuteToolData['origin']): { kind: 'ui'; mount?: string; component?: string } | undefined {
+  if (!origin || origin.kind !== 'ui') return undefined
+  return {
+    kind: 'ui',
+    ...(typeof origin.mount === 'string' ? { mount: origin.mount } : {}),
+    ...(typeof origin.component === 'string' ? { component: origin.component } : {}),
+  }
 }
 
 async function userHasAppAccess(
@@ -54,6 +66,7 @@ export function createExecuteToolHandler(
   return async function executeTool(ctx: WsHandlerContext, rawData: unknown) {
     const data = rawData as ExecuteToolData
     const { requestId, appId, tool, input = {} } = data
+    const origin = uiOrigin(data.origin)
 
     if (!appId) {
       throw new HandlerError('MISSING_APP_ID', 'appId is required')
@@ -113,6 +126,7 @@ export function createExecuteToolHandler(
       // get-tree payload mid-JSON and the window would silently render an
       // empty tree (2026-10-24 incident: 396-node tree, ~260K chars).
       skipTruncation: true,
+      ...(origin ? { origin } : {}),
     })
 
     let output: any
@@ -126,8 +140,9 @@ export function createExecuteToolHandler(
 
     // A todo node write is announced by TodoChangeNotifier (TODOCN-REQ-1).
     // Reads are not: a read-triggered refresh reloads the tree and loops.
+    // The Station's replacement of the Tasks app counts as it (AASTN-REQ-18).
     const notifier = getTodoChangeNotifier()
-    if (notifier && !result.isError && app.mcaId === 'mca.teros.todo-list' && isTodoNodeWrite(tool)) {
+    if (notifier && !result.isError && reportedMcaId(app.mcaId) === 'mca.teros.todo-list' && isTodoNodeWrite(tool)) {
       let nodeId: string | undefined
       let parentId: string | null | undefined
       let node: Record<string, unknown> | undefined
@@ -154,6 +169,10 @@ export function createExecuteToolHandler(
       success: !result.isError,
       result: output,
       mcaId: result.mcaId,
+      // AAUI-REQ-3: the typed result and its text, for an Agent App UI.
+      ...(result.structuredContent !== undefined
+        ? { structuredContent: result.structuredContent, content: result.output }
+        : {}),
     }
   }
 }

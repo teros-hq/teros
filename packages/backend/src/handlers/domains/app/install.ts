@@ -5,9 +5,10 @@
 import { HandlerError } from '../../../ws-framework/WsRouter'
 import { generateAppId } from '@teros/core'
 import type { WsHandlerContext } from '@teros/shared'
-import type { McaService } from '../../../services/mca-service'
+import { installScopeFor, type McaService } from '../../../services/mca-service'
 import type { PubSubService } from '../../../services/pubsub-service'
 import { installSetupGap } from '../../../services/setup/setup-service'
+import { DependencyError, dependencyPorts, installWithDependencies } from '../../../services/app-dependencies'
 
 interface InstallAppData {
   mcaId: string
@@ -99,6 +100,9 @@ export function createInstallAppHandler(
     // Generate unique app ID
     const appId = generateAppId()
 
+    // AASTN-REQ-9: a Station app is installed shared, never personal.
+    const scope = installScopeFor(mcaId)
+
     // Bug 3 fix: use ownerId (privateWorkspaceId) for name availability checks
     let appName: string
     if (name) {
@@ -106,32 +110,39 @@ export function createInstallAppHandler(
       if (!validation.valid) {
         throw new HandlerError('INVALID_APP_NAME', validation.error || 'Invalid app name')
       }
-      const isAvailable = await mcaService.isAppNameAvailable(ownerId, name, { scope: 'personal', installedBy: ctx.userId })
+      const isAvailable = await mcaService.isAppNameAvailable(ownerId, name, { scope, installedBy: ctx.userId })
       if (!isAvailable) {
         throw new HandlerError('APP_NAME_TAKEN', `App name "${name}" is already in use`)
       }
       appName = name
     } else {
-      appName = await mcaService.generateDefaultAppName(mcaId, ownerId, { scope: 'personal', installedBy: ctx.userId })
+      appName = await mcaService.generateDefaultAppName(mcaId, ownerId, { scope, installedBy: ctx.userId })
     }
 
-    // Create the app using ownerId (privateWorkspaceId) and ownerType: 'workspace'
-    const app = await mcaService.createApp({
-      appId,
-      mcaId,
-      ownerId,
-      ownerType: 'workspace',
-      // MUW-REQ-10/11: the installer owns it; member-installed apps are personal.
-      installedBy: ctx.userId,
-      scope: 'personal',
-      name: appName,
-      status: 'active',
-    })
+    const { app, dependencies, skipped, linked } = await withDependencyErrors(() =>
+      installWithDependencies(
+        dependencyPorts(mcaService['db'], mcaService),
+        { mcaId, workspaceId: ownerId, userId: ctx.userId },
+        () =>
+          mcaService.createApp({
+            appId,
+            mcaId,
+            ownerId,
+            ownerType: 'workspace',
+            installedBy: ctx.userId,
+            scope,
+            name: appName,
+            status: 'active',
+          }),
+      ),
+    )
 
     console.log(`✅ Installed app ${app.appId} for owner ${ownerId} (user ${ctx.userId})`)
 
     // Auto-grant the newly installed app to the user's superagents
     await mcaService.grantAccessToUserSuperagents(ctx.userId, app.appId)
+    // AASTN-REQ-20: where its MCA is moved, the app gets its replacement now.
+    await mcaService.reconcileMovedInstallsIn(ownerId)
 
     const appPayload = {
       appId: app.appId,
@@ -155,6 +166,15 @@ export function createInstallAppHandler(
       })
     }
 
-    return { app: appPayload }
+    return { app: appPayload, dependencies, skipped, linked }
+  }
+}
+
+export async function withDependencyErrors<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (err) {
+    if (err instanceof DependencyError) throw new HandlerError(err.code, err.message)
+    throw err
   }
 }

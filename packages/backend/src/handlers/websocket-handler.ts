@@ -68,6 +68,12 @@ import { register as registerProfileDomain } from "./domains/profile"
 import { register as registerProviderDomain } from "./domains/provider"
 import { register as registerWorkspaceDomain } from "./domains/workspace"
 import { register as registerNavbarDomain } from "./domains/navbar"
+import { register as registerAppRequestDomain } from "./domains/app-request"
+import { register as registerDecisionDomain } from "./domains/decision"
+import type { AppRequestService } from "../services/app-requests/app-request-service"
+import type { DecisionService } from "../services/decisions/decision-service"
+import { register as registerWaitingDomain } from "./domains/waiting"
+import type { WaitingService } from "../services/waiting/waiting-service"
 import { register as registerFsBrowserDomain } from "./domains/fs-browser"
 import { register as registerFeedbackDomain } from "./domains/feedback"
 import { register as registerFileShareDomain } from "./domains/file-share"
@@ -376,8 +382,8 @@ export class WebSocketHandler {
       pubSubService: this.pubSubService ?? null,
       handlePermissionResponse: (requestId, granted, userId) =>
         this.messageHandler.handlePermissionResponse(requestId, granted, userId),
-      applyPermissionToPendingRequests: (appId, toolName, permission) =>
-        this.messageHandler.applyToolPermissionToPendingRequests(appId, toolName, permission),
+      applyPermissionToPendingRequests: (appId, toolName, permission, userId) =>
+        this.messageHandler.applyToolPermissionToPendingRequests(appId, toolName, permission, userId),
       handleFormResponse: (formRequestId, payload, userId) =>
         this.messageHandler.handleFormResponse(formRequestId, payload, userId),
       // Pass the shared McaService so grant/revoke-access trigger onToolCacheInvalidate
@@ -592,6 +598,31 @@ export class WebSocketHandler {
         triggerKind,
       )
     }
+  }
+
+  /** Wired after construction: the register wakes agents through this handler. @spec DECI-REQ-9 */
+  setDecisionService(db: Db, decisions: DecisionService): void {
+    this.messageHandler.setDecisionService(decisions)
+    registerDecisionDomain(this.wsRouter, {
+      db,
+      decisions,
+      keepVoiceNote: (userId, data, mimeType) => this.messageHandler.keepVoiceNote(userId, data, mimeType),
+    })
+  }
+
+  /** @spec PREQ-REQ-6 */
+  setAppRequestService(db: Db, requests: AppRequestService): void {
+    registerAppRequestDomain(this.wsRouter, {
+      db,
+      requests,
+      keepVoiceNote: (userId, data, mimeType) => this.messageHandler.keepVoiceNote(userId, data, mimeType),
+    })
+  }
+
+  /** @spec WAIT-REQ-1 */
+  setWaitingService(db: Db, waiting: WaitingService): void {
+    this.messageHandler.setWaitingService(waiting)
+    registerWaitingDomain(this.wsRouter, db, waiting)
   }
 
   getWsRouter(): WsRouter {

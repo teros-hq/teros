@@ -3,7 +3,7 @@
  */
 
 import { HandlerError } from '../../../ws-framework/WsRouter'
-import { toIsoString } from '../../../auth/types'
+import { type InterfaceMode, toIsoString } from '../../../auth/types'
 import type { WsHandlerContext } from '@teros/shared'
 import type { UserService } from '../../../auth/user-service'
 import { type SetupCapabilities, TEROS_EDITION, type TerosEdition } from '@teros/shared'
@@ -18,6 +18,8 @@ interface ProfileData {
   timezone?: string
   /** Show the agent's summary on a new conversation (CSUM-REQ-2). */
   conversationSummary: boolean
+  /** The frame the app shows (FOCUS-REQ-2). */
+  interfaceMode: InterfaceMode
   createdAt: string
   termsAcceptedAt?: string
   onboardingCompletedAt?: string
@@ -57,6 +59,7 @@ export function createGetProfileHandler(
       locale: user.profile.locale,
       timezone: user.profile.timezone,
       conversationSummary: user.profile.conversationSummary,
+      interfaceMode: user.profile.interfaceMode,
       createdAt: user.createdAt.toISOString(),
       termsAcceptedAt: toIsoString(user.termsAcceptedAt),
       onboardingCompletedAt: toIsoString(user.onboardingCompletedAt),

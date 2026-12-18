@@ -51,6 +51,21 @@ export interface LogWrite {
  */
 export const SYSTEM_ACTOR: LogActor = { kind: 'system' };
 
+const ASSIGNED = 'Assigned to ';
+
+/** What the log says when a task is given to somebody. */
+export const assignedLog = (name: string): string => `${ASSIGNED}${name}`;
+
+/**
+ * The agent that gave the task to whoever has it now; null when a person did,
+ * or when it was born with its assignee.
+ * @spec WAIT-REQ-5
+ */
+export function giverOf(log: LogEntry[]): string | null {
+  const given = log.filter((e) => e.text.startsWith(ASSIGNED)).at(-1);
+  return given?.actor?.kind === 'agent' ? (given.actor.id ?? null) : null;
+}
+
 /**
  * Build the stored entry for `write` at `timestamp`.
  * @spec TODOLG-REQ-1

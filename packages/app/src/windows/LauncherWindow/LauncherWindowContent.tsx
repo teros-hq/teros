@@ -7,7 +7,7 @@
  * window with the selected type (Cmd/Ctrl+click opens a new tab).
  */
 
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Platform, View } from "react-native"
 import { NewConversationModal } from "../../components/NewConversationModal"
@@ -18,6 +18,8 @@ import { getResolvedFlag, useFeatureFlagsStore } from "../../store/featureFlagsS
 import { useAuthStore } from "../../store/authStore"
 import { useTilingStore } from "../../store/tilingStore"
 import { useWorkspaceStore } from "../../store/workspaceStore"
+import { getTerosClient } from "../../services/terosClientSingleton"
+import type { LauncherUiWindow } from "../../services/AppApi"
 import { CLOUD_LAUNCHER_SUBS } from "../../cloud/LauncherExtras"
 import { useColors } from "../../components/mca/primitives/useColors"
 import {
@@ -40,7 +42,7 @@ interface Props {
 const SUB_DEFAULT: Record<string, string> = {
   conversations: "Search the content of every chat",
   "archived-conversations": "What you've already closed",
-  "pending-approvals": "What your agents are waiting for you to approve",
+  waiting: "What your agents need from you",
   "create-agent": "Role templates to start with",
   todo: "Your pending tasks",
   apps: "Installed in this workspace",
@@ -80,6 +82,29 @@ export function LauncherWindowContent({ windowId }: Props) {
     (flag) => !!getResolvedFlag<boolean>({ flags }, flag),
   )
   const [showNewConversationModal, setShowNewConversationModal] = useState(false)
+
+  // AAUI-REQ-2: the windows the workspace's Agent Apps put in the Launcher.
+  const [appWindows, setAppWindows] = useState<LauncherUiWindow[]>([])
+  useEffect(() => {
+    if (!activeWorkspaceId) return
+    let live = true
+    getTerosClient()
+      .app.listUiWindows(activeWorkspaceId)
+      .then((r) => live && setAppWindows(r.windows ?? []))
+      .catch(() => live && setAppWindows([]))
+    return () => {
+      live = false
+    }
+  }, [activeWorkspaceId])
+
+  const handleSelectAppWindow = (w: LauncherUiWindow, e?: any) => {
+    const props = { appId: w.appId, window: w.window, title: w.title, appName: w.appName }
+    if (e && shouldOpenInNewTab(modifierEvent(e))) {
+      openWindow("agent-app", props, true, windowId)
+      return
+    }
+    replaceWindow(windowId, "agent-app", props)
+  }
 
   /** Normalise RN-Web / Tamagui press events for the modifier check. */
   const modifierEvent = (e?: any) => {
@@ -148,7 +173,8 @@ export function LauncherWindowContent({ windowId }: Props) {
     if (!grouped.has(key)) grouped.set(key, [])
     grouped.get(key)!.push(def)
   }
-  const nothing = !showNewChat && grouped.size === 0
+  const visibleAppWindows = appWindows.filter((w) => matches(w.title, w.description ?? w.appName))
+  const nothing = !showNewChat && grouped.size === 0 && visibleAppWindows.length === 0
 
   const renderCard = (opts: {
     key: string
@@ -207,7 +233,8 @@ export function LauncherWindowContent({ windowId }: Props) {
       {SECTION_ORDER.map((key) => {
         const defs = orderInSection(key, grouped.get(key) ?? [])
         const isStart = key === "start" && showNewChat
-        if (defs.length === 0 && !isStart) return null
+        const appCards = key === "apps" ? visibleAppWindows : []
+        if (defs.length === 0 && !isStart && appCards.length === 0) return null
         return (
           <View key={key} style={{ marginBottom: 20 }}>
             <SectionLabel label={sectionLabel[key]} />
@@ -242,6 +269,16 @@ export function LauncherWindowContent({ windowId }: Props) {
                   testID: `launcher-${def.type}`,
                 })
               })}
+              {appCards.map((w) =>
+                renderCard({
+                  key: `agent-app:${w.appId}:${w.window}`,
+                  icon: <Tile sm icon="app-window" />,
+                  title: w.title,
+                  sub: w.description ?? w.appName,
+                  onPress: (e) => handleSelectAppWindow(w, e),
+                  testID: `launcher-agent-app-${w.window}`,
+                }),
+              )}
             </Grid>
           </View>
         )

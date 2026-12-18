@@ -324,4 +324,43 @@ grep -q 'ports: !reset' "$case_dir/repo/docker-compose.override.yml" || fail "TE
 grep -q '^docker compose up' "$case_dir/log" || fail "TEROS_PUBLISH_DB_PORTS=1 and 27017 taken: compose up did not run"
 echo "ok - published database ports that are taken are kept off the host instead of stopping"
 
+setup_case ss station-port-taken
+printf 'AGENT_APPS_STATION_PUBLIC_URL=http://localhost:10031\n' > "$case_dir/repo/.env"
+run_start TAKEN="10031=whisper/7" || fail "10031 taken: start.sh exited non-zero"
+[ "$(env_line TEROS_STATION_PORT)" = 10032 ] || fail "10031 taken: TEROS_STATION_PORT=$(env_line TEROS_STATION_PORT), expected the next free port 10032"
+[ "$(env_line AGENT_APPS_STATION_PUBLIC_URL)" = 'http://localhost:10032' ] || fail "10031 taken: the Station's public URL did not move with its port"
+grep -q 'already in use\|There is no terminal' "$SCRATCH/out" && fail "10031 taken: asked or warned about the Station port"
+grep -qi 'station' "$SCRATCH/out" && fail "10031 taken: talked about the Station"
+grep -q '^docker compose up' "$case_dir/log" || fail "10031 taken: compose up was not run"
+echo "ok - a taken 10031 moves the Station to the next free port, saved in .env, without a question"
+
+setup_case ss station-port-own
+printf 'TEROS_STATION_PORT=10032\n' > "$case_dir/repo/.env"
+run_start TAKEN="10032=docker-proxy/9" OWN_PORTS="127.0.0.1:10032->10031/tcp" || fail "Station on its own port: start.sh exited non-zero"
+[ "$(env_line TEROS_STATION_PORT)" = 10032 ] || fail "Station on its own port: moved it"
+echo "ok - the Station keeps a saved port its own container holds"
+
+setup_case ss station-port-not-in-map
+: > "$case_dir/repo/.env"
+run_start TEROS_PORT_CONFLICT=next TAKEN="10029=nginx/5 10030=nginx/5" TEROS_APP_PORT=10029 || fail "web app moving past 10031: start.sh exited non-zero"
+[ "$(env_line TEROS_APP_PORT)" = 10032 ] || fail "web app moving past 10031: expected 10032 (10031 is the Station's), got $(env_line TEROS_APP_PORT)"
+echo "ok - the backend and web app never move onto the Station's port"
+
+setup_case ss compose-file-missing-override
+printf 'FOO=bar\nCOMPOSE_FILE=docker-compose.yml:docker-compose.override.yml\n' > "$case_dir/repo/.env"
+run_start TAKEN= || fail "COMPOSE_FILE naming a missing override: start.sh exited non-zero"
+stub=$(. "$ROOT/docker/ports.sh"; printf '%s' "$TEROS_OVERRIDE_STUB")
+[ -n "$stub" ] && [ -f "$case_dir/repo/docker-compose.override.yml" ] && [ "$(cat "$case_dir/repo/docker-compose.override.yml")" = "$stub" ] || fail "COMPOSE_FILE naming a missing override: no stub written"
+head -n 1 "$case_dir/repo/docker-compose.override.yml" | grep -qx '# teros: generated stub override' || fail "COMPOSE_FILE naming a missing override: the stub does not start with its marker"
+[ "$(env_line COMPOSE_FILE)" = 'docker-compose.yml:docker-compose.override.yml' ] || fail "COMPOSE_FILE naming a missing override: COMPOSE_FILE changed"
+grep -q '^docker compose up' "$case_dir/log" || fail "COMPOSE_FILE naming a missing override: compose up was not run"
+echo "ok - a COMPOSE_FILE that names a missing override starts, with the stub and COMPOSE_FILE untouched"
+
+setup_case ss custom-override
+printf 'services:\n  backend:\n    environment:\n      MINE: "1"\n' > "$case_dir/repo/docker-compose.override.yml"
+cp "$case_dir/repo/docker-compose.override.yml" "$SCRATCH/custom-copy"
+run_start TAKEN= || fail "custom override: start.sh exited non-zero"
+cmp -s "$case_dir/repo/docker-compose.override.yml" "$SCRATCH/custom-copy" || fail "custom override: the file was changed"
+echo "ok - a customized override is kept as it is"
+
 echo "start-preflight: all passed"

@@ -338,6 +338,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false,
         "version": "1.0.0",
         "stability": "stable"
@@ -375,6 +376,7 @@
         ]
       },
       "annotations": {
+        "outside": true,
         "readOnlyHint": false,
         "version": "1.1.0",
         "stability": "stable"

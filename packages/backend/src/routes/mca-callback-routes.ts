@@ -35,7 +35,7 @@ import type { AgentInstance } from '../types/database';
 import { warnOnCatalogDrift } from '../services/event-catalog-drift';
 import type { AuthManager } from '../auth/auth-manager';
 import type { McaOAuth } from '../auth/mca-oauth';
-import type { AwaitingAuthRegistry } from '../handlers/message/awaiting-auth-registry';
+import type { AppRequestService } from '../services/app-requests/app-request-service';
 import type { SecretsManager } from '../secrets/secrets-manager';
 import type { MCAEventSubscriptionService } from '../services/mca-event-subscription-service';
 import type { McaContainerManager } from '../services/mca-container-manager';
@@ -53,8 +53,10 @@ import { AGENT_APPS_CALLBACK_ROUTES } from './agent-apps-callback-paths';
 import { handleMcaAction } from '../mca-actions';
 import { config } from '../config';
 import { pointCloudLinksAtThisInstall } from '../lib/self-hosted-links';
+import { configuredEmailOrigin, notificationBanner } from '../lib/email-links';
 import { createLogger } from '../lib/logger';
-import { isMcaCallGrantId, resolveMcaCallGrant } from '../services/mca-call-grants';
+import { AgentScopeError, resolveAgentScope, scopeResourceCall } from '../auth/agent-scope';
+import { isMcaCallGrantId, redactMcaCallGrants, resolveMcaCallGrant } from '../services/mca-call-grants';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -126,12 +128,10 @@ export interface McaCallbackRoutesConfig {
    */
   objectStoragePath?: string;
   /**
-   * v2 non-blocking interactions: awaiting-auth registry (userId, appId) →
-   * channelId. Passed to show-app-auth so it registers the wake pointer; the
-   * OAuth callback consumes it via mcaOAuth.setOnAppAuthReady. Optional —
-   * without it the auth-ready wake is a no-op (legacy behavior).
+   * The apps asked to a person: show-app-auth makes a request (PREQ-REQ-10).
+   * Read when it runs, because it is created after these routes.
    */
-  awaitingAuth?: AwaitingAuthRegistry;
+  appRequests?: () => AppRequestService | undefined;
   /**
    * Agent secret tools (docs/specs/20261031_agent-secret-tools.md): used by
    * set-app-secret's post-write redaction sweep over the calling channel.
@@ -156,6 +156,8 @@ interface McaCallbackContext {
   workspaceId?: string;
   /** User whose tool call opened this callback, from a backend-issued call grant. */
   callerUserId?: string;
+  /** Agent whose tool call opened this callback, from the same call grant. */
+  callerAgentId?: string;
   /**
    * Conversation channel the tool call originated from, from the same call
    * grant. ctx.channelId is the grant id (rewritten to appId) after grant
@@ -164,6 +166,9 @@ interface McaCallbackContext {
    * the secret was shared in.
    */
   callerChannelId?: string;
+  /** Workspace and message of the tool call, from the same call grant. */
+  callerWorkspaceId?: string;
+  callerMessageId?: string;
   path: string;
 }
 
@@ -251,6 +256,44 @@ export function authenticateCallback(
   return { verifiedKey, mcaId, headerAppId };
 }
 
+export interface CallbackInstallation {
+  appId?: string;
+  app?: Record<string, any>;
+  workspaceId?: string;
+  refused?: string;
+}
+
+/**
+ * The installation a verified callback token may act for, decided by the
+ * server and never by a header or the body. A per-app token (keyed by its
+ * appId) acts only for that installation, and naming another in X-App-Id is
+ * refused. A token shared by every installation of an MCA acts for none
+ * unless the URL carries a call grant the backend issued for one of them.
+ * The workspace is the installation's own, and only when it exists.
+ */
+export async function resolveCallbackInstallation(
+  db: Db,
+  auth: { verifiedKey: string; mcaId: string; headerAppId?: string },
+  channelId?: string,
+): Promise<CallbackInstallation> {
+  const perApp = auth.verifiedKey !== auth.mcaId;
+  if (perApp && auth.headerAppId && auth.headerAppId !== auth.verifiedKey) {
+    return { refused: 'Callback token does not belong to this installation' };
+  }
+  const appId = perApp
+    ? auth.verifiedKey
+    : isMcaCallGrantId(channelId)
+      ? resolveMcaCallGrant(channelId)?.appId
+      : undefined;
+  if (!appId) return {};
+  const app = await db.collection('apps').findOne({ appId });
+  if (!app || app.mcaId !== auth.mcaId) return {};
+  const workspace = typeof app.ownerId === 'string' && app.ownerId !== ''
+    ? await db.collection('workspaces').findOne({ workspaceId: app.ownerId })
+    : null;
+  return { appId, app, workspaceId: workspace?.workspaceId };
+}
+
 /**
  * Extract path parameters from resource paths
  * e.g., /resources/agents/agent_123 -> { resource: 'agents', id: 'agent_123' }
@@ -301,7 +344,7 @@ function parseResourcePath(path: string): {
  * Create MCA callback routes handler
  */
 export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
-  const { db, secretsManager, authManager, workspaceService, userService, volumeService, provisioningService, mcaService, mcaManager, pubSubService, mcaEventSubscriptionService, containerManager, mcaOAuth, invalidateToolCache, getChannelOwnerUserIdFn, awaitingAuth, channelManager } = cfg;
+  const { db, secretsManager, authManager, workspaceService, userService, volumeService, provisioningService, mcaService, mcaManager, pubSubService, mcaEventSubscriptionService, containerManager, mcaOAuth, invalidateToolCache, getChannelOwnerUserIdFn, appRequests, channelManager } = cfg;
 
   // Agent Apps CallbackHandlers — instantiated once for the lifetime of the
   // callback router. Handles /agent-apps/volume/*, /agent-apps/storage/*, and
@@ -317,7 +360,7 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
     res: ServerResponse,
     url: string,
   ): Promise<boolean> {
-    log.info({ method: req.method, url }, 'Received request');
+    log.info({ method: req.method, url: redactMcaCallGrants(url) }, 'Received request');
 
     // Only handle /mca/callback/* routes
     if (!url.startsWith('/mca/callback/')) {
@@ -337,7 +380,7 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
 
     // Parse URL
     const ctx = parseCallbackUrl(url);
-    log.info({ ctx }, 'Parsed context');
+    log.info({ ctx: ctx && { ...ctx, channelId: redactMcaCallGrants(ctx.channelId) } }, 'Parsed context');
     if (!ctx) {
       sendJson(res, 400, { error: 'Invalid callback URL format' });
       return true;
@@ -372,20 +415,20 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
     containerManager.touch(auth.verifiedKey);
     ctx.mcaId = auth.mcaId; // trusted: resolved from the verified container key
 
-    // Resolve appId + userId from the app record. The header appId is honoured
-    // ONLY when the app belongs to the verified mcaId, so a (shared) container can
-    // act only as apps of its own mca — never as another mca's app.
-    if (auth.headerAppId) {
-      const app = await db.collection('apps').findOne({ appId: auth.headerAppId });
-      if (app && app.mcaId === ctx.mcaId) {
-        ctx.appId = auth.headerAppId; // trusted: token-verified container of this mca
-        // MUW-REQ-29: the credentials of an installation are its installer's.
-        if (typeof app.installedBy === 'string' && app.installedBy !== '') ctx.credentialUserId = app.installedBy;
-        if (app.ownerId) {
-          const workspace = await db.collection('workspaces').findOne({ workspaceId: app.ownerId });
-          if (workspace?.ownerId) ctx.userId = workspace.ownerId;
-          if (workspace?.workspaceId) ctx.workspaceId = workspace.workspaceId;
-        }
+    const installation = await resolveCallbackInstallation(db, auth, ctx.channelId);
+    if (installation.refused) {
+      sendJson(res, 403, { error: installation.refused });
+      return true;
+    }
+    if (installation.app) {
+      const app = installation.app;
+      ctx.appId = installation.appId;
+      // MUW-REQ-29: the credentials of an installation are its installer's.
+      if (typeof app.installedBy === 'string' && app.installedBy !== '') ctx.credentialUserId = app.installedBy;
+      if (installation.workspaceId) {
+        const workspace = await db.collection('workspaces').findOne({ workspaceId: installation.workspaceId });
+        if (workspace?.ownerId) ctx.userId = workspace.ownerId;
+        ctx.workspaceId = installation.workspaceId;
       }
     }
 
@@ -396,9 +439,12 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
         return true;
       }
       ctx.callerUserId = grant.userId;
+      if (grant.agentId) ctx.callerAgentId = grant.agentId;
       // Preserve the REAL conversation channel (ch_*) from the grant — the
       // set-app-secret sweep needs it (ctx.channelId becomes the appId here).
       if (grant.channelId) ctx.callerChannelId = grant.channelId;
+      ctx.callerWorkspaceId = grant.workspaceId;
+      ctx.callerMessageId = grant.messageId;
       ctx.channelId = ctx.appId;
     }
 
@@ -422,7 +468,7 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
     try {
       // Check for resource paths first
       if (ctx.path.startsWith('/resources/')) {
-        return await handleResourceRoute(req, res, ctx, db, workspaceService, userService, volumeService, provisioningService, mcaService, mcaManager ?? null, pubSubService, mcaOAuth, invalidateToolCache, awaitingAuth, channelManager, authManager);
+        return await handleResourceRoute(req, res, ctx, db, workspaceService, userService, volumeService, provisioningService, mcaService, mcaManager ?? null, pubSubService, mcaOAuth, invalidateToolCache, appRequests?.(), channelManager, authManager);
       }
 
       // Check for data storage paths
@@ -447,24 +493,19 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
           return true;
         }
 
+        // F1 (SEC-2): the installation and the Volume's Workspace come from the
+        // token's app record, never from the body.
+        if (!ctx.appId) {
+          sendJson(res, 403, { success: false, error: 'No installation scope for token' });
+          return true;
+        }
+        if (ctx.path.startsWith('/agent-apps/volume/') && !ctx.workspaceId) {
+          sendJson(res, 403, { success: false, error: 'No workspace scope for token' });
+          return true;
+        }
         const body = await parseBody<Record<string, unknown>>(req);
-
-        // Volume callbacks need a workspaceId to locate the workspace volume.
-        // The SDK sends it in the body, but as a fallback we resolve it from
-        // the channel record (the channel that opened the MCA).
-        if (ctx.path.startsWith('/agent-apps/volume/') && !body.workspaceId && ctx.channelId) {
-          const channel = await db.collection('channels').findOne({ channelId: ctx.channelId });
-          if (channel?.workspaceId) {
-            body.workspaceId = channel.workspaceId;
-          }
-        }
-
-        // Storage and object callbacks need an installationId. The SDK sends
-        // it as this.config.appId, but if missing, fall back to the
-        // authenticated appId from the callback token.
-        if (!body.installationId && ctx.appId) {
-          body.installationId = ctx.appId;
-        }
+        body.installationId = ctx.appId;
+        body.workspaceId = ctx.workspaceId;
 
         const request = { ...body, type: callbackType };
         const result = await agentAppsHandlers.handle(request as any);
@@ -486,7 +527,23 @@ export function createMcaCallbackRoutes(cfg: McaCallbackRoutesConfig) {
         }
         const body = await parseBody<Record<string, unknown>>(req);
         const result = await handleMcaAction(
-          { mcaId: ctx.mcaId, appId: ctx.appId, userId: ctx.userId, channelId: ctx.channelId },
+          {
+            mcaId: ctx.mcaId,
+            appId: ctx.appId,
+            userId: ctx.userId,
+            channelId: ctx.channelId,
+            ...(ctx.callerUserId
+              ? {
+                  caller: {
+                    userId: ctx.callerUserId,
+                    agentId: ctx.callerAgentId,
+                    channelId: ctx.callerChannelId,
+                    workspaceId: ctx.callerWorkspaceId,
+                    messageId: ctx.callerMessageId,
+                  },
+                }
+              : {}),
+          },
           db,
           ctx.path.slice('/actions/'.length),
           body ?? {},
@@ -698,7 +755,7 @@ async function handleResourceRoute(
   pubSubService: PubSubService,
   mcaOAuth?: McaOAuth,
   invalidateToolCache?: (agentId: string) => Promise<void>,
-  awaitingAuth?: AwaitingAuthRegistry,
+  appRequests?: AppRequestService,
   channelManager?: import('../services/channel-manager').ChannelManager,
   authManager?: AuthManager,
 ): Promise<boolean> {
@@ -709,8 +766,10 @@ async function handleResourceRoute(
     return true;
   }
 
+  // The person in the conversation, not the owner of the app's workspace (AWSCOPE-REQ-4).
+  const userId = ctx.callerUserId ?? ctx.userId;
   const resourceCtx: resources.ResourceContext = {
-    userId: ctx.userId,
+    userId,
     channelId: ctx.channelId,
     appId: ctx.appId,
     mcaManager: mcaManager ?? null,
@@ -737,6 +796,23 @@ async function handleResourceRoute(
     log.error({ err: e }, 'Body parse error');
   }
 
+  // An agent of a workspace reaches its own workspace only (AWSCOPE-REQ-3).
+  let onlyWorkspaceId: string | null;
+  try {
+    const scope = await resolveAgentScope(db, {
+      userId,
+      agentId: ctx.callerAgentId,
+      appWorkspaceId: ctx.workspaceId,
+    });
+    onlyWorkspaceId = scope.onlyWorkspaceId;
+    body = await scopeResourceCall(db, scope, parsed, body);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    log.warn({ agentId: ctx.callerAgentId, path: ctx.path }, message);
+    sendJson(res, 403, { error: message, ...(err instanceof AgentScopeError ? { code: err.code } : {}) });
+    return true;
+  }
+
   // Route based on resource type and method
   switch (resource) {
     // ========== AGENTS ==========
@@ -745,7 +821,7 @@ async function handleResourceRoute(
         // /resources/agents
         if (method === 'POST') {
           if (body.action === 'list' || !body.action) {
-            await resources.handleAgentList(res, resourceCtx, db, body);
+            await resources.handleAgentList(res, resourceCtx, db, body, onlyWorkspaceId);
           } else if (body.action === 'create') {
             await resources.handleAgentCreate(res, resourceCtx, db, body, provisioningService, pubSubService);
           } else {
@@ -801,7 +877,7 @@ async function handleResourceRoute(
         // /resources/workspaces
         if (method === 'POST') {
           if (body.action === 'list' || !body.action) {
-            await resources.handleWorkspaceList(res, resourceCtx, db);
+            await resources.handleWorkspaceList(res, resourceCtx, db, onlyWorkspaceId);
           } else if (body.action === 'create') {
             await resources.handleWorkspaceCreate(res, resourceCtx, db, workspaceService, body);
           } else {
@@ -842,7 +918,7 @@ async function handleResourceRoute(
         await resources.handleWorkspaceAppList(res, resourceCtx, db, { workspaceId: id });
       } else if (id && subResource === 'agents') {
         // /resources/workspaces/:id/agents
-        await resources.handleAgentList(res, resourceCtx, db, { workspaceId: id });
+        await resources.handleAgentList(res, resourceCtx, db, { workspaceId: id }, onlyWorkspaceId);
       } else {
         sendJson(res, 404, { error: 'Invalid workspace resource path' });
       }
@@ -892,7 +968,7 @@ async function handleResourceRoute(
         if (body.action === 'check') {
           await resources.handleAppCheckAuth(res, resourceCtx, db, id, mcaOAuth);
         } else {
-          await resources.handleAppShowAuth(res, resourceCtx, db, id, mcaOAuth, awaitingAuth, pubSubService);
+          await resources.handleAppShowAuth(res, { ...resourceCtx, callerAgentId: ctx.callerAgentId }, db, id, mcaOAuth, appRequests);
         }
       } else if (id && subResource === 'secrets') {
         // /resources/apps/:id/secrets — agent secret tools
@@ -1652,24 +1728,7 @@ async function handleEmailSend(
 
   const userEmail = user.profile.email;
 
-  // --- Teros banner (appended at the bottom of every notification email) ---
-  // Full-width, dark, email-safe. CTA always links to os.teros.ai.
-  const terosBanner = `
-<!-- Teros Banner -->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#EFE9DB" style="background-color: #EFE9DB;">
-  <tr>
-    <td align="center" style="padding: 16px 20px;">
-      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="max-width: 560px; width: 100%;">
-        <tr>
-          <td valign="middle" style="font-size: 13px; color: #18181B; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">Teros &middot; Tu espacio de trabajo con IA</td>
-          <td align="right" valign="middle">
-            <a href="https://os.teros.ai" target="_blank" style="display: inline-block; padding: 8px 20px; background-color: #5E6AD2; color: #FFFFFF; text-decoration: none; font-size: 13px; font-weight: 600; border-radius: 6px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">Ver en Teros &rarr;</a>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
-</table>`;
+  const terosBanner = notificationBanner(configuredEmailOrigin());
 
   // If the content is already a full HTML document, insert the banner before </body>.
   // Otherwise, wrap the fragment in a minimal document with the banner appended.

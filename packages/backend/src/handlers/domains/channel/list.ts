@@ -15,12 +15,14 @@ interface ListChannelData {
 }
 
 /**
- * @param isAwaitingUser whether a conversation waits for the person (ATTN-REQ-5)
- * @spec ATTN-REQ-5
+ * @param waitingIn of these conversations, those that wait for the person (ATTN-REQ-5)
+ * @param waitingForDecision of these conversations, those with a decision for the person
+ * @spec ATTN-REQ-5, DECI-REQ-8
  */
 export function createListChannelsHandler(
   channelManager: ChannelManager,
-  isAwaitingUser: (channelId: string) => boolean,
+  waitingIn: (channelIds: string[]) => Promise<{ has(channelId: string): boolean }>,
+  waitingForDecision: (channels: { channelId: string; workspaceId: string }[], userId: string) => Promise<Set<string>>,
 ) {
   return async function listChannels(ctx: WsHandlerContext, rawData: unknown) {
     const data = (rawData ?? {}) as ListChannelData
@@ -42,11 +44,16 @@ export function createListChannelsHandler(
 
     console.log(`[channel.list] Found ${result.channels.length} channels, hasMore: ${result.hasMore}`)
 
+    const [waits, decide] = await Promise.all([
+      waitingIn(result.channels.map((c) => c.channelId)),
+      waitingForDecision(result.channels as { channelId: string; workspaceId: string }[], ctx.userId),
+    ])
+
     return {
       // What waits for the person is known on load, not only from live events (ATTN-REQ-5).
       channels: result.channels.map((channel) => ({
         ...channel,
-        externalActionRequested: isAwaitingUser(channel.channelId),
+        externalActionRequested: waits.has(channel.channelId) || decide.has(channel.channelId),
       })),
       nextCursor: result.nextCursor,
       hasMore: result.hasMore,

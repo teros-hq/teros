@@ -14,7 +14,7 @@
 # host .env), otherwise compose recreates mongodb WITHOUT --replSet.
 #
 # The member is announced as localhost:27017, which is how the pm2/host backend
-# connects. A backend running inside compose must add ?directConnection=true.
+# connects. A backend or Station running inside compose must add ?directConnection=true.
 #
 # With docker/compose/auth.yml (auth on) a replica set also needs a keyFile —
 # see the runbook; this file alone is for the no-auth setup.
@@ -33,5 +33,9 @@ services:
       start_period: 20s
 
   backend:
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/?directConnection=true
+
+  station:
     environment:
       MONGODB_URI: mongodb://mongodb:27017/?directConnection=true

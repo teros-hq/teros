@@ -48,6 +48,11 @@
       "import": "./dist/evaluator/index.js",
       "types": "./dist/evaluator/index.d.ts"
     },
+    "./name-lists": {
+      "bun": "./src/name-lists/index.ts",
+      "import": "./dist/name-lists/index.js",
+      "types": "./dist/name-lists/index.d.ts"
+    },
     "./markdown": {
       "types": "./src/markdown/index.ts",
       "bun": "./src/markdown/index.ts",

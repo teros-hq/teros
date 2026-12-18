@@ -1,10 +1,17 @@
-import { FORM_TOOL_NAME, parseAppNotConfigured, UI_HIDDEN_PROXY_TOOLS } from '@teros/shared';
+import { View } from 'react-native';
+import { FORM_TOOL_NAME, parseAppNotConfigured, PROXY_TOOL_NAMES, UI_HIDDEN_PROXY_TOOLS } from '@teros/shared';
 import { DefaultToolCallRenderer, McaRegistry } from '../../mca';
 import { FormWidget } from '../../mca/FormWidget';
+import { RunCodeCard } from '../../mca/RunCodeCard';
+import { LazyDecisionCard } from '../../decisions/LazyDecisionCard';
+import { proposedDecision } from '../../decisions/proposedDecision';
 import type { ToolCall } from './types';
+import { askedApp } from '../../requests/askedApp';
+import { LazyAppRequestCard } from '../../requests/LazyAppRequestCard';
 import { RenderBoundary, ToolNotDisplayedNotice, ToolViewFailedNotice } from '../../RenderBoundary';
 import { backendUrl } from '../../../config/runtime';
 import { AppSetupCard } from '../../setup/AppSetupCard';
+import { AgentAppToolCallRenderer } from '../../agent-app-ui/AgentAppToolCallRenderer';
 
 /**
  * Derive the app icon URL from an mcaId.
@@ -51,6 +58,7 @@ export function formatToolCallText(tool: ToolCall): string {
  * @spec RISO-REQ-4
  * Uses custom renderers for specific MCAs or falls back to default
  * Matching is done by mcaId (not tool name) for consistency across app instances
+ * @spec AAUI-REQ-7
  */
 export function ToolCallBlock({ tool }: { tool: ToolCall }) {
   // Tool-execution proxy discovery is invisible: list-installed-apps and
@@ -58,6 +66,54 @@ export function ToolCallBlock({ tool }: { tool: ToolCall }) {
   // to the target tool's name backend-side, so they resolve normally below).
   if (UI_HIDDEN_PROXY_TOOLS.includes(tool.toolName)) {
     return null;
+  }
+
+  // A question to the person is its card, the same one everywhere (DECI-REQ-8).
+  const proposed = tool.status === "completed" ? proposedDecision(tool) : null
+  if (proposed) {
+    return (
+      <RenderBoundary
+        kind="tool-card"
+        resetKey={proposed.decisionId}
+        toolName={tool.toolName}
+        fallback={() => <ToolNotDisplayedNotice toolName={tool.toolName} />}
+      >
+        <View style={{ marginVertical: 8 }}>
+          <LazyDecisionCard {...proposed} place="conversation" />
+        </View>
+      </RenderBoundary>
+    )
+  }
+
+  // So is the request of an app (PREQ-REQ-6).
+  const asked = askedApp(tool)
+  if (asked) {
+    return (
+      <RenderBoundary
+        kind="tool-card"
+        resetKey={asked.requestId}
+        toolName={tool.toolName}
+        fallback={() => <ToolNotDisplayedNotice toolName={tool.toolName} />}
+      >
+        <View style={{ marginVertical: 8 }}>
+          <LazyAppRequestCard {...asked} place="conversation" />
+        </View>
+      </RenderBoundary>
+    )
+  }
+
+  // A program of the agent: what it looks for, and how many calls it has made.
+  if (tool.toolName === PROXY_TOOL_NAMES.runCode) {
+    return (
+      <RenderBoundary
+        kind="tool-card"
+        resetKey={`${tool.toolCallId}::${tool.status}`}
+        toolName={tool.toolName}
+        fallback={() => <ToolNotDisplayedNotice toolName={tool.toolName} />}
+      >
+        <RunCodeCard tool={tool} />
+      </RenderBoundary>
+    )
   }
 
   // Built-in inline form (request-user-input) — no mcaId, so registry matching
@@ -75,6 +131,7 @@ export function ToolCallBlock({ tool }: { tool: ToolCall }) {
     error: tool.error,
     duration: tool.duration,
     attachments: tool.attachments,
+    structuredContent: tool.structuredContent,
     appId: tool.appId,
     // `mcaId` is passed as well as being used for the icon: it keys layer 1 of
     // the approval intent ladder — the per-MCA `*-permission-description`
@@ -121,7 +178,16 @@ export function ToolCallBlock({ tool }: { tool: ToolCall }) {
         </RenderBoundary>
       )}
     >
-      {Renderer ? <Renderer {...props} /> : <FormWidget tool={tool} />}
+      {Renderer && tool.appId ? (
+        // AAUI-REQ-7/8: an Agent App's call gets the app's icon, and the app
+        // draws the card when it binds a renderer to the tool and the call
+        // left a result; the registry's card stands in otherwise.
+        <AgentAppToolCallRenderer {...props} appId={tool.appId} fallback={Renderer} />
+      ) : Renderer ? (
+        <Renderer {...props} />
+      ) : (
+        <FormWidget tool={tool} />
+      )}
     </RenderBoundary>
   );
 }

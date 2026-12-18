@@ -11,6 +11,7 @@ import type { WsHandlerContext } from '@teros/shared'
 import { isProviderTypeAllowedInEdition } from '@teros/shared'
 import type { Db } from 'mongodb'
 import { assertOwnProviders } from './provider-ownership'
+import { canWriteAgent } from '../../../auth/workspace-access'
 import { assertModelInCatalog, catalogOrProviderLookup } from './assert-model-in-catalog'
 
 interface SetModelData {
@@ -34,7 +35,7 @@ export function createSetModelHandler(db: Db) {
       throw new HandlerError('AGENT_NOT_FOUND', 'Agent not found')
     }
 
-    if (agent.ownerId !== ctx.userId) {
+    if (agent.ownerId !== ctx.userId || !(await canWriteAgent(db, ctx.userId, agentId))) {
       throw new HandlerError('PERMISSION_DENIED', 'You do not have permission to modify this agent')
     }
 

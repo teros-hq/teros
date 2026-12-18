@@ -1,23 +1,20 @@
 import { describe, expect, it } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { pointCloudLinksAtThisInstall } from "../../src/lib/self-hosted-links"
 
-const welcome = readFileSync(join(import.meta.dir, "../../templates/emails/welcome.html"), "utf-8")
+const callback = '<a href="https://os.teros.ai">Open Teros</a>'
 
-describe("links to the Teros cloud in mails sent by a self-hosted install", () => {
-  it("self-hosted: the welcome mail button opens this install, not os.teros.ai", () => {
-    const html = pointCloudLinksAtThisInstall(welcome, "http://localhost:10002/", false)
-    expect(html).not.toContain("os.teros.ai")
+describe("links in OAuth callback pages", () => {
+  it("self-hosted: the button opens this install", () => {
+    const html = pointCloudLinksAtThisInstall(callback, "http://localhost:10002/", false)
     expect(html).toContain('href="http://localhost:10002"')
   })
 
-  it("self-hosted without APP_URL or with a broken one: the mail is left as it is", () => {
-    expect(pointCloudLinksAtThisInstall(welcome, undefined, false)).toBe(welcome)
-    expect(pointCloudLinksAtThisInstall(welcome, "not a url", false)).toBe(welcome)
+  it("self-hosted without APP_URL or with a broken one: the page is left as it is", () => {
+    expect(pointCloudLinksAtThisInstall(callback, undefined, false)).toBe(callback)
+    expect(pointCloudLinksAtThisInstall(callback, "not a url", false)).toBe(callback)
   })
 
   it("cloud: byte-identical to origin/dev whatever APP_URL says", () => {
-    expect(pointCloudLinksAtThisInstall(welcome, "http://localhost:10002", true)).toBe(welcome)
+    expect(pointCloudLinksAtThisInstall(callback, "http://localhost:10002", true)).toBe(callback)
   })
 })

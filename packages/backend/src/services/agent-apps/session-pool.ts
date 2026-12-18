@@ -14,6 +14,7 @@
  */
 
 import type {
+  HostCapabilities,
   RawToolDefinition,
   SessionInfo,
   ToolCallContext,
@@ -25,6 +26,7 @@ import type {
 import { consoleLogger } from './types';
 import type { StationRegistry } from './station-registry';
 import * as protocol from './protocol-client';
+import { terosHostKey } from './host-key';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -32,6 +34,9 @@ import * as protocol from './protocol-client';
 
 export interface SessionPoolConfig {
   registry: StationRegistry;
+  /** Host identity and Host Capabilities, declared again as a delegating Host (AASTN-REQ-5). */
+  host: { name: string; version: string };
+  capabilities: HostCapabilities;
   timeouts?: {
     sessionOpenMs?: number;
     toolCallMs?: number;
@@ -52,6 +57,8 @@ interface PooledSession {
   sessionId: string;
   appId: string;
   workspaceId?: string;
+  /** The agent the Session runs as (its delegated Principal), when one called. */
+  agentId?: string;
   stationId: string;
   stationUrl: string;
   stationToken?: string;
@@ -72,6 +79,8 @@ export class SessionPool {
   /** Coalesces concurrent opens for the same appId (or appId::workspaceId) */
   private inflightOpens = new Map<string, Promise<PooledSession>>();
   private registry: StationRegistry;
+  private host: { name: string; version: string };
+  private capabilities: HostCapabilities;
   private log: Logger;
   private onEvent?: AdapterEventHandler;
 
@@ -84,6 +93,8 @@ export class SessionPool {
 
   constructor(config: SessionPoolConfig) {
     this.registry = config.registry;
+    this.host = config.host;
+    this.capabilities = config.capabilities;
     this.log = config.logger ?? consoleLogger;
     this.onEvent = config.onEvent;
 
@@ -105,12 +116,19 @@ export class SessionPool {
   // ---------------------------------------------------------------------------
 
   /**
-   * Build the session key. Workspace-scoped sessions use `appId::workspaceId`.
-   * No fallback scanning — callers must always provide the workspaceId they
-   * used when opening the session.
+   * Build the session key. Workspace-scoped sessions use `appId::workspaceId`,
+   * an agent's own Session (its delegated Principal, AASTN-REQ-5)
+   * `appId::workspaceId::agentId`, and a person's own `…::user:<userId>`: what
+   * the app asks of another app in a Session is asked as whoever opened it.
+   * No fallback scanning — callers must always provide what they used when
+   * opening the session.
+   *
+   * @spec AAWORK-REQ-4
    */
-  private sessionKey(appId: string, workspaceId?: string): string {
-    return workspaceId ? `${appId}::${workspaceId}` : appId;
+  private sessionKey(appId: string, workspaceId?: string, agentId?: string, userId?: string): string {
+    const scoped = workspaceId ? `${appId}::${workspaceId}` : appId;
+    if (agentId) return `${scoped}::${agentId}`;
+    return userId ? `${scoped}::user:${userId}` : scoped;
   }
 
   // ---------------------------------------------------------------------------
@@ -123,9 +141,9 @@ export class SessionPool {
    */
   async getOrOpen(
     appId: string,
-    tenant?: { userId?: string; workspaceId?: string },
+    tenant?: { userId?: string; workspaceId?: string; agentId?: string },
   ): Promise<SessionInfo> {
-    const key = this.sessionKey(appId, tenant?.workspaceId);
+    const key = this.sessionKey(appId, tenant?.workspaceId, tenant?.agentId, tenant?.userId);
 
     // Return existing active session
     const existing = this.sessions.get(key);
@@ -154,9 +172,9 @@ export class SessionPool {
 
   private async doOpen(
     appId: string,
-    tenant?: { userId?: string; workspaceId?: string },
+    tenant?: { userId?: string; workspaceId?: string; agentId?: string },
   ): Promise<PooledSession> {
-    const key = this.sessionKey(appId, tenant?.workspaceId);
+    const key = this.sessionKey(appId, tenant?.workspaceId, tenant?.agentId, tenant?.userId);
 
     // Find a station (workspace-aware routing)
     const route = this.registry.resolve(appId, tenant?.workspaceId);
@@ -167,14 +185,22 @@ export class SessionPool {
     // Ensure handshake
     await this.registry.initialize(route.stationId);
 
+    // An agent's call runs as that agent: Teros connects as the delegating
+    // Host of the app's workspace and names the agent (AASTN-REQ-5).
+    const token = tenant?.agentId
+      ? await this.delegatingKey(route, appId, tenant.workspaceId)
+      : route.token;
+
     // Open session
     const response = await protocol.sessionOpen(
       route.url,
       appId,
-      { userId: tenant?.userId ?? 'system', workspaceId: tenant?.workspaceId },
-      route.token,
+      // Several people talk to one agent, so its Session is nobody's (AAWORK-REQ-4).
+      { userId: (tenant?.agentId ? undefined : tenant?.userId) ?? 'system', workspaceId: tenant?.workspaceId },
+      token,
       { timeoutMs: this.sessionOpenMs },
       this.log,
+      tenant?.agentId ? { id: tenant.agentId } : undefined,
     );
 
     if (response.type === 'error') {
@@ -186,15 +212,16 @@ export class SessionPool {
     const sessionId = (response as any).sessionId as string;
 
     // Fetch tools
-    const tools = await this.fetchTools(route.url, route.token, sessionId);
+    const tools = await this.fetchTools(route.url, token, sessionId);
 
     const session: PooledSession = {
       sessionId,
       appId,
       workspaceId: tenant?.workspaceId,
+      agentId: tenant?.agentId,
       stationId: route.stationId,
       stationUrl: route.url,
-      stationToken: route.token,
+      stationToken: token,
       tools,
       status: 'active',
       lastUsedAt: new Date(),
@@ -219,6 +246,56 @@ export class SessionPool {
     });
 
     return session;
+  }
+
+  /**
+   * The key Teros calls the Station with as the delegating Host of a
+   * workspace, after declaring with it that Teros answers Approvals itself.
+   * The declaration is sent before every Session opened as an agent, so a
+   * restarted Station knows it again.
+   *
+   * @spec AASTN-REQ-5
+   */
+  private async delegatingKey(
+    route: { url: string; token?: string },
+    appId: string,
+    workspaceId: string | undefined,
+  ): Promise<string> {
+    if (!route.token || !workspaceId) {
+      throw new Error(
+        `Cannot open a Session as an agent for app '${appId}': the Station token and the app's workspace are required`,
+      );
+    }
+    const key = terosHostKey(route.token, workspaceId);
+    const initialized = await protocol.initialize(
+      route.url,
+      this.host,
+      { ...this.capabilities, approvals: true },
+      key,
+      { timeoutMs: this.sessionOpenMs },
+      this.log,
+    );
+    if (initialized.type === 'error') {
+      throw new Error(
+        `Station refused Teros as a delegating Host: ${(initialized as any).error?.message ?? JSON.stringify(initialized)}`,
+      );
+    }
+    return key;
+  }
+
+  /**
+   * Where and with which key Teros reaches the Station of an app as the
+   * delegating Host of a workspace, for its Approvals and Policies.
+   *
+   * @spec AASTN-REQ-6
+   * @spec AASTN-REQ-7
+   */
+  delegatingStation(appId: string, workspaceId: string): { url: string; key: string } {
+    const route = this.registry.resolve(appId, workspaceId);
+    if (!route?.token) {
+      throw new Error(`No Station with a token serves app '${appId}'`);
+    }
+    return { url: route.url, key: terosHostKey(route.token, workspaceId) };
   }
 
   private async fetchTools(
@@ -253,9 +330,32 @@ export class SessionPool {
 
   /**
    * Execute a tool on an active session.
-   * Opens the session if needed.
+   * Opens the session if needed, and again once if the Station lost it.
+   *
+   * @spec AASTN-REQ-14
    */
   async callTool(
+    appId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    context: ToolCallContext,
+    signal?: AbortSignal,
+  ): Promise<ToolCallResult> {
+    const result = await this.callToolOnce(appId, toolName, args, context, signal);
+    if (result.error?.code !== 'SESSION_NOT_FOUND' || signal?.aborted) return result;
+    // The Station no longer knows the Session (it restarted): forget it and
+    // the handshake, open a new one and call once more. The call did not run.
+    const key = this.sessionKey(appId, context.workspaceId, context.agentId, context.userId);
+    const lost = this.sessions.get(key);
+    if (lost) {
+      this.registry.forgetHandshake(lost.stationId);
+      this.forget(key, 'station_lost_session');
+    }
+    this.log.warn('Station lost the session; reopening', { appId, toolName });
+    return this.callToolOnce(appId, toolName, args, context, signal);
+  }
+
+  private async callToolOnce(
     appId: string,
     toolName: string,
     args: Record<string, unknown>,
@@ -282,10 +382,12 @@ export class SessionPool {
           requestId: context.requestId,
           userDisplayName: context.userDisplayName,
           userAvatarUrl: context.userAvatarUrl,
+          ...(context.origin ? { origin: context.origin } : {}),
         },
         session.stationToken,
         { timeoutMs: this.toolCallMs, signal },
         this.log,
+        context.approvalId,
       );
 
       const durationMs = Date.now() - startTime;
@@ -302,11 +404,19 @@ export class SessionPool {
           success: false,
         });
 
+        // AASTN-REQ-7: the person must approve this call; it did not run.
+        const details = (response as any).error?.details;
+        const approvalRequired =
+          errorCode === 'APPROVAL_REQUIRED' && typeof details?.approvalId === 'string'
+            ? { approvalId: details.approvalId as string, expiresAt: String(details.expiresAt) }
+            : undefined;
+
         return {
           success: false,
           output: `[${errorCode}] ${errorMsg}`,
           duration: durationMs,
           error: { code: errorCode, message: errorMsg },
+          ...(approvalRequired ? { approvalRequired } : {}),
         };
       }
 
@@ -360,6 +470,11 @@ export class SessionPool {
           : JSON.stringify((response as any).result);
     }
 
+    // A typed result beside the text (agentapps IFACE-REQ-10): kept as is for a UI.
+    const typed = (response as any).structuredContent;
+    const structuredContent =
+      typed !== undefined && !Array.isArray(typed) ? (typed as unknown) : undefined;
+
     // Structured content (text/image/resource items)
     if (Array.isArray((response as any).structuredContent)) {
       for (const item of (response as any).structuredContent) {
@@ -397,6 +512,7 @@ export class SessionPool {
       output,
       attachments: attachments.length > 0 ? attachments : undefined,
       duration: (response as any).duration ?? durationMs,
+      ...(structuredContent !== undefined ? { structuredContent } : {}),
     };
   }
 
@@ -509,6 +625,27 @@ export class SessionPool {
     }
   }
 
+  /** Drop a Session the Station no longer has, without telling the Station. */
+  private forget(key: string, reason: string): void {
+    const session = this.sessions.get(key);
+    if (!session) return;
+    this.registry.decrementSessions(session.stationId);
+    session.status = 'closed';
+    this.sessions.delete(key);
+    this.onEvent?.({
+      type: 'session:closed',
+      sessionId: session.sessionId,
+      appId: session.appId,
+      reason,
+    });
+  }
+
+  /** Close every Session on a Station, whoever opened it. */
+  async closeStation(stationId: string, reason: string): Promise<void> {
+    const keys = [...this.sessions].filter(([, s]) => s.stationId === stationId).map(([key]) => key);
+    await Promise.allSettled(keys.map((key) => this.closeByKey(key, reason)));
+  }
+
   async closeAll(reason = 'shutdown'): Promise<void> {
     const keys = Array.from(this.sessions.keys());
     await Promise.allSettled(keys.map((key) => this.closeByKey(key, reason)));
@@ -544,7 +681,7 @@ export class SessionPool {
     appId: string,
     context: ToolCallContext,
   ): Promise<PooledSession> {
-    const key = this.sessionKey(appId, context.workspaceId);
+    const key = this.sessionKey(appId, context.workspaceId, context.agentId, context.userId);
     const existing = this.sessions.get(key);
 
     if (existing && existing.status === 'active') {
@@ -560,6 +697,7 @@ export class SessionPool {
     await this.getOrOpen(appId, {
       userId: context.userId,
       workspaceId: context.workspaceId,
+      agentId: context.agentId,
     });
 
     const session = this.sessions.get(key);

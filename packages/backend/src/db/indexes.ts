@@ -83,6 +83,27 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
   [COLLECTIONS.agentAppObjects]: [
     { key: { objectId: 1 }, name: 'objectId_1', unique: true }, // ensureStorageIndexes
     { key: { installationId: 1 }, name: 'installationId_1' }, // ensureStorageIndexes
+    // Objects of the Teros Station, listed per Installation (AASTN-REQ-3)
+    {
+      key: { workspaceId: 1, _stationId: 1, installationId: 1 },
+      name: 'workspaceId_1__stationId_1_installationId_1',
+    },
+  ],
+  [COLLECTIONS.agentAppInstallationSecrets]: [
+    // One record per Installation of a Workspace on a Station (AASTN-REQ-2)
+    {
+      key: { workspaceId: 1, _stationId: 1, installationId: 1 },
+      name: 'workspaceId_1__stationId_1_installationId_1',
+      unique: true,
+    },
+  ],
+  [COLLECTIONS.agentAppStationSecrets]: [
+    // System secrets per Station and App; one link-signing secret per Station (AASTN-REQ-2)
+    { key: { _stationId: 1, kind: 1, appId: 1 }, name: '_stationId_1_kind_1_appId_1', unique: true },
+  ],
+  [COLLECTIONS.agentAppStationPolicies]: [
+    // One Policy per Principal of a Station (AASTN-REQ-6)
+    { key: { _stationId: 1, principalId: 1 }, name: '_stationId_1_principalId_1', unique: true },
   ],
   [COLLECTIONS.agentConfigs]: [
     { key: { channelId: 1 }, name: 'channelId_1' }, // 20260923_002
@@ -146,6 +167,27 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { pinId: 1 }, name: 'pinId_1', unique: true }, // NavbarPinsService
     { key: { workspaceId: 1, key: 1 }, name: 'workspaceId_1_key_1_workspace', unique: true, partialFilterExpression: { scope: 'workspace' } }, // NavbarPinsService
     { key: { workspaceId: 1, userId: 1, key: 1 }, name: 'workspaceId_1_userId_1_key_1_personal', unique: true, partialFilterExpression: { scope: 'personal' } }, // NavbarPinsService
+  ],
+  [COLLECTIONS.decisions]: [
+    { key: { workspaceId: 1, decisionId: 1 }, name: 'workspaceId_1_decisionId_1', unique: true }, // DecisionService
+    { key: { workspaceId: 1, status: 1, createdAt: 1 }, name: 'workspaceId_1_status_1_createdAt_1' }, // DecisionService
+    // DECI-REQ-3: the same question is open once per workspace.
+    { key: { workspaceId: 1, questionKey: 1 }, name: 'workspaceId_1_questionKey_1_open', unique: true, partialFilterExpression: { status: 'proposed' } }, // DecisionService
+    { key: { 'answer.settlesAt': 1 }, name: 'answer.settlesAt_1_open', partialFilterExpression: { status: 'proposed' } }, // DecisionService.settleDue
+    { key: { undelivered: 1 }, name: 'undelivered_1', partialFilterExpression: { undelivered: true } }, // DecisionService.settleDue
+  ],
+  [COLLECTIONS.decisionTopics]: [
+    { key: { workspaceId: 1, topicId: 1 }, name: 'workspaceId_1_topicId_1', unique: true }, // DecisionService
+    { key: { workspaceId: 1, nameKey: 1 }, name: 'workspaceId_1_nameKey_1', unique: true }, // DecisionService
+  ],
+  [COLLECTIONS.appRequests]: [
+    { key: { workspaceId: 1, requestId: 1 }, name: 'workspaceId_1_requestId_1', unique: true }, // AppRequestService
+    // PREQ-REQ-4: the same app is asked once to the same person.
+    { key: { workspaceId: 1, userId: 1, mcaId: 1, onlyAppId: 1 }, name: 'workspaceId_1_userId_1_mcaId_1_onlyAppId_1_open', unique: true, partialFilterExpression: { status: 'open' } }, // AppRequestService
+    { key: { workspaceId: 1, 'askers.nodeId': 1 }, name: 'workspaceId_1_askers.nodeId_1' }, // AppRequestService, task waits
+    { key: { 'askers.channelId': 1 }, name: 'askers.channelId_1' }, // AppRequestService.inChannels, DeletionService
+    { key: { status: 1 }, name: 'status_1_open', partialFilterExpression: { status: 'open' } }, // AppRequestService.sweep
+    { key: { undelivered: 1 }, name: 'undelivered_1', partialFilterExpression: { undelivered: true } }, // AppRequestService.sweep
   ],
   [COLLECTIONS.apps]: [
     // MUW-REQ-27: a name is unique within the set it is visible in — shared
@@ -265,6 +307,8 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
     { key: { userId: 1, role: 1, timestamp: 1 }, name: 'userId_1_role_1_timestamp_1' }, // 20260917_003
     { key: { messageId: 1 }, name: 'messageId_unique', unique: true }, // 20261017_002
     { key: { channelId: 1, timestamp: -1, messageId: -1 }, name: 'channelId_timestamp_messageId' }, // 20261017_002
+    { key: { 'content.status': 1 }, name: 'pending_permissions', partialFilterExpression: { 'content.status': 'pending_permission' } }, // WaitingService (WAIT-REQ-1)
+    { key: { 'content.toolName': 1, 'content.status': 1 }, name: 'forms', partialFilterExpression: { 'content.toolName': 'request-user-input' } }, // WaitingService (WAIT-REQ-1)
   ],
   [COLLECTIONS.channelReads]: [
     { key: { workspaceId: 1, channelId: 1, userId: 1 }, name: 'workspaceId_channelId_userId_unique', unique: true }, // ChannelManager (CHAN-REQ-5)
@@ -573,8 +617,28 @@ export const INDEXES: { readonly [C in CollectionName]?: readonly IndexDef[] } =
  * known at boot.
  */
 export const AGENT_APP_STORAGE_INDEXES: readonly IndexDef[] = [
-  { key: { _installationId: 1, _documentId: 1 }, name: '_installationId_1__documentId_1', unique: true },
+  { key: { _installationId: 1, _documentId: 1, _stationId: 1 }, name: '_installationId_1__documentId_1__stationId_1', unique: true },
   { key: { _installationId: 1 }, name: '_installationId_1' },
+]
+
+export const LEGACY_AGENT_APP_STORAGE_UNIQUE: IndexDef = {
+  key: { _installationId: 1, _documentId: 1 },
+  name: '_installationId_1__documentId_1',
+  unique: true,
+}
+
+/**
+ * Indexes the Teros Station's Data Store adds to each `agent_app_storage_*`
+ * collection it writes (AASTN-REQ-3): one document per id, per Installation of
+ * a Workspace on a Station, led by workspaceId. Created on the Station's first
+ * write to the collection, like AGENT_APP_STORAGE_INDEXES.
+ */
+export const AGENT_APP_STATION_STORAGE_INDEXES: readonly IndexDef[] = [
+  {
+    key: { workspaceId: 1, _stationId: 1, _installationId: 1, _documentId: 1 },
+    name: 'workspaceId_1__stationId_1__installationId_1__documentId_1',
+    unique: true,
+  },
 ]
 
 // ============================================================================
@@ -725,6 +789,11 @@ export async function ensureIndexesFor(db: Db, names: readonly CollectionName[])
 /** Indexes of a dynamic `agent_app_storage_*` collection. */
 export async function ensureAgentAppStorageIndexes(db: Db, collectionName: string): Promise<void> {
   await applyDefs(db.collection(collectionName), AGENT_APP_STORAGE_INDEXES)
+}
+
+/** Indexes the Teros Station's Data Store needs on a dynamic `agent_app_storage_*` collection. */
+export async function ensureAgentAppStationStorageIndexes(db: Db, collectionName: string): Promise<void> {
+  await applyDefs(db.collection(collectionName), AGENT_APP_STATION_STORAGE_INDEXES)
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * Agent-facing tool-execution proxy — meta-tool definitions.
  *
- * Three synthetic tools injected by McaToolExecutor into every conversation,
+ * Four synthetic tools injected by McaToolExecutor into every conversation,
  * so the LLM can discover and execute app tools on demand instead of having
  * every installed app's tools preloaded in its context window
  * (docs/specs/20260704_tool-execution-proxy.md).
@@ -12,21 +12,24 @@
  *
  * These definitions are descriptions only — the handlers live in
  * McaToolExecutor, which intercepts these names before the permission gate.
- * The two list tools are local reads (always allowed, like private tools);
+ * The list tools are local reads (always allowed, like private tools);
  * `execute-tool` is permission-transparent: the gate runs for the TARGET tool.
  */
 
 import { PROXY_TOOL_NAMES, SYSTEM_CAPABILITIES } from "@teros/shared"
+import type { McpCatalogEntry } from "../types/database"
 import type { ToolDefinition } from "./mca-manager.types"
 
 // Canonical names live in @teros/shared (the chat UI special-cases them too).
 export const PROXY_TOOL_LIST_APPS = PROXY_TOOL_NAMES.listInstalledApps
 export const PROXY_TOOL_LIST_APP_TOOLS = PROXY_TOOL_NAMES.listAppTools
+export const PROXY_TOOL_LIST_CATALOG = PROXY_TOOL_NAMES.listCatalogApps
 export const PROXY_TOOL_EXECUTE = PROXY_TOOL_NAMES.execute
 
 const PROXY_TOOL_NAME_SET: ReadonlySet<string> = new Set([
   PROXY_TOOL_LIST_APPS,
   PROXY_TOOL_LIST_APP_TOOLS,
+  PROXY_TOOL_LIST_CATALOG,
   PROXY_TOOL_EXECUTE,
 ])
 
@@ -251,9 +254,25 @@ export function disabledCapabilityError(appRef: string, capabilityId: string): s
  * stays behind list-installed-apps.
  *
  * @spec TCR-REQ-3
+ * @spec ACTB-REQ-10
+ * @spec PREQ-REQ-13
  */
 export function buildProxyToolDefinitions(installedAppsSummary?: string): ToolDefinition[] {
   return [
+    {
+      name: PROXY_TOOL_LIST_CATALOG,
+      description:
+        "List the apps of the Teros catalog, with what each one does and whether you already have it. " +
+        "Call this when the user asks for something none of your apps covers, before saying Teros cannot do it. " +
+        "It installs nothing. If the app you need is in the list and you do not have it, ask the user for it with " +
+        "`request-app`, never as text or as a decision." +
+        SILENT_CHAINING,
+      input_schema: {
+        type: "object",
+        properties: {},
+      },
+      annotations: { readOnlyHint: true },
+    },
     {
       name: PROXY_TOOL_LIST_APPS,
       description:
@@ -329,6 +348,35 @@ export function buildProxyToolDefinitions(installedAppsSummary?: string): ToolDe
   ]
 }
 
+/**
+ * The catalog as `list-catalog-apps` returns it: the apps a person without an admin role
+ * sees in the Catalog window, by name.
+ *
+ * @param catalog - The active catalog entries.
+ * @param ownMcaIds - The apps the agent already has.
+ * @param needsSetup - Whether the server still lacks the app's configuration.
+ * @spec ACTB-REQ-10
+ */
+export function buildCatalogList(
+  catalog: readonly McpCatalogEntry[],
+  ownMcaIds: ReadonlySet<string>,
+  needsSetup: (entry: McpCatalogEntry) => boolean,
+): Array<{ app: string; mcaId: string; description: string; youHaveIt: boolean }> {
+  return catalog
+    .filter(
+      ({ availability }) =>
+        availability.enabled && !availability.hidden && availability.role === "user",
+    )
+    .filter((entry) => !needsSetup(entry))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((entry) => ({
+      app: entry.name,
+      mcaId: entry.mcaId,
+      description: entry.description,
+      youHaveIt: ownMcaIds.has(entry.mcaId),
+    }))
+}
+
 const APP_UNAVAILABLE_RE =
   /\[(AUTH_REQUIRED|APP_NOT_CONFIGURED|USER_NOT_AUTHENTICATED)\]|"error"\s*:\s*"APP_NOT_CONFIGURED"|No user credentials configured for this app|No system secrets available/
 
@@ -362,6 +410,10 @@ export function metaToolInsideExecuteError(metaTool: string, appRef?: string): s
     call = `${PROXY_TOOL_LIST_APP_TOOLS} {"app": "${app || "<app name>"}"}`
   } else if (metaTool === PROXY_TOOL_LIST_APPS) {
     call = `${PROXY_TOOL_LIST_APPS} {}`
+  } else if (metaTool === PROXY_TOOL_LIST_CATALOG) {
+    call = `${PROXY_TOOL_LIST_CATALOG} {}`
+  } else if (metaTool === PROXY_TOOL_NAMES.runCode) {
+    call = `${PROXY_TOOL_NAMES.runCode} {"purpose": "...", "code": "..."}`
   } else {
     call = `${PROXY_TOOL_EXECUTE} {"app": "<app name>", "tool": "<tool name>", "input": {...}}`
   }
@@ -373,10 +425,13 @@ export function metaToolInsideExecuteError(metaTool: string, appRef?: string): s
 }
 
 /**
- * Whether a name is one of the proxy's own top-level tools.
+ * Whether a name is one of the proxy's own top-level tools, `run-code` included.
  *
  * @spec TCR-REQ-16
  */
 export function isProxyMetaToolName(name: unknown): boolean {
-  return typeof name === "string" && PROXY_TOOL_NAME_SET.has(name.trim())
+  return (
+    typeof name === "string" &&
+    (isProxyTool(name.trim()) || name.trim() === PROXY_TOOL_NAMES.runCode)
+  )
 }

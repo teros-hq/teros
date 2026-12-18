@@ -20,10 +20,12 @@ on:
     branches:
       - dev
       - main
+      - 'release/**'
   push:
     branches:
       - dev
       - main
+      - 'release/**'
 
 permissions:
   contents: read

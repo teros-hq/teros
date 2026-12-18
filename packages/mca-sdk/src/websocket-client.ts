@@ -28,6 +28,7 @@ import type {
   WsStreamInput,
   WsStreamViewers,
 } from '@teros/shared';
+import { signWsChallenge } from '@teros/shared';
 import { EventEmitter } from 'events';
 import { requireNonEmptyId } from './workspace-scope';
 import WebSocket from 'ws';
@@ -39,6 +40,13 @@ import WebSocket from 'ws';
 export interface McaWebSocketConfig {
   /** WebSocket URL (from MCA_WS_URL env var) */
   url: string;
+  /**
+   * Per-app secret (from MCA_WS_SECRET). Never sent: the client proves it holds
+   * it by answering the backend's auth_challenge with an HMAC
+   * (spec MCACONN-REQ-5).
+   * @spec MCACONN-REQ-5
+   */
+  secret?: string;
   /** Whether to auto-reconnect on disconnect (default: true) */
   reconnect?: boolean;
   /** Max reconnection attempts (default: 10) */
@@ -73,8 +81,12 @@ export class McaWebSocketClient extends EventEmitter {
   private shouldReconnect = true;
   private reconnectAttempts = 0;
   private reconnectTimeout: NodeJS.Timeout | null = null;
-  private config: Required<McaWebSocketConfig>;
+  private config: Required<Omit<McaWebSocketConfig, 'secret'>>;
   private appId: string;
+  /** URL without any token parameter (MCACONN-REQ-5). */
+  private connectUrl: string;
+  /** Per-app secret; only ever used to sign the auth_challenge (MCACONN-REQ-5). */
+  private secret: string | null;
 
   // Pending secrets requests (requestId -> resolver)
   private pendingSecretsRequests = new Map<
@@ -129,6 +141,13 @@ export class McaWebSocketClient extends EventEmitter {
     // Extract appId from URL. A missing appId is a misconfigured connection.
     const url = new URL(config.url);
     this.appId = requireNonEmptyId('appId', url.searchParams.get('appId'));
+
+    // MCACONN-REQ-5: no credential ever travels. Drop any `token` parameter a
+    // misconfigured URL might carry, so it reaches neither a request line nor
+    // our own "Connecting to" log line.
+    this.secret = config.secret || null;
+    url.searchParams.delete('token');
+    this.connectUrl = url.toString();
   }
 
   /**
@@ -141,10 +160,10 @@ export class McaWebSocketClient extends EventEmitter {
     }
 
     return new Promise((resolve, reject) => {
-      console.log(`[McaWsClient:${this.appId}] Connecting to ${this.config.url}`);
+      console.log(`[McaWsClient:${this.appId}] Connecting to ${this.connectUrl}`);
 
       try {
-        this.ws = new WebSocket(this.config.url);
+        this.ws = new WebSocket(this.connectUrl);
       } catch (error) {
         reject(error);
         return;
@@ -211,6 +230,27 @@ export class McaWebSocketClient extends EventEmitter {
   }
 
   /**
+   * Answer the backend's auth_challenge with HMAC-SHA256(secret, nonce).
+   * The secret itself is never sent (spec MCACONN-REQ-5).
+   */
+  private answerChallenge(nonce: string): void {
+    if (!this.secret) {
+      console.error(
+        `[McaWsClient:${this.appId}] auth_challenge received but MCA_WS_SECRET is not set — cannot authenticate`,
+      );
+      this.ws?.close(1000, 'No secret');
+      return;
+    }
+    try {
+      const signature = signWsChallenge({ appId: this.appId, nonce }, this.secret);
+      this.ws?.send(JSON.stringify({ type: 'auth_response', signature }));
+    } catch (error) {
+      console.error(`[McaWsClient:${this.appId}] Failed to answer auth_challenge:`, (error as Error).message);
+      this.ws?.close(1000, 'Auth failed');
+    }
+  }
+
+  /**
    * Handle incoming message from backend
    */
   private handleMessage(data: WebSocket.RawData, onConnected?: (value: void) => void): void {
@@ -224,6 +264,10 @@ export class McaWebSocketClient extends EventEmitter {
     }
 
     switch (message.type) {
+      case 'auth_challenge':
+        this.answerChallenge(message.nonce);
+        break;
+
       case 'connection_ack':
         this.isConnected = true;
         this.reconnectAttempts = 0;
@@ -412,7 +456,8 @@ export class McaWebSocketClient extends EventEmitter {
     }
 
     // 4005: the backend accepted a newer connection for this app; 4003: our
-    // token was retired because the app was spawned again. Either way another
+    // signature was rejected — the secret was retired because the app was
+    // spawned again. Either way another
     // process owns the app now — reconnecting would only fight it.
     // @spec MCACONN-REQ-3
     if (code === 4003 || code === 4005) {
@@ -464,7 +509,7 @@ export class McaWebSocketClient extends EventEmitter {
    * Send a message to the backend
    */
   private send(message: WsMcaToBackendMessage): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.isConnected) {
       console.warn(`[McaWsClient:${this.appId}] Cannot send - not connected`);
       return false;
     }
@@ -489,7 +534,7 @@ export class McaWebSocketClient extends EventEmitter {
 
   /** Send a binary frame (MCA streams, MCS-REQ-3). False when not connected. */
   sendBinary(data: Uint8Array): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.isConnected) return false;
     try {
       this.ws.send(data, { binary: true });
       return true;
@@ -746,13 +791,17 @@ export class McaWebSocketClient extends EventEmitter {
    * @param action - The query action to perform
    * @param params - Parameters for the query
    * @param timeoutMs - Timeout in milliseconds (default: 10000)
+   * @param execution - The tool call's execution context, so the backend knows which agent asks
    * @returns Promise resolving to the query result data
    */
   async queryConversations<T = unknown>(
     action: WsQueryConversationsAction,
     params: Record<string, unknown>,
     timeoutMs: number = 10000,
+    execution?: { callbackUrl?: string },
   ): Promise<T> {
+    // The last segment of the callback URL is the grant of this tool call.
+    const callGrant = execution?.callbackUrl?.split('/').pop();
     // Tolerate a cold-start / reconnect race: wait briefly for the connection instead of failing
     // immediately. Throws 'Not connected to backend' only if it never arrives within the window.
     await this.waitUntilConnected();
@@ -784,6 +833,7 @@ export class McaWebSocketClient extends EventEmitter {
         requestId,
         action,
         params,
+        ...(callGrant ? { callGrant } : {}),
       });
 
       if (!sent) {
@@ -928,7 +978,9 @@ export class McaWebSocketClient extends EventEmitter {
  * Create a WebSocket client from environment variables
  *
  * Expects:
- * - MCA_WS_URL: Full WebSocket URL with appId and token
+ * - MCA_WS_URL: WebSocket URL with the appId
+ * - MCA_WS_SECRET: per-app secret used to answer the backend's HMAC challenge;
+ *   never sent (MCACONN-REQ-5)
  *
  * WebSocket is the core transport protocol - MCA_WS_URL must always be set.
  *
@@ -943,5 +995,5 @@ export function createWebSocketClient(): McaWebSocketClient {
     );
   }
 
-  return new McaWebSocketClient({ url });
+  return new McaWebSocketClient({ url, secret: process.env.MCA_WS_SECRET || undefined });
 }

@@ -6,18 +6,20 @@
     },
     "search-messages": {
       "name": "search-messages",
-      "description": "Busca texto en mensajes de todas las conversaciones pasadas. Devuelve coincidencias agrupadas por canal con fragmentos de contexto.",
+      "description": "Busca texto en los mensajes de las conversaciones pasadas de este espacio (un superagente: de todos los espacios). Devuelve coincidencias agrupadas por canal con fragmentos de contexto.",
       "params": {
         "query": "Texto a buscar (sin distinción de mayúsculas, mínimo 2 caracteres)",
-        "limit": "Número máximo de resultados a devolver (por defecto: 50, máx: 100)"
+        "limit": "Número máximo de resultados a devolver (por defecto: 50, máx: 100)",
+        "workspaceId": "Opcional, para superagentes: el espacio en el que buscar. Sin él, un superagente busca en todos. Un agente de un espacio busca siempre en el suyo."
       }
     },
     "list-channels": {
       "name": "list-channels",
-      "description": "Lista conversaciones pasadas. Devuelve nombres de canales, agentes y vista previa del último mensaje.",
+      "description": "Lista las conversaciones pasadas de este espacio (un superagente puede nombrar otro, o \"*\" para todos los espacios). Devuelve nombres de canales, agentes, espacio y vista previa del último mensaje.",
       "params": {
         "status": "Filtrar por estado del canal",
-        "limit": "Número máximo de canales a devolver (por defecto: 20)"
+        "limit": "Número máximo de canales a devolver (por defecto: 20)",
+        "workspaceId": "Opcional, para superagentes: el espacio en el que mirar, o \"*\" para todos los espacios de la persona. Por defecto, el de esta conversación. Un agente de un espacio mira siempre en el suyo."
       }
     },
     "get-channel-messages": {
@@ -42,7 +44,8 @@
       "description": "Crea una nueva conversación con un agente específico. Devuelve el ID del nuevo canal que se puede usar para enviar mensajes.",
       "params": {
         "agentId": "El ID del agente con el que iniciar una conversación",
-        "name": "Nombre opcional para la conversación"
+        "name": "Nombre opcional para la conversación",
+        "workspaceId": "Opcional, para superagentes: el espacio en el que crearla. Por defecto, el de esta conversación."
       }
     },
     "send-message": {

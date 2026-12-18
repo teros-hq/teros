@@ -12,12 +12,14 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Browser, chromium } from "playwright"
 import {
+  ensureWorkspaceDir,
   resolveWorkspacePath,
+  saveToWorkspace,
   workspaceRoot,
   writeToWorkspace,
 } from "../../src/workspace-persistence"
@@ -27,6 +29,7 @@ const WS = join(TMP, "workspace")
 const VIDEOS = join(WS, "videos")
 
 beforeAll(() => {
+  mkdirSync(WS, { recursive: true })
   process.env.MCA_WORKSPACE_PATH = WS
 })
 
@@ -46,14 +49,20 @@ describe("resolveWorkspacePath — política de rutas", () => {
     expect(resolveWorkspacePath("shots/x.png", "", "d.png")).toBe(join(WS, "shots/x.png"))
   })
 
-  it("absoluto dentro del root → tal cual", () => {
-    expect(resolveWorkspacePath(join(WS, "a.png"), "", "d.png")).toBe(join(WS, "a.png"))
+  it("[WPATH-AC-6] refuses absolute paths, inside the root or not", () => {
+    expect(() => resolveWorkspacePath(join(WS, "a.png"), "", "d.png")).toThrow(/relative/)
+    expect(() => resolveWorkspacePath("/etc/passwd", "videos", "d.webm")).toThrow(/relative/)
   })
 
-  it("absoluto fuera del root → re-root por basename (el contenedor solo ve /workspace)", () => {
-    expect(resolveWorkspacePath("/etc/passwd", "videos", "d.webm")).toBe(
-      join(WS, "videos", "passwd"),
-    )
+  it("[WPATH-AC-6] refuses paths that leave the workspace", () => {
+    expect(() => resolveWorkspacePath("../x.png", "", "d.png")).toThrow(/leaves the workspace/)
+    expect(() => resolveWorkspacePath("shots/../../x.png", "", "d.png")).toThrow(/leaves the workspace/)
+    expect(() => resolveWorkspacePath(".", "", "d.png")).toThrow(/leaves the workspace/)
+  })
+
+  it("[WPATH-AC-6] refuses other apps' state under .apps", () => {
+    expect(() => resolveWorkspacePath(".apps/whatsapp/creds.json", "", "d.png")).toThrow(/\.apps/)
+    expect(() => resolveWorkspacePath("shots/../.apps/x.png", "", "d.png")).toThrow(/\.apps/)
   })
 
   it("[WPATH-AC-1] refuses when MCA_WORKSPACE_PATH is missing", () => {
@@ -76,6 +85,63 @@ describe("writeToWorkspace — best-effort con error visible (no-empty-catch)", 
     const r = await writeToWorkspace(Buffer.from("x"), "/dev/null/x/y.png")
     expect(r.ok).toBe(false)
     expect(r.error).toBeTruthy()
+  })
+})
+
+describe("[WPATH-AC-3] saveToWorkspace never fails the tool", () => {
+  it("lands the buffer under the workspace root", async () => {
+    const buf = Buffer.from("png-bytes")
+    const r = await saveToWorkspace(buf, "shots/a.png", "", "d.png")
+    expect(r.ok).toBe(true)
+    expect(r.path).toBe(join(WS, "shots/a.png"))
+    expect(readFileSync(r.path)).toEqual(buf)
+  })
+
+  it("returns ok:false with the cause when MCA_WORKSPACE_PATH is missing", async () => {
+    delete process.env.MCA_WORKSPACE_PATH
+    try {
+      const r = await saveToWorkspace(Buffer.from("x"), undefined, "videos", "v.webm")
+      expect(r.ok).toBe(false)
+      expect(r.error).toMatch(/MCA_WORKSPACE_PATH/)
+    } finally {
+      process.env.MCA_WORKSPACE_PATH = WS
+    }
+  })
+})
+
+describe("[WPATH-AC-6] the real path stays inside the workspace", () => {
+  it("does not write through a directory symlink that points outside", async () => {
+    const outside = join(TMP, "outside")
+    mkdirSync(outside, { recursive: true })
+    symlinkSync(outside, join(WS, "escape"))
+    const r = await saveToWorkspace(Buffer.from("x"), "escape/x.png", "", "d.png")
+    expect(r.ok).toBe(false)
+    expect(existsSync(join(outside, "x.png"))).toBe(false)
+  })
+
+  it("does not write through a file symlink", async () => {
+    const victim = join(TMP, "victim.txt")
+    writeFileSync(victim, "keep")
+    symlinkSync(victim, join(WS, "link.png"))
+    const r = await saveToWorkspace(Buffer.from("x"), "link.png", "", "d.png")
+    expect(r.ok).toBe(false)
+    expect(readFileSync(victim, "utf8")).toBe("keep")
+  })
+
+  it("does not follow a sibling directory that shares the root prefix", async () => {
+    mkdirSync(`${WS}-evil`, { recursive: true })
+    symlinkSync(`${WS}-evil`, join(WS, "evil"))
+    const r = await saveToWorkspace(Buffer.from("x"), "evil/x.png", "", "d.png")
+    expect(r.ok).toBe(false)
+    expect(existsSync(join(`${WS}-evil`, "x.png"))).toBe(false)
+  })
+
+  it("ensureWorkspaceDir makes a relative directory and refuses the rest", async () => {
+    expect(await ensureWorkspaceDir(undefined, "videos")).toBe(join(WS, "videos"))
+    await expect(ensureWorkspaceDir("/tmp", "videos")).rejects.toThrow(/relative/)
+    await expect(ensureWorkspaceDir("../out", "videos")).rejects.toThrow(/leaves the workspace/)
+    await expect(ensureWorkspaceDir(".apps/x", "videos")).rejects.toThrow(/\.apps/)
+    await expect(ensureWorkspaceDir("escape/videos", "videos")).rejects.toThrow(/leaves the workspace/)
   })
 })
 

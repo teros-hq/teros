@@ -155,9 +155,11 @@ describe("[PERMW-AC-3] a batch is a frame around real cards", () => {
     expect(isBefore(headers[0], screen.getByTestId("card-m1"))).toBe(true)
     expect(isBefore(screen.getByTestId("card-m3"), footers[0])).toBe(true)
 
-    // Nothing suppressed: three details and three four-pill bars.
+    // Nothing suppressed: three details and three four-pill bars; the
+    // destructive one's Allow is held (WAIT-REQ-11).
     expect(screen.getAllByTestId("permission-detail")).toHaveLength(3)
-    expect(screen.getAllByLabelText(tr("mca.permission.allow"))).toHaveLength(3)
+    expect(screen.getAllByLabelText(tr("mca.permission.allow"))).toHaveLength(2)
+    expect(screen.getAllByTestId("permission-allow")).toHaveLength(1)
     expect(screen.getAllByLabelText(tr("mca.permission.deny"))).toHaveLength(3)
     expect(screen.getAllByLabelText(tr("mca.permission.allowAlways"))).toHaveLength(3)
     expect(screen.getAllByLabelText(tr("mca.permission.denyAlways"))).toHaveLength(3)

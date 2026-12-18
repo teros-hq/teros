@@ -1,7 +1,7 @@
 /**
- * workspace.add_member — Add a member by email (active if account exists, pending + email if not)
- *
- * MUW-14: Invitations & pending membership (spec v1.4.0, REQ-12..13, AC-15..16)
+ * workspace.add_member — Invite a member by email: always a pending entry +
+ * invitation email, with or without an account; the invitee accepts it
+ * explicitly (MUW-REQ-30). `active` only means "already a member".
  *
  * Authorization: canManageMembers (owner/admin only — REQ-17)
  * Role 'owner' is rejected with INVALID_ROLE.
@@ -45,6 +45,11 @@ interface AddMemberData {
   role: 'admin' | 'write' | 'read' | 'owner'
 }
 
+/**
+ * Build the `workspace.add_member` handler.
+ *
+ * @spec MUW-REQ-15, MUW-REQ-30
+ */
 export function createAddMemberHandler(
   workspaceService: WorkspaceService,
   userService: UserService,
@@ -90,8 +95,11 @@ export function createAddMemberHandler(
       )
     }
 
-    // Resolve the email against existing Teros accounts (case-insensitive)
-    const existingUser = await userService.getByEmail(data.email)
+    // Resolve the email against existing Teros accounts (case-insensitive).
+    // Trimmed first (MUW-REQ-30): getByEmail only lowercases, so a stray space
+    // would miss the account and the invitee would get no live banner update.
+    const email = data.email.trim()
+    const existingUser = await userService.getByEmail(email)
     const existingUserId = existingUser?.userId ?? null
 
     // Build the email send function (best-effort, non-blocking — NFR-5).
@@ -103,7 +111,7 @@ export function createAddMemberHandler(
 
     const result = await workspaceService.addMemberByEmail(
       data.workspaceId,
-      data.email,
+      email,
       data.role as ValidRole,
       ctx.userId,
       existingUserId,

@@ -35,6 +35,8 @@ function handlerThis(extra: Record<string, unknown> = {}) {
   return {
     db,
     todoAutoplayService: autoplay,
+    todoRunningWrites: new Map(),
+    enqueueTodoRunning: (MessageHandler.prototype as any).enqueueTodoRunning,
     mcaManager: {
       getMcaIdForTool: (tool: string) => (tool.startsWith("todo-list_") ? TASKS_MCA_ID : "mca.teros.terminal"),
     },
@@ -210,6 +212,18 @@ describe("a running task is never left Blocked (TODOAP-REQ-40)", () => {
     expect(node.log.at(-1)?.text).toBe("Unblocked: the conversation continued")
   })
 
+  it("[TODOAP-AC-60] the end of an interrupted turn never overwrites the start of the next one", async () => {
+    await seedTask({ running: true })
+    const handler = handlerThis()
+    for (let i = 0; i < 20; i++) {
+      // A message interrupts a turn: it ends and the next one starts at once.
+      proto.updateTodoRunning.call(handler, CH, false)
+      proto.startTodoTurn.call(handler, CH, true)
+    }
+    await until(async () => handler.todoRunningWrites.size === 0)
+    expect((await raw()).running).toBe(true)
+  })
+
   it("[TODOAP-AC-55] the approval's answer wakes the agent and the task leaves Blocked with nothing pending", async () => {
     await seedTask({})
     await blockTaskForApproval(db, autoplay, CH, { requestId: "perm_1", toolName: "bash_bash" })
@@ -238,7 +252,10 @@ describe("a running task is never left Blocked (TODOAP-REQ-40)", () => {
 
     proto.resumeWhenWorking.call(handlerThis(), CH, executor, "terminal_terminal-run")
 
-    await until(async () => (await raw()).state === "working")
+    await until(async () => {
+      const node = await raw()
+      return node.state === "working" && node.running === true
+    })
     const node = await raw()
     expect(node.running).toBe(true)
     expect(node.log.at(-1)?.text).toBe("Unblocked: the agent kept working (terminal_terminal-run)")

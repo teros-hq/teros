@@ -30,6 +30,9 @@
  *   app.set-all-tool-permissions  → Set all tools to the same permission
  *   app.update-permissions        → Update all permissions (deprecated, kept for compat)
  *   app.tool-permission-response  → User response to a runtime permission request
+ *   app.list-bindings             → What an Agent App requires of other apps, and the app bound to each
+ *   app.set-binding               → Bind a requirement to one installation (strict)
+ *   app.remove-binding            → Unbind a requirement
  *   app.form-response             → User response to an inline form (request-user-input)
  */
 
@@ -42,6 +45,7 @@ import type { PubSubService } from '../../../services/pubsub-service'
 import { McaService } from '../../../services/mca-service'
 
 import { createInstallAppHandler } from './install'
+import { createDependencyHandlers } from './dependencies'
 import { createUninstallAppHandler } from './uninstall'
 import { createRenameAppHandler } from './rename'
 import { createSetScopeHandler } from './set-scope'
@@ -58,6 +62,9 @@ import { createGetCatalogMcaHandler } from './get-catalog-mca'
 import { createListAllMcasHandler } from './list-all-mcas'
 import { createUpdateMcaHandler } from './update-mca'
 import { createExecuteToolHandler } from './execute-tool'
+import { createBindingHandlers } from './bindings'
+import { createGetUiHandler } from './get-ui'
+import { createListUiWindowsHandler } from './list-ui-windows'
 import { createListToolsHandler } from './list-tools'
 import { createGetToolsHandler } from './get-tools'
 import { createGetToolDetailsHandler } from './get-tool-details'
@@ -90,6 +97,7 @@ export interface AppDomainDeps {
     appId: string,
     toolName: string,
     permission: 'allow' | 'forbid',
+    userId: string,
   ) => Promise<number>
   /** Inline forms (request-user-input). Optional so callers without the form flow keep working. */
   handleFormResponse?: HandleFormResponse
@@ -107,6 +115,9 @@ export function register(router: WsRouter, deps: AppDomainDeps): void {
 
   router.register('app.install', createInstallAppHandler(mcaService, pubSubService))
   router.register('app.uninstall', createUninstallAppHandler(mcaService, pubSubService))
+  const dependencyHandlers = createDependencyHandlers(mcaService, ws)
+  router.register('app.plan-install', dependencyHandlers.planInstall)
+  router.register('app.list-dependents', dependencyHandlers.listDependents)
   router.register('app.rename', createRenameAppHandler(mcaService, pubSubService))
   router.register('app.set-scope', createSetScopeHandler(mcaService, pubSubService))
   router.register('app.grant-access', createGrantAccessHandler(mcaService))
@@ -115,7 +126,7 @@ export function register(router: WsRouter, deps: AppDomainDeps): void {
   router.register('app.get-auth-status', createGetAuthStatusHandler(mcaService, mcaOAuth))
   router.register('app.configure-credentials', createConfigureCredentialsHandler(mcaService, mcaOAuth))
   router.register('app.disconnect-auth', createDisconnectAuthHandler(mcaService, mcaOAuth))
-  router.register('app.list', createListAppsHandler(db))
+  router.register('app.list', createListAppsHandler(db, mcaService))
   router.register('app.list-event-topics', createListEventTopicsHandler(db, ws))
   router.register('app.list-catalog', createListCatalogHandler(mcaService, db))
   router.register('app.get-catalog-mca', createGetCatalogMcaHandler(mcaService, db))
@@ -127,6 +138,12 @@ export function register(router: WsRouter, deps: AppDomainDeps): void {
   router.register('app.test-mca-tool', createTestMcaToolHandler(mcaService, mcaManager ?? null, db, ws ?? null))
   router.register('app.get-mca-resolvability', createGetMcaResolvabilityHandler(mcaService, db, ws ?? null))
   router.register('app.execute-tool', createExecuteToolHandler(mcaService, mcaManager ?? null, ws, pubSubService, db))
+  router.register('app.get-ui', createGetUiHandler(mcaService, mcaManager ?? null, ws))
+  router.register('app.list-ui-windows', createListUiWindowsHandler(db, mcaService, mcaManager ?? null, ws))
+  const bindingHandlers = createBindingHandlers(db, mcaService, mcaManager ?? null, ws)
+  router.register('app.list-bindings', bindingHandlers.list)
+  router.register('app.set-binding', bindingHandlers.set)
+  router.register('app.remove-binding', bindingHandlers.remove)
   router.register('app.list-tools', createListToolsHandler(mcaService, mcaManager ?? null, ws))
   router.register('app.get-tools', createGetToolsHandler(mcaService, mcaManager ?? null, ws))
   router.register('app.get-tool-details', createGetToolDetailsHandler(mcaService, mcaManager ?? null, ws))

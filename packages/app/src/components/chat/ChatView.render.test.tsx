@@ -259,6 +259,14 @@ describe('ChatView — máquina de estados de vista', () => {
     expect(queryByTestId('input-composer')).toBeTruthy()
   })
 
+  it('[WAIT-AC-14] says which app has to be connected and how much more waits', () => {
+    setMessages(['m1'])
+    const waits = { kind: 'auth', pointer: 'app_gh', title: 'GitHub', more: 1 }
+    h.store.value.channels = { [CH]: { awaitingUser: waits } }
+    const { container } = renderWithTamagui(<ChatView channelId={CH} />)
+    expect(container.textContent).toMatch(/connect GitHub · and 1 more|awaitingApp · .*awaitingMore/)
+  })
+
   it('empty requiere isChatReady: no-listo y sin mensajes → NO La Carta, sí overlay', () => {
     setChannel({ isChatReady: false })
     setMessages([])

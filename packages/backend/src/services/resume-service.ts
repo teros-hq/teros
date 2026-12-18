@@ -6,9 +6,11 @@
  *
  * Logic:
  * - Find all channels where `running === true`
- * - Classify by `runningAt`:
- *   - runningAt < now - ZOMBIE_THRESHOLD_MS  → zombie (crash happened long ago) → reset to running=false
- *   - runningAt >= now - ZOMBIE_THRESHOLD_MS → recoverable → system_resume
+ * - Classify by the last sign of life of the turn: `runningSeenAt`, refreshed every
+ *   minute while it works, so a turn that has been working for an hour is as
+ *   recoverable as one that has just started (DEP-REQ-18)
+ *   - older than now - ZOMBIE_THRESHOLD_MS → zombie (crash happened long ago) → reset to running=false
+ *   - otherwise → recoverable → system_resume
  *
  * The board autoplay that used to take over channels linked to board tasks is
  * gone (UTT-REQ-11); every recoverable channel gets a direct system_resume.
@@ -34,7 +36,7 @@ import type { ChannelManager } from './channel-manager';
 import { owesWayBackNotice, takeWayBackNotice } from './devmode/way-back-notice';
 import type { InstanceRegistry } from './instance-registry';
 
-// Channels running for more than this threshold are considered zombies and just reset
+// Channels without a sign of life for this long are considered zombies and just reset
 const ZOMBIE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
 
 // Delay before checking (let all services initialize)
@@ -63,6 +65,7 @@ export class ResumeService {
   /**
    * Check for interrupted conversations and trigger resume events.
    * Should be called after the backend is fully initialized.
+   * @spec DEP-REQ-18
    */
   async checkAndResumeConversations(): Promise<void> {
     console.log('🔄 ResumeService: Checking for interrupted conversations...');
@@ -82,12 +85,13 @@ export class ResumeService {
 
       for (const channel of runningChannels) {
         const channelId = channel.channelId || channel._id.toString();
-        const runningAt: string | undefined = channel.runningAt;
+        // A turn of a version without the heartbeat only has when it started.
+        const seenAt: string | undefined = channel.runningSeenAt ?? channel.runningAt;
 
         // DEVM-REQ-9: a Developer Mode way back can outlast the threshold; the
         // conversation that asked for that reload is still resumed, to be told.
-        if ((!runningAt || runningAt < zombieCutoff) && !owesWayBackNotice(channelId)) {
-          // No timestamp or too old — treat as zombie
+        if ((!seenAt || seenAt < zombieCutoff) && !owesWayBackNotice(channelId)) {
+          // No sign of life or too old — treat as zombie
           zombies.push(channelId);
         } else {
           // Recent enough — attempt recovery
@@ -106,12 +110,12 @@ export class ResumeService {
       // Reset zombies (just clear the flag, no resume)
       if (zombies.length > 0) {
         console.log(
-          `🔄 ResumeService: Resetting ${zombies.length} zombie channel(s) (running=true but runningAt too old or missing)`,
+          `🔄 ResumeService: Resetting ${zombies.length} zombie channel(s) (running=true but no recent sign of life)`,
         );
         for (const channelId of zombies) {
           await channelsCollection.updateOne(
             { channelId },
-            { $set: { running: false }, $unset: { runningAt: '' } },
+            { $set: { running: false }, $unset: { runningAt: '', runningSeenAt: '' } },
           );
           console.log(`🔄 ResumeService: Reset zombie channel ${channelId}`);
         }
@@ -264,7 +268,7 @@ export class ResumeService {
   private async clearRunningFlag(channelId: string): Promise<void> {
     await this.db
       .collection('channels')
-      .updateOne({ channelId }, { $set: { running: false }, $unset: { runningAt: '' } });
+      .updateOne({ channelId }, { $set: { running: false }, $unset: { runningAt: '', runningSeenAt: '' } });
   }
 
   /**

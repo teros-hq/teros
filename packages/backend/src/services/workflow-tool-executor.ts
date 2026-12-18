@@ -28,6 +28,8 @@ export class WorkflowToolExecutor implements ToolExecutor {
       workspaceId: context.workspaceId,
       agentId: context.agentId,
       channelId: context.channelId,
+      // A flow's call: the kernel's, not an agent's tool call (AASTN-REQ-18).
+      kernelCall: true,
     });
 
     return {

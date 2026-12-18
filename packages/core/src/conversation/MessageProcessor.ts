@@ -24,6 +24,8 @@ export interface GenericToolResult {
   output: string;
   isError?: boolean;
   attachments?: FilePart[];
+  /** For the UI only: published with tool_complete, not stored. @spec AAUI-REQ-7 */
+  structuredContent?: unknown;
 }
 
 /**
@@ -308,6 +310,7 @@ export class MessageProcessor {
         toolPart.state.time?.end ? toolPart.state.time.end - toolPart.state.time.start : undefined,
         result.attachments,
         toolPart.tool,
+        result.isError ? undefined : result.structuredContent,
       );
     }
 

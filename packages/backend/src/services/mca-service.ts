@@ -40,6 +40,7 @@ import * as fs from 'fs/promises';
 import type { Db } from 'mongodb';
 import * as path from 'path';
 import type { AuthManager } from '../auth/auth-manager';
+import { isReadOnlyMember, READ_ONLY_MEMBER } from '../auth/workspace-access';
 import { config } from '../config';
 import type { SecretsManager } from '../secrets/secrets-manager';
 import { installSetupGap } from './setup/setup-service';
@@ -59,6 +60,20 @@ import type {
 } from '../types/database';
 import type { VolumeService } from './volume-service';
 import type { WorkspaceService } from './workspace-service';
+import { BINDINGS_COLLECTION, stationDatabaseProblem, stationDataDb } from './agent-apps-bindings';
+import { stationAccessFor } from './station-access';
+import { installationOf } from './app-dependencies';
+import type { FeatureFlagService } from './feature-flag-service';
+import {
+  deferredToSwapEnd,
+  isParkedName,
+  movedMcasFor,
+  movedMcaTable,
+  oneSwapAtATime,
+  PARKED_SUFFIX,
+  unparkedName,
+} from './moved-mcas';
+import { MCA_MOVES, mcaMoveOf, reportedAppMcaId } from '@teros/shared';
 
 /**
  * MCA configuration ready for MCP execution
@@ -98,6 +113,19 @@ export const TASKS_MCA_ID = 'mca.teros.todo-list';
 
 /** Thrown when an action would uninstall, disable or hide the Tasks app. @spec UTT-REQ-25 */
 export const TASKS_APP_REQUIRED = 'TASKS_APP_REQUIRED';
+/** A Station app is installed shared only (AASTN-REQ-9). */
+export const STATION_APP_SHARED = 'STATION_APP_SHARED';
+
+/**
+ * The scope an app of this catalog entry is installed with: shared for an app
+ * a Station serves (a person who wants their own account installs it again
+ * under their own name), personal otherwise (MUW-REQ-10/11).
+ *
+ * @spec AASTN-REQ-9
+ */
+export function installScopeFor(mcaId: string): 'personal' | 'shared' {
+  return stationAccessFor(mcaId) ? 'shared' : 'personal';
+}
 
 export class McaService {
   private mcaCatalogCollection;
@@ -108,6 +136,7 @@ export class McaService {
   private authManager?: AuthManager;
   private workspaceService?: WorkspaceService;
   private volumeService?: VolumeService;
+  private featureFlags?: Pick<FeatureFlagService, 'resolve'>;
 
   // Cache for ensureProvisionedApps: `${agentId}:${workspaceId ?? 'global'}` → timestamp of last run.
   // Keyed by agent+workspace so a superagent active in workspace A doesn't skip provisioning
@@ -123,6 +152,8 @@ export class McaService {
       authManager?: AuthManager;
       workspaceService?: WorkspaceService;
       volumeService?: VolumeService;
+      /** Which MCAs move (AASTN-REQ-17, AASTN-REQ-18); absent, none: 1.7.0 has no runtime switch for it. */
+      featureFlags?: Pick<FeatureFlagService, 'resolve'>;
     },
   ) {
     this.mcaCatalogCollection = db.collection<McpCatalogEntry>('mca_catalog');
@@ -133,6 +164,7 @@ export class McaService {
     this.authManager = options?.authManager;
     this.workspaceService = options?.workspaceService;
     this.volumeService = options?.volumeService;
+    this.featureFlags = options?.featureFlags;
   }
 
   // ==========================================================================
@@ -151,14 +183,36 @@ export class McaService {
     return app.scope === 'shared' || app.installedBy === userId;
   }
 
+  async isReadOnlyMemberOfApp(app: Pick<App, 'ownerId'>, userId: string): Promise<boolean> {
+    return isReadOnlyMember(this.db, userId, app.ownerId);
+  }
+
+  async isReadOnlyMemberOfSharedApp(app: Pick<App, 'ownerId' | 'scope'>, userId: string): Promise<boolean> {
+    return app.scope === 'shared' && (await this.isReadOnlyMemberOfApp(app, userId));
+  }
+
+  async readerAppFacts(
+    app: Pick<App, 'scope' | 'installedBy'>,
+    userId: string,
+    mcaId: string,
+  ): Promise<{ ownPersonalApp: boolean; writesWorkspaceFiles: boolean }> {
+    const ownPersonalApp = app.scope === 'personal' && app.installedBy === userId;
+    if (!ownPersonalApp) return { ownPersonalApp, writesWorkspaceFiles: false };
+    const mca = await this.getMcaFromCatalog(mcaId);
+    return { ownPersonalApp, writesWorkspaceFiles: !mca || mca.runtime?.workspaceMount === true };
+  }
+
   /**
    * Who may rename, uninstall, reconfigure credentials or permissions of an
    * app: its owner, or an owner/admin of the workspace. (The scope itself is
    * owner-only — see setAppScope.)
    * @spec MUW-REQ-13
    */
-  async canManageApp(app: Pick<App, 'ownerId' | 'installedBy'>, userId: string): Promise<boolean> {
-    if (this.isAppOwner(app, userId)) return true;
+  async canManageApp(app: Pick<App, 'ownerId' | 'installedBy' | 'scope'>, userId: string): Promise<boolean> {
+    if (this.isAppOwner(app, userId)) {
+      if (app.scope !== 'shared') return true;
+      return !(await this.isReadOnlyMemberOfApp(app, userId));
+    }
     return (await this.workspaceService?.canAdmin(app.ownerId, userId)) === true;
   }
 
@@ -637,7 +691,7 @@ export class McaService {
     const workspaceId = app.ownerId;
 
     // Membership closes the cross-tenant BOLA.
-    if (!(await this.workspaceService.canAccess(workspaceId, userId))) return false;
+    if (!(await this.workspaceService.canWrite(workspaceId, userId))) return false;
     // MUW-REQ-13: a private app is only granted/revoked by its owner.
     if (!this.isAppVisibleTo(app, userId)) return false;
     if (app.scope === 'personal' && !this.isAppOwner(app, userId)) return false;
@@ -730,7 +784,8 @@ export class McaService {
 
     // Generate app ID and validate name
     const appId = generateAppId();
-    const appName = name || (await this.generateDefaultAppName(mcaId, workspaceId, { scope: 'personal', installedBy: userId }));
+    const scope = installScopeFor(mcaId);
+    const appName = name || (await this.generateDefaultAppName(mcaId, workspaceId, { scope, installedBy: userId }));
 
     const validation = this.validateAppName(appName);
     if (!validation.valid) {
@@ -738,7 +793,7 @@ export class McaService {
     }
 
     // Check name availability within what the installer sees (MUW-REQ-27)
-    if (!(await this.isAppNameAvailable(workspaceId, appName, { scope: 'personal', installedBy: userId }))) {
+    if (!(await this.isAppNameAvailable(workspaceId, appName, { scope, installedBy: userId }))) {
       throw new Error(`App name "${appName}" is already in use in this workspace`);
     }
 
@@ -759,9 +814,10 @@ export class McaService {
       mcaId,
       ownerId: workspaceId,
       ownerType: 'workspace',
-      // MUW-REQ-10/11: the installer owns the app; a member-installed app is personal.
+      // MUW-REQ-10/11: the installer owns the app; a member-installed app is
+      // personal — a Station app shared (AASTN-REQ-9).
       installedBy: userId,
-      scope: 'personal',
+      scope,
       name: appName,
       status: 'active',
       volumes,
@@ -862,6 +918,24 @@ export class McaService {
       return { success: false, error: validation.error };
     }
 
+    // AASTN-REQ-20: while its replacement is in effect, the replacement holds
+    // the app's name (the agents' tool names); the app keeps the parked one.
+    const twin = await this.liveRelayOf(appId);
+    if (twin) {
+      if (newName === twin.name) return { success: true };
+      const free = await this.isAppNameAvailable(app.ownerId, newName, {
+        excludeAppId: twin.appId,
+        scope: app.scope,
+        installedBy: app.installedBy,
+      });
+      if (!free || newName === app.name) {
+        return { success: false, error: `Name "${newName}" is already in use` };
+      }
+      await this.renameProvisionedApp(twin.appId, newName);
+      await this.renameProvisionedApp(appId, await this.parkedAppName(app.ownerId, newName));
+      return { success: true };
+    }
+
     // MUW-REQ-27: unique within the set this app is visible in
     const isAvailable = await this.isAppNameAvailable(app.ownerId, newName, {
       excludeAppId: appId,
@@ -896,7 +970,9 @@ export class McaService {
   ): Promise<string> {
     // Extract base name from mcaId: mca.teros.bash -> bash
     const parts = mcaId.split('.');
-    let baseName = parts[parts.length - 1];
+    let baseName = mcaId.startsWith('app.')
+      ? ((await this.getMcaFromCatalog(mcaId))?.name ?? mcaId.slice(4))
+      : parts[parts.length - 1];
 
     // Sanitize base name to ensure it's valid lower-kebab-case
     baseName = baseName
@@ -1025,15 +1101,35 @@ export class McaService {
       return { success: false, error: 'App not found or access denied' };
     }
 
+    // AASTN-REQ-18: the Station's replacement of an MCA is uninstalled as that MCA.
+    const asMcaId = reportedAppMcaId(app);
+
     // UTT-REQ-25: the Tasks app is part of every workspace.
-    if (app.mcaId === TASKS_MCA_ID) {
+    if (asMcaId === TASKS_MCA_ID) {
       return { success: false, error: 'The Tasks app cannot be uninstalled' };
     }
 
     // Check if it's a system app (cannot be uninstalled)
-    const mca = await this.getMcaFromCatalog(app.mcaId);
+    const mca = await this.getMcaFromCatalog(asMcaId);
     if (mca?.availability?.system) {
       return { success: false, error: 'System apps cannot be uninstalled' };
+    }
+
+    const stationDbProblem = await stationDatabaseProblem(this.db, config.agentApps.stationDatabase);
+    if (stationDbProblem) {
+      return { success: false, error: stationDbProblem };
+    }
+
+    // AASTN-REQ-15: its own Bindings go with it, first, so a Station database
+    // that refuses the delete leaves the app whole and the uninstall can be retried.
+    // Bindings of other apps to it stay, so they fail and say why.
+    await stationDataDb(this.db, config.agentApps.stationDatabase)
+      .collection(BINDINGS_COLLECTION)
+      .deleteMany({ installationId: appId });
+
+    // AASTN-REQ-20: the replacements made for this app go with it.
+    for (const twin of await this.appsCollection.find({ relayOf: appId }).toArray()) {
+      await this.removeRelayTwin(twin);
     }
 
     // Remove all access grants for this app
@@ -1072,6 +1168,10 @@ export class McaService {
     access: Omit<AgentAppAccess, 'grantedAt'>,
     opts: { preferredName?: string } = {},
   ): Promise<AgentAppAccess> {
+    // AASTN-REQ-20: while a moved app's replacement is in effect, a grant of
+    // the app is the replacement's (the side holding the app's name).
+    const twin = await this.liveRelayOf(access.appId);
+    if (twin) access = { ...access, appId: twin.appId };
     // Validate app exists
     const app = await this.getApp(access.appId);
     if (!app) {
@@ -1101,8 +1201,16 @@ export class McaService {
       throw new Error('Agent and app must belong to the same workspace.');
     }
 
+    // AASTN-REQ-6: for an app a Station serves, the agent's permissions are
+    // its Policy in the Station, created before its first call; Teros keeps
+    // none of them in agent_app_access.
+    const station = stationAccessFor(app.mcaId);
+    if (station) {
+      await station.ensureAgentPolicy(access.agentId, app);
+    }
+    const { permissions: _permissions, allowedTools: _allowedTools, ...grant } = access;
     const newAccess: AgentAppAccess = {
-      ...access,
+      ...(station ? grant : access),
       grantedAt: new Date().toISOString(),
     };
 
@@ -1117,7 +1225,7 @@ export class McaService {
     }
 
     // Invalidate tool cache for this agent
-    if (this.onToolCacheInvalidate) {
+    if (this.onToolCacheInvalidate && !deferredToSwapEnd(this.onToolCacheInvalidate, access.agentId)) {
       await this.onToolCacheInvalidate(access.agentId);
     }
 
@@ -1133,7 +1241,27 @@ export class McaService {
       });
     }
 
+    await this.grantDependenciesOf(access, app, catalog?.dependencies ?? []);
+
     return newAccess;
+  }
+
+  /** @spec APPDEP-REQ-4 */
+  private async grantDependenciesOf(
+    access: Pick<AgentAppAccess, 'agentId' | 'grantedBy'>,
+    app: Pick<App, 'ownerId' | 'installedBy'>,
+    dependencies: string[],
+  ): Promise<void> {
+    for (const depId of dependencies) {
+      const dep = await installationOf(this.db, app.ownerId, depId, app.installedBy ?? access.grantedBy);
+      if (!dep) continue;
+      if (await this.accessCollection.findOne({ agentId: access.agentId, appId: dep.appId })) continue;
+      try {
+        await this.grantAccess({ agentId: access.agentId, appId: dep.appId, grantedBy: access.grantedBy });
+      } catch (err) {
+        console.warn(`[McaService] Could not grant ${depId} with the app that needs it to ${access.agentId}:`, err);
+      }
+    }
   }
 
   /**
@@ -1194,14 +1322,23 @@ export class McaService {
   async revokeAccess(agentId: string, appId: string, opts: { reconcile?: boolean } = {}): Promise<boolean> {
     const app = opts.reconcile
       ? null
-      : await this.appsCollection.findOne({ appId }, { projection: { mcaId: 1, ownerId: 1 } });
+      : await this.appsCollection.findOne({ appId }, { projection: { mcaId: 1, ownerId: 1, name: 1, appId: 1 } });
+    // AASTN-REQ-6: removing access removes the agent's Rules on the installation.
+    const station = app?.mcaId ? stationAccessFor(app.mcaId as string) : null;
+    if (station && app) {
+      await station.removeAgentInstallation(agentId, app as unknown as App);
+    }
     const result = await this.accessCollection.deleteOne({ agentId, appId });
     if (app?.mcaId && (await followCapability(this.db, agentId, app.mcaId as string, false))) {
       await this.reprovision(agentId, app.ownerId as string | undefined);
     }
 
     // Invalidate tool cache for this agent if access was revoked
-    if (result.deletedCount > 0 && this.onToolCacheInvalidate) {
+    if (
+      result.deletedCount > 0 &&
+      this.onToolCacheInvalidate &&
+      !deferredToSwapEnd(this.onToolCacheInvalidate, agentId)
+    ) {
       await this.onToolCacheInvalidate(agentId);
     }
 
@@ -1370,11 +1507,7 @@ export class McaService {
 
     // Core default apps: non-system MCAs declared by the agent's core.
     // Provisioned with the same idempotent routine as system apps.
-    const core = agent.coreId
-      ? await this.db
-          .collection<{ defaultApps?: string[] }>('agent_cores')
-          .findOne({ coreId: agent.coreId })
-      : null;
+    const core = agent.coreId ? await this.agentCores().findOne({ coreId: agent.coreId }) : null;
     const defaultAppIds = core?.defaultApps ?? [];
     const defaultAppMcas = defaultAppIds.length
       ? await this.mcaCatalogCollection
@@ -1455,179 +1588,589 @@ export class McaService {
           : ''),
     );
 
-    for (const mca of mcasToProvision) {
-      const requiredRole = mca.availability?.role || 'user';
-      const userHasAccess = hasRequiredRole(requiredRole);
+    // AASTN-REQ-17: where a moved MCA's flag is on, its Station replacement
+    // takes the MCA's app name and grants and is provisioned in its place;
+    // where off (or with no Station), the MCA takes them back.
+    const movesHere = await this.movesInPlay(appOwnerId, effectiveWorkspaceId);
+    const provision = async (known?: Map<string, string>) => {
+      const moved = known ?? (await this.movedMcasIn(effectiveWorkspaceId));
+      await this.reconcileMovedMcas(appOwnerId, workspaceOwnerId, moved, seenMcaIds);
+      await this.reconcileMovedInstalls(appOwnerId, moved, seenMcaIds);
 
-      // Capability toggle (v1.4.4): a system capability that is OFF for this
-      // agent must not be provisioned — and any stale grant must be revoked.
-      // Core-default apps are exempt (they are not system capabilities).
-      const isCoreDefault = !systemMcas.some((s) => s.mcaId === mca.mcaId);
-      if (!isCoreDefault && systemCapabilityOff.has(mca.mcaId)) {
-        const existingAppsForMca = await this.appsCollection
-          .find({ mcaId: mca.mcaId, ownerId: appOwnerId, ownerType: appOwnerType })
-          .toArray();
-        for (const app of existingAppsForMca) {
-          const revoked = await this.revokeAccess(agentId, app.appId, { reconcile: true });
-          if (revoked) {
+      for (const mca of mcasToProvision) {
+        const appMcaId = moved.get(mca.mcaId) ?? mca.mcaId;
+        // AASTN-REQ-18: a replacement with tools of its own (app.teros.core) is
+        // only the installation the move made; those installed for the app
+        // itself are not this MCA's (never taken as duplicates).
+        const appScope =
+          appMcaId !== mca.mcaId && mcaMoveOf(mca.mcaId)?.ownTools ? { movedFrom: mca.mcaId } : {};
+        const requiredRole = mca.availability?.role || 'user';
+        const userHasAccess = hasRequiredRole(requiredRole);
+
+        // Capability toggle (v1.4.4): a system capability that is OFF for this
+        // agent must not be provisioned — and any stale grant must be revoked.
+        // Core-default apps are exempt (they are not system capabilities).
+        const isCoreDefault = !systemMcas.some((s) => s.mcaId === mca.mcaId);
+        if (!isCoreDefault && systemCapabilityOff.has(mca.mcaId)) {
+          const existingAppsForMca = await this.appsCollection
+            .find({ mcaId: appMcaId, ownerId: appOwnerId, ownerType: appOwnerType, ...appScope })
+            .toArray();
+          for (const app of existingAppsForMca) {
+            const revoked = await this.revokeAccess(agentId, app.appId, { reconcile: true });
+            if (revoked) {
+              console.log(
+                `[McaService] Capability OFF: revoked access ${agentId} -> ${app.appId} (${mca.mcaId})`,
+              );
+            }
+          }
+          continue;
+        }
+
+        // Provisioning scope (tn_PcquTN30AawbK8uE): super-agents-only MCA on a
+        // workspace agent without explicit opt-in — skip auto-provisioning, but
+        // do NOT revoke: an explicit human grant must survive reconciliation
+        // (the grant is the toggle; this loop only governs AUTOMATIC grants).
+        if (!isCoreDefault && provisioningScopeOff.has(mca.mcaId)) {
+          console.log(
+            `[McaService] Provisioning scope (super-agents) — skipping auto-provision of ${mca.mcaId} for workspace agent ${agentId}`,
+          );
+          continue;
+        }
+
+        // Find ALL apps for this owner (user or workspace) with this mcaId to detect duplicates
+        // AASTN-REQ-20: replacements made for installed apps (`relayOf`) are not duplicates.
+        const existingApps = (
+          await this.appsCollection
+            .find({ mcaId: appMcaId, ownerId: appOwnerId, ownerType: appOwnerType, ...appScope })
+            .sort({ createdAt: 1 }) // Oldest first
+            .toArray()
+        ).filter((a) => !a.relayOf);
+
+        // Remove duplicate apps if found (keep oldest)
+        if (existingApps.length > 1) {
+          console.warn(
+            `[McaService] DUPLICATE DETECTED: Found ${existingApps.length} apps for ${mca.mcaId} owned by ${appOwnerId}. Auto-repairing...`,
+          );
+
+          const [keepApp, ...duplicates] = existingApps;
+
+          for (const duplicate of duplicates) {
+            // Remove access grants for the duplicate
+            await this.accessCollection.deleteMany({ appId: duplicate.appId });
+            // Remove the duplicate app
+            await this.appsCollection.deleteOne({ appId: duplicate.appId });
+            console.warn(
+              `[McaService] REMOVED duplicate app: ${duplicate.appId} (${duplicate.name}) for ${mca.mcaId}`,
+            );
+          }
+
+          console.log(`[McaService] Kept app: ${keepApp.appId} (${keepApp.name}) for ${mca.mcaId}`);
+        }
+
+        // Now get the canonical app (either the one we kept or none)
+        const existingApp = existingApps[0] || null;
+
+        if (!existingApp) {
+          // Create app for the appropriate owner (user or workspace)
+          const appId = generateAppId();
+          const now = new Date().toISOString();
+
+          // Generate default app name from mcaId (e.g., mca.teros.bash -> bash)
+          const appName = await this.generateDefaultAppName(mca.mcaId, appOwnerId);
+
+          // Validate generated name (defensive check - generateDefaultAppName should always return valid)
+          const nameValidation = this.validateAppName(appName);
+          if (!nameValidation.valid) {
+            console.error(
+              `[McaService] ERROR: generateDefaultAppName returned invalid name "${appName}" for ${mca.mcaId}: ${nameValidation.error}`,
+            );
+            throw new Error(
+              `Generated app name "${appName}" is invalid: ${nameValidation.error}`,
+            );
+          }
+
+          // Auto-resolve volumes from owner (user or workspace)
+          const volumes = await this.resolveAppVolumes(appOwnerId, appOwnerType);
+
+          const newApp: App = {
+            appId,
+            mcaId: appMcaId,
+            ownerId: appOwnerId,
+            ownerType: appOwnerType,
+            ...appScope,
+            // MUW-REQ-10/11: platform-provisioned apps belong to the workspace
+            // owner and are shared with the whole workspace.
+            installedBy: workspaceOwnerId,
+            scope: 'shared',
+            name: appName,
+            status: 'active',
+            volumes: volumes?.length ? volumes : undefined,
+            // Install-time permission seed, same as createApp/createWorkspaceApp —
+            // without it every tool (read-only included) falls back to 'ask'
+            // (getToolPermission → DEFAULT_TOOL_PERMISSION) and a freshly
+            // provisioned workspace nags for trivially safe operations.
+            permissions: createInstallPermissions(this.loadStaticToolDefs(mca.mcaId)),
+            // No secrets field - loaded from filesystem at runtime
+            createdAt: now,
+            updatedAt: now,
+          };
+          await this.appsCollection.insertOne(newApp);
+          console.log(
+            `[McaService] Auto-created system app: ${appId} (${appName}) for ${appOwnerType} ${appOwnerId}${volumes?.length ? ` with volume ${volumes[0].volumeId}` : ''}`,
+          );
+
+          // Grant access to agent only if user has required role
+          if (userHasAccess) {
+            await this.grantAccess({
+              agentId,
+              appId,
+              grantedBy: 'system',
+            });
             console.log(
-              `[McaService] Capability OFF: revoked access ${agentId} -> ${app.appId} (${mca.mcaId})`,
+              `[McaService] Auto-granted access: ${agentId} -> ${appId} (role ${userRole} >= ${requiredRole})`,
+            );
+          } else {
+            console.log(
+              `[McaService] Skipped access grant: ${agentId} -> ${appId} (role ${userRole} < ${requiredRole})`,
+            );
+          }
+        } else {
+          // App exists - update volume if missing
+          if (!existingApp.volumes || existingApp.volumes.length === 0) {
+            const volumes = await this.resolveAppVolumes(appOwnerId, appOwnerType);
+            if (volumes?.length) {
+              await this.appsCollection.updateOne(
+                { appId: existingApp.appId },
+                { $set: { volumes, updatedAt: new Date().toISOString() } },
+              );
+              console.log(
+                `[McaService] Updated missing volume for system app: ${existingApp.appId} (${mca.mcaId})`,
+              );
+            }
+          }
+
+          // App exists - re-enable if disabled
+          if (existingApp.status !== 'active') {
+            await this.appsCollection.updateOne(
+              { appId: existingApp.appId },
+              { $set: { status: 'active', updatedAt: new Date().toISOString() } },
+            );
+            console.log(`[McaService] Re-enabled app: ${existingApp.appId}`);
+          }
+
+          // Check current access
+          const currentlyHasAccess = await this.hasAccess(agentId, existingApp.appId);
+
+          if (userHasAccess && !currentlyHasAccess) {
+            // User should have access but doesn't - grant it
+            await this.grantAccess({
+              agentId,
+              appId: existingApp.appId,
+              grantedBy: 'system',
+            });
+            console.log(
+              `[McaService] Auto-granted access: ${agentId} -> ${existingApp.appId} (role ${userRole} >= ${requiredRole})`,
+            );
+          } else if (!userHasAccess && currentlyHasAccess) {
+            // User should NOT have access but does - revoke it
+            await this.revokeAccess(agentId, existingApp.appId, { reconcile: true });
+            console.log(
+              `[McaService] Revoked access: ${agentId} -> ${existingApp.appId} (role ${userRole} < ${requiredRole})`,
             );
           }
         }
-        continue;
+      }
+    };
+    if (movesHere.inPlay) await oneSwapAtATime(appOwnerId, () => provision());
+    else await provision(movesHere.moved);
+  }
+
+  private async movedMcasIn(workspaceId: string): Promise<Map<string, string>> {
+    const moves = this.featureFlags;
+    if (!moves) return new Map();
+    return movedMcasFor(
+      workspaceId,
+      () => moves,
+      async (catalogId) => (await this.getMcaFromCatalog(catalogId))?.status === 'active',
+    );
+  }
+
+  /** @spec AASTN-REQ-24 */
+  private async movesInPlay(
+    ownerId: string,
+    workspaceId: string,
+  ): Promise<{ moved: Map<string, string>; inPlay: boolean }> {
+    const moved = await this.movedMcasIn(workspaceId);
+    if (moved.size > 0) return { moved, inPlay: true };
+    const replacementIds = MCA_MOVES.filter((m) => !m.ownTools).map((m) => m.appId);
+    const leftBehind = await this.appsCollection.findOne({
+      ownerId,
+      ownerType: 'workspace',
+      $or: [{ relayOf: { $exists: true } }, { movedFrom: { $exists: true } }, { mcaId: { $in: replacementIds } }],
+    });
+    return { moved, inPlay: leftBehind !== null };
+  }
+
+  /**
+   * Swap a Workspace's moved MCAs (AASTN-REQ-17) to the side in effect: the
+   * replacement where `moved` has the MCA, the MCA elsewhere. The side not in
+   * effect gives its app name to the side in effect (its own is parked with
+   * `-moved`) and its agents' grants move with it, so the agents keep the same
+   * tool names and nobody loses the app in between. A Workspace that never had
+   * the replacement, or does not provision the MCA, is left exactly as it is.
+   * The first swap creates the other side with the tool permissions of the
+   * side it replaces.
+   *
+   * @spec AASTN-REQ-17
+   * @spec AASTN-REQ-18
+   */
+  private async reconcileMovedMcas(
+    ownerId: string,
+    workspaceOwnerId: string,
+    moved: Map<string, string>,
+    provisioned: Set<string>,
+  ): Promise<void> {
+    for (const [mcaId, { appId: replacementId }] of Object.entries(movedMcaTable())) {
+      if (!provisioned.has(mcaId)) continue;
+      const on = moved.has(mcaId);
+      const fromId = on ? mcaId : replacementId;
+      const toId = on ? replacementId : mcaId;
+      const scope = { ownerId, ownerType: 'workspace' as const };
+      // AASTN-REQ-18: an app with tools of its own (app.teros.core) is also
+      // installed for itself; only the installation the move made (marked
+      // `movedFrom`) is its replacement, so those installed for the app itself
+      // are never parked, granted or taken.
+      const replacementOnly = mcaMoveOf(mcaId)?.ownTools ? { movedFrom: mcaId } : {};
+      const fromScope = on ? scope : { ...scope, ...replacementOnly };
+      const toScope = on ? { ...scope, ...replacementOnly } : scope;
+      // AASTN-REQ-18: a relay replacement runs its calls in the MCA's own app,
+      // so where it is in effect the MCA app exists, parked, with no grants.
+      if (on && mcaMoveOf(mcaId)?.mode === 'relay') {
+        await this.ensureParkedMcaApp(mcaId, scope.ownerId, workspaceOwnerId);
+      }
+      // AASTN-REQ-20: a replacement made for one installed app (`relayOf`) is
+      // not the Workspace's; of several apps of the MCA, the provisioned one
+      // (the oldest, the one provisioning keeps) swaps here, the others each
+      // with their own replacement.
+      const fromApps = (
+        await this.appsCollection
+          .find({ mcaId: fromId, ...fromScope })
+          .sort({ createdAt: 1 })
+          .toArray()
+      )
+        .filter((a) => !a.relayOf)
+        .slice(0, on ? 1 : undefined);
+      if (fromApps.length === 0) continue;
+
+      let liveName: string | undefined;
+      for (const app of fromApps) {
+        if (isParkedName(app.name)) continue;
+        liveName ??= app.name;
+        await this.renameProvisionedApp(app.appId, await this.parkedAppName(ownerId, app.name));
       }
 
-      // Provisioning scope (tn_PcquTN30AawbK8uE): super-agents-only MCA on a
-      // workspace agent without explicit opt-in — skip auto-provisioning, but
-      // do NOT revoke: an explicit human grant must survive reconciliation
-      // (the grant is the toggle; this loop only governs AUTOMATIC grants).
-      if (!isCoreDefault && provisioningScopeOff.has(mca.mcaId)) {
-        console.log(
-          `[McaService] Provisioning scope (super-agents) — skipping auto-provision of ${mca.mcaId} for workspace agent ${agentId}`,
-        );
-        continue;
+      const fromGrants: Array<{ app: App; agentId: string }> = [];
+      for (const app of fromApps) {
+        const grants = await this.accessCollection.find({ appId: app.appId }).toArray();
+        for (const grant of grants) fromGrants.push({ app, agentId: grant.agentId });
       }
+      const movedAgents = new Set(fromGrants.map((g) => g.agentId));
 
-      // Find ALL apps for this owner (user or workspace) with this mcaId to detect duplicates
-      const existingApps = await this.appsCollection
-        .find({ mcaId: mca.mcaId, ownerId: appOwnerId, ownerType: appOwnerType })
-        .sort({ createdAt: 1 }) // Oldest first
-        .toArray();
-
-      // Remove duplicate apps if found (keep oldest)
-      if (existingApps.length > 1) {
-        console.warn(
-          `[McaService] DUPLICATE DETECTED: Found ${existingApps.length} apps for ${mca.mcaId} owned by ${appOwnerId}. Auto-repairing...`,
-        );
-
-        const [keepApp, ...duplicates] = existingApps;
-
-        for (const duplicate of duplicates) {
-          // Remove access grants for the duplicate
-          await this.accessCollection.deleteMany({ appId: duplicate.appId });
-          // Remove the duplicate app
-          await this.appsCollection.deleteOne({ appId: duplicate.appId });
-          console.warn(
-            `[McaService] REMOVED duplicate app: ${duplicate.appId} (${duplicate.name}) for ${mca.mcaId}`,
-          );
+      let target: App | undefined = (
+        await this.appsCollection.find({ mcaId: toId, ...toScope }).sort({ createdAt: 1 }).toArray()
+      ).filter((a) => !a.relayOf)[0];
+      if (target && isParkedName(target.name)) {
+        const wanted = liveName ?? unparkedName(target.name);
+        if (await this.isAppNameAvailable(ownerId, wanted, { excludeAppId: target.appId })) {
+          await this.renameProvisionedApp(target.appId, wanted);
         }
-
-        console.log(`[McaService] Kept app: ${keepApp.appId} (${keepApp.name}) for ${mca.mcaId}`);
       }
-
-      // Now get the canonical app (either the one we kept or none)
-      const existingApp = existingApps[0] || null;
-
-      if (!existingApp) {
-        // Create app for the appropriate owner (user or workspace)
-        const appId = generateAppId();
+      if (!target && movedAgents.size > 0) {
+        const name = liveName ?? (await this.generateDefaultAppName(mcaId, ownerId));
+        const volumes = await this.resolveAppVolumes(ownerId, 'workspace');
         const now = new Date().toISOString();
-
-        // Generate default app name from mcaId (e.g., mca.teros.bash -> bash)
-        const appName = await this.generateDefaultAppName(mca.mcaId, appOwnerId);
-
-        // Validate generated name (defensive check - generateDefaultAppName should always return valid)
-        const nameValidation = this.validateAppName(appName);
-        if (!nameValidation.valid) {
-          console.error(
-            `[McaService] ERROR: generateDefaultAppName returned invalid name "${appName}" for ${mca.mcaId}: ${nameValidation.error}`,
-          );
-          throw new Error(
-            `Generated app name "${appName}" is invalid: ${nameValidation.error}`,
-          );
-        }
-
-        // Auto-resolve volumes from owner (user or workspace)
-        const volumes = await this.resolveAppVolumes(appOwnerId, appOwnerType);
-
-        const newApp: App = {
-          appId,
-          mcaId: mca.mcaId,
-          ownerId: appOwnerId,
-          ownerType: appOwnerType,
-          // MUW-REQ-10/11: platform-provisioned apps belong to the workspace
-          // owner and are shared with the whole workspace.
+        target = {
+          appId: generateAppId(),
+          mcaId: toId,
+          ...toScope,
           installedBy: workspaceOwnerId,
           scope: 'shared',
-          name: appName,
+          name,
           status: 'active',
           volumes: volumes?.length ? volumes : undefined,
-          // Install-time permission seed, same as createApp/createWorkspaceApp —
-          // without it every tool (read-only included) falls back to 'ask'
-          // (getToolPermission → DEFAULT_TOOL_PERMISSION) and a freshly
-          // provisioned workspace nags for trivially safe operations.
-          permissions: createInstallPermissions(this.loadStaticToolDefs(mca.mcaId)),
-          // No secrets field - loaded from filesystem at runtime
+          // AASTN-REQ-18: what a person set on the side in use is kept on the
+          // first swap (same tool names); the Station Rules are seeded from it.
+          permissions: copiedPermissions(fromApps) ?? createInstallPermissions(this.loadStaticToolDefs(mcaId)),
           createdAt: now,
           updatedAt: now,
         };
-        await this.appsCollection.insertOne(newApp);
-        console.log(
-          `[McaService] Auto-created system app: ${appId} (${appName}) for ${appOwnerType} ${appOwnerId}${volumes?.length ? ` with volume ${volumes[0].volumeId}` : ''}`,
-        );
+        await this.appsCollection.insertOne(target);
+      }
+      if (!target) continue;
 
-        // Grant access to agent only if user has required role
-        if (userHasAccess) {
-          await this.grantAccess({
-            agentId,
-            appId,
-            grantedBy: 'system',
-          });
-          console.log(
-            `[McaService] Auto-granted access: ${agentId} -> ${appId} (role ${userRole} >= ${requiredRole})`,
-          );
-        } else {
-          console.log(
-            `[McaService] Skipped access grant: ${agentId} -> ${appId} (role ${userRole} < ${requiredRole})`,
-          );
+      const landed = new Set<string>();
+      for (const agentId of movedAgents) {
+        try {
+          const granted = await this.grantAccess({ agentId, appId: target.appId, grantedBy: 'system' });
+          if (!fromApps.some((a) => a.appId === granted.appId)) landed.add(agentId);
+        } catch (err) {
+          console.error(`[McaService] Moved MCA: could not move ${agentId} to ${target.appId}:`, err);
         }
-      } else {
-        // App exists - update volume if missing
-        if (!existingApp.volumes || existingApp.volumes.length === 0) {
-          const volumes = await this.resolveAppVolumes(appOwnerId, appOwnerType);
-          if (volumes?.length) {
-            await this.appsCollection.updateOne(
-              { appId: existingApp.appId },
-              { $set: { volumes, updatedAt: new Date().toISOString() } },
-            );
-            console.log(
-              `[McaService] Updated missing volume for system app: ${existingApp.appId} (${mca.mcaId})`,
-            );
-          }
+      }
+      for (const { app, agentId } of fromGrants) {
+        if (!landed.has(agentId)) continue;
+        const station = stationAccessFor(app.mcaId);
+        if (station) {
+          await station
+            .removeAgentInstallation(agentId, app)
+            .catch((err) => console.warn(`[McaService] Moved MCA: Station rules of ${app.appId} kept:`, err));
         }
+        await this.revokeAccess(agentId, app.appId, { reconcile: true });
+      }
+      if (movedAgents.size === 0) continue;
+      console.log(
+        `[McaService] Moved MCA ${mcaId} in ${ownerId}: ${toId} (${target.appId}) in effect, ${movedAgents.size} agent(s) moved`,
+      );
+    }
+  }
 
-        // App exists - re-enable if disabled
-        if (existingApp.status !== 'active') {
+  /**
+   * Swap the apps people installed themselves (connectors, user Teros apps:
+   * MCAs provisioning does not manage) to the side in effect, one installed
+   * app at a time. Where the MCA is moved, each of its apps in the Workspace
+   * gets its own replacement (`relayOf` = that app), which takes the app's
+   * name and agents' grants; the MCA app is parked and keeps everything else
+   * (credentials, connection, settings). Where it is not, the MCA app takes
+   * them back. The replacement is made on the first swap with the app's tool
+   * permissions, instructions, scope and installer. A replacement whose MCA
+   * app is gone is removed. Nothing is read or written for an MCA the
+   * Workspace has no app of.
+   *
+   * @spec AASTN-REQ-20
+   */
+  private async reconcileMovedInstalls(
+    ownerId: string,
+    moved: Map<string, string>,
+    provisioned: Set<string>,
+  ): Promise<void> {
+    const perInstall = MCA_MOVES.filter((m) => !m.ownTools);
+    if (perInstall.length === 0) return;
+    const ids = perInstall.flatMap((m) => [m.mcaId, m.appId]);
+    const apps = (await this.appsCollection.find({ ownerId, ownerType: 'workspace', mcaId: { $in: ids } }).toArray()).sort(
+      (a, b) => String(a.createdAt).localeCompare(String(b.createdAt)),
+    );
+    if (apps.length === 0) return;
+
+    for (const move of perInstall) {
+      // A provisioned MCA's oldest app is the Workspace's: it swaps with the provisioned path.
+      const mcaApps = apps.filter((a) => a.mcaId === move.mcaId).slice(provisioned.has(move.mcaId) ? 1 : 0);
+      const twins = apps.filter((a) => a.mcaId === move.appId && a.relayOf);
+      for (const twin of twins) {
+        if (!mcaApps.some((a) => a.appId === twin.relayOf)) await this.removeRelayTwin(twin);
+      }
+      const on = moved.has(move.mcaId);
+      for (const mcaApp of mcaApps) {
+        let twin: App | undefined = twins.find((t) => t.relayOf === mcaApp.appId);
+        if (!on && !twin) continue;
+        if (on && mcaApp.status === 'disabled') continue;
+        const from = on ? mcaApp : twin!;
+        const current = on ? twin : mcaApp;
+        const fromGrants = await this.accessCollection.find({ appId: from.appId }).toArray();
+        // The name people gave the app: the side holding it, else the side in effect's.
+        const liveName = !isParkedName(from.name)
+          ? from.name
+          : current && !isParkedName(current.name)
+            ? current.name
+            : unparkedName(from.name);
+        if (!isParkedName(from.name)) {
+          await this.renameProvisionedApp(from.appId, await this.parkedAppName(ownerId, from.name));
+        }
+        if (on && !twin) {
+          const now = new Date().toISOString();
+          const made: App = {
+            appId: generateAppId(),
+            mcaId: move.appId,
+            ownerId,
+            ownerType: 'workspace',
+            installedBy: mcaApp.installedBy,
+            scope: mcaApp.scope,
+            name: liveName,
+            status: 'active',
+            ...(mcaApp.volumes ? { volumes: mcaApp.volumes } : {}),
+            ...(mcaApp.context ? { context: mcaApp.context } : {}),
+            permissions:
+              copiedPermissions([mcaApp]) ?? createInstallPermissions(this.loadStaticToolDefs(move.mcaId)),
+            movedFrom: move.mcaId,
+            relayOf: mcaApp.appId,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await this.appsCollection.insertOne(made);
+          twin = made;
+          console.log(`[McaService] Moved app ${mcaApp.appId} (${move.mcaId}) in ${ownerId}: replacement ${made.appId}`);
+        }
+        const to = on ? twin! : mcaApp;
+        if (to.name !== liveName) await this.renameProvisionedApp(to.appId, liveName);
+        // Swapping in again: what people set on the app meanwhile is the replacement's.
+        if (on && current && (current.name !== liveName || fromGrants.length > 0)) {
           await this.appsCollection.updateOne(
-            { appId: existingApp.appId },
-            { $set: { status: 'active', updatedAt: new Date().toISOString() } },
+            { appId: current.appId },
+            {
+              $set: {
+                scope: mcaApp.scope,
+                installedBy: mcaApp.installedBy,
+                context: mcaApp.context ?? '',
+                ...(copiedPermissions([mcaApp]) ? { permissions: copiedPermissions([mcaApp]) } : {}),
+                updatedAt: new Date().toISOString(),
+              },
+            },
           );
-          console.log(`[McaService] Re-enabled app: ${existingApp.appId}`);
         }
 
-        // Check current access
-        const currentlyHasAccess = await this.hasAccess(agentId, existingApp.appId);
-
-        if (userHasAccess && !currentlyHasAccess) {
-          // User should have access but doesn't - grant it
-          await this.grantAccess({
-            agentId,
-            appId: existingApp.appId,
-            grantedBy: 'system',
-          });
-          console.log(
-            `[McaService] Auto-granted access: ${agentId} -> ${existingApp.appId} (role ${userRole} >= ${requiredRole})`,
-          );
-        } else if (!userHasAccess && currentlyHasAccess) {
-          // User should NOT have access but does - revoke it
-          await this.revokeAccess(agentId, existingApp.appId, { reconcile: true });
-          console.log(
-            `[McaService] Revoked access: ${agentId} -> ${existingApp.appId} (role ${userRole} < ${requiredRole})`,
-          );
+        for (const grant of fromGrants) {
+          try {
+            const granted = await this.grantAccess({ agentId: grant.agentId, appId: to.appId, grantedBy: 'system' });
+            if (granted.appId === from.appId) continue;
+          } catch (err) {
+            console.error(`[McaService] Moved app: could not move ${grant.agentId} to ${to.appId}:`, err);
+            continue;
+          }
+          const station = stationAccessFor(from.mcaId);
+          if (station) {
+            await station
+              .removeAgentInstallation(grant.agentId, from)
+              .catch((err) => console.warn(`[McaService] Moved app: Station rules of ${from.appId} kept:`, err));
+          }
+          await this.revokeAccess(grant.agentId, from.appId, { reconcile: true });
         }
       }
     }
+  }
+
+  private agentCores() {
+    return this.db.collection<{ coreId?: string; defaultApps?: string[] }>('agent_cores');
+  }
+
+  /** Remove a replacement made for one installed app, with its grants and Bindings. @spec AASTN-REQ-20 */
+  private async removeRelayTwin(twin: App): Promise<void> {
+    await stationDataDb(this.db, config.agentApps.stationDatabase)
+      .collection(BINDINGS_COLLECTION)
+      .deleteMany({ installationId: twin.appId });
+    const station = stationAccessFor(twin.mcaId);
+    for (const grant of await this.accessCollection.find({ appId: twin.appId }).toArray()) {
+      if (station) await station.removeAgentInstallation(grant.agentId, twin).catch(() => {});
+    }
+    await this.accessCollection.deleteMany({ appId: twin.appId });
+    await this.appsCollection.deleteOne({ appId: twin.appId });
+  }
+
+  /** Create the parked app of `mcaId` in a Workspace that has none. @spec AASTN-REQ-18 */
+  private async ensureParkedMcaApp(mcaId: string, ownerId: string, workspaceOwnerId: string): Promise<void> {
+    if (await this.appsCollection.findOne({ mcaId, ownerId, ownerType: 'workspace' })) return;
+    const volumes = await this.resolveAppVolumes(ownerId, 'workspace');
+    const now = new Date().toISOString();
+    await this.appsCollection.insertOne({
+      appId: generateAppId(),
+      mcaId,
+      ownerId,
+      ownerType: 'workspace',
+      installedBy: workspaceOwnerId,
+      scope: 'shared',
+      name: await this.parkedAppName(ownerId, mcaId.split('.').pop() ?? mcaId),
+      status: 'active',
+      volumes: volumes?.length ? volumes : undefined,
+      permissions: createInstallPermissions(this.loadStaticToolDefs(mcaId)),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  /** A free parked name for an app named `name` in `ownerId`. */
+  private async parkedAppName(ownerId: string, name: string): Promise<string> {
+    const base = `${name}${PARKED_SUFFIX}`;
+    if (await this.isAppNameAvailable(ownerId, base)) return base;
+    for (let n = 2; n < 1000; n++) {
+      if (await this.isAppNameAvailable(ownerId, `${base}-${n}`)) return `${base}-${n}`;
+    }
+    throw new Error(`[McaService] No parked name is free for ${name} in ${ownerId}`);
+  }
+
+  private async renameProvisionedApp(appId: string, name: string): Promise<void> {
+    await this.appsCollection.updateOne({ appId }, { $set: { name, updatedAt: new Date().toISOString() } });
+  }
+
+  /**
+   * Swap a Workspace's installed apps of moved MCAs now (after an install),
+   * instead of at the next provisioning.
+   *
+   * @spec AASTN-REQ-20
+   */
+  async reconcileMovedInstallsIn(workspaceId: string): Promise<void> {
+    try {
+      const movesHere = await this.movesInPlay(workspaceId, workspaceId);
+      if (movesHere.inPlay) await oneSwapAtATime(workspaceId, () => this.reconcileMovedInstallsNow(workspaceId));
+      else await this.reconcileMovedInstallsNow(workspaceId, movesHere.moved);
+    } catch (err) {
+      console.error(`[McaService] Moved apps of ${workspaceId} not swapped now (next provisioning will):`, err);
+    }
+  }
+
+  private async reconcileMovedInstallsNow(workspaceId: string, known?: Map<string, string>): Promise<void> {
+    const moved = known ?? (await this.movedMcasIn(workspaceId));
+    const provisioned = new Set<string>(
+      (await this.mcaCatalogCollection.find({ 'availability.system': true }, { projection: { mcaId: 1 } }).toArray()).map(
+        (m) => m.mcaId,
+      ),
+    );
+    const cores = await this.agentCores().find({}).toArray();
+    for (const core of cores) for (const id of core.defaultApps ?? []) provisioned.add(id);
+    await this.reconcileMovedInstalls(workspaceId, moved, provisioned);
+  }
+
+  /**
+   * The replacement serving an installed app while its MCA is moved: the one
+   * made for it (`relayOf`) that holds the app's name. Null when the app is
+   * not moved (or is itself a replacement). The UI and the app's settings stay
+   * on the MCA app; grants and tool settings people change there are applied
+   * to this one too.
+   *
+   * @spec AASTN-REQ-20
+   */
+  async liveRelayOf(app: Pick<App, 'appId' | 'ownerId'> | string): Promise<App | null> {
+    const appId = typeof app === 'string' ? app : app.appId;
+    const twin = await this.appsCollection.findOne({ relayOf: appId });
+    return twin && twin.relayOf === appId && !isParkedName(twin.name) ? twin : null;
+  }
+
+  /** Run `apply` on the live replacement of `appId`, when there is one. @spec AASTN-REQ-20 */
+  private async alsoOnLiveRelay(appId: string, apply: (twin: App) => Promise<unknown>): Promise<void> {
+    const twin = await this.liveRelayOf(appId);
+    if (twin) await apply(twin);
+  }
+
+  /**
+   * An app as people see it: a replacement made for an installed app shows as
+   * that app (null when it should not be shown), and an MCA app whose
+   * replacement is in effect shows its name.
+   *
+   * @spec AASTN-REQ-20
+   */
+  async asListedApps<
+    T extends Pick<App, 'appId' | 'name' | 'mcaId'> & { relayOf?: string; movedFrom?: string },
+  >(apps: T[]): Promise<T[]> {
+    const twins = new Map<string, App>();
+    const ids = apps.map((a) => a.appId);
+    if (ids.length > 0) {
+      for (const twin of await this.appsCollection.find({ relayOf: { $in: ids } }).toArray()) {
+        if (!isParkedName(twin.name) && twin.relayOf) twins.set(twin.relayOf, twin);
+      }
+    }
+    return apps
+      .filter((a) => !a.relayOf)
+      .map((a) => {
+        const twin = twins.get(a.appId);
+        return twin ? { ...a, name: twin.name } : a;
+      });
   }
 
   /**
@@ -1829,9 +2372,16 @@ export class McaService {
     if (!this.isAppOwner(app, userId)) {
       throw new Error('ACCESS_DENIED');
     }
+    if (await this.isReadOnlyMemberOfApp(app, userId)) {
+      throw new Error(READ_ONLY_MEMBER);
+    }
     // UTT-REQ-25: the Tasks app stays visible to the whole workspace.
     if (app.mcaId === TASKS_MCA_ID && scope !== 'shared') {
       throw new Error(TASKS_APP_REQUIRED);
+    }
+    // AASTN-REQ-9: a Station app has no personal scope.
+    if (scope === 'personal' && stationAccessFor(app.mcaId)) {
+      throw new Error(STATION_APP_SHARED);
     }
     // MUW-REQ-27: sharing makes the name visible to everyone — it must not
     // collide with any other app of the workspace (another member's private
@@ -1855,6 +2405,9 @@ export class McaService {
       },
       { returnDocument: 'after' },
     );
+    // AASTN-REQ-20: the replacement is usable by whom the app is (MUW-REQ-13).
+    const twin = mcaMoveOf(app.mcaId) ? await this.appsCollection.findOne({ relayOf: appId }) : null;
+    if (twin?.relayOf === appId) await this.appsCollection.updateOne({ appId: twin.appId }, { $set: { scope, updatedAt: new Date().toISOString() } });
 
     return result;
   }
@@ -1890,6 +2443,12 @@ export class McaService {
    * @returns The updated app
    */
   async updateAppPermissions(appId: string, permissions: AppToolPermissions): Promise<App | null> {
+    const result = await this.updateAppPermissionsOf(appId, permissions);
+    await this.alsoOnLiveRelay(appId, (twin) => this.updateAppPermissionsOf(twin.appId, permissions));
+    return result;
+  }
+
+  private async updateAppPermissionsOf(appId: string, permissions: AppToolPermissions): Promise<App | null> {
     const result = await this.appsCollection.findOneAndUpdate(
       { appId },
       {
@@ -1917,6 +2476,31 @@ export class McaService {
     toolName: string,
     permission: ToolPermission,
   ): Promise<App | null> {
+    const result = await this.updateToolPermissionOf(appId, toolName, permission);
+    await this.alsoOnLiveRelay(appId, async (twin) => {
+      await this.updateToolPermissionOf(twin.appId, toolName, permission);
+      const shortName = toolName.includes('_') ? toolName.split('_').slice(1).join('_') : toolName;
+      const current = await this.getAppPermissions(twin.appId);
+      await this.updateAppPermissionsOf(twin.appId, { ...current, tools: { ...current.tools, [shortName]: permission } });
+    });
+    return result;
+  }
+
+  private async updateToolPermissionOf(
+    appId: string,
+    toolName: string,
+    permission: ToolPermission,
+  ): Promise<App | null> {
+    // AASTN-REQ-6: for an app a Station serves, the permission is a Rule on the
+    // installation in the Policy of every agent with access to it.
+    const app = await this.getApp(appId);
+    const station = app ? stationAccessFor(app.mcaId) : null;
+    if (app && station) {
+      const agentIds = (await this.getAppAccessList(appId)).map((a) => a.agentId);
+      await station.setToolPermission(app, toolName, permission, agentIds);
+      return app;
+    }
+
     // Extract short tool name (e.g., "bash_bash" -> "bash", "filesystem_read" -> "read")
     const shortName = toolName.includes('_') ? toolName.split('_').slice(1).join('_') : toolName;
 
@@ -1932,7 +2516,7 @@ export class McaService {
       },
     };
 
-    return this.updateAppPermissions(appId, newPermissions);
+    return this.updateAppPermissionsOf(appId, newPermissions);
   }
 
   /**
@@ -1943,6 +2527,26 @@ export class McaService {
    * @returns The updated app
    */
   async setAllToolPermissions(appId: string, permission: ToolPermission): Promise<App | null> {
+    const result = await this.setAllToolPermissionsOf(appId, permission);
+    await this.alsoOnLiveRelay(appId, async (twin) => {
+      await this.setAllToolPermissionsOf(twin.appId, permission);
+      const own = await this.getApp(appId);
+      if (own?.permissions) await this.updateAppPermissionsOf(twin.appId, structuredClone(own.permissions));
+    });
+    return result;
+  }
+
+  private async setAllToolPermissionsOf(appId: string, permission: ToolPermission): Promise<App | null> {
+    // AASTN-REQ-6: for an app a Station serves, one Rule on all the
+    // installation's tools in the Policy of every agent with access to it.
+    const installed = await this.getApp(appId);
+    const station = installed ? stationAccessFor(installed.mcaId) : null;
+    if (installed && station) {
+      const agentIds = (await this.getAppAccessList(appId)).map((a) => a.agentId);
+      await station.setAllToolPermissions(installed, permission, agentIds);
+      return installed;
+    }
+
     // Get the app's MCA to know what tools it has
     const app = await this.getResolvedApp(appId);
     if (!app) {
@@ -1965,7 +2569,7 @@ export class McaService {
       defaultPermission: permission,
     };
 
-    return this.updateAppPermissions(appId, newPermissions);
+    return this.updateAppPermissionsOf(appId, newPermissions);
   }
 
   /**
@@ -2122,6 +2726,10 @@ export class McaService {
         { appId, ownerId: app.ownerId },
         { $set: { context, updatedAt: new Date().toISOString() } },
       );
+      // AASTN-REQ-20: the agents read the instructions of the app they hold.
+      await this.alsoOnLiveRelay(appId, (twin) =>
+        this.appsCollection.updateOne({ appId: twin.appId }, { $set: { context, updatedAt: new Date().toISOString() } }),
+      );
 
       if (!result.modifiedCount) {
         return { success: false, error: 'App not found or no permission to update' };
@@ -2133,4 +2741,15 @@ export class McaService {
       return { success: false, error: 'Failed to update app context' };
     }
   }
+}
+
+/**
+ * The tool permissions of the oldest of `apps` that has any, copied: what a
+ * person set on an MCA app carries over to its replacement on the first swap.
+ *
+ * @spec AASTN-REQ-18
+ */
+function copiedPermissions(apps: App[]): App['permissions'] | undefined {
+  const source = apps.find((a) => a.permissions?.tools && Object.keys(a.permissions.tools).length > 0);
+  return source?.permissions ? structuredClone(source.permissions) : undefined;
 }

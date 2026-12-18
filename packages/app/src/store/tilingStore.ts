@@ -35,6 +35,8 @@ import { preloadWindowChunks } from "../lib/preloadWindowChunks"
 import { getTerosClient } from "../services/terosClientSingleton"
 import { getActiveWorkspaceId } from "./workspaceStoreRef"
 import { migrateLegacyWindow } from "../windows/TodoWindow/scope/legacyWindows"
+import { closeInFocus, type InterfaceMode, openInFocus } from "./focusShell"
+import { hasUnsavedWork } from "./unsavedWork"
 
 // ============================================
 // TYPES
@@ -209,6 +211,9 @@ interface TilingState extends TilingDerivedState {
 
   /** True while the compact (phone) shell is mounted (see setCompactShell). */
   compactShell: boolean
+
+  /** The frame on screen: each one has its own windows and its own saved layout (FOCUS-REQ-5). */
+  shell: InterfaceMode
 }
 
 /** Derived state computed from the active desktop */
@@ -305,6 +310,9 @@ interface TilingActions {
    * MobileTilingLayout. Preview windows are then pushed in the source pane.
    */
   setCompactShell: (compact: boolean) => void
+
+  /** Change the frame: its own saved layout takes the place of the current one. @spec FOCUS-REQ-5 */
+  setShell: (shell: InterfaceMode) => Promise<void>
 
   /** Close window */
   closeWindow: (windowId: string) => void
@@ -977,6 +985,14 @@ function insertIntoPane(
   return windowId
 }
 
+/** Where each frame's layout is saved (FOCUS-REQ-5). */
+const LAYOUT_KEY = { advanced: STORAGE_KEYS.WORKSPACE_LAYOUT, focus: STORAGE_KEYS.FOCUS_LAYOUT } as const
+
+/** The frame asked for. `shell` follows it when that frame's windows are on screen, together with them. */
+let wantedShell: InterfaceMode = "advanced"
+
+const homeProps = () => ({ workspaceId: getActiveWorkspaceId() ?? undefined })
+
 // ============================================
 // STORE
 // ============================================
@@ -994,6 +1010,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
   restoreGeneration: 0,
   layoutRestoredForWorkspace: null,
   compactShell: false,
+  shell: "advanced",
   // Derived state (TilingState extends TilingDerivedState): kept in sync by
   // computeDerivedState on every desktops/activeDesktopIndex transition.
   layout: null,
@@ -1048,6 +1065,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
 
   addDesktop: () => {
     const state = get()
+    if (state.shell === "focus") return null // FOCUS-REQ-8
     // Hard cap (MAX_DESKTOPS = 10): a silent no-op at the limit — the UI
     // disables the + button there, this guards every other entry point.
     if (state.desktops.length >= MAX_DESKTOPS) return null
@@ -1362,6 +1380,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
 
   openNewTab: (sourceWindowId) => {
     const state = get()
+    if (state.shell === "focus") return get().openWindow("launcher", {})
     const existing = findDesktopPreviewWindow(state.desktops, state.windows, state.activeDesktopIndex)
     if (existing) get().pinWindow(existing.id)
     const id = get().openWindow("launcher", {}, { inNewTab: true, sourceWindowId })
@@ -1431,6 +1450,14 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
     }
 
     const state = get()
+
+    if (state.shell === "focus") {
+      // The launcher is Advanced's "what do I open?"; in Focus that is Home.
+      const [place, placeProps] = type === "launcher" ? ["home", homeProps()] : [type, props]
+      const opened = openInFocus(state, place, placeProps, homeProps(), hasUnsavedWork)
+      set(opened.state)
+      return opened.windowId
+    }
 
     // Check if a window with same type and props already exists
     // For chat windows without channelId (drafts), we want to create a new window
@@ -1616,10 +1643,24 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
     if (get().compactShell !== compact) set({ compactShell: compact })
   },
 
+  setShell: async (shell) => {
+    if (wantedShell === shell) return
+    wantedShell = shell
+    // Nothing restored yet: the first restore reads the new frame's layout.
+    if (!get().layoutRestored) return set({ shell })
+    await get().restoreFromStorage()
+  },
+
   closeWindow: (windowId) => {
     const state = get()
     const window = state.windows[windowId]
     if (!window) return
+
+    if (state.shell === "focus") {
+      const next = closeInFocus(state, windowId, homeProps())
+      if (next) set(next)
+      return
+    }
 
     if (state.floats[windowId]) {
       const remaining = { ...state.windows }
@@ -1939,6 +1980,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
 
   splitContainer: (containerId, direction) => {
     const state = get()
+    if (state.shell === "focus") return // FOCUS-REQ-8
     const desktop = state.desktops[state.activeDesktopIndex]
     if (!desktop) return
     if (!desktop.layout) return
@@ -2433,6 +2475,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
 
   moveWindowToNewSplit: (windowId, targetContainerId, direction, position = "after") => {
     const state = get()
+    if (state.shell === "focus") return // FOCUS-REQ-8
     const desktop = state.desktops[state.activeDesktopIndex]
     if (!desktop) return
     if (!desktop.layout) return
@@ -2559,7 +2602,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
   floatWindow: (windowId, options) => {
     const state = get()
     const window = state.windows[windowId]
-    if (!window) return false
+    if (!window || state.shell === "focus") return false // FOCUS-REQ-8
     if (state.floats[windowId]) {
       get().focusWindow(windowId)
       return true
@@ -2631,11 +2674,13 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
   // ========================================
 
   restoreFromStorage: async () => {
+    const shell = wantedShell
     // Stamp this completion: monotonic generation + the workspace active at
     // completion time (the same source the PersistedDriver buckets by).
     // Consumers gate on "THIS workspace's restore has landed" instead of
     // latching on the first restore in history (workspace-switch race).
     const completeRestore = () => ({
+      shell,
       layoutRestored: true,
       restoreGeneration: get().restoreGeneration + 1,
       layoutRestoredForWorkspace: getCurrentWorkspaceId(),
@@ -2648,9 +2693,14 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
         savedIndex = await storage.get<number>(STORAGE_KEYS.LAST_ACTIVE_DESKTOP_INDEX)
       }
 
-      const saved = await storage.get<SerializedWorkspaceState>(STORAGE_KEYS.WORKSPACE_LAYOUT)
+      const saved = await storage.get<SerializedWorkspaceState>(LAYOUT_KEY[shell])
+      // The frame changed while this one was being read: read the new one instead.
+      if (wantedShell !== shell) return get().restoreFromStorage()
+      // Focus has one desktop; the saved index is Advanced's.
+      if (shell === "focus") savedIndex = 0
       if (!saved) {
         console.log("[TilingStore] No saved layout found — resetting to empty")
+        set({ shell })
         get().resetState()
         // Clamp the restored per-tab index to the fresh desktops range: a stale
         // sessionStorage/localStorage index from a session with more desktops
@@ -2733,7 +2783,9 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
       preloadWindowChunks(Array.from(windowTypes))
     } catch (error) {
       console.error("[TilingStore] Failed to restore layout:", error)
-      set({ ...completeRestore() })
+      // Stay in the frame whose windows are on screen: they must not be saved as the other's.
+      wantedShell = get().shell
+      set({ ...completeRestore(), shell: wantedShell })
     }
   },
 
@@ -2745,7 +2797,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
       // Sanitize desktops before persisting (strip empty containers)
       const sanitized = sanitizeDesktops(state.desktops)
 
-      await storage.set<SerializedWorkspaceState>(STORAGE_KEYS.WORKSPACE_LAYOUT, {
+      await storage.set<SerializedWorkspaceState>(LAYOUT_KEY[state.shell], {
         version: 2,
         desktops: sanitized,
         windows: serializedWindows as Record<string, TilingWindow>,
@@ -2769,7 +2821,7 @@ export const useTilingStore = create<TilingState & TilingActions>()((set, get): 
       maxDesktops: DEFAULT_MAX_DESKTOPS,
       nextId: 1,
     })
-    storage.remove(STORAGE_KEYS.WORKSPACE_LAYOUT).catch(console.error)
+    storage.remove(LAYOUT_KEY[get().shell]).catch(console.error)
     console.log("[TilingStore] State reset")
   },
 }))
@@ -2988,5 +3040,7 @@ useTilingStore.subscribe((state, previous) => {
 storeRegistry.register('tiling', {
   resetSession: () => {
     useTilingStore.getState().resetState()
+    wantedShell = "advanced"
+    useTilingStore.setState({ shell: "advanced" })
   },
 })

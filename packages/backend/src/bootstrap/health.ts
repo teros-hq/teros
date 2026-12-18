@@ -27,6 +27,7 @@ export interface HealthReport {
     mcaManager: 'active' | 'disabled'
     /** Running commit (TEROS_RELEASE), null when the process was not started from a release. @spec DEP-REQ-7 */
     release: string | null
+    agentApps: { apps: string[] } | null
   }
 }
 
@@ -61,6 +62,12 @@ export async function buildHealthReport(deps: HealthDeps): Promise<HealthReport>
       connections: deps.sessionManager.getConnectionCount(),
       mcaManager: deps.mcaManager ? 'active' : 'disabled',
       release: deps.release ?? null,
+      agentApps: servedApps(deps.mcaManager),
     },
   }
+}
+
+function servedApps(mcaManager: unknown): { apps: string[] } | null {
+  const bridge = mcaManager as { servedAppIds?: () => string[] } | null
+  return typeof bridge?.servedAppIds === 'function' ? { apps: bridge.servedAppIds() } : null
 }

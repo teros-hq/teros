@@ -122,6 +122,26 @@ describe('ResumeService.checkAndResumeConversations', () => {
     expect(resetCall).toBeDefined();
   });
 
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
+  for (const [name, runningSeenAt, resumed] of [
+    ['[DEP-AC-21] a turn of an hour that was alive a minute ago is resumed', ago(1), 1],
+    ['[DEP-AC-21] a turn that gave no sign of life for ten minutes is closed', ago(10), 0],
+  ] as const) {
+    it(name, async () => {
+      const { db, col } = makeMockDb();
+      const channels = col('channels');
+      channels.find = mock(() => ({
+        toArray: async () => [{ channelId: CHANNEL, running: true, runningAt: ago(60), runningSeenAt }],
+      }));
+      channels.findOne = mock(async () => ({ running: true }));
+      const { svc, handleScheduledEvent } = makeService(db, null);
+
+      await svc.checkAndResumeConversations();
+
+      expect(handleScheduledEvent).toHaveBeenCalledTimes(resumed);
+    });
+  }
+
   it('recoverable normal channel gets exactly one system_resume — no message replay', async () => {
     const { db, col } = makeMockDb();
     const channels = col('channels');
@@ -176,7 +196,7 @@ describe('ResumeService.clearRunningFlag', () => {
     const [filter, update] = channels.updateOne.mock.calls[0] as any[];
     expect(filter).toEqual({ channelId: CHANNEL });
     expect(update.$set).toEqual({ running: false });
-    expect(update.$unset).toEqual({ runningAt: '' });
+    expect(update.$unset).toEqual({ runningAt: '', runningSeenAt: '' });
   });
 });
 

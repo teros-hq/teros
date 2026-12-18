@@ -18,6 +18,7 @@
     "eas-build-post-install": "pnpm --filter @teros/shared build"
   },
   "dependencies": {
+    "@agentapps/ui-runtime-web": "file:../agent-apps-station/vendor/agentapps-ui-runtime-web-0.1.0.tgz",
     "@expo/vector-icons": "15.0.3",
     "@native-html/table-plugin": "^5.3.1",
     "@react-native-async-storage/async-storage": "2.2.0",

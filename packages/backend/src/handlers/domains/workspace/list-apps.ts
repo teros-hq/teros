@@ -27,8 +27,11 @@ export function createListWorkspaceAppsHandler(
     }
 
     // MUW-REQ-13: shared apps plus the caller's own personal apps.
-    const apps = (await mcaService.listWorkspaceApps(data.workspaceId)).filter((app) =>
-      mcaService.isAppVisibleTo(app, ctx.userId),
+    // AASTN-REQ-20: one row per app, a moved app's replacement is not one.
+    const apps = await mcaService.asListedApps(
+      (await mcaService.listWorkspaceApps(data.workspaceId)).filter((app) =>
+        mcaService.isAppVisibleTo(app, ctx.userId),
+      ),
     )
 
     const appsWithInfo = await Promise.all(

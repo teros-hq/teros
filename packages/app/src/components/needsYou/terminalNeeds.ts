@@ -2,8 +2,7 @@
  * Terminals that need the person, across every workspace they can write in:
  * a coding agent (Claude Code…) blocked on a question or a permission. Fed by
  * TerminalNeedsWatcher (one terminal.watch per workspace) and read by the
- * general notices — the navbar's pending banner and sheet, the Pending
- * Approvals window and Home's "Te esperan".
+ * "Waiting for you" list (WAIT-REQ-1).
  *
  * The selectors are pure; the store only holds each workspace's live list.
  */
@@ -65,7 +64,7 @@ export function selectTerminalNeeds(
   }
   return needs.sort(
     (a, b) =>
-      since(a) - since(b) ||
+      needSince(a) - needSince(b) ||
       a.session.terminalId.localeCompare(b.session.terminalId) ||
       a.kind.localeCompare(b.kind),
   )
@@ -133,7 +132,8 @@ export function terminalNeedToToolCall(
   }
 }
 
-function since(need: TerminalNeed): number {
+/** Epoch ms since the terminal waits. */
+export function needSince(need: TerminalNeed): number {
   if (need.kind === "request") return need.session.wheelRequest?.at ?? 0
   if (need.kind === "handover") return need.session.handOver?.at ?? 0
   const at = need.session.agentState?.at ? Date.parse(need.session.agentState.at) : Number.NaN

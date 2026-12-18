@@ -49,6 +49,16 @@ function msgOrCode(err: { message: string; code?: string; name?: string }, patte
 // ---------------------------------------------------------------------------
 
 export const ERROR_CATALOG: ErrorPattern[] = [
+  // --- Turn ---
+  {
+    id: 'STEP_LIMIT',
+    match: (e) => /^Step limit exceeded:/.test(e.message),
+    errorType: 'session',
+    i18nKey: 'errors.normalized.stepLimit',
+    defaultMessage: 'El agente gastó todos los pasos de este turno y siguió llamando a herramientas, así que el turno se ha cortado. Si es una tarea, se retoma sola; en un chat, escríbele para que siga.',
+    recoverable: true,
+  },
+
   // --- Network / connectivity ---
   {
     id: 'MONGO_CONN_REFUSED',
@@ -237,6 +247,7 @@ export function isUserFacingError(error: unknown): error is UserFacingError {
 // ---------------------------------------------------------------------------
 
 export const SELF_HOSTED_MESSAGES: Record<string, string> = {
+  STEP_LIMIT: 'The agent used all its steps for this turn and kept calling tools, so the turn was ended. A task is picked up again on its own; in a chat, write to it to continue.',
   MONGO_CONN_REFUSED: "We're running a little slow right now. Give it a moment and try again.",
   CONN_REFUSED: "Couldn't connect just now. Try again in a few seconds.",
   CONN_RESET: 'The connection dropped midway. Give it another go.',

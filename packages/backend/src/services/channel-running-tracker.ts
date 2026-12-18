@@ -3,6 +3,11 @@ import type { ChannelManager } from './channel-manager'
 
 const IDLE_DEBOUNCE_MS = 250
 const TYPING_HEARTBEAT_MS = 10_000
+/**
+ * How often a turn in progress leaves a sign of life: well under the five
+ * minutes after which the boot sweep gives it up. @spec DEP-REQ-18
+ */
+const ALIVE_HEARTBEAT_MS = 60_000
 
 interface ChannelTypingContext {
   agentId: string
@@ -14,10 +19,12 @@ export class ChannelRunningTracker {
   private idleTimers = new Map<string, NodeJS.Timeout>()
   private typingContexts = new Map<string, ChannelTypingContext>()
   private typingHeartbeats = new Map<string, ReturnType<typeof setInterval>>()
+  private aliveHeartbeats = new Map<string, ReturnType<typeof setInterval>>()
 
   constructor(
     private registry: ChannelWorkerRegistry,
     private channelManager: ChannelManager,
+    private aliveHeartbeatMs: number = ALIVE_HEARTBEAT_MS,
   ) {
     this.registry.on('worker.created', (channelId: string, worker: ChannelWorker) => {
       if (this.bound.has(channelId)) return
@@ -27,6 +34,7 @@ export class ChannelRunningTracker {
     this.registry.on('worker.disposed', (channelId: string) => {
       this.bound.delete(channelId)
       this.cancelIdleTimer(channelId)
+      this.stopAlive(channelId)
       this.stopTyping(channelId)
       this.typingContexts.delete(channelId)
     })
@@ -41,6 +49,8 @@ export class ChannelRunningTracker {
     this.idleTimers.clear()
     for (const t of this.typingHeartbeats.values()) clearInterval(t)
     this.typingHeartbeats.clear()
+    for (const t of this.aliveHeartbeats.values()) clearInterval(t)
+    this.aliveHeartbeats.clear()
     this.bound.clear()
     this.typingContexts.clear()
   }
@@ -49,6 +59,7 @@ export class ChannelRunningTracker {
     worker.on('item.started', () => {
       this.cancelIdleTimer(channelId)
       this.channelManager.setRunning(channelId, true).catch(() => undefined)
+      this.startAlive(channelId)
       this.startTyping(channelId)
     })
 
@@ -60,6 +71,7 @@ export class ChannelRunningTracker {
         this.idleTimers.delete(channelId)
         const w = this.registry.get(channelId)
         if (w && w.inspect().lifecycle === 'idle') {
+          this.stopAlive(channelId)
           this.channelManager.setRunning(channelId, false).catch(() => undefined)
           this.stopTyping(channelId)
         }
@@ -70,9 +82,25 @@ export class ChannelRunningTracker {
     worker.on('fatal', () => {
       this.cancelIdleTimer(channelId)
       this.bound.delete(channelId)
+      this.stopAlive(channelId)
       this.channelManager.setRunning(channelId, false).catch(() => undefined)
       this.stopTyping(channelId)
     })
+  }
+
+  /** @spec DEP-REQ-18 */
+  private startAlive(channelId: string): void {
+    this.stopAlive(channelId)
+    const beat = setInterval(() => {
+      this.channelManager.touchRunning(channelId).catch(() => undefined)
+    }, this.aliveHeartbeatMs)
+    beat.unref?.()
+    this.aliveHeartbeats.set(channelId, beat)
+  }
+
+  private stopAlive(channelId: string): void {
+    clearInterval(this.aliveHeartbeats.get(channelId))
+    this.aliveHeartbeats.delete(channelId)
   }
 
   private startTyping(channelId: string): void {
